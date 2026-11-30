@@ -1,0 +1,178 @@
+model_id: stepfun-ai/step3-vl-10b
+source: upstream
+display_title: Step3 Vl 10b
+release_date: '2026-01-13'
+model_config: {model_type: step_robotics, num_hidden_layers: 36, hidden_size: 4096, num_attention_heads: 32, num_key_value_heads: 8, head_dim: 128, max_position_embeddings: 65536, vision_config: {image_size: 728, patch_size: 14}}
+kv_bytes_per_token:
+  vllm: 147456
+  sglang: 147456
+specs:
+- name: bf16-sglang-ascend-d02b6a67
+  display_name_zh_cn: 910B (A2) · BF16
+  display_name_en: 910B (A2) · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cann9.0-910b-sglang0.5.18-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: stepfun-ai/Step3-VL-10B
+        revision: 5026053b0c2f5dfaa08fc2d149384162c3c8bca1
+    - modelscope:
+        repo_id: stepfun-ai/Step3-VL-10B
+        revision: 62f4a8bd1e05959c4da956facb69040726c098bb
+  weight_bytes: 20360337341
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --enable-metrics
+  - --attention-backend
+  - ascend
+  - --device
+  - npu
+  - --dtype
+  - bfloat16
+  # This checkpoint declares top_k=0 in generation_config.json. SGLang rejects
+  # that value during sampling, so use its valid OpenAI defaults instead.
+  - --sampling-defaults
+  - openai
+  - --trust-remote-code
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\
+      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": gpu.count,\
+      \ \"TP_SIZE\": gpu.count, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-sglang-ascend-a3-d02b6a67
+  display_name_zh_cn: 910C (A3) · BF16
+  display_name_en: 910C (A3) · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cann9.0-a3-sglang0.5.18-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: stepfun-ai/Step3-VL-10B
+        revision: 5026053b0c2f5dfaa08fc2d149384162c3c8bca1
+    - modelscope:
+        repo_id: stepfun-ai/Step3-VL-10B
+        revision: 62f4a8bd1e05959c4da956facb69040726c098bb
+  weight_bytes: 20360337341
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --enable-metrics
+  - --attention-backend
+  - ascend
+  - --device
+  - npu
+  - --dtype
+  - bfloat16
+  # Same checkpoint-level top_k=0 compatibility fix as the 910B profile.
+  - --sampling-defaults
+  - openai
+  - --trust-remote-code
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\
+      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": gpu.count,\
+      \ \"TP_SIZE\": gpu.count, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-sglang-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: stepfun-ai/Step3-VL-10B
+        revision: 5026053b0c2f5dfaa08fc2d149384162c3c8bca1
+    - modelscope:
+        repo_id: stepfun-ai/Step3-VL-10B
+        revision: 62f4a8bd1e05959c4da956facb69040726c098bb
+  weight_bytes: 20360338099
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --enable-metrics
+  - --trust-remote-code
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-sglang-nvidia-general
+  display_name_zh_cn: Ada 及以上 · FP8
+  display_name_en: Ada+ · FP8
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: stepfun-ai/Step3-VL-10B-FP8
+        revision: 84e144cba3877fc2b18465a7aa3fbba17ab8f14a
+    - modelscope:
+        repo_id: stepfun-ai/Step3-VL-10B-FP8
+        revision: 48c39fd2e7d4f3280a44ed636f3e71cce334fda3
+  weight_bytes: 15075094051
+  gpus:
+    vendor: nvidia
+    cc: '>=8.9'
+  args:
+  - --enable-metrics
+  - --trust-remote-code
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-ppu-5026053b
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:hggc13.0-vllm0.23.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: stepfun-ai/step3-vl-10b
+        revision: 5026053b0c2f5dfaa08fc2d149384162c3c8bca1
+    - modelscope:
+        repo_id: stepfun-ai/step3-vl-10b
+        revision: 62f4a8bd1e05959c4da956facb69040726c098bb
+  weight_bytes: 20343630808
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)
+  args:
+  - --trust-remote-code
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text, image]

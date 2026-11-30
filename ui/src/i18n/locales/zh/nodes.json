@@ -1,0 +1,1455 @@
+{
+  "pullProxy": {
+    "title": "拉取代理",
+    "entry": "代理 #{{n}}",
+    "none": "不使用代理",
+    "noneDetail": "不使用代理（节点 agent 使用自身环境变量）",
+    "httpProxy": "HTTP 代理",
+    "httpsProxy": "HTTPS 代理",
+    "user": "用户名：{{user}}",
+    "appliesTo": "适用节点：",
+    "allNodes": "全部节点",
+    "direct": "直连",
+    "settingsLink": "在设置中管理代理",
+    "loadFailed": "无法加载该节点的代理配置"
+  },
+  "runtimeProxy": {
+    "driver": "容器运行时：{{driver}}",
+    "unknownDriver": "未知",
+    "perPull": "代理在每次拉取时生效，无需重启。",
+    "unknownOffline": "节点离线时，容器运行时的代理状态未知。",
+    "applied": "已生效",
+    "notApplied": "未生效",
+    "using": "dockerd 正在使用 {{proxy}}",
+    "unmanaged": "平台未给这台节点设置代理，dockerd 自己的设置是 {{proxy}}",
+    "stillUsing": "dockerd 仍在使用 {{proxy}}",
+    "direct": "直连",
+    "daemonJsonWins": "/etc/docker/daemon.json 里的代理优先于平台设置，请在那里删除。",
+    "liveRestoreOn": "live-restore 开启",
+    "liveRestoreOff": "live-restore 关闭",
+    "systemd": "由 systemd 管理",
+    "noSystemd": "不由 systemd 管理",
+    "privilegeRoot": "agent 以 root 运行",
+    "privilegeSudo": "agent 经 sudo 执行",
+    "privilegeNone": "agent 没有特权",
+    "noSystemdNote": "dockerd 不由 systemd 管理，平台不能管理它的代理，请在节点上自行修改。",
+    "restart": "重启 dockerd",
+    "confirmTitle": "重启 dockerd？",
+    "confirmOk": "重启",
+    "confirmLive": "已开启 live-restore，容器不会中断。",
+    "confirmNoLive": "这台节点上的所有容器会中断，包括推理实例；重启后平台会自动重新拉起它们。",
+    "restarted": "dockerd 已重启",
+    "restartFailed": "重启 dockerd 失败",
+    "noPrivilege": "agent 不是 root，也没有免密 sudo，平台不能修改 dockerd。请在节点上执行下面的命令。",
+    "fileHint": "把下面的内容保存为该文件。",
+    "fileAuthority": "按当前已保存的设置生成；平台实际写在节点上的文件为准。",
+    "copyFile": "复制文件内容",
+    "copyCommand": "复制命令：{{command}}",
+    "autoRefresh": "dockerd 使用代理后，这里会自动显示已生效。",
+    "refresh": "刷新状态"
+  },
+  "page": {
+    "title": "计算节点",
+    "description": "查看接入计算节点的硬件、健康状态和互联拓扑",
+    "resourceBreadcrumb": "资源",
+    "count": "{{filtered}}/{{total}} 个计算节点",
+    "search": "按名称、主机名或 ID 搜索"
+  },
+  "source": {
+    "manual": "手动添加",
+    "unknown": "来源读取失败",
+    "cluster": "集群 {{name}}",
+    "clusterOf": "集群 {{name}}（{{provider}}）",
+    "standaloneCluster": "Kubernetes 集群",
+    "selected": "所选来源",
+    "standaloneSlurm": "Slurm 集群"
+  },
+  "column": {
+    "source": "来源",
+    "status": "状态",
+    "name": "名称",
+    "createdAt": "创建时间",
+    "node": "节点",
+    "lastReject": "最近拒绝",
+    "memory": "内存",
+    "driver": "驱动",
+    "framework": "框架"
+  },
+  "action": {
+    "details": "详情",
+    "terminal": "终端",
+    "delete": "删除",
+    "more": "更多",
+    "cancel": "取消",
+    "add": "添加节点",
+    "edit": "编辑",
+    "doctor": "诊断",
+    "save": "保存"
+  },
+  "message": {
+    "deleted": "计算节点已删除",
+    "deleteFailed": "删除失败：{{detail}}",
+    "doctorFailed": "诊断失败：{{detail}}",
+    "forceDeleted": "管理记录已删除，节点上的 agent 可能仍在运行"
+  },
+  "delete": {
+    "confirm": "确认删除该计算节点？",
+    "description": "请先停止该计算节点上的部署实例。",
+    "uninstallDescription": "普通移除会先通过 SSH 卸载 agent，再删除节点记录。",
+    "noSSHDescription": "该节点未保存 SSH 凭据。普通删除需要先配置 SSH 凭据，也可在节点上手动卸载 agent 后勾选“强制移除”删除管理记录。",
+    "force": "强制移除：仅删除管理记录",
+    "forceWarning": "节点上的 agent 可能仍在运行，请在节点可访问后手动停止。"
+  },
+  "waitingFirstConnection": "等待首次连接",
+  "noGPU": "无 GPU",
+  "cpuCores": "{{count}} 核",
+  "terminal": {
+    "openHost": "在浏览器中打开该节点的宿主机终端",
+    "offline": "节点离线，无法打开终端"
+  },
+  "labelFilter": {
+    "label": "标签",
+    "aria": "按标签筛选",
+    "placeholder": "选择 key=value 标签",
+    "none": "计算节点暂无标签"
+  },
+  "add": {
+    "replaceAgent": {
+      "title": "替换主机上已有的 agent？",
+      "content": "继续安装会替换该主机上的 aiseed-agent 服务，原来的节点或 server 将失去这台主机。",
+      "confirm": "仍然安装",
+      "cancel": "取消"
+    },
+    "waitingForConnection": "等待 Agent 接入",
+    "waitingForConnectionHelp": "该节点上线后将自动关闭。也可先关闭抽屉，稍后在节点列表查看连接状态。",
+    "commandPlaceholder": "创建节点后生成包含专属 Token 的安装命令",
+    "sshSupportLabel": "目标机器是否支持 SSH",
+    "sshSupported": "支持 SSH",
+    "sshUnsupported": "不支持 SSH",
+    "nodeNameOptional": "节点名称（可选）",
+    "nodeNamePlaceholder": "留空则首次连接时使用主机名",
+    "connectionDirection": "连接方向",
+    "hostAddress": "计算节点接入地址",
+    "hostAddressHelp": "server 连接这台主机用的地址：IP、域名或平台给的映射地址。只填主机时端口与监听端口相同；平台把端口映射成别的号码时，填映射后的地址和端口。",
+    "hostAddressPlaceholder": "例如 10.0.0.8、gpu-worker-01 或 http://0.tcp.ap.ngrok.io:25408",
+    "target": "SSH 目标",
+    "targetRequired": "请输入 SSH 地址或 ssh 命令",
+    "targetHelp": "填 user@host[:port]，或直接粘贴 ssh 命令，例如 ssh -p 2222 root@192.0.2.10",
+    "advanced": "高级",
+    "installDir": "安装目录",
+    "installDirHelp": "存放 agent、模型和运行时数据；留空时 Linux 为 /opt/aiseed，Mac 为 ~/aiseed（已有 agent 时沿用其目录）",
+    "installDirPlaceholder": "留空使用默认目录（/opt/aiseed 或 ~/aiseed）",
+    "installDirTooltip": "没有 docker 的节点使用 runveil 运行时，镜像和容器根文件系统也放在这里，所以要选本地文件系统；不允许文件名带冒号的网络卷（例如 RunPod 的 /workspace）不能用。",
+    "useSystemd": "通过 systemd 启动",
+    "useSystemdHelp": "开启：注册为 systemd 服务 aiseed-agent，开机自启、崩溃自动拉起。关闭：以 nohup 后台运行，用安装目录里的 agent-restart.sh 手动重启，不动主机上已有的 agent 服务和其他目录的 agent（换个安装目录可在同一主机再加一个 agent）。没有 systemd 或 root/免密 sudo 时总用 nohup；macOS 用 launchd。",
+    "useSystemdOff": "agent 不随开机启动，进程退出后也不会自动拉起",
+    "agentListenAddress": "Agent 监听地址",
+    "agentListenAddressHelp": "agent 在这台主机（或容器）里监听的地址，即 --listen。",
+    "offlineInstructions": "节点访问不到管理节点，所以从离线包安装：下载离线包，把它传到节点上（scp、Web 终端或 JupyterLab 上传均可），在它所在的目录执行下面的命令。离线包里没有 token，所有节点通用。",
+    "offlineDownload": "下载离线包 aiseed-agent.run",
+    "offlineChecksum": "sha256：{{sum}}",
+    "startPrecheck": "开始预检查",
+    "installAgent": "安装 Agent",
+    "precheckSummary": "预检查摘要",
+    "precheckResults": "预检查结果",
+    "installSummary": "安装摘要",
+    "installResults": "安装结果 · {{binary}} · {{installDir}}{{address}}",
+    "manualInstructions": "先创建一个节点（Agent 接入前显示为“连接中”）取得唯一 Token，再在目标机器执行以下命令：",
+    "createCommand": "创建节点并生成命令",
+    "tokenSaved": "节点已创建，Token 已保存。请复制下方安装命令到目标主机执行。",
+    "copyCommand": "复制命令",
+    "message": {
+      "hostAddressRequired": "Server 发起连接需要填写计算节点接入地址",
+      "created": "节点已创建，请复制命令到目标机器执行",
+      "createFailed": "创建节点失败：{{detail}}",
+      "copied": "已复制安装命令",
+      "precheckWithIssues": "预检查完成，结果包含警告项；仍可继续安装",
+      "precheckWithErrors": "预检查发现失败项，请先查看处理，否则安装可能失败",
+      "precheckComplete": "预检查完成",
+      "precheckFailed": "预检查失败：{{detail}}",
+      "connected": "节点已成功接入",
+      "installExecuted": "安装命令已执行",
+      "installFailed": "安装失败：{{detail}}"
+    },
+    "check": {
+      "item": "检查项",
+      "status": "状态",
+      "detail": "详情",
+      "okCount": "通过 {{count}}",
+      "warnCount": "警告 {{count}}",
+      "errorCount": "失败 {{count}}",
+      "skipCount": "未检查 {{count}}"
+    }
+  },
+  "rejects": {
+    "summary": "{{count}} 个 Agent 的节点凭据与本服务端不一致，无法接入",
+    "causeHelp": "常见原因：节点移除或重新添加后，旧 Agent 仍在运行；主机上另一个状态目录里还有 Agent；服务端恢复过备份。只列最近 30 分钟内的连接。",
+    "source": "{{host}} · 凭据 {{prefix}}… · {{count}} 次 · 首次 {{first}} · 最近 {{last}}",
+    "more": "另有 {{count}} 个未显示",
+    "fixesTitle": "按主机的实际情况处理",
+    "fix": {
+      "readd": "主机需要接入本服务端：重新添加节点。",
+      "uninstall": "主机上是残留的 Agent：在该主机上执行下面的命令卸载。"
+    },
+    "stateDir": "<状态目录>",
+    "emptyToken": "（空）",
+    "unknownAddress": "未知地址"
+  },
+  "empty": {
+    "all": "暂无计算节点，请点击添加节点接入",
+    "filtered": "没有匹配搜索或所选标签的计算节点",
+    "inBatch": "升级批次正在执行，批次内的节点暂不在此筛选下显示"
+  },
+  "connection": {
+    "serverDial": "Server 发起连接",
+    "serverDialAddress": "Server 发起连接 · {{address}}",
+    "agentDial": "Agent 发起连接"
+  },
+  "upgrade": {
+    "failed": "升级失败",
+    "available": "可升级",
+    "completed": "{{name}}：Agent 已升级并重新上线",
+    "timeout": "{{name}}：升级未在 2 分钟内完成，请检查 Agent 日志",
+    "dispatched": "已下发升级，等待节点携带新版本重连",
+    "requestFailed": "升级失败：{{detail}}",
+    "waitingReconnect": "等待重连",
+    "action": "升级 Agent",
+    "inProgress": "升级中，等待重连",
+    "failedDetail": "{{name}}：Agent 升级失败：{{detail}}",
+    "upgrading": "升级中"
+  },
+  "rename": {
+    "updated": "节点名称已更新",
+    "failed": "修改名称失败：{{detail}}",
+    "title": "编辑节点名称",
+    "placeholder": "留空表示不设置显示名称"
+  },
+  "runtime": {
+    "select": "选择运行时",
+    "updated": "运行时已切换",
+    "failed": "切换运行时失败：{{detail}}",
+    "pluginMissingHint": "当前容器运行时缺少厂商插件，安装后才能向容器暴露加速卡。",
+    "pluginNotInstalled": "未安装",
+    "copyInstallCommand": "复制安装命令",
+    "pluginInstallCopied": "插件安装命令已复制",
+    "manualCopyTitle": "复制插件安装命令",
+    "autoCurrent": "auto（当前 {{runtime}}）",
+    "copyConfigureCommand": "复制配置命令",
+    "configureCopied": "配置命令已复制",
+    "copySocketCommand": "复制命令",
+    "socketCommandCopied": "命令已复制",
+    "socketCommandTitle": "复制命令",
+    "fallback": {
+      "gpu_plugin_missing": "检测到 {{from}}，但未安装 {{plugin}}，已改用 runveil。建议安装 {{plugin}}；安装后节点空闲时自动切回 {{from}}。",
+      "daemon_not_ready": "{{from}} 已安装但 agent 启动时没有响应（可能仍在启动或正忙），已暂用 runveil。agent 每分钟重试；{{from}} 响应后，节点空闲时自动切回。",
+      "gpu_runtime_unconfigured": "检测到 {{from}} 且已安装 {{plugin}}，但 {{from}} 未配置 GPU 支持，已改用 runveil。建议配置后重启 {{from}}；之后节点空闲时自动切回。",
+      "gpu_ready": "{{from}} 已可用，可切换；节点空闲时将自动切换。",
+      "socket": {
+        "summary": {
+          "not_in_group": "agent 的账号 {{account}} 无权打开 {{from}} 的 socket {{socket}}，它属于{{group}}。",
+          "restart_pending": "{{account}} 已加入{{group}}，但 agent 在此之前启动，只保留启动时的组。",
+          "group_held": "agent 已在{{group}}中，{{from}} 的 socket {{socket}} 仍拒绝账号 {{account}}。",
+          "root_group": "{{from}} 的 socket {{socket}} 属于 root 组，agent 的账号 {{account}} 不应加入。",
+          "unknown": "agent 的账号 {{account}} 无权打开 {{from}} 的 socket {{socket}}，且读不到 socket 所属的组。"
+        },
+        "impact": "节点暂用 runveil。",
+        "sameName": "{{account}} 所在的另一个组也叫 {{name}}（gid {{sameGid}}），可能来自 NIS、LDAP 等目录服务；只有本机的 {{name}} 组（gid {{gid}}）能打开 socket。",
+        "fix": {
+          "not_in_group": "把 {{account}} 加入该组，再重启 agent；agent 只保留启动时的组。",
+          "restart_pending": "重启 agent。",
+          "group_held": "请检查 socket 的权限位或 SELinux、AppArmor，加组无效。",
+          "root_group": "给 socket 设一个专用组并加入 {{account}}，再重启 agent。"
+        },
+        "restart": {
+          "systemd": "使用 systemd 时：",
+          "manual": "未使用 systemd 时，先停掉 agent，再以 {{account}} 在它的状态目录下运行：",
+          "copy": "复制重启命令"
+        },
+        "after": "重启后 agent 改用 {{from}}。runveil 上的实例不会迁移：agent 停止后进程仍在运行，重启后还会在 {{from}} 中再启动一份，请先停掉该节点上的部署。",
+        "optOut": "如果 {{account}} 本就不该用 {{from}}，把节点运行时设为 runveil（udocker），提示和每分钟的复查随之停止。",
+        "group": "组 {{group}}（gid {{gid}}）",
+        "gid": "gid 为 {{gid}} 的组",
+        "accountUnknown": "（未知）"
+      }
+    }
+  },
+  "accelerator": {
+    "autoCurrent": "自动（当前：{{vendor}}）",
+    "cards": "{{vendor}} ×{{n}}",
+    "cardsWithModel": "{{vendor}} ×{{n}}（{{model}}）",
+    "separator": "、",
+    "unmanaged": "这台机器还有 {{cards}} 未纳管，可切换。节点同一时间只管理一种厂商的卡。",
+    "switching": "正在切换到 {{vendor}}：agent 重启后将改为管理它的卡。",
+    "updated": "已切换，agent 正在重启，稍后显示新的加速卡",
+    "failed": "切换加速卡失败：{{detail}}"
+  },
+  "detail": {
+    "title": "计算节点详情",
+    "name": "名称",
+    "os": "操作系统",
+    "kernel": "内核",
+    "kvDiskKernelTooOld": "KV Cache 磁盘层需要内核 {{required}} 或更高，当前为 {{current}}。在该节点上开启磁盘层的部署会启动失败。",
+    "disk": "磁盘",
+    "gpuDriver": "GPU 驱动",
+    "computeFramework": "计算框架",
+    "runtime": "运行时",
+    "runtimePlugin": "运行时插件",
+    "connectionMode": "连接方式",
+    "sshChannel": "SSH 带外通道",
+    "serverExternalAddress": "管理节点接入地址",
+    "agentExternalAddress": "计算节点接入地址",
+    "managementAddress": "管理网地址",
+    "agentListenAddress": "Agent 监听地址",
+    "agentVersion": "Agent 版本",
+    "sourceAddress": "来源地址",
+    "partitioningCapability": "dGPU",
+    "partitioningCapabilityEmpty": "未检测到 dGPU 后端",
+    "accelerator": "加速卡",
+    "tab": {
+      "basic": "基础信息",
+      "accelerators": "GPU",
+      "doctor": "诊断",
+      "count": "共 {{count}} 张"
+    },
+    "section": {
+      "node": "节点信息",
+      "runtime": "运行时",
+      "storage": "存储",
+      "network": "网络"
+    }
+  },
+  "accelerators": {
+    "title": "加速卡（{{count}}）",
+    "capabilityCards": "{{count}} 张卡",
+    "empty": "该计算节点未检测到 GPU",
+    "telemetry": "实时指标",
+    "topology": "加速卡拓扑",
+    "column": {
+      "model": "型号",
+      "vram": "显存",
+      "architecture": "架构",
+      "partitioning": "dGPU",
+      "health": "健康",
+      "utilizationShort": "利用率",
+      "temperatureShort": "温度"
+    },
+    "overview": "概况",
+    "list": "GPU 列表",
+    "listHint": "实时数据每 10 秒刷新；点击行查看架构、NUMA、PCIe 地址等信息。",
+    "expand": "展开详情",
+    "collapse": "收起详情",
+    "field": {
+      "pcie": "PCIe 地址",
+      "uuid": "UUID",
+      "updatedAt": "指标时间",
+      "scheduling": "调度"
+    }
+  },
+  "state": {
+    "online": "在线",
+    "offline": "离线",
+    "connecting": "连接中"
+  },
+  "gpuIsolation": {
+    "tag": "GPU 设备为软隔离",
+    "summary": "这台节点上的实例能看到节点的全部 GPU 设备，由 CUDA_VISIBLE_DEVICES 把每个实例限制在分到的卡上。不遵守 CUDA_VISIBLE_DEVICES、或直接打开 /dev/nvidiaN 的程序可以访问其他卡。",
+    "reason": {
+      "cdi_names_missing": "节点上没有 CDI spec 为这 {{cards}} 张 NVIDIA 卡命名（常见于 HAMi 等插件替换了 NVIDIA 设备插件），实例会拿到全部卡，只靠 CUDA 限定到自己的卡。"
+    },
+    "fixesTitle": "恢复严格隔离（任选其一）",
+    "fix": {
+      "gpu_operator_device_plugin": "集群使用 GPU Operator，且没有用别的 GPU 设备插件：保持启用 Operator 自带的设备插件，它会写出逐卡的 CDI 名称。不要和 HAMi 或其他设备插件同时运行，两者会重复上报同一批 GPU。",
+      "gpu_operator_toolkit_legacy_append": "把 Operator 的 toolkit 切到 legacy 模式，按卡序号隔离。spec.toolkit.env 已经存在时用这条：往列表末尾追加，不动原有条目。",
+      "gpu_operator_toolkit_legacy_create": "上一条命令因为 spec.toolkit.env 还不存在而失败时改用这条：它创建这个列表（列表已存在时会被替换）。",
+      "host_toolkit_legacy": "工具包直接装在节点上（没用 GPU Operator）：执行下面的命令切到 legacy 模式，再重启容器运行时（containerd，或 rke2-agent、k3s 等对应服务）。"
+    },
+    "copy": "复制命令",
+    "copied": "命令已复制",
+    "manualCopyTitle": "复制命令"
+  },
+  "ucxNetlinkHang": {
+    "tag": "UCX/NIXL 在此节点会卡住（PD 分离不可用）",
+    "summary": "该节点的内核返回 IPv6 路由 dump 的方式让 UCX 1.20-1.22（NIXL 自带）读不出结束标记，用 NIXL 传 KV 的 PD 引擎在这里会一直起不来，且有一个线程空转占满 CPU。",
+    "kernel": "内核：{{kernel}}",
+    "impact": "普通部署不受影响；NIXL 模式、经以太网的 PD 部署在此节点上会被拒绝。关闭该节点的 IPv6 即可解除，这会让整台主机不再使用 IPv6（只关单个网卡无效）。检查每 15 分钟重做一次，解除后提示会自动消失。",
+    "fixesTitle": "解除卡死（在该节点上执行）",
+    "fix": {
+      "disable_ipv6_now": "立即关闭整机 IPv6（重启前有效）：",
+      "disable_ipv6_persist": "重启后也保持关闭："
+    },
+    "copy": "复制命令",
+    "copied": "命令已复制",
+    "manualCopyTitle": "复制命令"
+  },
+  "gpuProbeFailed": {
+    "tag": "厂商工具未响应",
+    "detail": "自 {{at}} 起厂商工具没有返回，所以这台节点上本机自用的卡，凡是只有厂商工具才知道的信息（显存、UUID、健康），都还是上一次拿到的：{{detail}}\n\n哪些卡在机器里、归谁、插在哪，来自 PCI 总线，不受影响。"
+  },
+  "ssh": {
+    "title": "SSH 带外连接",
+    "configured": "已配置",
+    "notConfigured": "未配置",
+    "edit": "编辑",
+    "configure": "配置",
+    "save": "保存",
+    "cancel": "取消",
+    "clear": "清除",
+    "clearConfirm": "清除 SSH 连接信息？",
+    "host": "主机",
+    "hostRequired": "请输入 SSH 主机",
+    "port": "端口",
+    "user": "用户",
+    "userRequired": "请输入 SSH 用户",
+    "portRequired": "请输入 SSH 端口",
+    "probeAfterSave": "保存后立即探测一次",
+    "existingAuth": "已保存凭据：{{method}}。出于安全原因，凭证不会回显；保存时需重新输入。",
+    "savedPasswordNote": "恢复连接时，已保存的密码可通过密码认证或键盘交互认证尝试登录。",
+    "password": "SSH 密码",
+    "passwordRequired": "请输入 SSH 密码",
+    "keyboardInteractiveHelp": "适用于仅要求一次非回显密码应答的目标，不支持多步验证或 MFA 提示。",
+    "privateKey": "SSH 私钥",
+    "privateKeyRequired": "请输入 SSH 私钥",
+    "authorizesPlatformKey": "登录成功后平台会尝试将平台公钥写入目标机；成功后只保留平台密钥，写入失败时保留本次凭据供恢复连接。",
+    "platformKey": {
+      "unavailable": "平台 SSH 密钥不可用：{{detail}}",
+      "authorizeLabel": "在目标机授权平台公钥",
+      "authorizeHelp": "在目标机上以 SSH 用户身份执行一次（或在云厂商控制台添加该公钥）。密钥指纹：{{fingerprint}}"
+    },
+    "auth": {
+      "label": "认证方式",
+      "password": "密码",
+      "keyboardInteractive": "键盘交互认证",
+      "key": "私钥",
+      "platformKey": "平台密钥"
+    },
+    "message": {
+      "savedProbeFailed": "SSH 信息已保存，但探测失败：{{detail}}",
+      "savedProbeForeignAgent": "SSH 信息已保存，但该主机上的 aiseed-agent 服务属于另一个 server（{{server}}），本节点的 agent 未运行",
+      "switchedToPlatformKey": "SSH 信息已保存：已在节点写入平台公钥，未保存密码或私钥",
+      "platformKeyNotAuthorized": "平台公钥未能写入（{{detail}}），已改为保存所填凭据",
+      "saved": "SSH 带外连接信息已保存",
+      "saveFailed": "保存 SSH 信息失败：{{detail}}",
+      "cleared": "SSH 带外连接信息已清除",
+      "clearFailed": "清除 SSH 信息失败：{{detail}}"
+    }
+  },
+  "recovery": {
+    "title": "带外恢复",
+    "currentPhase": "当前阶段",
+    "attempts": "尝试次数",
+    "lastProbe": "上次探测",
+    "lastError": "最后错误",
+    "reconnect": "重连",
+    "reconnectGone": "实例已销毁，没有可以重连的节点",
+    "manual": {
+      "title": "手动重连该节点",
+      "hint": "平台没有该节点的 SSH 凭据，请在节点上执行下面的命令让 Agent 重新接入。它与当初安装时的命令相同。",
+      "copy": "复制命令",
+      "copied": "命令已复制",
+      "unavailable": "该节点没有安装命令：缺少服务端地址或 token。请配置 SSH 凭据，或删除后重新添加节点。"
+    },
+    "phase": {
+      "probing": "探测中",
+      "probeFailed": "恢复探测失败",
+      "artifactCheck": "检查 Agent 安装包",
+      "uploading": "上传 Agent",
+      "verifying": "校验 Agent",
+      "replacing": "替换 Agent",
+      "reconnecting": "等待 Agent 重连",
+      "blocked": "恢复受阻",
+      "restarting": "重启中",
+      "reinstalling": "重装中",
+      "unreachable": "不可达",
+      "stopped": "实例已销毁"
+    },
+    "message": {
+      "recovered": "带外恢复成功，Agent 已重新上线",
+      "probeComplete": "带外探测已完成",
+      "probeFailed": "带外探测失败：{{detail}}"
+    },
+    "skipped": {
+      "RECOVERY_SKIPPED_DISABLED": "本服务器已关闭带外恢复。",
+      "RECOVERY_SKIPPED_IN_PROGRESS": "该节点的恢复已在进行中。",
+      "RECOVERY_SKIPPED_ONLINE": "节点在线。",
+      "RECOVERY_SKIPPED_NEVER_CONNECTED": "节点从未连接过，无需恢复。",
+      "RECOVERY_SKIPPED_STOPPED": "节点的云实例已不存在。",
+      "RECOVERY_SKIPPED_NO_SSH_CREDENTIAL": "节点没有 SSH 凭据。",
+      "RECOVERY_SKIPPED_GRACE_PERIOD": "节点刚离线，正在等待其重新连接。",
+      "RECOVERY_SKIPPED_BACKOFF": "正在等待下一次恢复尝试。",
+      "RECOVERY_SKIPPED_SERVER_DIAL_BACKOFF": "服务器仍在尝试拨号连接 agent。",
+      "RECOVERY_SKIPPED_REDIAL": "云厂商更换了 agent 的地址，服务器改为拨号到新地址。"
+    }
+  },
+  "telemetry": {
+    "waiting": "等待 GPU 指标",
+    "waitingDescription": "Agent 默认每 10 秒上报一次利用率、显存、温度和功耗；计算节点刚接入或离线时这里可能为空。",
+    "notReported": "未上报",
+    "utilization": "利用率",
+    "vram": "显存",
+    "temperature": "温度",
+    "power": "功耗"
+  },
+  "topology": {
+    "accelerator": "加速卡",
+    "numaUnknown": "NUMA 未知",
+    "acceleratorCount": "{{count}} 张加速卡",
+    "empty": "未采集拓扑信息",
+    "fastLinkCount": "高速互联 {{count}}",
+    "scheduleHighlight": "调度选择已高亮",
+    "view": "拓扑视图",
+    "legend": {
+      "fast": "高速互联",
+      "other": "其他互联",
+      "selected": "已选中",
+      "cardDescription": "GPU 卡片内显示名称、架构和健康态"
+    }
+  },
+  "terminalView": {
+    "cannotOpen": "无法打开终端",
+    "containerUnsupported": "该运行时不支持容器终端",
+    "runveilShell": "runveil 容器 Shell：从工作负载 rootfs 启动新的 PTY，并注入其环境、挂载、GPU 可见性和工作目录；模型进程独立运行，标准输出请在实例日志中查看。",
+    "sessionEnded": "会话结束",
+    "connectionClosed": "连接关闭",
+    "container": "容器终端",
+    "host": "宿主机终端",
+    "reconnect": "重新连接",
+    "status": {
+      "connecting": "连接中",
+      "open": "已连接",
+      "exited": "已结束",
+      "error": "不可用"
+    },
+    "preflight": {
+      "unavailable": "终端服务不可用。",
+      "disabled": "平台设置已禁用 Web 终端。",
+      "nodeOffline": "节点未连接。",
+      "agentUnsupported": "此节点的代理不支持终端，请升级代理。",
+      "nodeLimit": "此节点的终端会话数已达上限。",
+      "globalLimit": "平台终端会话数已达上限。",
+      "containerUnsupported": "此节点的代理不支持容器终端。",
+      "runveilUnavailable": "此节点的代理无法使用 runveil 容器 Shell。"
+    }
+  },
+  "labels": {
+    "title": "节点标签",
+    "edit": "编辑标签",
+    "help": "以 key=value 标记用途、机房或资源池，可用于筛选计算节点和约束部署放置。修改标签不会迁移运行中的实例，新建实例时会重新校验放置条件。",
+    "key": "标签键",
+    "value": "标签值",
+    "keyRequired": "请输入标签键",
+    "duplicate": "标签键不能重复",
+    "add": "添加标签",
+    "remove": "删除标签",
+    "saved": "标签已保存",
+    "failed": "保存标签失败：{{detail}}",
+    "placement": "节点标签约束",
+    "placementHelp": "所有标签必须同时匹配；在匹配范围内选择节点，硬件和资源继续单独校验。",
+    "placeholder": "例如 pool=inference",
+    "noMatch": "没有匹配这些标签的节点，请修改约束或节点标签。",
+    "matches": "匹配 {{count}} 个节点：{{nodes}}"
+  },
+  "scheduling": {
+    "menu": "调度与驱逐",
+    "title": "{{node}} 的调度",
+    "current": "调度状态：",
+    "blocked": {
+      "title": "该节点的运行时无法使用加速卡",
+      "description": "{{reason}}\n\n放到这里的部署都会在容器启动时失败。平台因此停止了该节点的调度，如果原因未解决，下一次上报时还会再次停止。",
+      "reason": {
+        "gpu_plugin_missing": "容器运行时 {{runtime}} 需要厂商 GPU 插件 {{plugin}}，而它没有安装，因此容器拿不到这台节点的加速卡。",
+        "gpu_runtime_unconfigured": "{{runtime}} 没有配置 GPU 支持，容器拿不到加速卡。请让 {{runtime}} 用上厂商插件（NVIDIA：nvidia-ctk runtime configure --runtime=docker，再重启 Docker）。"
+      }
+    },
+    "recordon": {
+      "title": "平台会再次停止该节点的调度",
+      "description": "{{reason}}\n\n如果原因未解决，平台会在下一次上报时再次停止该节点的调度。"
+    },
+    "held": "该节点被保持在停止调度状态，暂不能恢复调度",
+    "state": {
+      "schedulable": "可调度",
+      "cordoned": "已停止调度",
+      "draining": "驱逐中"
+    },
+    "help": {
+      "schedulable": "节点接收新副本。停止调度后不再往这里放新副本，已有副本照常服务；驱逐还会把从候选池放过来的副本迁到别的节点。",
+      "cordoned": "不再往这里启动新副本，已有副本照常服务。可以继续驱逐，把从候选池放过来的副本迁走，或恢复调度。",
+      "draining": "不在此节点启动新副本。先在其他节点启动替代副本，就绪后才退役现有副本，以维持服务容量。钉在本节点的副本需修改节点条件；多机和 PD 单元会等待满足条件的替代节点。"
+    },
+    "action": {
+      "cordon": "停止调度",
+      "drain": "驱逐",
+      "uncordon": "恢复调度",
+      "uncordonAnyway": "仍然恢复调度",
+      "evict": "强制驱逐",
+      "evictConfirm": "不等替代副本就绪，立即把本节点上的所有副本撤下？钉在本节点的副本和多机、PD 的 rank 会等节点恢复调度，或其部署换到别的节点后再启动。",
+      "stopDrain": "停止驱逐"
+    },
+    "done": {
+      "schedulable": "节点已恢复调度",
+      "cordoned": "节点已停止调度",
+      "draining": "节点正在驱逐"
+    },
+    "evicted": "已撤下 {{count}} 个副本",
+    "stuck": "有 {{count}} 个副本钉在此节点。请修改部署的节点条件，或明确执行立即驱逐。",
+    "replicas": "本节点上的副本（{{count}}）",
+    "empty": "本节点上没有运行的副本",
+    "columns": {
+      "deployment": "部署",
+      "instance": "实例",
+      "state": "状态",
+      "drain": "驱逐时",
+      "feedback": "进度与反馈"
+    },
+    "kind": {
+      "pool": "等待其他节点上的替代副本",
+      "pinned": "钉在本节点：等待",
+      "named": "替代就绪后迁移整个单元"
+    },
+    "drainHint": "打开“调度与驱逐”可查看等待中的副本、调度反馈，或停止驱逐并保持节点停止调度。",
+    "waiting": "仍有 {{count}} 个副本等待离开：替代副本就绪后才会退役现有服务。",
+    "stopHint": "请查看各部署的最新反馈。可停止后续驱逐并保持节点停止调度，已经开始的操作可能继续完成。平台不会自动恢复调度，也不会强制撤下现有副本。",
+    "completed": "已无活动副本。节点仍不接收新副本，可停止驱逐以保持停止调度状态。",
+    "retiring": "正在排空并退役此实例，等待在途请求结束及移除确认。",
+    "pinnedReason": "部署钉在此节点。请修改节点条件，或明确执行立即驱逐。",
+    "lastFeedback": "最近一次调度反馈：{{reason}}",
+    "lastFailedAttempt": "其他节点上最近一次失败尝试：{{message}}",
+    "awaitingReason": "正在等待替代副本，控制器尚未报告调度拒绝原因；请查看部署实例及模型、镜像准备进度。",
+    "offline": "节点已离线，无法确认实例退役和容器移除。",
+    "offlineHint": "请恢复 agent 连接并检查实例。可以停止驱逐并保持节点停止调度；平台不会自动恢复调度，也不会把未确认的移除记为成功。",
+    "by": {
+      "operator": "管理员手动停止调度，平台不会自动解除。",
+      "platformLifts": "原因消失后平台会自动恢复调度。"
+    },
+    "cordonReason": {
+      "card_needs_host_reboot": "平台停止调度：有卡报告需要重启主机或断电重启才能恢复，同一驱动下的其他卡也可能受影响。",
+      "kube_unschedulable": "平台停止调度：Kubernetes 已停止向该节点调度（kubectl cordon/drain 或节点替换）。",
+      "slurm_node_unavailable": "平台停止调度：Slurm 不会在该节点上启动作业，而平台用 Slurm 作业借卡，放到这里的部署会一直等到排队超时后失败。"
+    }
+  },
+  "systemLabels": {
+    "title": "系统标签",
+    "more": "另有 {{count}} 项",
+    "key": {
+      "node": "节点",
+      "vendor": "厂商",
+      "cpu-arch": "CPU 架构",
+      "gpu-model": "GPU 型号",
+      "gpu-arch": "GPU 架构",
+      "compute-network": "参数网络",
+      "storage-sync-network": "存储同步网络",
+      "serving-network": "服务网络",
+      "storage": "存储",
+      "kubernetes-cluster": "Kubernetes 集群",
+      "kubernetes-node": "Kubernetes 节点",
+      "slurm-cluster": "Slurm 集群",
+      "slurm-node": "Slurm 节点"
+    }
+  },
+  "diskUsage": {
+    "unknown": "磁盘容量未知",
+    "title": "磁盘用量",
+    "loading": "正在加载磁盘用量…",
+    "loadFailed": "无法加载磁盘用量",
+    "barAria": "磁盘已用",
+    "pathAria": "{{path}} 的用量",
+    "breakdown": "受管模型 {{models}} · 镜像 {{images}} · 其他 {{other}} · 可用 {{available}}",
+    "none": "尚未上报磁盘用量",
+    "column": {
+      "kind": "路径类型",
+      "path": "路径",
+      "usage": "已用"
+    },
+    "kind": {
+      "models": "模型目录",
+      "docker": "Docker",
+      "udocker": "runveil",
+      "host": "环境包",
+      "storage": "存储 {{name}}",
+      "storageCache": "存储 {{name}} 的缓存",
+      "managedDirs": "托管目录"
+    }
+  },
+  "doctor": {
+    "title": "诊断报告",
+    "legacy": "该节点的代理版本较旧，以下为原始诊断输出；升级代理后可查看结构化诊断。",
+    "rawToggle": "查看原始输出",
+    "overview": "概况",
+    "host": "主机",
+    "cpu": "CPU",
+    "memory": "内存",
+    "disk": "磁盘",
+    "memoryValue": "共 {{total}}，可用 {{avail}}",
+    "diskValue": "{{path}}：共 {{total}}，可用 {{avail}}（{{percent}}%）",
+    "runtimes": "运行时",
+    "runtimeNotFound": "未安装",
+    "runtimeQueryFailed": "已安装（查询失败）",
+    "runtimeSelected": "已选用",
+    "accelerators": "加速卡",
+    "noAccelerator": "未找到加速卡工具（纯 CPU 节点或未安装驱动）。",
+    "acceleratorSummary": "厂商 {{vendor}} · 驱动 {{driver}} · 共 {{total}} 张：{{ok}} 张正常，{{warning}} 张告警，{{error}} 张故障",
+    "column": {
+      "index": "#",
+      "name": "型号",
+      "memory": "显存",
+      "bdf": "BDF",
+      "numa": "NUMA",
+      "health": "状态"
+    },
+    "findings": "需要处理",
+    "noFindings": "未发现需要处理的问题。",
+    "phenomenon": "现象",
+    "evidence": "依据",
+    "recheck": "复核",
+    "impact": "影响",
+    "action": "处理",
+    "cards": "{{count}} 张卡：{{indexes}}",
+    "card": "加速卡 {{index}}（{{bdf}}）",
+    "runningProcess": "卡上仍有进程 {{pid}} {{name}}，请先停止。",
+    "rerun": "无对应的单条命令，请重新执行诊断。",
+    "notChecked": "未检查：{{reason}}",
+    "finding": {
+      "DISK_LOW": {
+        "label": "磁盘空间不足",
+        "summary": "{{path}} 可用 {{avail}}，占总容量 {{total}} 的 {{percent}}%。",
+        "impact": "镜像拉取、模型下载可能失败。"
+      },
+      "RUNTIME_UNAVAILABLE": {
+        "label": "容器运行时无响应",
+        "summary": "已选用的容器运行时查询失败。",
+        "impact": "本节点无法启动推理实例。"
+      },
+      "RUNTIME_PROVISION_FAILED": {
+        "label": "运行时初始化失败",
+        "summary": "本节点的容器运行时无法完成初始化，最近一次尝试失败，错误见下。",
+        "impact": "在问题修复前，本节点上的所有部署都会失败。代理会自动重试：首次失败后等待 30 秒，之后最长间隔 5 分钟。"
+      },
+      "RUNTIME_STATE_UNTRAVERSABLE": {
+        "label": "运行时用户无法访问代理目录",
+        "summary": "{{directory}} 不允许工作负载的运行用户 {{user}} 进入，因此它无法访问代理目录 {{stateDir}}。",
+        "impact": "本节点上每次启动工作负载都会因运行时自身文件“权限不足”而失败。请执行 `{{fix}}` 开放该目录（只授予进入权限，不能列目录或写入），或把代理重装到不在该目录之下的安装目录。"
+      },
+      "PATH_NOEXEC": {
+        "label": "路径挂载为 noexec",
+        "summary": "{{path}} 位于 {{point}}（{{fstype}}），该挂载带有 noexec。",
+        "impact": "运行时无法从该路径启动程序。请把代理安装到允许执行的文件系统上，或去掉 noexec 重新挂载。"
+      },
+      "PATH_READ_ONLY": {
+        "label": "路径挂载为只读",
+        "summary": "{{path}} 位于 {{point}}（{{fstype}}），该挂载为只读。",
+        "impact": "代理无法在此写入模型、镜像或运行时状态。请改用可写目录，或以读写方式重新挂载。"
+      },
+      "PATH_EPHEMERAL": {
+        "label": "数据位于容器层",
+        "summary": "{{path}} 位于本容器自身的文件系统层（{{point}} 上的 {{fstype}}），而不是数据卷。",
+        "impact": "容器被重建时，模型、镜像和运行时状态都会丢失。实例有本地文件系统的持久卷时，请把代理安装到那里；不允许文件名带冒号的网络卷（如 RunPod 的 /workspace）放不了 runveil 运行时的镜像。"
+      },
+      "ACCELERATOR_PROBE_FAILED": {
+        "label": "加速卡探测失败",
+        "summary": "厂商工具执行失败。",
+        "impact": "本节点的加速卡不可分配。"
+      },
+      "ACCELERATOR_UNRECOGNIZED": {
+        "label": "有未识别的加速卡设备",
+        "summary": "本机上有属于已支持厂商的 PCI 设备，但不符合该厂商任何一条识别规则，通常是我们还没见过的新型号。",
+        "impact": "这些设备不会出现在加速卡列表里，也不参与调度。请把下面的 PCI 标识发给我们以便补充识别规则。"
+      },
+      "CUDA_INIT_FAILED": {
+        "label": "CUDA 初始化失败",
+        "summary": "CUDA 驱动初始化失败。复核命令输出 0 表示初始化成功。",
+        "impact": "本节点无法运行 CUDA 推理。"
+      },
+      "MULTI_GPU_CHECK_FAILED": {
+        "label": "多卡通信检查失败",
+        "summary": "多卡通信检查未通过。",
+        "impact": "多卡张量并行可能无法启动。"
+      },
+      "MACOS_UNSUPPORTED": {
+        "label": "macOS 版本过低",
+        "summary": "Mac 节点需要 macOS {{required}} 或更高版本，这台 Mac 的版本见证据。",
+        "impact": "环境包无法在此运行，本节点不能部署推理实例。升级 macOS 后重新诊断。"
+      },
+      "MACOS_IDLE_SLEEP": {
+        "label": "空闲时会睡眠",
+        "summary": "按当前电源的设置，这台 Mac 空闲一段时间后会睡眠。有实例运行时代理会阻止空闲睡眠，没有实例时则不会。",
+        "impact": "Mac 睡眠后节点离线，新部署无法调度到这里，直到它被唤醒。需要它常驻时，可在接电源时关闭空闲睡眠：sudo pmset -c sleep 0（平台不修改此设置）。"
+      },
+      "PEER_MEMORY_MISSING": {
+        "label": "GPUDirect RDMA 不可用",
+        "summary": "这台宿主有 RDMA 网卡，但未加载 peer memory 模块 {{module}}，网卡无法注册卡的显存。",
+        "impact": "实例仍可正常运行，但经 RDMA 传 KV 的 PD 模式不能放到这个节点。在节点上执行证据中的修复命令（同时设置开机自动加载），然后重新诊断。"
+      },
+      "MOUNT_TABLE_UNREADABLE": {
+        "label": "未检查挂载",
+        "summary": "读不到挂载表，没有检查任何路径是否挂成 noexec、只读或在容器层上。"
+      },
+      "CUDA_CHECK_NOT_PASSED": {
+        "label": "未检查：CUDA 未通过",
+        "summary": "这项检查需要 CUDA 驱动，而 CUDA 检查没有通过。先解决它，再重新诊断。"
+      },
+      "CHECK_PREREQUISITE_MISSING": {
+        "label": "未检查：缺少前提",
+        "summary": "宿主缺少这项检查需要的东西，证据里写明了缺什么。"
+      },
+      "CHECK_TOOL_FAILED": {
+        "label": "未检查：命令失败",
+        "summary": "这项检查读取的命令失败或没有返回可用结果，证据里是它的输出。"
+      },
+      "CHECK_CANCELLED": {
+        "label": "未检查：诊断已取消",
+        "summary": "诊断在检查这些卡之前被取消了。"
+      },
+      "CHECK_BUDGET_EXHAUSTED": {
+        "label": "未检查：超出时间",
+        "summary": "诊断在检查这些卡之前用完了时间，它们不算通过。"
+      },
+      "CARD_UNADDRESSABLE": {
+        "label": "未检查：没有设备号",
+        "summary": "厂商工具没有给这些卡可用于检查的设备号。"
+      },
+      "UCX_NETLINK_HANG": {
+        "label": "UCX/NIXL 在此内核上会卡住",
+        "summary": "该内核返回 IPv6 路由 dump 的方式让 UCX 1.20-1.22（NIXL 自带）读不出结束标记，一直阻塞。",
+        "impact": "用 NIXL 传 KV 的 PD 引擎在这个节点上会一直起不来。执行证据里的修复命令（它会关闭整机 IPv6；第二条让重启后仍保持关闭），然后重新诊断。"
+      }
+    },
+    "facts": "信息",
+    "fact": {
+      "runtime_details": "运行时详情",
+      "runtime_plugin": "运行时插件",
+      "device_access": "设备访问",
+      "device_injection": "设备注入",
+      "fabric_manager": "驱动与 Fabric Manager",
+      "cuda_runtime": "CUDA 运行时",
+      "peer_access": "GPU 点对点访问",
+      "nccl": "NCCL 多卡通信",
+      "card_runtime": "逐卡运行时检查",
+      "runtime_identity": "运行身份",
+      "network_filesystem": "网络文件系统",
+      "metal_working_set": "Metal 可用内存",
+      "power": "电源与睡眠",
+      "macos_firewall": "macOS 应用防火墙"
+    },
+    "identity": {
+      "pending": "{{runtime}} 在首次使用时初始化",
+      "dedicated": "专用用户 {{user}}（uid {{uid}}）",
+      "own": "agent 自身用户（uid {{uid}}）",
+      "fallback": "agent 自身用户（uid {{uid}}）；未使用专用运行时用户，原因：{{reason}}"
+    },
+    "networkFilesystem": "{{point}} 是 {{fstype}}，承载 {{paths}}",
+    "networkFilesystemFrom": "{{point}} 是 {{fstype}}（{{source}}），承载 {{paths}}",
+    "listSeparator": "、",
+    "pathKind": {
+      "root": "根目录",
+      "models": "模型目录",
+      "udocker": "runveil",
+      "host": "环境包",
+      "docker": "Docker",
+      "storage": "存储",
+      "storage_cache": "存储缓存",
+      "managed_dirs": "托管目录",
+      "agent": "agent 目录"
+    },
+    "pluginNone": "无（由 aiseed 直接挂载设备）",
+    "injectionExplicit": "部署时由 aiseed 直接将加速卡设备挂载进容器，仅挂载可调度（正常与告警状态）的卡。",
+    "mountFlag": {
+      "network": "网络",
+      "noexec": "noexec",
+      "readOnly": "只读",
+      "ephemeral": "容器层"
+    }
+  },
+  "fleet": {
+    "notReported": "未上报",
+    "beforeOffline": "离线前版本",
+    "inBatch": "批次处理中",
+    "loadError": "节点版本信息获取失败",
+    "retry": "重试",
+    "noTarget": "无法识别当前 Server 的 Agent 目标版本",
+    "mismatch": "{{count}} 台节点的 Agent 版本与服务端不一致",
+    "blockedOnly": "{{count}} 台节点的 Agent 暂不可升级",
+    "upgrading": "Agent 升级批次正在执行",
+    "fact": {
+      "target": "目标版本 {{target}}",
+      "align": "可升级 {{count}} 台",
+      "check": "暂不可升级 {{count}} 台"
+    },
+    "upgradeAll": "批量升级",
+    "viewNodes": "查看这些节点",
+    "viewBlocked": "查看不可升级原因",
+    "progress": "查看升级进度",
+    "filter": "Agent 状态",
+    "ignore": "忽略本次提示",
+    "versionChange": "当前 → 目标",
+    "willUpgrade": "将升级",
+    "replaceBuild": "替换为目标构建",
+    "status": {
+      "upgrade": "待升级",
+      "downgrade": "待对齐",
+      "different_build": "构建不同",
+      "check": "暂不可升级",
+      "all": "全部",
+      "align": "版本不同"
+    }
+  },
+  "batchUpgrade": {
+    "targetHeading": "本次目标",
+    "targetSource": "由当前控制面提供。更新后，Agent 版本将与控制面一致。",
+    "versionDetails": "查看版本与更新",
+    "selected": "批量升级 Agent",
+    "selectedCount": "已选 {{count}} 个节点",
+    "clearSelection": "清空选择",
+    "scope": "本次范围固定为下表所列节点；重新预览只更新这些节点的状态，不会加入其他节点。",
+    "previewTitle": "确认 Agent 升级范围",
+    "target": "目标版本：{{version}}",
+    "previewCounts": "共 {{total}} 个节点，可执行 {{eligible}} 个，跳过 {{skipped}} 个。",
+    "disruption": "Agent 将逐台重启，连接可能短暂中断。",
+    "versionWarning": "Agent 将替换为所示目标版本。在途请求和长任务可能中断。多机推理和 PD 分离节点请一次选择一台，确认模型服务恢复后再升级下一台。",
+    "acknowledge": "我已安排维护窗口，或确认受影响的业务允许中断。",
+    "start": "更新到此版本",
+    "refreshPreview": "重新预览",
+    "close": "关闭",
+    "refresh": "刷新升级记录",
+    "loadingPreview": "正在加载升级预览",
+    "loadingRun": "正在加载升级结果",
+    "loadingRuns": "正在加载 Agent 升级记录",
+    "noEligible": "本次预览没有可执行的节点，请查看原因。",
+    "empty": "暂无 Agent 升级批次。",
+    "details": "查看升级详情",
+    "history": "最近 Agent 升级",
+    "historyItem": "批次 {{id}} · {{version}}",
+    "runTitle": "Agent 升级批次 {{id}}",
+    "processed": "已处理 {{processed}} / {{total}} 个节点",
+    "result": {
+      "succeeded": "成功 {{value}}",
+      "failed": "失败 {{value}}",
+      "skipped": "跳过 {{value}}",
+      "cancelled": "已取消 {{value}}",
+      "interrupted": "已中断 {{value}}",
+      "unconfirmed": "未确认 {{value}}",
+      "queued": "等待 {{value}}",
+      "active": "执行中 {{value}}"
+    },
+    "processingNotSuccess": "处理进度包含失败和跳过的节点；100% 不表示全部升级成功。",
+    "blocked": "{{name}} 的上次升级仍待核实，后续升级已阻止。",
+    "unconfirmedHelp": "未确认的旧操作仍可能替换 Agent。请先检查节点及日志，再核实释放占用；新建其他批次不能绕过。",
+    "stop": "停止后续升级",
+    "stopConfirm": "停止尚未开始的节点升级？",
+    "stopHelp": "正在传输、替换或等待重连的 Agent 仍会继续观察；此操作不会将其回滚。",
+    "continue": "预览重试／剩余节点",
+    "filter": "筛选升级结果",
+    "allResults": "全部结果",
+    "noItems": "暂无符合条件的升级项。",
+    "release": "核实旧操作已结束",
+    "releaseTitle": "核实 {{name}} 的旧升级",
+    "releaseHelp": "请确认上次升级操作已经结束后再释放占用。此操作不表示升级成功，也不会自动重试。",
+    "releaseNote": "通过哪些检查确认旧操作已经结束？",
+    "noteRequired": "请记录核实过程后再释放占用。",
+    "verified": "后续核实：{{note}}",
+    "columns": {
+      "node": "节点",
+      "from": "原版本",
+      "current": "观测版本",
+      "platform": "平台",
+      "result": "可执行性",
+      "reason": "详情",
+      "phase": "阶段",
+      "time": "开始／结束时间",
+      "action": "操作"
+    },
+    "runState": {
+      "running": "执行中",
+      "stopping": "停止后续升级中",
+      "paused": "暂停，等待核实",
+      "finished": "已结束",
+      "interrupted": "已中断",
+      "unknown": "状态暂不可用"
+    },
+    "phase": {
+      "queued": "等待执行",
+      "transferring": "传输／下载中",
+      "waiting_registration": "等待重新连接",
+      "observing_recovery": "观察恢复",
+      "succeeded": "目标版本已确认",
+      "failed": "失败",
+      "skipped": "已跳过",
+      "cancelled": "开始前已取消",
+      "interrupted": "已中断",
+      "unconfirmed": "未确认",
+      "unknown": "状态暂不可用"
+    },
+    "eligibility": {
+      "eligible": "可执行",
+      "already_current": "已是目标版本",
+      "offline": "离线",
+      "unsupported": "平台或制品不支持",
+      "legacy_unverified": "旧版下载条件待核实",
+      "kubernetes": "状态目录不可执行",
+      "unknown_version": "版本未知",
+      "busy": "已有升级占用",
+      "unavailable": "暂不可执行"
+    },
+    "reason": {
+      "already_current": "已经运行目标版本。",
+      "offline": "节点已离线。",
+      "unsupported": "平台或升级方式不支持。",
+      "unsupported_platform": "平台不支持。",
+      "artifact_missing": "目标 Agent 制品不可用。",
+      "artifact_untrusted": "无法确认目标制品的版本或校验摘要。",
+      "legacy_unverified": "无法确认旧 Agent 的下载条件，请单独处理此节点。",
+      "kubernetes": "该 Kubernetes 节点的 Agent 没能从节点状态目录启动（例如目录挂载为 noexec），只能运行 agent 镜像自带的程序，升级无法替换它。请检查节点上的状态目录，再删除该节点的 agent Pod 让它重新启动。",
+      "unknown_version": "无法识别 Agent 版本。",
+      "busy": "上一次升级仍占用此节点。",
+      "target_changed": "目标或制品已经变化，请重新预览。",
+      "server_restarted": "执行期间服务端重启。",
+      "server_changed": "控制面目标已变化。",
+      "transfer_failed": "制品传输失败。",
+      "agent_rejected": "Agent 拒绝升级。",
+      "rolled_back": "Agent 报告已回滚。",
+      "timeout": "观察窗口内未确认目标版本。",
+      "unconfirmed": "尚未确认上次操作已经结束。",
+      "superseded": "剩余工作已交接到新的已确认批次。",
+      "stopped": "下发前已停止。",
+      "node_deleted": "下发前节点已被删除。",
+      "unavailable": "请查看具体错误或检查节点日志。",
+      "capabilities_changed": "预览后节点能力已变化。",
+      "transport_uncertain": "传输结果不确定，需要核实旧操作。",
+      "server_stopped": "执行期间控制面已停止。",
+      "agent_failed": "Agent 报告升级失败。",
+      "artifact_unavailable": "固定的目标制品不可用。",
+      "confirmation_timeout": "观察窗口内未确认目标版本。",
+      "target_registered": "新的 Agent 会话已确认目标版本。"
+    },
+    "activeBlock": "{{name}} 所在升级批次尚未结束，请等待完成或查看进度。",
+    "activeHelp": "当前尝试确认结束前会保留执行名额，其他批次不能并行启动。",
+    "startedAt": "开始：{{at}}",
+    "finishedAt": "结束：{{at}}",
+    "verifiedAt": "后续已核实旧操作结束：{{at}}",
+    "verification": {
+      "target_registered": "系统核实：节点之后以目标版本重新连上。",
+      "agent_failed": "系统核实：Agent 之后报告升级失败。",
+      "rolled_back": "系统核实：Agent 之后报告已回滚。",
+      "node_removed": "系统核实：节点已从平台删除，不会再有升级在进行。",
+      "reconnected_old_version": "系统核实：节点之后以原版本重新连上，这次升级没有生效。"
+    }
+  },
+  "cardScheduling": {
+    "stoppedTag": "已禁用调度",
+    "allowedTag": "已启用调度",
+    "state": {
+      "stopped": "管理员已禁用调度，直到手动启用",
+      "allowed": "管理员已启用调度，直到手动禁用",
+      "schedulable": "可调度",
+      "blocked": "平台判定不可用",
+      "heldOutside": "被平台外进程占用，未启用调度"
+    },
+    "stop": "禁用调度",
+    "resume": "启用调度",
+    "allowConfirm": "平台判定这张卡不可用。启用调度后将允许新部署，直到你禁用调度。健康状态和平台外占用仍会显示。确定启用调度？",
+    "allowConfirmHeldOutside": "卡上有平台外进程，启用后新部署与其共卡，算力与带宽不隔离。确定启用调度？",
+    "done": {
+      "stopped": "已禁用这张卡的调度",
+      "schedulable": "这张卡已可调度"
+    }
+  },
+  "cardHealth": {
+    "tab": "健康检查",
+    "check": {
+      "vendor_health": "厂商健康",
+      "vendor_cli": "厂商工具",
+      "occupancy": "平台外占用",
+      "pcie_link": "PCIe 链路",
+      "pcie_errors": "PCIe 错误",
+      "xid": "Xid",
+      "nvlink": "NVLink",
+      "runtime": "运行时",
+      "peer_memory": "GPUDirect RDMA"
+    },
+    "checkHelp": {
+      "vendor_health": "厂商工具对这张卡的结论：ECC、行重映射、npu-smi 健康、RAS 计数与坏页",
+      "vendor_cli": "厂商工具这一轮有没有应答",
+      "occupancy": "卡上有没有平台外启动的计算进程",
+      "pcie_link": "卡到根端口每一跳链路的宽度与速率",
+      "pcie_errors": "这条路径上新增的 AER 错误",
+      "xid": "NVIDIA 驱动报出的 Xid 事件",
+      "nvlink": "卡的 NVLink 是否都在",
+      "runtime": "厂商运行时能否在卡上建上下文、分配显存",
+      "peer_memory": "宿主的 RDMA 网卡能否注册这张卡的显存，即厂商的 peer memory 模块（alixpu_peermem、nvidia_peermem）是否已加载；只有经 RDMA 传 KV 的 PD 分离需要它"
+    },
+    "period": {
+      "minute": "每分钟",
+      "minutes": "每 {{count}} 分钟"
+    },
+    "state": {
+      "pass": "通过",
+      "warn": "告警",
+      "fail": "失败",
+      "skip": "未检查",
+      "na": "不适用",
+      "stale": "陈旧"
+    },
+    "skip": {
+      "CARD_CHECK_SKIPPED_BUSY": "卡正在服务",
+      "CARD_CHECK_SKIPPED_FOREIGN": "被平台外进程占用",
+      "CARD_CHECK_SKIPPED_DEFERRED": "平台还不知道节点在跑什么",
+      "CARD_CHECK_SKIPPED_NOT_HELD": "这张卡没有借给平台（归 Kubernetes 调度）",
+      "CARD_CHECK_SKIPPED_UNAVAILABLE": "宿主暂时不能检查",
+      "CARD_CHECK_SKIPPED_PROBE_FAILED": "厂商工具本轮没应答",
+      "CARD_CHECK_NOT_RUN_YET": "agent 启动后还没运行过"
+    },
+    "reason": {
+      "FOREIGN_PROCESSES": "有平台外进程",
+      "PEER_MEMORY_MISSING": "未加载 peer memory 模块"
+    },
+    "card": "卡 {{index}}",
+    "removed": "已移除",
+    "lastChecked": "{{ago}}检查",
+    "banner": {
+      "CARD_CHECKS_OFFLINE": "节点离线，下面是最后已知的结果。",
+      "CARD_CHECKS_STALE": "超过两个上报周期没有新的上报，下面的结果可能已过时。",
+      "CARD_CHECKS_UNSUPPORTED": "该节点的 agent 版本过旧，不上报卡的健康检查。升级 agent 后可以看到全部检查。",
+      "unavailable": "暂时无法获取健康检查状态。",
+      "CARD_CHECKS_NO_CARDS": "没有可执行健康检查的 GPU。",
+      "CARD_CHECKS_NO_USABLE_CARDS": "没有可供宿主机执行健康检查的 GPU。",
+      "CARD_CHECKS_HELD_ELSEWHERE": "GPU 被其他驱动占用；如需宿主机执行健康检查，请将卡绑定到厂商驱动。",
+      "CARD_CHECKS_NO_DRIVER": "请安装并加载 GPU 厂商驱动，以启用宿主机健康检查。",
+      "CARD_CHECKS_PASSTHROUGH": "GPU 已配置直通，宿主机不执行这些卡的健康检查。",
+      "CARD_CHECKS_WAITING": "还没有收到该节点的上报。"
+    },
+    "summary": "{{cards}} 张卡 · {{fail}} 项失败 · {{warn}} 项告警 · {{skip}} 项未检查",
+    "recheck": "重新检查这张卡",
+    "recheckDone": "运行时检查通过",
+    "recheckFailed": "运行时检查失败：{{reason}}",
+    "recheckSkipped": "没有检查：{{reason}}",
+    "detail": {
+      "title": "{{card}} · {{check}}",
+      "last": "最近一次",
+      "lastRan": "最近一次真正运行",
+      "lastProblem": "最近一次出问题",
+      "at": "时间",
+      "duration": "耗时",
+      "evidence": "依据",
+      "probe": "复核命令",
+      "noRuns": "agent 启动后这项检查还没做过。",
+      "agentSinceHelp": "agent 自 {{time}} 启动，这里只有此后的结果。",
+      "noEvidence": "没有问题，未记录依据。"
+    },
+    "records": {
+      "title": "失败记录（最近 {{days}} 天）",
+      "empty": "最近 {{days}} 天没有失败记录。",
+      "ongoing": "持续中",
+      "flapping": "抖动",
+      "count": "共 {{count}} 次",
+      "lasted": "持续 {{duration}}",
+      "lasting": "已持续 {{duration}}",
+      "first": "首次依据",
+      "latest": "最近依据",
+      "filterCard": "全部卡",
+      "filterCheck": "全部检查",
+      "clear": "清除筛选",
+      "filteredBy": "已筛选：{{card}} · {{check}}"
+    },
+    "duration": {
+      "seconds": "{{count}} 秒",
+      "minutes": "{{count}} 分钟",
+      "hours": "{{count}} 小时",
+      "days": "{{count}} 天"
+    }
+  },
+  "connectionDiagnostics": {
+    "title": "连接证据",
+    "run": "检查连接",
+    "scope": "通过已有控制通道读取运行中 Agent 的连接快照；离线或旧版 Agent 可使用已保存的 SSH 旁路。本检查不修改地址、凭据、安装或恢复状态。",
+    "empty": "可主动收集连接证据，Agent 控制连接离线时也可使用。",
+    "loading": "正在收集连接证据…",
+    "failed": "未能收集报告，请重试或查看控制面日志。",
+    "unknown": "未观测",
+    "checkedAt": "报告请求时间",
+    "savedAddress": "平台保存的控制面地址",
+    "lastSeen": "最后成功上报",
+    "lastRecovery": "最近恢复探测",
+    "attempts": "已尝试恢复 {{count}} 次",
+    "recoveryError": "最近恢复错误",
+    "exposure": "公网入口：最近观测",
+    "lastObserved": "观测于 {{time}}",
+    "result": "观测结果",
+    "vantage": "检查位置",
+    "target": "检查地址",
+    "source": "配置来源",
+    "observedAt": "观测时间",
+    "stage": {
+      "ssh": "SSH 访问",
+      "configuration": "节点配置快照",
+      "node_http": "节点 → 平台保存的控制面健康地址",
+      "agent_control": "Agent 已有控制通道"
+    },
+    "location": {
+      "control_plane": "控制面主机",
+      "node": "节点主机，通过 SSH 执行",
+      "unknown": "未观测"
+    },
+    "sourceName": {
+      "state_file": "指定 state 目录的配置文件",
+      "legacy_arguments": "旧版服务启动参数"
+    },
+    "outcome": {
+      "unavailable": "当前连接证据不可用，仍保留其他已记录的观察。",
+      "not_checked": "未检查",
+      "not_applicable": "此连接方向不适用",
+      "invalid_address": "地址无效，或包含不支持的用户凭据、查询参数、片段。",
+      "unverified_identity": "无法核实该安装属于所选节点。",
+      "ssh_failed": "SSH 连接或认证失败。",
+      "cancelled": "检查已取消",
+      "timeout": "检查时限内未收到响应。",
+      "connected": "SSH 连接已建立",
+      "command_failed": "只读 SSH 命令未完成。",
+      "invalid_response": "节点返回了不支持或超过大小限制的诊断结果。",
+      "snapshot": "已读取配置快照，尚未核实运行中进程的参数或环境变量覆盖。",
+      "tool_missing": "节点没有 curl，未执行 HTTP 检查。",
+      "http_error": "目标返回了非预期 HTTP 状态。",
+      "http_ok": "健康地址返回 HTTP 200；尚未验证 WebSocket 和 Agent 认证。",
+      "dns": "节点无法解析目标或其配置的代理地址。",
+      "connect": "节点无法建立连接。",
+      "tls": "节点无法完成 TLS 握手或证书校验。",
+      "transport": "HTTP 交换未获得完整响应。",
+      "unknown": "不支持的观测结果",
+      "unsupported": "当前安装不支持连接诊断。",
+      "credentials_unavailable": "未配置 SSH 接入，未执行可选 SSH 旁路检查。",
+      "credential_error": "无法读取保存的 SSH 凭据，未执行节点侧检查。",
+      "runtime_snapshot": "控制通道已返回当前进程快照，未新建连接。",
+      "offline": "当前没有 Agent 控制会话，无法请求节点当前证据。"
+    },
+    "guidance": {
+      "snapshot_scope": "运行中的进程不一定采用了这份配置快照，请核对指定的 state 目录、启动参数和环境变量覆盖；不要分享 TOKEN 或完整进程参数。",
+      "http_scope": "HTTP 健康响应不能证明 WebSocket、Agent 认证、推理流式输出或用户侧网络正常。 SSH 中的 curl 使用 SSH 会话环境，可能与运行中 Agent 的代理和 NO_PROXY 设置不同。",
+      "test_from_node": "在故障节点执行 aiseed-agent smoke --state <实际 state 目录>，并查看同一目录下的 agent.log。",
+      "manual_address_update": "本检查不修复地址。地址变更需要管理员核对平台记录和 Agent 配置；此诊断不提供原位地址迁移。长期连接应使用稳定地址。",
+      "addresses_differ": "平台保存地址与连接器最近观测到的公网入口不同，请核对预期入口；仅地址不同不能判定旧地址失效。",
+      "configuration_differs": "节点配置快照与平台保存地址不同。修改前请核对启动覆盖项和预期控制面。",
+      "server_dial_scope": "Server 发起连接时，应检查 Agent 监听地址及控制面 → 节点链路；节点无需访问控制面健康地址。"
+    },
+    "recoveryPhase": "已记录的恢复阶段",
+    "exposureState": {
+      "ready": "记录状态：已就绪",
+      "starting": "记录状态：启动中",
+      "awaiting_route": "记录状态：等待路由",
+      "degraded": "记录状态：降级",
+      "disabled": "记录状态：已禁用",
+      "failed": "记录状态：失败",
+      "unknown": "记录状态：未知"
+    },
+    "currentTitle": "当前 Agent 观察",
+    "historyTitle": "平台记录与历史观察",
+    "sshTitle": "可选 SSH 旁路证据",
+    "cliTitle": "在节点本地检查",
+    "cliScope": "离线 Agent 无法接收新的远程调用。请通过节点控制台使用实际 state 目录执行命令；CLI 配置和代理环境可能与运行中的服务不同。取消页面只停止等待，Agent 自行限制执行时间。",
+    "cliCommand": "aiseed-agent doctor --connectivity --state <实际-state-目录> --json",
+    "lastReject": "最近记录的握手拒绝",
+    "runtime": {
+      "scope": "这是已有连接的快照，并未新建控制/数据握手或测试推理。缺失阶段仍未验证，等待附着或未测试的数据通道不能视为检查成功。",
+      "field": {
+        "source": "观察来源",
+        "checked_at": "Agent 快照采集时间",
+        "server_url": "运行中 Agent 的控制面地址",
+        "connect_mode": "连接方向",
+        "server_source": "地址配置来源",
+        "token_present": "是否已配置凭据",
+        "control": "当前控制通道",
+        "data_lane": "当前数据通道",
+        "outcome": "Agent 观察结果",
+        "reason": "已记录原因",
+        "retry_at": "下次计划重连时间",
+        "proxy": "实际观察的传输路径",
+        "proxy_url": "实际观察的代理地址"
+      },
+      "value": {
+        "source": {
+          "agent_runtime": "运行中的 Agent 进程"
+        },
+        "connect_mode": {
+          "agent_dial": "Agent → 控制面",
+          "server_dial": "控制面 → Agent"
+        },
+        "server_source": {
+          "flag": "命令行参数",
+          "environment": "环境变量",
+          "state_file": "state 配置文件",
+          "missing": "未配置",
+          "agent_runtime": "运行进程的有效配置",
+          "unknown": "未观测到来源"
+        },
+        "token_present": {
+          "true": "已配置（不显示凭据内容）",
+          "false": "未配置"
+        },
+        "control": {
+          "probing": "正在建立连接",
+          "connected": "已有控制通道已连接",
+          "not_connected": "控制通道未连接",
+          "smoke_verified": "单次 smoke 握手已验证，未验证服务进程健康",
+          "not_applicable": "不适用",
+          "unknown": "未观测到控制通道状态"
+        },
+        "data_lane": {
+          "unverified": "未测试数据通道",
+          "attached": "数据通道当前已附着，未测试吞吐",
+          "detached": "曾附着的数据通道已断开，数据操作等待重连",
+          "disabled": "专用数据通道已禁用，使用单通道模式",
+          "not_negotiated": "未协商专用数据通道",
+          "pending": "专用数据通道尚未附着",
+          "not_applicable": "此连接方向不适用",
+          "unknown": "未观测到数据通道状态"
+        },
+        "outcome": {
+          "ok": "所列观察已完成",
+          "failed": "记录的连接尝试失败",
+          "invalid_configuration": "连接配置无效",
+          "not_applicable": "此连接方向不适用",
+          "probing": "正在观察",
+          "unknown": "未观测到结果"
+        },
+        "reason": {
+          "bad_token": "节点凭据未被接受",
+          "proto_mismatch": "协议版本不兼容",
+          "stale_session": "数据连接对应的控制会话已过期",
+          "dns": "域名解析失败",
+          "connect": "无法建立连接",
+          "tls": "TLS 协商或验证失败",
+          "ws_upgrade": "WebSocket 升级失败",
+          "timeout": "观察超时",
+          "cancelled": "观察已取消",
+          "transport": "传输交换失败",
+          "invalid_configuration": "连接配置无效",
+          "none": "未记录失败原因"
+        },
+        "proxy": {
+          "direct": "观察到直接连接路径",
+          "environment_proxy": "传输实际使用了环境代理",
+          "unknown": "未观测到传输路径"
+        }
+      },
+      "stage": {
+        "configuration": "连接配置",
+        "dial": "连接尝试",
+        "dns": "实际观察的 DNS 解析",
+        "connect": "实际观察的 TCP 连接",
+        "proxy_connect": "代理 CONNECT",
+        "tls": "实际观察的 TLS 协商",
+        "ws_upgrade": "WebSocket 升级",
+        "yamux": "多路复用会话",
+        "hello": "身份握手",
+        "wait_registered": "注册响应",
+        "server_hello": "Server hello",
+        "session": "握手后的会话"
+      },
+      "phase": {
+        "ok": "阶段已完成",
+        "failed": "阶段失败",
+        "timeout": "阶段超时",
+        "cancelled": "阶段已取消",
+        "in_progress": "阶段进行中",
+        "not_observed": "未观测到该阶段",
+        "not_checked": "未检查该阶段",
+        "not_applicable": "该阶段不适用"
+      },
+      "elapsed": "观察到的阶段耗时",
+      "milliseconds": "{{count}} ms"
+    }
+  },
+  "doctorChecks": {
+    "rerun": "重新诊断",
+    "checkedAt": "本次诊断：{{time}}",
+    "result": "检查结果",
+    "evidence": "依据与下一步",
+    "vantage": "检查位置",
+    "target": "目标地址",
+    "source": "证据来源",
+    "observedAt": "证据观测时间",
+    "unknown": "未提供观测时间",
+    "status": {
+      "pass": "通过",
+      "warn": "告警",
+      "fail": "失败",
+      "skip": "未检查",
+      "na": "不适用"
+    },
+    "stage": {
+      "ssh": "SSH 取证通道",
+      "installation": "Agent 安装",
+      "process": "Agent 进程",
+      "connection": "连接建立",
+      "authentication": "身份认证",
+      "host": "主机与磁盘检查",
+      "runtimes": "运行时检查",
+      "accelerators": "GPU 与驱动检查",
+      "finding": "检查发现"
+    },
+    "vantageName": {
+      "node": "计算节点",
+      "control_plane": "管理节点（Server）"
+    },
+    "sourceName": {
+      "ssh": "SSH 本次采集",
+      "tcp_probe": "本次 TCP 探测",
+      "http_probe": "本次节点侧 HTTP 探测",
+      "agent_rpc": "本次 Agent 自检"
+    },
+    "summary": {
+      "fail": "诊断完成，存在失败项，请查看原因与处理建议。",
+      "warn": "诊断完成，存在需要关注的项目。",
+      "skip": "诊断完成，但部分检查没有运行，请查看原因。",
+      "pass": "诊断完成，请查看检查结果和详细信息。",
+      "na": "诊断完成，没有适用于这个节点的检查。"
+    },
+    "code": {
+      "CREDENTIALS_UNAVAILABLE": "缺少可用的 SSH 登录信息，暂时无法登录计算节点执行检查",
+      "CREDENTIAL_ERROR": "无法读取已保存的 SSH 凭据，请检查节点的 SSH 连接配置。",
+      "SSH_UNAVAILABLE": "SSH 连接不可用，请核对 SSH 地址、凭据和网络。",
+      "SSH_CONNECTED": "本次 SSH 连接成功；这仅证明 SSH 取证通道可用。",
+      "INSPECTION_UNAVAILABLE": "无法读取节点信息，请检查 SSH 账号权限及节点上的必要工具。",
+      "NOT_INSTALLED": "目标安装目录中没有 Agent 程序，请核对安装目录和安装结果。",
+      "INSTALLED": "目标安装目录中存在 Agent 程序。",
+      "NOT_RUNNING": "本次检查未发现目标 Agent 服务或进程，请检查服务状态。",
+      "RUNNING": "本次检查发现目标安装目录对应的 Agent 服务或进程正在运行。",
+      "ADMINISTRATOR_REQUIRED": "节点接入取证需要管理员权限，请使用管理员账号执行诊断。",
+      "INVALID_ADDRESS": "缺少有效的目标连接地址，请检查节点连接配置。",
+      "TCP_CONNECTED": "目标 TCP 端口已连通",
+      "DNS": "目标名称解析失败，请检查发起端的 DNS 配置。",
+      "CONNECT": "目标连接失败，请检查地址、端口及网络路径。",
+      "REFUSED": "目标 TCP 连接被拒绝，请检查监听地址、服务状态及拒绝策略。",
+      "TLS": "TLS 建立失败，请检查证书、系统时间及目标协议。",
+      "TIMEOUT": "连接超时，尚不能确定阻断位置；请检查两端之间的路由及访问策略。",
+      "CANCELLED": "本次检查已取消，未得到完整结果。",
+      "TRANSPORT": "连接传输阶段发生错误，请检查两端连接记录。",
+      "IDENTITY_UNVERIFIED": "无法确认安装配置属于当前节点，未执行节点侧网络探测；请核对节点身份与安装目录。",
+      "HTTP_CONNECTED": "计算节点可访问管理节点的健康检查接口",
+      "HTTP_ERROR": "Server 健康检查接口返回异常 HTTP 状态，请检查目标地址、服务及代理配置。",
+      "TOOL_MISSING": "节点缺少 curl，无法执行本次 HTTP 探测。",
+      "AUTHENTICATION_NOT_CHECKED": "本次仅检查可达性，没有执行 Agent 身份认证，因此无法判断认证结果。",
+      "REQUIRES_AGENT": "需要 Agent 已连接后才能执行检查。",
+      "NOT_REPORTED": "Agent 未返回此项结构化结果，无法判断；可查看原始报告。",
+      "INFORMATION_COLLECTED": "已取得此项详细信息；具体异常列在检查列表中。"
+    }
+  },
+  "slurm": {
+    "unavailable": {
+      "gres_missing": "Slurm 登记节点 {{node}} 时没有 GPU（通常是缺少 gres.conf），已将其 drain，借卡的作业不会启动。",
+      "invalid_registration": "Slurm 拒绝了节点 {{node}} 的登记，因此不会启动借卡的作业。",
+      "down": "Slurm 把节点 {{node}} 标为 down 或无响应，因此不会启动借卡的作业。",
+      "drained": "Slurm 把节点 {{node}} 标为 drained 或 draining，因此不会启动借卡的作业。",
+      "other": "Slurm 不会在该节点上启动作业（{{code}}）。"
+    },
+    "says": "Slurm 给出的原因：{{reason}}",
+    "howToFix": "让节点恢复的步骤：",
+    "step": {
+      "gres_conf": "在 Slurm 管控节点的 gres.conf 加这一行；本节点自存配置时也加：",
+      "reconfigure": "在 Slurm 管控节点上，重新加载配置；节点会带着 GPU 重新登记：",
+      "restart_slurmd": "如果之后节点仍显示 invalid，在这台节点上重启 slurmd：",
+      "resume": "在 Slurm 管控节点上，让节点 {{node}} 恢复服务：",
+      "resume_drained": "处理完 Slurm 给出的原因后，在 Slurm 管控节点上恢复节点 {{node}}：",
+      "check_slurmd": "在这台节点上，确认 slurmd 在运行并查看它的日志："
+    },
+    "copy": "复制命令",
+    "copied": "命令已复制",
+    "manualCopyTitle": "复制命令"
+  }
+}

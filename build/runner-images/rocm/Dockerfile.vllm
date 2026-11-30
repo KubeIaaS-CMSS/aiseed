@@ -1,0 +1,28 @@
+# vLLM on ROCm, from the upstream vllm-openai-rocm image (gfx942, gfx1151 and
+# the other architectures it ships kernels for).
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+ARG ENGINE_VERSION
+ARG FRAMEWORK_VERSION
+ARG IMAGE_ID
+ARG IMAGE_REVISION
+ARG REQUIRES="engine"
+COPY rocm/prepare.py rocm/prepare_sglang.py /opt/aiseed/rocm/
+COPY rocm/audit.py /opt/aiseed/amd-audit.py
+COPY rocm/write_manifest.py /opt/aiseed/rocm/write_manifest.py
+COPY shared/assert_requires.sh /opt/aiseed/shared/assert_requires.sh
+RUN python3 /opt/aiseed/rocm/prepare.py vllm && python3 -m pip check
+ENV AISEED_EXPECT_ENGINE=vllm AISEED_EXPECT_ENGINE_VERSION=${ENGINE_VERSION}
+RUN python3 /opt/aiseed/amd-audit.py
+RUN ENGINE=vllm python3 /opt/aiseed/rocm/write_manifest.py \
+    && ENGINE=vllm bash /opt/aiseed/shared/assert_requires.sh
+LABEL org.opencontainers.image.title="aiseed-runner" \
+      org.opencontainers.image.vendor="aiseed" \
+      org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      io.aiseed.image.id="${IMAGE_ID}" \
+      io.aiseed.engine="vllm" \
+      io.aiseed.engine.version="${ENGINE_VERSION}" \
+      io.aiseed.framework="rocm" \
+      io.aiseed.framework.version="${FRAMEWORK_VERSION}" \
+      io.aiseed.requires="${REQUIRES}"

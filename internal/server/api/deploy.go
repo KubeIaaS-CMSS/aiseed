@@ -1,0 +1,240 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/deployment"
+	"aiseed.ai/aiseed/internal/server/store"
+)
+
+// ---- instances ----
+
+// instanceListStates are the states GET /instances can be filtered by: an
+// instance's own state.
+var instanceListStates = []string{
+	proto.InstPending, proto.InstPulling, proto.InstStarting, proto.InstOptimizing, proto.InstRunning,
+	proto.InstDraining, proto.InstRemoving, proto.InstStopped, proto.InstFailed, proto.InstPendingRemoval,
+}
+
+// listInstances answers GET /instances, newest first, filtered by q (a
+// substring of the instance UUID, its deployment's name or its node's name)
+// and state (the instance's own states, comma separated; an unknown one is
+// refused). With page or page_size it returns one dto.ListPage of the
+// matches; without them, every match. Either way only the rows returned are
+// turned into DTOs.
+func (a *apiHandlers) listInstances(w http.ResponseWriter, r *http.Request) {
+	query, err := parseListQuery(r, instanceListStates)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	rows, _, insts, err := a.listRows()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	matched := insts
+	if query.search != "" || len(query.states) > 0 {
+		matched = make([]store.Instance, 0, len(insts))
+		for i := range insts {
+			if instanceMatches(rows, &insts[i], query) {
+				matched = append(matched, insts[i])
+			}
+		}
+	}
+	shown := matched
+	if query.paged {
+		start, end := query.window(len(matched))
+		shown = matched[start:end]
+	}
+	pageRows, shown, err := freshInstances(rows, shown)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !query.paged {
+		writeJSON(w, http.StatusOK, dto.NewList(a.instanceDTOs(pageRows, shown)))
+		return
+	}
+	page := pageOf(matched, query, func([]store.Instance) []dto.Instance { return a.instanceDTOs(pageRows, shown) })
+	writeJSON(w, http.StatusOK, page)
+}
+
+// freshInstances reads the shown instances and their deployments' other
+// instances again (ListRows.Fresh): which instances match, and their order,
+// come from the list as a whole, what they show is current. An instance gone
+// since keeps the row the list read.
+func freshInstances(rows *deployment.ListRows, shown []store.Instance) (*deployment.ListRows, []store.Instance, error) {
+	seen := map[uint]bool{}
+	var ids []uint
+	for i := range shown {
+		if id := shown[i].DeploymentID; !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	fresh, err := rows.Fresh(ids)
+	if err != nil || fresh == rows {
+		return fresh, shown, err
+	}
+	out := make([]store.Instance, len(shown))
+	for i := range shown {
+		out[i] = shown[i]
+		for _, inst := range fresh.Instances(shown[i].DeploymentID) {
+			if inst.ID == shown[i].ID {
+				out[i] = inst
+				break
+			}
+		}
+	}
+	return fresh, out, nil
+}
+
+// instanceMatches applies a list query's filters to one instance.
+func instanceMatches(rows deployment.Rows, in *store.Instance, query listQuery) bool {
+	if !query.matchesState(in.State) {
+		return false
+	}
+	deploymentName, nodeName := "", ""
+	if dep := rows.Deployment(in.DeploymentID); dep != nil {
+		deploymentName = dep.Name
+	}
+	if node := rows.Node(in.NodeID); node != nil {
+		nodeName = nodeDisplayName(node)
+	}
+	return query.matchesSearch(in.UUID, deploymentName, nodeName)
+}
+
+func (a *apiHandlers) getInstance(w http.ResponseWriter, r *http.Request) {
+	inst, err := a.d.Store.InstanceByUUID(chi.URLParam(r, "uuid"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.instanceDTO(inst))
+}
+
+// eventPage reads the timeline cursor and page size. `before` is the exclusive
+// event id to read backwards from; omitting it starts at the newest entry.
+//
+// The timeline is newest-first because the answer to "what happened to this
+// deployment" is at the end of it. The endpoint used to return the oldest 500
+// rows, which on a busy instance meant 500 lines of one download and no outcome
+// at all.
+func eventPage(r *http.Request) (before uint, limit int, code, detail string) {
+	if raw := strings.TrimSpace(r.URL.Query().Get("before")); raw != "" {
+		value, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil || value == 0 {
+			return 0, 0, ErrorEventCursorInvalid, "invalid event cursor"
+		}
+		before = uint(value)
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value <= 0 {
+			return 0, 0, ErrorEventLimitInvalid, "invalid event limit"
+		}
+		limit = value
+	}
+	return before, limit, "", ""
+}
+
+func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
+	uuid := chi.URLParam(r, "uuid")
+	before, limit, code, detail := eventPage(r)
+	if code != "" {
+		writeProductError(w, http.StatusBadRequest, code, detail, nil)
+		return
+	}
+	// The timeline is addressed by UUID, not by loading the instance first. The
+	// history outlives the instance row, so requiring the row to still exist
+	// would hide exactly the events a deleted deployment is diagnosed from.
+	evs, err := a.d.Store.InstanceTimeline(uuid, before, limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if len(evs) == 0 {
+		// No events yet is not the same as no such instance. Only an unknown
+		// UUID is a 404. A cursor that has run off the end of a real timeline
+		// is an empty page, not a missing instance.
+		if _, err := a.d.Store.InstanceByUUID(uuid); err != nil && before == 0 {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, dto.NewCursorPage(instanceEventDTOs(evs)))
+}
+
+// deploymentEvents returns a deployment's whole timeline, including entries
+// recorded before any instance existed. This is where a deployment that could
+// never be scheduled explains itself.
+//
+// The deployment row is deliberately NOT loaded first: the history outlives the
+// deployment, and requiring the row to exist would make the timeline of a
+// deleted deployment unreachable - the one case it is most needed.
+func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
+	id := parseUint(chi.URLParam(r, "id"))
+	if id == 0 {
+		writeProductError(w, http.StatusBadRequest, ErrorDeploymentIDInvalid, "invalid deployment id", nil)
+		return
+	}
+	before, limit, code, detail := eventPage(r)
+	if code != "" {
+		writeProductError(w, http.StatusBadRequest, code, detail, nil)
+		return
+	}
+	evs, err := a.d.Store.DeploymentTimeline(id, before, limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.NewCursorPage(instanceEventDTOs(evs)))
+}
+
+func instanceEventDTOs(evs []store.InstanceEvent) []dto.InstanceEvent {
+	out := make([]dto.InstanceEvent, 0, len(evs))
+	for _, e := range evs {
+		var params map[string]any
+		raw := e.Data
+		if e.Code != "" && e.Data != "" {
+			_ = json.Unmarshal([]byte(e.Data), &params)
+			// A coded row's Data is exactly these params. Sending both doubled
+			// the payload for nothing. Rows written before events carried codes
+			// have no params, and their Data is the only thing that describes
+			// them, so it is still sent.
+			raw = ""
+			eventRuntimeFailure(params)
+		}
+		out = append(out, dto.InstanceEvent{
+			ID: e.ID, Kind: e.Kind, Code: e.Code, Params: params, Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
+		})
+	}
+	return out
+}
+
+// ---- helpers ----
+
+func parseUint(s string) uint {
+	v, _ := strconv.ParseUint(s, 10, 64)
+	return uint(v)
+}
+
+func jsonStr(v any) string {
+	if v == nil {
+		return ""
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// relPath is the node-relative directory for a model's weights. The layout is
+// owned by the store so every producer of a ModelFile.Path agrees on it.
+func relPath(m *store.Model) string { return store.ModelArtifactPath(m) }

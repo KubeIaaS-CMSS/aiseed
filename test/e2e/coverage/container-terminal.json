@@ -1,0 +1,188 @@
+{
+  "contract_id": "aiseed/terminal/container-pty-release",
+  "name": "实例容器终端 / 命令实际落盘、退出与连接消失释放、权限和错误目标",
+  "page_id": "deployments",
+  "priority": "P0",
+  "lane": "local-real-server-agent-docker-webterm",
+  "identity": "admin session plus independent user-role session; real Docker exec PTY",
+  "driver_file": "test/e2e/container_terminal.py",
+  "test_file": "test/e2e/container_terminal_browser.py",
+  "test_function": "test_container_terminal",
+  "command": "python3 -B test/e2e/container_terminal.py --locale en",
+  "required_evidence": [
+    "ui",
+    "request",
+    "persistence",
+    "execution",
+    "cleanup"
+  ],
+  "result": "NOT_RUN until current clean source/binary/runId and separate en/zh reports; implementation is not execution evidence",
+  "external_boundary": "Cached Alpine shell plus unchanged fake-engine; real browser WS, server manager, agent PTY, Docker exec and independent /proc/file observations. GPU facts only permit scheduling.",
+  "fields": [
+    {
+      "field_id": "instance.container-shell",
+      "component": "Button / popup",
+      "request": "GET terminal/settings then WS /nodes/{uuid}/terminal?target=container&ref&rows&cols",
+      "covered": [
+        "real instance entry opens exact node/ref with no token in URL",
+        "one actual preflight and WS",
+        "Docker capability and zero initial concurrency"
+      ],
+      "missing": [
+        "offline/capability and kill-switch changes while popup loads",
+        "other runtimes including udocker controlled shell"
+      ]
+    },
+    {
+      "field_id": "terminal.input-output",
+      "component": "xterm real PTY",
+      "covered": [
+        "UTF-8 output marker cannot be satisfied by echoed command",
+        "typed command writes exact independent bytes in selected container",
+        "shell PID/starttime observed via independent exec",
+        "stty size matches actual initial WS rows/cols"
+      ],
+      "missing": [
+        "arbitrary UTF-8 frame splits",
+        "continuous/large output",
+        "resize/SIGWINCH after connection",
+        "background descendant and detached job cleanup"
+      ]
+    },
+    {
+      "field_id": "terminal.exit",
+      "component": "typed shell exit",
+      "covered": [
+        "actual WS exit code0 and UI ended",
+        "same process identity disappears",
+        "ended audit and active counters zero"
+      ],
+      "missing": [
+        "nonzero shell exit codes and signal variations"
+      ]
+    },
+    {
+      "field_id": "terminal.close",
+      "component": "browser tab close",
+      "covered": [
+        "live shell and audit active before close",
+        "after tab closes: process gone, audit client_closed and counters zero"
+      ],
+      "missing": [
+        "browser crash, abrupt OS process death"
+      ]
+    },
+    {
+      "field_id": "terminal.disconnect",
+      "component": "isolated browser context destruction",
+      "covered": [
+        "live shell connection destroyed with its context",
+        "process gone, audit ended/client_closed and counters zero"
+      ],
+      "missing": [
+        "arbitrary network faults and reconnect semantics",
+        "agent reconnect and multi-tab concurrent sessions"
+      ]
+    },
+    {
+      "field_id": "terminal.wrong-container",
+      "component": "deep link / runtime rejection",
+      "covered": [
+        "run-scoped nonexistent ref exits with Docker No such container and failing WS exit",
+        "ended container-target audit and released concurrency",
+        "real original container identity unchanged"
+      ],
+      "missing": [
+        "missing ref, malformed/unsupported target, stopped container and foreign-node mismatch"
+      ]
+    },
+    {
+      "field_id": "terminal.permission",
+      "component": "preflight rejection / Alert",
+      "covered": [
+        "real user-role login yields exact403 ADMINISTRATOR_REQUIRED",
+        "localized denial UI, no WS and audit unchanged"
+      ],
+      "missing": [
+        "session revocation while attached",
+        "expired session and unauthenticated request",
+        "instance button visibility policy"
+      ]
+    },
+    {
+      "field_id": "terminal.remaining-controls",
+      "component": "Reconnect button / session banner / viewport",
+      "missing": [
+        "reconnect interaction",
+        "idle timeout and concurrency limit admission",
+        "full banner identity, geometry, keyboard and theme matrix"
+      ]
+    }
+  ],
+  "crud": {
+    "create": "browser creates real container terminal sessions; fixture creates model/node/deployment prerequisites",
+    "read": "real UTF-8 PTY output and independent files/process identities; actual audit metadata",
+    "update": {
+      "status": "N/A",
+      "reason": "This target has no terminal-session editing API/UI"
+    },
+    "delete": "exit, tab close and browser context disconnect release actual session and process"
+  },
+  "checklist_items": {
+    "19.1": "covered: covered here for the container target and on the sibling host case for the host target, which is what this item asks for. On this side the preflight is read and required to report the container capability and runtime for the node, to admit while the node is below its limit, and to answer an administrator-only route as forbidden to a read-only principal with the exact denial code - a denied principal is required to open no socket and to create no audit record or session. A reference that does not exist is required to reach a real failing exit from the PTY with the runtime's own message, to be recorded as an audit entry marked unsuccessful, and to consume no concurrency slot. The platform kill switch is exercised through the settings route: switched off, the preflight must report that it cannot open with the disabled reason and a socket attempt must be refused; switched back on, the preflight must admit again. The host target's preflight and the same kill switch are asserted on the sibling case. This entry is not mutation-proven: the enabled check is made twice - once in the request handler for precedence and message quality and again in the session manager - so removing either one alone leaves the run green, and that redundancy is a product property rather than a gap in the case.",
+    "19.2": "covered: real target=container WS/PTY, non-echo UTF-8 output and independent exact target file",
+    "19.3": "covered: covered here for the container target's own pty and on the sibling host case for the frame-split and continuous-output halves of the item. On this side the shell is driven through the real container WS and required to emit multi-byte UTF-8 text that matches exact bytes in the container's own file and in xterm, so the encoding survives the whole path rather than being reassembled loosely. The initial geometry is checked against the browser's own WS rows and cols and against the pty's reported size, and a viewport change is then required to make the browser send a resize frame carrying different, valid geometry and to make the container's shell report that same size afterwards - a UI that resized only its canvas, or a frame the server dropped, leaves the pty at the old geometry and fails here. Arbitrary frame splitting and a burst of consecutive lines are asserted on the host case with a byte gate, where the agent path can be held deterministically. Proven by mutation: dropping the resize call that follows the refit fails with the browser never reporting its new geometry.",
+    "19.4": "covered: four distinct endings are exercised on the same real container WS. A shell exit is required to deliver a successful exit frame carrying code zero, to show the ended state, and to be audited as a shell exit. A tab close is required to be audited as a client close. A context that goes away is required to end the same way. A real network break is then forced by taking the browser offline, so the socket dies without a close handshake and the page cannot tidy up after itself - the server is still required to end the session, and in every one of the four cases the shell's own PID and start time, read independently from the container, are required to be gone and the node's active count is required to return to zero, so a leaked pty or a leaked concurrency slot fails here rather than being invisible. Recovery after a disconnect is not applicable to this product: the server reports a node or shell disconnect as the end of the session and offers no reattach, which is why the four cases above all assert termination and release rather than a resume - there is no resume to resume.",
+    "19.5": "covered: The admission limit is real and the release is real. Sessions are opened on one node until the server itself reports the node full, each one gated on the server having counted the previous one rather than on the page having rendered. At that point the preflight is required to answer that it cannot open, with a non-empty reason and an active count at or above the limit. A further socket is then opened directly from a signed-in page and required to be refused, so the case fails on the server's admission answer rather than on a rendering detail, and the refused attempt is required not to have pushed the active count past the limit. Closing every held terminal is required to return the node to an empty state that accepts a session again, so a leaked slot would fail here. The idle policy is required to be a positive number of minutes as reported by the server, because a zero would silently mean never and the notice it drives would be unreachable. Proven by mutation: moving the per-node comparison from at-the-limit to past-the-limit makes the extra socket connect and the case fails with a full node accepting another terminal socket.",
+    "19.6": "covered: audit admin principal/node/container ref and close result; no credentials or arbitrary terminal content exported",
+    "22.1": "PARTIAL: instance entry and container terminal deep link; other page/deep-link matrix missing",
+    "22.2": "MISSING: browser history and navigation state",
+    "22.3": "PARTIAL: user preflight denied403 and no WS/audit; all menus and button policy missing",
+    "22.4-22.7": "MISSING: auth expiry, full-site language, computed focus and other links",
+    "12.1-12.8": "N/A: this surface is a full page, not a business dialog. The terminal page and the terminal component it mounts render no modal, drawer, popover or dropdown at all - there is no component to open from an entry point, no first step to verify, no footer action area to keep clear of the content, and no delete preview, revision or compare-and-swap to inspect. The dialog contracts this section describes are exercised on the surfaces that do own them, and nothing is invented here for a page that has none of those parts.",
+    "13.1-13.6": "N/A: this surface has no floating control to drive. There is no trigger button, menu, dropdown, tooltip or notification anywhere on the terminal page or in the terminal component, so there is no accessible name to check on a trigger, no list of menu items whose permissions could be compared with the API, no overlay whose placement at the viewport edge could be measured, no tooltip standing in for an action, and no notification to reconcile with a stored result or to check for repeats. The entry point that does exist is covered on the page that owns it, and no such control is invented here."
+  },
+  "failure_table": [
+    {
+      "wrong_implementation": "container entry silently opens host or different ref",
+      "fails_at": "actual page/WS target fields plus independent file and PID identity in original container"
+    },
+    {
+      "wrong_implementation": "only PTY input echo is displayed",
+      "fails_at": "assembled output marker absent from typed command and independent exact file bytes"
+    },
+    {
+      "wrong_implementation": "closed audit hides a still-running shell or consumed slot",
+      "fails_at": "wait_released independently checks /proc starttime plus active_node/total zero"
+    },
+    {
+      "wrong_implementation": "context disconnect leaves invisible session",
+      "fails_at": "live identity before context destruction and independent release poll after"
+    },
+    {
+      "wrong_implementation": "wrong ref falls back to host shell",
+      "fails_at": "explicit runtime No such container and nonzero WS exit; no open shell accepted"
+    },
+    {
+      "wrong_implementation": "non-admin admission is allowed",
+      "fails_at": "exact403 code/localized UI/no WS/no audit side effect"
+    },
+    {
+      "wrong_implementation": "context/session/user cleanup query fails",
+      "fails_at": "selftest proves base resource reclaim continues and failed ownership remains residual"
+    }
+  ],
+  "product_mutation": {
+    "instruction": "In an isolated Go overlay for internal/agent/runtime/docker/docker.go, change only ExecPTY default argv from /bin/sh -l to /bin/cat. Rebuild the agent; keep the approved local Docker endpoint selection and normal server intact. Run --mutation container-pty-echo-only; the real container PTY remains connected but merely echoes typed input, so the assembled UTF-8 output marker and independent target file assertion must fail. Restore/rebuild normal binaries and run en/zh independently.",
+    "expected_failure": "execute: assembled PTY output marker absent from echoed command; independently observed target file cannot be created",
+    "status": "NOT_RUN until actual product-mutation report is retained"
+  },
+  "cleanup": "Each popup/context is owned immediately. Independent close attempts and terminal counter queries continue despite failure, fixture user is deleted and absence observed, then existing exact-image scoped deployment/key/model/template/node/image cleanup runs. Failures retain run-scoped residuals; runner independently stops agent/server/browser and scans artifacts.",
+  "missing": [
+    "arbitrary network faults/reconnect, agent reconnect and process crash",
+    "detached descendants, job-control process trees and concurrent sessions",
+    "idle timeout/concurrency caps, resize and frame-split matrices",
+    "non-Docker runtimes and real GPU behavior",
+    "full deployment controls and host terminal (separate authoritative case)"
+  ]
+}

@@ -1,0 +1,107 @@
+model_id: openmoss-team/moss-tts
+source: upstream
+display_title: MOSS-TTS
+parameter_count: 8B
+architecture: dense
+release_date: '2026-02-06'
+model_config: {model_type: moss_tts_delay, num_hidden_layers: 36, hidden_size: 4096, num_attention_heads: 32, num_key_value_heads: 8, head_dim: 128, max_position_embeddings: 40960, layer_types: [full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention]}
+specs:
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm-omni0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: OpenMOSS-Team/MOSS-TTS
+        revision: b6b0229853ff63c68fa6aeceb380d8c016f55daf
+    - modelscope:
+        repo_id: openmoss/MOSS-TTS
+        revision: cde381f0c7a0ec3c92c4ce7a6952101e2af11247
+  weight_bytes: 16995767208
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  entrypoint:
+  - /bin/sh
+  - -c
+  - |
+    shift
+    exec vllm serve /tmp/MOSS-TTS "$@"
+  - moss-tts
+  pre_start_script: |-
+    set -e
+    src=/models/MOSS-TTS
+    dst=/tmp/MOSS-TTS
+    mkdir -p "$dst"
+    for item in "$src"/*; do ln -sfn "$item" "$dst/$(basename "$item")"; done
+    rm -f "$dst/processing_moss_tts.py"
+    cp "$src/processing_moss_tts.py" "$dst/processing_moss_tts.py"
+    sed -i 's#OpenMOSS-Team/MOSS-Audio-Tokenizer#/models/moss-audio-tokenizer#g' "$dst/processing_moss_tts.py"
+  components:
+  - name: moss-tts
+    role: primary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: OpenMOSS-Team/MOSS-TTS
+          revision: b6b0229853ff63c68fa6aeceb380d8c016f55daf
+      - modelscope:
+          repo_id: openmoss/MOSS-TTS
+          revision: cde381f0c7a0ec3c92c4ce7a6952101e2af11247
+    weight_bytes: 16995767208
+    mount_path: /models/MOSS-TTS
+  - name: moss-audio-tokenizer
+    role: auxiliary
+    weights:
+      quantization: fp32
+      sources:
+      - huggingface:
+          repo_id: OpenMOSS-Team/MOSS-Audio-Tokenizer
+          revision: 3cd226ba2947efa357ef453bcad111b6eafba782
+      - modelscope:
+          repo_id: openmoss/MOSS-Audio-Tokenizer
+          revision: 1b3b842480c8fc415f373642fe78d896edc8a76d
+    weight_bytes: 7101115998
+    mount_path: /models/moss-audio-tokenizer
+  args:
+  - --omni
+  - --trust-remote-code
+  - --deploy-config
+  - /usr/local/lib/python3.12/dist-packages/vllm_omni/deploy/moss_tts.yaml
+  - --hf-overrides
+  - '{"codec_model_name_or_path":"/models/moss-audio-tokenizer"}'
+  - --gpu-memory-utilization
+  - '0.75'
+  - --enforce-eager
+  # Stage 0 of the bundled deploy config declares one device, so a launch with
+  # --tensor-parallel-size 2 exits before the engine is up. A card too small
+  # for the weights is answered by a larger card, never by a second one. The
+  # resolver sees one node's cards at a time: two nodes with a card apiece are
+  # the same two-device launch, so the node count is checked beside the count.
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("MOSS-TTS runs on one GPU of one node")
+          return {"GPU_COUNT": 1, "TP_SIZE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      inputs:
+      - name: ref_audio
+        label:
+          en: Reference audio
+          zh: 参考音频
+        kind: audio
+        encoding: data_url
+        required: true
+input_modalities: [text, audio]

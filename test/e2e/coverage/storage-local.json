@@ -1,0 +1,141 @@
+{
+  "contract_id": "aiseed/storage/local-create-delete",
+  "name": "存储 / 本地存储表单与生命周期 / 类型条件字段、字段负例、创建、刷新与删除",
+  "test_file": "test/e2e/storage_local.py",
+  "test_function": "test_storage_local",
+  "command": "python3 -B test/e2e/storage_local.py --locale en",
+  "priority": "P1",
+  "page_id": "storage",
+  "lane": "local-real-server-sqlite",
+  "identity": "admin",
+  "required_evidence": [
+    "ui",
+    "request",
+    "persistence",
+    "cleanup"
+  ],
+  "runtime_evidence": {
+    "status": "N/A",
+    "reason": "A local storage is a control-plane record. No agent trial mount, capacity, model file or container is claimed."
+  },
+  "crud": {
+    "create": "UI Add storage creates a local record through POST /api/v1/storages; invalid names and relative paths send nothing; the server refuses an out-of-root absolute path",
+    "read": "The list row, refresh and independent GET preserve the record",
+    "update": "N/A in this case: editing is not exercised",
+    "delete": "UI row delete with confirmation; independent GET returns 404"
+  },
+  "fields": [
+    {
+      "id": "storage.type",
+      "component": "Radio.Group",
+      "request": "type",
+      "persisted": "type",
+      "covered": [
+        "local default",
+        "NFS reveals Export and Mount point",
+        "an unprobed NFS form cannot save",
+        "switching back restores the local Directory field"
+      ],
+      "missing": [
+        "shared_dir and nfs_cache fields",
+        "cache wizard steps",
+        "type switching after values are entered"
+      ]
+    },
+    {
+      "id": "storage.name",
+      "component": "Text input",
+      "request": "name",
+      "persisted": "name",
+      "covered": [
+        "invalid uppercase/space name is rejected without a request",
+        "valid lowercase name creates the record"
+      ],
+      "missing": [
+        "length boundaries",
+        "duplicate names",
+        "Unicode and whitespace normalization"
+      ]
+    },
+    {
+      "id": "storage.path",
+      "component": "Text input whose label follows the type",
+      "request": "path",
+      "persisted": "path",
+      "covered": ["relative path is rejected without a request", "a protected system directory reaches POST /storages, is refused with 400 STORAGE_PATH_DENIED, the form shows the save-failed alert with the code's localized text naming the path, keeps the draft and creates no record", "a custom absolute path outside the configured storage_probe_roots is persisted"],
+      "missing": ["empty path for each type", "per-node override paths", "NFS mount point defaults", "system-directory protection on PATCH /storages/{id} and POST /storages/probe", "BLOCKED_PRODUCT: retrying in the same dialog after the refusal — the enabled Save button can keep AntD's collapsed loading icon in its accessible name (\"loading Save\") after a fast failed save; the case cancels and creates from a fresh form instead"]
+    },
+    {
+      "id": "storage.scope",
+      "component": "all/labels/nodes scope",
+      "request": "all_nodes and targets",
+      "persisted": "all_nodes, targets",
+      "covered": [
+        "the default all-nodes scope is sent explicitly"
+      ],
+      "missing": [
+        "label and node scopes",
+        "mixed scope",
+        "target validation"
+      ]
+    },
+    {
+      "id": "storage.delete",
+      "component": "Row action + Popconfirm",
+      "request": "DELETE /api/v1/storages/{id}",
+      "persisted": "removal",
+      "covered": [
+        "delete through the UI",
+        "list row and independent GET disappear"
+      ],
+      "missing": [
+        "in-use deletion refusal",
+        "delete permission for non-admins"
+      ]
+    }
+  ],
+  "checklist_items": {
+    "2.1": "Every text control is checked for its accessible label, control type, empty default and help text, and the inventory also records that the name has no placeholder and no maximum length attribute so the field is not relying on one. The values that are not edited are captured from the POST body itself rather than assumed: the create asserts the whole payload equals name/type/all_nodes/targets/path, so the untouched type and scope fields are shown to submit their displayed defaults.",
+    "2.6": "The name input is driven three ways and each one is read back from the control: per-key typing followed by Backspace (the value shortens by exactly the deleted characters and completes correctly), a real clipboard paste, and select-all plus Delete which leaves the field empty. A paste that the controlled value drops is a real defect and is caught.",
+    "2.5": "A real name collision is built against the live list: the case reads the existing storage names from GET /api/v1/storages, opens the add dialog and submits that exact name, because store's lookup is an exact match. The server answers 409 with code STORAGE_NAME_TAKEN, the dialog stays open and keeps the typed name so the operator can correct it, and no duplicate record is created. Renaming to a free name then creates successfully, which shows the refusal was about the collision and not an unsavable form; that record is deleted again so the case leaves nothing behind. A mutant that returns the wrong product code is caught on the code assertion.",
+    "2.2": "The name is validated after trimming: '  spaced  ' is accepted and stored as 'spaced', while a run of only spaces trims to empty and is refused. Nothing is submitted by the rejected attempt.",
+    "2.3": "The name's length contract is 1 to 63 characters, taken from storageForm.ts's /^[a-z0-9][a-z0-9-]{0,62}$/. A single character is accepted, 63 characters are accepted and 64 are refused - each driven through the real field and read from the form item's own error state rather than from a click.",
+    "2.4": "The allowed alphabet is lowercase letters, digits and inner hyphens. 'ok-name-2' is accepted, while an uppercase value, a non-latin value, an underscore and an inner space are each refused by the field. The refusal is the form item going to its error state, not merely the browser rejecting a keystroke.",
+    "1.1": "On first open the add dialog shows four type radios. Local storage is selected. NFS, NFS with local cache, and the mounted shared directory are visible and not selected. The local type description is visible. Name and Directory are empty textboxes. Neither has a unit or a maximum length. The name help states the 1-to-63 lowercase, digit, or hyphen range. The directory help is visible. Export, mount options, and the cache directory are absent. Applies to has All nodes selected. By label and One by one are visible and not selected. Mixed is absent. There is no spinbutton. Reading the dialog sends no storage POST. A relative directory shows the absolute-path error and sends no create. The minimum create sends POST /api/v1/storages with name, type local, all_nodes true, an empty targets list, and the directory path. The list row, the detail page, and the independent GET keep that name, type local, path, and all_nodes true.",
+    "1.2": "On first open the add dialog shows an empty name, an empty directory, local storage selected, and all nodes selected, and those fields are present immediately with no loading gate before Save. An empty name is rejected on the name field and sends no storage create. The add dialog and the edit dialog have no password field. After the local create, the detail overview configuration card is one small card. Opening edit backfills that name, that directory, and the all-nodes scope, and the edit dialog shows the local type.",
+    "1.11": "covered: Cancel, close and Escape each close the add dialog immediately, with no unsaved-changes prompt and no storage write, so the stored storages stay unchanged",
+    "1.3": "Name and path are the required fields on a local storage. Submitting an empty name and submitting a whitespace-only name, each with a directory filled, show the name error on the name field, leave the path valid, and send no storage create. Submitting an empty path and submitting a whitespace-only path, each with the name req-probe filled, show the path-required error on the path field, leave the name valid, and send no storage create.",
+    "1.5": "The local and NFS options are selected and their conditional fields appear; shared_dir and nfs_cache are MISSING",
+    "1.6": "Switching type changes the path label and reveals the NFS export",
+    "1.7": "Minimum local creation reaches the exact POST body",
+    "1.8": "The minimum create leaves the scope at all nodes. That POST carries all nodes true and an empty target list, and the independent GET stores all nodes with no label. A second create sets the scope to labels and fills the label team=alpha, with its own directory. That save returns 201. The independent GET stores type local, that directory, all nodes false, and the label team=alpha. The detail page shows that directory, the chosen-scope sentence, and team=alpha. The label row in that create dialog is one start-aligned space.",
+    "1.9": "covered: While the create POST is held a forced second click and Enter send no further create, and the later 201 is the only stored storage",
+    "1.10": "PARTIAL: the server's refusal of an out-of-root path keeps the dialog and draft, writes nothing and shows the save-failed alert; BLOCKED_PRODUCT: the reason is not actionable for this refusal and same-dialog retry (see missing)",
+    "1.14": "Refresh and independent GET preserve the record",
+    "1.12": "Changing only the name keeps the directory and the all-nodes scope. That save returns 200 and the independent GET keeps the new name, the same directory, type local, and all nodes. The edit dialog has no switch. Saving the label team=alpha keeps the name and the directory, returns 200, and the independent GET has all_nodes false and that label. Changing that label from team=alpha to zone=east keeps the name and the directory. Clearing the label value keeps the key zone. Removing the label returns the storage to all nodes. Each of those saves returns 200, and each independent GET matches, with the directory unchanged. Restoring the name keeps the directory and all nodes. The detail capacity card's show-nodes control is one link button.",
+    "1.13": "While the edit dialog is open on the label team=alpha, another session's PATCH returns 200 and advances the revision. The independent GET stays all nodes, the same directory, and no label. Saving that draft returns 409 STORAGE_CONFIG_CHANGED. The dialog stays open on team and alpha. The conflict alert shows the reload-and-try-again sentence and one alert icon. Cancel closes the dialog and sends no further save. Reloading the detail page and opening edit shows all nodes and no label field. Saving the label team=alpha again returns 200 with that reloaded revision, and the independent GET stores that label. Restoring all nodes returns 200, and the independent GET is all nodes with the same directory and no label.",
+    "5.5": "Switching local↔NFS reveals/hides the conditional fields and switching back leaves no stale NFS field",
+    "12.7": "Delete names the storage and requires confirmation",
+    "12.1": "covered: Add storage on the storage page opens the dialog named by the add title",
+    "12.2": "covered: Add dialog at 1440x900: the dialog and footer Save stay inside the viewport, and the title, body and footer sit inside the dialog without overlap",
+    "12.3": "covered: Default focus is inside the add dialog. Tab and Shift+Tab each cycle across at least two controls and never leave the dialog",
+    "12.4": "covered: Cancel, Escape, close and mask each return focus to the Add storage button and send no POST",
+    "12.5": "N/A: the local add dialog has no nested child layer",
+    "12.6": "covered: While the create POST is held the footer Save is disabled and a forced second click sends no further create request; the 502 keeps the name and path and shows the server reason; the later 201 matches the independent detail GET and the refreshed list row",
+    "12.8": "The edit dialog sends the previewed expected_updated_at. After another writer advances the revision, Save returns 409 STORAGE_CONFIG_CHANGED, the label draft stays in the open dialog, and the independent GET keeps all nodes, the original path and the other writer's revision. Teardown is not the assertion",
+    "2.7": "Text carrying HTML is displayed as text. The name has a lowercase alphabet, so the path is the field that can carry markup: a second storage is created through the real form, its stored path is moved to a value embedding <img src=x onerror=1> through the real PATCH route, and the independent GET confirms the server holds it. The detail view then shows the raw string as a text node - the carrying element has no child elements - and neither the detail view nor the list row gains an img or script element. The case cleans up its own storage. No product mutation was performed for this item: the assertion is a direct DOM-structure check, not a behavioural discriminator."
+  },
+  "missing": [
+    "MISSING: checklist 1.11 (cancel, close, Esc) and the unsaved-draft behavior",
+    "N/A: checklist 5.3 (search inside the selector) — the storage type is a Radio.Group with no search",
+    "MISSING: agent trial mount, capacity and model files",
+    "MISSING: creating shared_dir, NFS or NFS-cache storage (only local is created)",
+    "MISSING: node and label scopes, mixed scope and per-node overrides",
+    "MISSING: editing a storage and expected_updated_at conflicts",
+    "MISSING: deleting a storage a deployment uses",
+    "MISSING: duplicate exports and duplicate names",
+    "MISSING: non-admin permissions"
+  ],
+  "artifact": "secrets/e2e/<runId>/report.json with source/binary/test digests, locale, exact create body, delete status, independent GET and redacted server log",
+  "result": "NOT_RUN until a matching report.json records PASS with all required evidence, source and binary identity, and scoped cleanup"
+}

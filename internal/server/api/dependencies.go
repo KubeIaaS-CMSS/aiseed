@@ -1,0 +1,350 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/bus"
+	"aiseed.ai/aiseed/internal/server/deployment"
+	"aiseed.ai/aiseed/internal/server/diagnostics"
+	"aiseed.ai/aiseed/internal/server/distribution"
+	"aiseed.ai/aiseed/internal/server/imagecatalog"
+	"aiseed.ai/aiseed/internal/server/imagecatalog/community"
+	"aiseed.ai/aiseed/internal/server/inferencecatalog/packages"
+	"aiseed.ai/aiseed/internal/server/lifecycle"
+	"aiseed.ai/aiseed/internal/server/modelmeta"
+	"aiseed.ai/aiseed/internal/server/network"
+	"aiseed.ai/aiseed/internal/server/provider"
+	"aiseed.ai/aiseed/internal/server/provision"
+	"aiseed.ai/aiseed/internal/server/recovery"
+	"aiseed.ai/aiseed/internal/server/slurmcluster"
+	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/webterm"
+)
+
+// Deps are the collaborators the API needs.
+// ImageFetchHooks are the two node-side image operations the API needs: start
+// fetching an image onto a node, and stop a transfer that is already running.
+type ImageFetchHooks struct {
+	Pull   func(ctx context.Context, imageID uint, nodeUUID string, fetch imagecatalog.FetchRequest) (*store.ImageNode, error)
+	Cancel func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
+	Remove func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
+}
+
+// OutsideSources are what the API reads from outside the installation: the
+// community registries the image page lists tags from, and the distribution
+// channel the update checks read (ADR 0040). A nil Community uses a shared
+// default browser; a nil Channel reads the community edition's channel (the
+// built-in sources with the built-in keys): the app always passes its
+// edition's. Which channel is read is the server's setting (ServerSettings).
+type OutsideSources struct {
+	AllowPrivateHosts []string
+	Community         *community.Browser
+	Channel           *distribution.Client
+}
+
+var (
+	defaultCommunityBrowser = community.NewBrowser(nil)
+	defaultChannelClient    = distribution.Community().Client(nil)
+)
+
+func (s OutsideSources) community() *community.Browser {
+	if s.Community != nil {
+		return s.Community
+	}
+	return defaultCommunityBrowser
+}
+
+func (s OutsideSources) channel() *distribution.Client {
+	if s.Channel != nil {
+		return s.Channel
+	}
+	return defaultChannelClient
+}
+
+// NodeStreams are the hub's on-demand byte streams from a node's agent. The api
+// layer stays unaware of hub and yamux: each method returns the stream (a
+// net.Conn) positioned after its header, and the caller closes it.
+//
+// They share one Deps field rather than one field each — the same grouping
+// MonitorService uses — so adding a stream kind costs an interface method
+// instead of another entry in the god struct; see scripts/arch-constraints.md's
+// api_deps_fields entry.
+type NodeStreams interface {
+	// OpenLogtail follows a container's logs (ref = instance uuid). ctx bounds
+	// a detached data lane's wait for reattachment.
+	OpenLogtail(ctx context.Context, nodeUUID, ref string) (net.Conn, error)
+	// OpenLargeFileRead reads one bounded file (absolute path on the node). It
+	// needs an attached data lane and fails rather than falling back to ctrl
+	// or waiting for one to reattach.
+	OpenLargeFileRead(ctx context.Context, nodeUUID, path string) (net.Conn, error)
+	// UpgradeAgent pushes the agent binary for arch over the node's own
+	// connection; pushed=false means the agent cannot take a push and the
+	// agent.upgrade RPC (agent pulls /dl/) is used instead.
+	UpgradeAgent(nodeUUID, goos, arch string) (pushed bool, err error)
+	// DataLaneAttached reports whether a node's data lane is attached now.
+	// The storage-files streams need it and never wait for one.
+	DataLaneAttached(nodeUUID string) bool
+	// UploadStorageFile sends body on a storage.upload stream (hdr names the
+	// storage, target, staging, size, extraction) and returns the agent's
+	// verdict. The stream is half-closed only when body ends cleanly; a body
+	// error or ctx ending resets it. An error is a transport failure.
+	UploadStorageFile(ctx context.Context, nodeUUID string, hdr proto.StreamHeader, body io.Reader) (proto.StorageFilesStatus, error)
+	// OpenStorageDownload opens a storage.download stream and reads the
+	// agent's head. A refusal is a head with Code set and a nil body;
+	// otherwise the caller reads the bytes and closes the body.
+	OpenStorageDownload(ctx context.Context, nodeUUID string, hdr proto.StreamHeader) (proto.StorageDownloadHead, io.ReadCloser, error)
+}
+
+type NodeDoctor interface {
+	Diagnose(context.Context, string, bool) (diagnostics.DoctorReport, error)
+}
+
+// GatewayStatus is what the gateway reports about itself, and every member is
+// nil when an assembly wires none of it - an unwired member answers "not
+// known", never "not ready".
+type GatewayStatus struct {
+	// SessionCount is the number of live agent sessions (hub.SessionCount):
+	// the node views read it, and the gateway's own readiness counts on it.
+	SessionCount func() int
+	// RoutingReady reports whether the routing table holds a snapshot.
+	RoutingReady func() bool
+	// Metrics serves /metrics: the gateway's own counters in the Prometheus
+	// text exposition format, plus the request sink's ingest counters.
+	Metrics http.HandlerFunc
+}
+
+type Deps struct {
+	NodeDoctor NodeDoctor
+
+	Store *store.Store
+	Bus   *bus.Bus
+	Log   *slog.Logger
+	// GatewayStatus is the gateway's view of itself; three callbacks under one
+	// field, the way Monitor holds its three, keeps api_deps_fields at 64. See
+	// scripts/arch-constraints.md's api_deps_fields entry.
+	GatewayStatus GatewayStatus
+	AgentConnect  http.HandlerFunc // hub.ServeWS
+	InstallSh     http.HandlerFunc // install script
+	RecentRejects func() []dto.AgentReject
+	AgentUpgrades AgentUpgradeHooks
+	UIHandler     http.Handler // embedded SPA (may be nil in dev)
+
+	// Orders is the server's sleep and wake order lock and the placement
+	// hints a scale-up names (the controller's); a handler built without one
+	// keeps its own (apiHandlers.orders).
+	Orders *lifecycle.Orders
+
+	// Hub integration.
+	Online func(uuid string) bool
+	// WakeHeld counts the requests the gateway holds for each deployment's
+	// wake right now (the scheduling overview's contention); nil reads none.
+	WakeHeld func() map[uint]int
+	KickNode func(uuid string)
+	NodeSync NodeSync
+	CallNode func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error)
+	// ModelTransfers are the model file transfers an operator asks for
+	// (the controller's); nil answers that model sync is not configured.
+	ModelTransfers ModelTransfers
+	PeerSync       PeerSyncHooks
+	// Preparation is model preparation as the hub and the controller hold it.
+	Preparation deployment.ModelPreparation
+	// Lists is the server's shared snapshot of every deployment and instance
+	// the deployment and instance lists read; nil reads them per request.
+	Lists *deployment.Lists
+	// NodeRuntime reads and restarts a node's container runtime daemon.
+	NodeRuntime     NodeRuntimeHooks
+	ImageFetch      ImageFetchHooks
+	Outside         OutsideSources
+	InspectImage    func(ctx context.Context, imageID uint, nodeUUID string) (proto.ImageInspectResult, error)
+	ImageExists     func(ctx context.Context, ref, nodeUUID string) (bool, error)
+	CatalogPackages *packages.Store
+	ModelLogoDir    string
+	// ForgetInitialCredentials removes the install-time admin credentials
+	// file once the account it records has changed its password.
+	ForgetInitialCredentials func(username string) error
+	// FetchModelMeta reads a model's metadata from the first of candidates
+	// that serves it (modelmeta.FetchFrom); fetchModelMeta gives the
+	// candidates.
+	FetchModelMeta  func(ctx context.Context, source, repo, revision, subfolder string, candidates []string) (*modelmeta.Meta, error)
+	ServerDialAgent func(ctx context.Context, addr, secret string) error
+	NodeStreams     NodeStreams
+
+	// Web terminal. OpenTerminal mirrors NodeStreams.OpenLogtail: the api layer
+	// stays unaware of hub and yamux. Terminal owns admission and audit;
+	// NodeCaps lets the handler refuse agents that predate webterm with a clear
+	// message.
+	OpenTerminal func(nodeUUID, target, ref string, rows, cols uint16, graceSec int) (net.Conn, error)
+	NodeCaps     func(nodeUUID string) []string
+	Terminal     *webterm.Manager
+	ProxyV1      http.Handler // /v1/* data plane: models, the OpenAI-compatible files and batches, and the model requests
+	PlaygroundV1 http.Handler // authenticated internal proxy, no platform API key
+	// Batches is the Batch API's console side (batches.go); nil answers 404.
+	Batches       BatchService
+	NodePrecheck  provision.Prechecker
+	NodeInstaller provision.Installer
+	Recovery      interface {
+		Trigger(context.Context, string) (recovery.Outcome, error)
+	}
+
+	// Cloud providers.
+	Providers *provider.Service
+	// Networks resolves node networks and applies network changes; nil reads
+	// every declared network from Store.
+	Networks *network.Service
+	// Server is the machine-level configuration (server.yaml): listen
+	// addresses and restart.
+	Server ServerSettings
+
+	// Metrics + logs. Decoupled from the tsdb/logstore packages via callbacks.
+	// The exposition endpoint itself is GatewayStatus.Metrics (metrics_route.go).
+	MetricsQuery func(metric string, matchers map[string]string, startMS, endMS, stepMS int64) ([]dto.MonitorSeries, error)
+	// MetricsLatest accepts an optional inclusive upper bound, applied before
+	// selecting the latest sample for each series.
+	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
+	MetricsIngest func(node string, samples []proto.MetricSample)
+	LogsSearch    func(filter LogsFilter) (LogsPage, error)
+	LogsContext   func(instance, node string, ts, id int64, before, after int) (LogsWindow, error)
+	LogsHistogram func(filter LogsFilter, bucketMS int64) ([]LogsBucket, error)
+	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
+	// /monitor/series. One field of a small interface (rather than three
+	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see
+	// scripts/arch-constraints.md's api_deps_fields entry for why 51 replaces
+	// this struct's previous limit of 50.
+	Monitor MonitorService
+	// Telemetry is the export of the gateway's request traces to an
+	// OpenTelemetry collector (telemetry_export.go); nil answers 404.
+	Telemetry TelemetryService
+
+	// UsageReport is the user experience improvement program's daily report
+	// (usage_report.go); Notices the console's notice bell. Nil serves an
+	// installation that reports nothing and has no notices.
+	UsageReport UsageReport
+	// Diagnostics runs debug sessions and diagnostics collections; nil
+	// answers DIAGNOSTICS_UNAVAILABLE.
+	Diagnostics Diagnostics
+	Notices     Notices
+
+	// Analytics is usage analytics: the data retention every store is
+	// kept under (analytics.go). Nil answers 404.
+	Analytics Analytics
+	// SchedulingActivity is the scheduling activity's rollups
+	// (scheduling_activity.go): the activity route, the sharing stats and
+	// the node timelines' counts read it. Nil answers those 404.
+	SchedulingActivity SchedulingActivity
+	// CardHealth is each card's checks and their failure records
+	// (card_health.go). Nil answers those routes 404.
+	CardHealth CardHealth
+	// Experience is the experience environment beside the server
+	// (experience.go). Nil answers 404: the environment's own console, or a
+	// harness.
+	Experience Experience
+
+	// AI serves /ai/available, /ai/ask and the LLM-free findings and fit
+	// reads. Nil means no AI service is wired: available reports false.
+	AI AIService
+	// CatalogTemplates saves a running deployment as an inference template
+	// (deployments_catalog_template.go). Nil answers 404.
+	CatalogTemplates CatalogTemplates
+	// Extensions are what a separately built server adds: routes under
+	// /api/v1/x/<name>/, the feature gate they answer to, and the console's
+	// menu entries and banners (extension.go). The zero value adds nothing.
+	Extensions ExtensionDeps
+
+	// Management-plane authentication. Data-plane /v1 uses API keys separately.
+	AuthSigner           *auth.TokenSigner
+	AISecretbox          *auth.Secretbox
+	BenchmarkArtifactDir string
+}
+
+// PeerSyncHooks groups explicitly sourced model/image operations
+// so the API dependency surface remains stable as the peer protocol grows.
+type PeerSyncHooks struct {
+	RetryImage        func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
+	SyncImageWithRate func(ctx context.Context, imageID uint, nodeUUID, sourceNodeUUID string, rateLimitKiB int64) (*store.ImageNode, error)
+	ProbeImage        func(ctx context.Context, imageID uint, targetNodeUUID, sourceNodeUUID string) error
+	ProbeImageResult  func(ctx context.Context, imageID uint, targetNodeUUID, sourceNodeUUID string) (proto.ImageSyncCopyResult, error)
+}
+
+// ModelTransfers start, probe and cancel a model's peer transfer to a node
+// and copy its files between two locations (a storage, and a node for a
+// local storage): controller.ModelTransfers.
+type ModelTransfers interface {
+	// Sync starts or retries the peer transfer; an empty source lets the
+	// controller choose, and a rate of -1 keeps the one recorded.
+	Sync(ctx context.Context, modelID uint, nodeUUID, sourceNodeUUID string, rateLimitKiB int) (*store.ModelFile, error)
+	Probe(ctx context.Context, modelID uint, targetNodeUUID, sourceNodeUUID string) error
+	Cancel(ctx context.Context, modelID uint, nodeUUID string) (*store.ModelFile, error)
+	Copy(ctx context.Context, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error)
+}
+
+// NodeRuntimeHooks is the hub's view of a node's container runtime: the
+// proxy its daemon uses as the agent last reported it, a restart so a
+// changed proxy takes effect, and how strictly a Kubernetes node keeps its
+// NVIDIA instance pods to their own card (nil when strict, not reported, or
+// the node is offline; read from the live session, never stored).
+type NodeRuntimeHooks interface {
+	NVIDIAIsolation(uuid string) *proto.NVIDIAIsolation
+	// UCXNetlinkHang is whether a node's kernel hangs UCX (NIXL): nil when it
+	// does not, was not reported, or the node is offline; live, never stored.
+	UCXNetlinkHang(uuid string) *proto.UCXNetlinkHang
+	RuntimeProxy(uuid string) *proto.RuntimeProxyStatus
+	RestartRuntime(ctx context.Context, uuid string) (*proto.RuntimeProxyStatus, error)
+}
+type apiHandlers struct {
+	sessionPolicy        auth.SessionPolicy
+	loginThrottle        loginThrottle
+	d                    Deps
+	ordersOnce           sync.Once
+	gpuCacheMu           sync.Mutex
+	gpuCacheAt           time.Time
+	gpuCache             *gpuInventoryCache
+	gpuCacheGeneration   uint64
+	networkSearch        networkSearchCache
+	overview             overviewCache // the scheduling overview (scheduling_overview.go)
+	benchmarkMu          sync.Mutex
+	benchmarkExecutions  map[uint]*benchmarkExecution
+	serverUpgradeMu      sync.Mutex
+	verifiedRunningBuild atomic.Pointer[dto.ServerBuildInfo]
+	progressMu           sync.Mutex
+	upgradeProgress      dto.ServerUpgradeProgress
+	updates              distribution.CheckCache
+	templateUpdate       templateUpdateCheck
+	// mux is the router the handlers are mounted on, for the assistant's
+	// in-process reads (ai_reader.go).
+	mux *chi.Mux
+	routesState
+	// extensionNav are the extensions' console menu entries, checked once
+	// by Router (extension.go).
+	extensionNav []dto.NavContribution
+	// aiAsks and mcpCalls count each user's questions and MCP tool calls
+	// in flight (ai.go, mcp.go).
+	aiAsks, mcpCalls inFlightLimiter
+	// slurm is what the server keeps of each Slurm entry in memory: its list
+	// digests, its one-time setup codes and what was seen of its setup
+	// (slurmcluster.Memory, one Forget for a deleted entry).
+	slurm *slurmcluster.Memory
+}
+
+// orders is the server's order lock and placement hints: Deps.Orders, or for
+// a handler built without them one of its own that all its requests share.
+func (a *apiHandlers) orders() *lifecycle.Orders {
+	a.ordersOnce.Do(func() {
+		if a.d.Orders == nil {
+			a.d.Orders = &lifecycle.Orders{}
+		}
+	})
+	return a.d.Orders
+}

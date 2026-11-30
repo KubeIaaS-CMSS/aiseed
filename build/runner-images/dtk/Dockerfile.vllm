@@ -1,0 +1,133 @@
+# aiseed-runner: Hygon DTK vLLM 线
+#
+# 内容 = 厂商 vanilla（sourcefind 的 dtk vllm 镜像，自带 DTK/torch/vllm 的 DCU 构建）
+#       + 轻量工具层
+#       + vllm-hcu-apply-patches 预启动工具（厂商 custom 镜像里提取，见 files/README）
+#
+# 三条硬规则：
+#   1) **base 必须是海光厂商原件**，不能用公司内部在它之上叠了 AIOS 层的版本
+#      （那种 base 带 zstack_ai_starter/juicefs/aios-*.sh 与明文凭据，还会把 CMD 改掉）；
+#      构建前由 ../shared/check_vendor_base.sh 拦截。
+#   2) **不装 PyPI 的 vllm-omni**。厂商原件里本来就没有 omni（pip 清单是 vllm、vllm-hcu、
+#      transformers 5.5.0、flash-attn、flash_mla）；PyPI 的 omni 是 CUDA 取向的 wheel，
+#      装上会把 transformers 顶到 5.18.0 并带进 fa3_fwd/onnxruntime。海光的 omni 负载在
+#      推理目录里走厂商 custom:* 系列镜像。
+#   3) **不把 callable runtime 烤进镜像**：推理目录的 spec 用 sha256 钉住同一资产并只读
+#      挂载到 /opt/aiseed/runtime（见 internal/agent/engine/catalog_assets.go），
+#      镜像内那份永远会被盖住。
+#
+ARG BASE_IMAGE=harbor.sourcefind.cn:5443/dcu/admin/base/vllm:0.18.1-ubuntu22.04-dtk26.04-py3.10
+FROM ${BASE_IMAGE}
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+
+ARG TARGETPLATFORM
+ARG IMAGE_ID=unknown
+ARG IMAGE_REVISION=unknown
+ARG REQUIRES="engine overlays"
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_DEFAULT_TIMEOUT=60
+ARG DIFFUSERS_VERSION=""
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+## 工具层
+RUN <<EOF
+    set -eux
+    if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -y
+        apt-get install -y --no-install-recommends \
+            tini jq curl wget vim less tree bc \
+            iproute2 iputils-ping net-tools dnsutils \
+            procps sysstat htop \
+            ffmpeg patch
+        rm -rf /var/cache/apt /var/tmp/* /tmp/*
+    else
+        yum install -y jq curl wget vim less tree bc iproute iputils net-tools procps-ng sysstat htop ffmpeg patch
+        rm -rf /var/cache/yum /tmp/*
+    fi
+EOF
+
+## vllm-hcu-apply-patches（Hygon spec 的 pre_start_argv 依赖）
+#
+# 该工具随厂商 custom:* 镜像分发，不在 vllm vanilla 里。files/ 下有就装；
+# 本档 requires 声明了 hcu_patches，没有就会在末尾断言处失败——不再静默跳过。
+COPY dtk/files/ /opt/aiseed/hcu-files/
+RUN <<EOF
+    set -eux
+    if [ -f /opt/aiseed/hcu-files/vllm-hcu-apply-patches ]; then
+        install -m 0755 /opt/aiseed/hcu-files/vllm-hcu-apply-patches /usr/local/bin/vllm-hcu-apply-patches
+    else
+        echo "vllm-hcu-apply-patches not shipped in dtk/files/" >&2
+    fi
+EOF
+
+## vLLM 补丁层（DTK_VLLM_PATCHES=1 的档才有；0.18.1 档的 vLLM 没有 MooncakeConnector，不开）
+#
+# patches/vllm_dtk/ 是只对海光 vllm 0.21 base 成立的补丁，与 cuda 档的 patches/vllm/ 分开：
+# 那边按 EXPECT_ALL=1 应用于 vLLM 0.30+，这里的上下文是 vllm-hcu 改过的 0.21 源码。
+# base 构建时已执行过 vllm-hcu-apply-patches，推理目录的 pre_start_argv 启动时还会再执行一次：
+# 补丁打完后在这里重跑它，并确认我们的改动还在——它是按原文锚点替换的，锚点被我们动到就会失败或回退。
+ARG DTK_VLLM_PATCHES=""
+COPY shared/apply_patches.sh /opt/aiseed/shared/apply_patches.sh
+COPY patches/vllm_dtk/ /tmp/patches-vllm-dtk/
+RUN <<EOF
+    set -eux
+    if [ "${DTK_VLLM_PATCHES}" = "1" ]; then
+        SITE=$(python3 -c "import importlib.util,os;print(os.path.dirname(os.path.dirname(importlib.util.find_spec('vllm').origin)))")
+        PATCH_DIR=/tmp/patches-vllm-dtk TARGET="${SITE}" \
+            MANIFEST=/opt/aiseed/patches-vllm.json EXPECT_ALL=1 \
+            bash /opt/aiseed/shared/apply_patches.sh
+        bash -c "source /opt/dtk/env.sh >/dev/null 2>&1 || true; vllm-hcu-apply-patches"
+        grep -q "def get_block_ids_with_load_errors" "${SITE}/vllm/distributed/kv_transfer/kv_connector/v1/mooncake/mooncake_connector.py"
+        grep -q "def _register_hybrid_page_caches" "${SITE}/vllm/distributed/kv_transfer/kv_connector/v1/mooncake/mooncake_connector.py"
+        grep -q "block_ids_per_group = self.kv_cache_manager.get_block_ids(req_id)" "${SITE}/vllm/v1/core/sched/scheduler.py"
+        grep -q "def _take_new_block_ids_to_zero" "${SITE}/vllm/v1/core/sched/scheduler.py"
+        find "${SITE}" -name '*.rej' -o -name '*.orig' | head -50 | xargs -r rm -f
+    fi
+    rm -rf /tmp/patches-vllm-dtk
+EOF
+
+## audio extras
+RUN <<EOF
+    set -eux
+    python3 -m pip install --no-cache-dir librosa soundfile 'mistral_common[audio]'
+EOF
+
+## ERNIE-Image uses the image's Python dependencies, not the mounted wrapper.
+# Freeze the existing vendor environment: resolving Diffusers must never replace
+# DTK torch/vLLM/Transformers with upstream wheels. Conflicts fail the build.
+RUN <<EOF
+    set -eux
+    if [ -n "${DIFFUSERS_VERSION}" ]; then
+        python3 -m pip freeze --all > /tmp/diffusers-constraints.txt
+        python3 -m pip install --no-cache-dir -c /tmp/diffusers-constraints.txt "diffusers==${DIFFUSERS_VERSION}"
+        rm /tmp/diffusers-constraints.txt
+    fi
+EOF
+
+COPY overlays/ /opt/aiseed/overlays/
+
+## 自描述清单 + requires 断言
+COPY shared/assert_requires.sh /opt/aiseed/shared/assert_requires.sh
+RUN <<EOF
+    set -eux
+    python3 - <<'PY' > /opt/aiseed/image.json
+import json, os
+json.dump({
+    "id": os.environ["IMAGE_ID"],
+    "revision": os.environ["IMAGE_REVISION"],
+    "engine": "vllm",
+    "framework": "dtk",
+    "requires": os.environ["REQUIRES"].split(),
+}, open("/dev/stdout", "w"), indent=2, sort_keys=True)
+PY
+    REQUIRES="${REQUIRES}" ENGINE=vllm bash /opt/aiseed/shared/assert_requires.sh
+EOF
+
+LABEL org.opencontainers.image.title="aiseed-runner" \
+      org.opencontainers.image.vendor="aiseed" \
+      org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      io.aiseed.image.id="${IMAGE_ID}" \
+      io.aiseed.engine="vllm-dcu" \
+      io.aiseed.framework="dtk" \
+      io.aiseed.requires="${REQUIRES}"

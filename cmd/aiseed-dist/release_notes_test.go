@@ -1,0 +1,96 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A release build refuses to start without the version's release notes, so
+// a tag cannot publish packages the documentation does not describe. The
+// script runs from a copy in a scratch repository whose docs are arranged per
+// case; an unsupported architecture stops it right after the notes check, so
+// passing that check is visible without building anything.
+func TestPackageReleaseRequiresReleaseNotes(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "scripts", "package_release.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "v26.11.9"
+	page := "# " + id + "\n"
+	row := "| [" + id + "](" + id + ".md) | 2026-11-30 | 补丁版本 | 修复 |\n"
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"no page", map[string]string{"docs/releases/README.md": row}, "add docs/releases/" + id + ".md before tagging"},
+		{"not listed", map[string]string{"docs/releases/README.md": "| [v26.11.8](v26.11.8.md) |\n", "docs/releases/" + id + ".md": page}, "is not listed in docs/releases/README.md"},
+		{"complete", map[string]string{"docs/releases/README.md": row, "docs/releases/" + id + ".md": page}, "unsupported release arch: none"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			files := map[string]string{"scripts/package_release.sh": string(script)}
+			for name, body := range tc.files {
+				files[name] = body
+			}
+			for name, body := range files {
+				path := filepath.Join(repo, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("sh", filepath.Join(repo, "scripts", "package_release.sh"))
+			cmd.Env = append(os.Environ(), "AISEED_RELEASE_CHANNEL=release", "AISEED_RELEASE_ID="+id,
+				"AISEED_RELEASE_ARCHES=none", "AISEED_BUILD_COMMIT=0123456789abcdef", "TMPDIR="+t.TempDir())
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(out), tc.want) {
+				t.Fatalf("err=%v output=%q, want exit 2 with %q", err, out, tc.want)
+			}
+		})
+	}
+}
+
+// A nightly build needs no release notes.
+func TestPackageReleaseNightlySkipsReleaseNotes(t *testing.T) {
+	cmd := exec.Command("sh", filepath.Join("..", "..", "scripts", "package_release.sh"))
+	cmd.Env = append(os.Environ(), "AISEED_RELEASE_CHANNEL=nightly", "AISEED_RELEASE_ID=0123abcd",
+		"AISEED_RELEASE_ARCHES=none", "TMPDIR="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "unsupported release arch: none") || strings.Contains(string(out), "release notes") {
+		t.Fatalf("err=%v output=%q", err, out)
+	}
+}
+
+// A release/YY.M branch build is packaged on the release channel under its
+// short commit: it needs no release notes, while any other id that is not a
+// version tag is still refused.
+func TestPackageReleaseBranchBuildOnReleaseChannel(t *testing.T) {
+	for _, tc := range []struct{ id, want string }{
+		{"74285901", "unsupported release arch: none"},
+		{"74285901ab34bb6c226e6667c4ed0a8b36d41f65", "unsupported release arch: none"},
+		{"v26.12.0-rc.1", "needs a vYY.M.PATCH release id or, for a release branch build, a short commit"},
+		{"7428590", "unsupported release arch: none"},
+		{"742859", "needs a vYY.M.PATCH release id or, for a release branch build, a short commit"},
+		{"7428590G", "needs a vYY.M.PATCH release id or, for a release branch build, a short commit"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			cmd := exec.Command("sh", filepath.Join("..", "..", "scripts", "package_release.sh"))
+			cmd.Env = append(os.Environ(), "AISEED_RELEASE_CHANNEL=release", "AISEED_RELEASE_ID="+tc.id,
+				"AISEED_RELEASE_ARCHES=none", "TMPDIR="+t.TempDir())
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(out), tc.want) || strings.Contains(string(out), "release notes") {
+				t.Fatalf("err=%v output=%q, want exit 2 with %q", err, out, tc.want)
+			}
+		})
+	}
+}

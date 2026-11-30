@@ -1,0 +1,44 @@
+aiseed-runner image recipes
+=============================
+
+The Dockerfiles, scripts and matrix in this directory are aiseed' own work.
+The third-party material they contain or install is listed below.
+
+Patches derived from GPUStack Runner
+------------------------------------
+
+    GPUStack Runner
+    https://github.com/gpustack/runner
+    Copyright (c) GPUStack contributors
+    Licensed under the Apache License, Version 2.0
+    Reference revision: commit 80034d199fd29b712f68131ab8d0cdddf9646e8a (2026-09-24)
+
+| File in this directory | Upstream counterpart |
+|---|---|
+| `patches/vllm/001_wrong_dp_ray.patch` | `pack/.post_operation/20260605_vllm_patch_dp_port` |
+| `patches/vllm/002_mooncake_prom_metrics.patch` | `pack/.post_operation/20260916_vllm_patch_mooncake_prom_metrics` |
+| `patches/vllm_omni/001_omni_bypass_non_omni_loads.diff` | `pack/.post_operation/20260228_vllm_reinstall_omni` |
+
+These patches are substantially the same as their upstream counterparts. The
+Apache License 2.0 text is in licenses/Apache-2.0.txt; under Section 4 of that
+license this notice must accompany the derived files.
+
+Third-party software installed into images
+------------------------------------------
+
+The image built from `cuda/Dockerfile.vllm-v100` (`cuda12.8-v100-vllm1cat1.5.1`)
+downloads and installs the released 1Cat-vLLM wheel at build time, unmodified:
+
+    1Cat-vLLM
+    https://github.com/1CatAI/1Cat-vLLM
+    Licensed under the Apache License, Version 2.0
+
+The image carries the license at `/opt/aiseed/licenses/1Cat-vLLM.Apache-2.0.txt`
+(a copy of licenses/Apache-2.0.txt).
+
+Image labels and user-visible strings
+-------------------------------------
+
+Image labels are `io.aiseed.*` / `org.opencontainers.image.vendor=aiseed`,
+and image tags carry no third-party project name. Attribution lives in this
+source tree and in this file.

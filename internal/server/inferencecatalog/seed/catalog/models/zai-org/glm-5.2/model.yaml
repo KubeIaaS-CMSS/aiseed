@@ -1,0 +1,327 @@
+model_id: zai-org/glm-5.2
+source: upstream
+display_title: GLM-5.2
+parameter_count: 743B
+architecture: moe
+context_length: 1048576
+release_date: '2026-06-16'
+model_config: {model_type: glm_moe_dsa, num_hidden_layers: 78, hidden_size: 6144, num_attention_heads: 64, num_key_value_heads: 64, head_dim: 192, max_position_embeddings: 1048576, kv_lora_rank: 512, qk_rope_head_dim: 64, qk_nope_head_dim: 192, v_head_dim: 256}
+kv_bytes_per_token:
+  vllm: 89856
+  sglang: 89856
+specs:
+- name: bf16-sglang-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  args:
+  - --enable-metrics
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: zai-org/GLM-5.2
+        revision: b4734de4facf877f85769a911abafc5283eab3d9
+    - modelscope:
+        repo_id: ZhipuAI/GLM-5.2
+        revision: 40ac3961345f772ebb58ece0854a71193eeb030d
+  weight_bytes: 1506693036946
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: zai-org/GLM-5.2
+        revision: b4734de4facf877f85769a911abafc5283eab3d9
+    - modelscope:
+        repo_id: ZhipuAI/GLM-5.2
+        revision: 40ac3961345f772ebb58ece0854a71193eeb030d
+  weight_bytes: 1506693036946
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --tool-call-parser
+  - glm47
+  - --enable-auto-tool-choice
+  - --reasoning-parser
+  - glm45
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-sglang-nvidia-general
+  display_name_zh_cn: Hopper 及以上 · FP8
+  display_name_en: Hopper+ · FP8
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  args:
+  - --enable-metrics
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: zai-org/GLM-5.2-FP8
+        revision: ba978f7d347eaf65d22f1a86833408afdb953541
+    - modelscope:
+        repo_id: ZhipuAI/GLM-5.2-FP8
+        revision: 1e15f185cb5d04e40731651a3e50b24506278c03
+  weight_bytes: 755663676164
+  gpus:
+    vendor: nvidia
+    cc: '>=9.0'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-vllm-nvidia-general
+  display_name_zh_cn: Hopper 及以上 · FP8
+  display_name_en: Hopper+ · FP8
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: zai-org/GLM-5.2-FP8
+        revision: ba978f7d347eaf65d22f1a86833408afdb953541
+    - modelscope:
+        repo_id: ZhipuAI/GLM-5.2-FP8
+        revision: 1e15f185cb5d04e40731651a3e50b24506278c03
+  weight_bytes: 755663676164
+  gpus:
+    vendor: nvidia
+    cc: '>=9.0'
+  args:
+  - --tool-call-parser
+  - glm47
+  - --enable-auto-tool-choice
+  - --reasoning-parser
+  - glm45
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-vllm-nvidia-general-dspark-draft
+  display_name_zh_cn: Hopper 及以上 · FP8 · 投机解码
+  display_name_en: Hopper+ · FP8 · Speculative
+  scenario: throughput
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: zai-org/GLM-5.2-FP8
+        revision: ba978f7d347eaf65d22f1a86833408afdb953541
+    - modelscope:
+        repo_id: ZhipuAI/GLM-5.2-FP8
+        revision: 1e15f185cb5d04e40731651a3e50b24506278c03
+  weight_bytes: 755663676164
+  gpus:
+    vendor: nvidia
+    cc: '>=9.0'
+  args:
+  - --speculative-config
+  - '{"model":"/models/draft","num_speculative_tokens":7,"method":"dspark"}'
+  - --tool-call-parser
+  - glm47
+  - --enable-auto-tool-choice
+  - --reasoning-parser
+  - glm45
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: fp8
+      sources:
+      - huggingface:
+          repo_id: zai-org/GLM-5.2-FP8
+          revision: ba978f7d347eaf65d22f1a86833408afdb953541
+      - modelscope:
+          repo_id: ZhipuAI/GLM-5.2-FP8
+          revision: 1e15f185cb5d04e40731651a3e50b24506278c03
+    weight_bytes: 755663676164
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: redhatai/glm-5.2-speculator.dspark
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: RedHatAI/GLM-5.2-speculator.dspark
+          revision: cc714308fc4ad68b667a6a71bbf2a344c2ef903b
+      - modelscope:
+          repo_id: RedHatAI/GLM-5.2-speculator.dspark
+          revision: 64994fe52a82c0a0c0eab20616ad92bfec82e156
+    weight_bytes: 8804730911
+    mount_path: /models/draft
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: nvfp4-sglang-nvidia-cc100
+  display_name_zh_cn: Blackwell · NVFP4
+  display_name_en: Blackwell · NVFP4
+  scenario: throughput
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: nvidia/GLM-5.2-NVFP4
+        revision: e469d712feb853adf321bead28f737e79e7e1a7c
+    - modelscope:
+        repo_id: nv-community/GLM-5.2-NVFP4
+        revision: ee4b683b635dd9d1db2372b58cf068338b19654b
+  weight_bytes: 464874323936
+  gpus:
+    vendor: nvidia
+    cc: '>=10.0'
+  args:
+  - --enable-metrics
+  - --quantization
+  - modelopt_fp4
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: nvfp4-vllm-nvidia-cc100
+  display_name_zh_cn: Blackwell · NVFP4
+  display_name_en: Blackwell · NVFP4
+  scenario: throughput
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: nvidia/GLM-5.2-NVFP4
+        revision: e469d712feb853adf321bead28f737e79e7e1a7c
+    - modelscope:
+        repo_id: nv-community/GLM-5.2-NVFP4
+        revision: ee4b683b635dd9d1db2372b58cf068338b19654b
+  weight_bytes: 464874323936
+  gpus:
+    vendor: nvidia
+    cc: '>=10.0'
+  args:
+  - --tool-call-parser
+  - glm47
+  - --enable-auto-tool-choice
+  - --reasoning-parser
+  - glm45
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# This model had no Ascend profile at all. Upstream declares it for A2, A3 and
+# 950DT, but the A2 shape needs four nodes and the A3 shape two, so 950DT is
+# the only single-node recipe it publishes. The upstream reasoning parser for
+# this recipe is written as glm47; glm45 is carried here instead because that
+# is what this model's other profiles declare, and every vendor's profile of a
+# model has to agree on the parsers
+# (TestNonNVIDIAChatSpecsInheritModelFunctionalArgs). Upstream also notes that
+# only startup and short requests were validated - the 135k context was not.
+# No 950DT hardware was available here either.
+- name: mxfp4-vllm-ascend-950dt-1e0da06c
+  display_name_zh_cn: 950DT · MXFP4
+  display_name_en: 950DT · MXFP4
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cann9.2-950-vllm0.30.0rc2-r1
+  weights:
+    quantization: mxfp4
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/GLM-5.2-w4a4c8-mxfp4
+        revision: 1e0da06cb1abb373ddff2c6a0f1f70b47f746e20
+  weight_bytes: 418673621918
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])950DT([^A-Za-z0-9]|$)
+  args:
+  - --api-server-count
+  - '1'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '135000'
+  - --max-num-batched-tokens
+  - '16384'
+  - --max-num-seqs
+  - '20'
+  - --gpu-memory-utilization
+  - '0.9'
+  - --enable-prefix-caching
+  - --trust-remote-code
+  - --enforce-eager
+  - --quantization
+  - ascend
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - glm47
+  - --reasoning-parser
+  - glm45
+  - --kv-cache-dtype
+  - fp8
+  - --additional-config
+  - '{"enable_flashcomm1":true,"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_dsa_cp":true}'
+  env:
+    HCCL_OP_EXPANSION_MODE: AIV
+    HCCL_BUFFSIZE: '400'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_ASCEND_ENABLE_FLASHCOMM1: '1'
+    VLLM_ASCEND_ENABLE_PREFETCH_MLP: '1'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          # Any card count whose memory holds the weights (389.9 GiB) and the KV
+          # cache of one 135000-token request (11.3 GiB), which vLLM checks at
+          # start, within the engine's 0.9 share less about 2 GiB of runtime
+          # overhead per card. The scheduler takes the fewest such cards and keeps
+          # the tensor-parallel size a divisor of the attention heads.
+          if gpu.count * (gpu.min_memory_gib * 0.9 - 2) < 402:
+              return reject("the weights and one 135000-token request need 402 GiB; these cards offer less")
+          if gpu.min_memory_gib < 96: return reject("each device requires at least 96 GiB")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": gpu.count, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text]

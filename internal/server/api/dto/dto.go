@@ -1,0 +1,383 @@
+// Package dto holds the API-facing shapes. Entities never cross the api
+// boundary; store rows are mapped to these explicitly.
+package dto
+
+import (
+	"time"
+
+	"aiseed.ai/aiseed/internal/proto"
+)
+
+// GPUHealthField is one value the agent read from the vendor tool when it
+// judged the card, named as the tool names it. A field with no name is a
+// sentence from an agent that predates structured evidence.
+type GPUHealthField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// GPUHealthGuide holds the vendor commands for a card's health finding: Probe
+// reproduces the evidence fields, Recheck is the vendor tool's readable view
+// of the same state, Actions are the recovery commands the tool itself names.
+type GPUHealthGuide struct {
+	Probe   string   `json:"probe"`
+	Recheck string   `json:"recheck,omitempty"`
+	Actions []string `json:"actions,omitempty"`
+}
+
+// GPU is the API view of a store.GPU.
+type GPU struct {
+	Index                 int                         `json:"index"`
+	UUID                  string                      `json:"uuid"`
+	Name                  string                      `json:"name"`
+	ComputeCapability     string                      `json:"compute_capability"`
+	ArchFamily            string                      `json:"arch_family"`
+	Vendor                string                      `json:"vendor,omitempty"`
+	ArchID                string                      `json:"arch_id,omitempty"`
+	MemoryTotalBytes      int64                       `json:"memory_total_bytes"`
+	MemoryCapacityKnown   bool                        `json:"memory_capacity_known"`
+	PowerLimitWatts       float64                     `json:"power_limit_watts,omitempty"`
+	PCIeBDF               string                      `json:"pcie_bdf,omitempty"`
+	NUMANode              int                         `json:"numa_node"`
+	PartitionCapabilities []proto.PartitionCapability `json:"partition_capabilities,omitempty"`
+	MIGEnabled            bool                        `json:"mig_enabled,omitempty"`
+	// Ownership is empty for a card this node may use, otherwise why not
+	// (accelerator.Card*): it is reported so an operator sees the hardware
+	// that is physically there.
+	Ownership string `json:"ownership,omitempty"`
+	// Schedulable is whether work may be placed on this card, as the
+	// server decided it. A client reads it rather than deriving its own
+	// rule from the fields that explain why.
+	Schedulable bool `json:"schedulable"`
+	// ForeignProcesses are compute processes on this card that none of the
+	// platform's instances account for, so it is not offered for work
+	// while they run.
+	ForeignProcesses []proto.CardProcess `json:"foreign_processes,omitempty"`
+	// SchedulingStopped: an operator took the card out of scheduling; only
+	// they put it back. SchedulingAllowed: an operator enabled scheduling;
+	// it persists until disabled, regardless of time or reports.
+	// SchedulingActions are what an operator may do
+	// to it now (stopped, schedulable), decided by the server.
+	SchedulingStopped bool             `json:"scheduling_stopped,omitempty"`
+	SchedulingAllowed bool             `json:"scheduling_allowed,omitempty"`
+	SchedulingActions []string         `json:"scheduling_actions,omitempty"`
+	HealthStatus      string           `json:"health_status,omitempty"`
+	HealthCode        string           `json:"health_code,omitempty"`
+	HealthMessage     string           `json:"health_message,omitempty"`
+	HealthEvidence    []GPUHealthField `json:"health_evidence,omitempty"`
+	HealthGuide       *GPUHealthGuide  `json:"health_guide,omitempty"`
+}
+
+// Node is the API view of a store.Node.
+type Node struct {
+	UUID string `json:"uuid"`
+	// Scheduling is schedulable, cordoned or draining.
+	Scheduling string `json:"scheduling"`
+	// SchedulingBy is who set Scheduling: operator or platform; absent on a
+	// schedulable node, or a cordon set before the author was recorded. The
+	// platform lifts only its own.
+	SchedulingBy string `json:"scheduling_by,omitempty"`
+	// CordonReason is why the platform holds the node out of scheduling
+	// now (runtime_gpu_blocked, card_needs_host_reboot, kube_unschedulable,
+	// slurm_node_unavailable); absent unless SchedulingBy is platform. A client renders the code in its language.
+	CordonReason string `json:"cordon_reason,omitempty"`
+	// CordonMessage is why an extension holds the node out of scheduling
+	// (a scheduling holder, whose source SchedulingBy names once a report
+	// applied it); absent when none does. A client renders the code in its
+	// language, with Message as the English fallback.
+	CordonMessage *ProductMessage `json:"cordon_message,omitempty"`
+	// Uncordon is what turning scheduling back on does, decided by the
+	// server: allowed; confirm, when the platform has a reason to cordon the
+	// node and will do so again on its next report; refused, while an
+	// extension holds the node (CordonMessage says why).
+	Uncordon string `json:"uncordon"`
+	Name     string `json:"name,omitempty"`
+	Token    string `json:"token,omitempty"`
+	// InstallCommand installs this node's agent, and is also how a node
+	// whose agent the platform cannot restore itself is brought back. It
+	// carries the token, so it is returned only alongside it.
+	InstallCommand string  `json:"install_command,omitempty"`
+	State          string  `json:"state"`
+	Hostname       string  `json:"hostname"`
+	OS             string  `json:"os"`
+	Kernel         string  `json:"kernel"`
+	Arch           string  `json:"arch"`
+	CPUModel       string  `json:"cpu_model"`
+	CPUCores       int     `json:"cpu_cores"`
+	MemTotalGiB    float64 `json:"mem_total_gib"`
+	DiskTotalGiB   float64 `json:"disk_total_gib"`
+	GPUCount       int     `json:"gpu_count"`
+	// GPUProbeError is why the last accelerator probe failed and
+	// GPUProbeFailedAt since when probes have been failing, so a reader
+	// knows the cards shown are as the last successful probe left them and
+	// for how long. Absent once a probe succeeds.
+	GPUProbeError     string     `json:"gpu_probe_error,omitempty"`
+	GPUProbeFailedAt  *time.Time `json:"gpu_probe_failed_at,omitempty"`
+	GPUVendor         string     `json:"gpu_vendor,omitempty"`
+	GPUDriver         string     `json:"gpu_driver,omitempty"`
+	NvidiaDriver      string     `json:"nvidia_driver,omitempty"`
+	Framework         string     `json:"framework,omitempty"`
+	FrameworkVersion  string     `json:"framework_version,omitempty"`
+	PathUsage         any        `json:"path_usage,omitempty"`
+	RuntimeDriver     string     `json:"runtime_driver,omitempty"`
+	RuntimePreference string     `json:"runtime_preference,omitempty"`
+	// RuntimeChoices are the runtime preferences the operator may set on
+	// this node (PATCH /nodes/{uuid}/runtime), in the order to offer them;
+	// absent when the node has no choice to make (a Kubernetes node runs
+	// its instances as pods of its cluster). A Mac offers only auto.
+	RuntimeChoices []string `json:"runtime_choices,omitempty"`
+	// RuntimePlugin is the installed vendor container plugin, for display
+	// ("NVIDIA Container Toolkit 1.17.4"); absent when none is installed.
+	RuntimePlugin string `json:"runtime_plugin,omitempty"`
+	// RuntimeGPUPlugin names the vendor container plugin this node's
+	// accelerators need under its runtime (accelerator.RuntimeGPUPlugin);
+	// absent when they need none. It is what gpu_plugin_missing is missing.
+	RuntimeGPUPlugin string `json:"runtime_gpu_plugin,omitempty"`
+	// RuntimeGPUBlocked is the code for why this node's container runtime
+	// cannot give a container its accelerators: the vendor plugin is not
+	// installed (gpu_plugin_missing), or the daemon that has it was never
+	// configured to use it (gpu_runtime_unconfigured). While it is set the
+	// platform keeps the node cordoned, and turning scheduling back on is
+	// shown as going against it. A client renders the code in its own
+	// language, naming the plugin from RuntimeGPUPlugin.
+	RuntimeGPUBlocked string `json:"runtime_gpu_blocked,omitempty"`
+	// SlurmNode is the node's name in Slurm, present while its agent borrows
+	// the node's cards from Slurm. SlurmUnavailable is the code for why Slurm
+	// will not start jobs on it (gres_missing, invalid_registration, down,
+	// drained), absent when it will; SlurmReason is Slurm's own Reason text
+	// for display as written. SlurmFixes are the steps that bring the node
+	// back, in order, built by the server for the code; a client shows the
+	// text for each step's Code in its own language and the commands as
+	// they are.
+	SlurmNode        string         `json:"slurm_node,omitempty"`
+	SlurmUnavailable string         `json:"slurm_unavailable,omitempty"`
+	SlurmReason      string         `json:"slurm_reason,omitempty"`
+	SlurmFixes       []NodeSlurmFix `json:"slurm_fixes,omitempty"`
+	// RuntimeFallbackFrom is the runtime the agent passed over (docker |
+	// nerdctl), and RuntimeFallbackReason why: gpu_plugin_missing or
+	// gpu_runtime_unconfigured when it cannot give a container this node's
+	// cards, daemon_not_ready when its daemon did not answer while the agent
+	// started, or gpu_ready once it can serve and the agent switches back when
+	// the node is idle, socket_permission_denied when the agent's account may
+	// not open its daemon socket (RuntimeFallbackSocket says more).
+	// RuntimeFallbackPlugin names the plugin that runtime needs
+	// (accelerator.RuntimeGPUPlugin). All empty when nothing was passed over.
+	RuntimeFallbackFrom   string `json:"runtime_fallback_from,omitempty"`
+	RuntimeFallbackReason string `json:"runtime_fallback_reason,omitempty"`
+	RuntimeFallbackPlugin string `json:"runtime_fallback_plugin,omitempty"`
+	// RuntimeFallbackSocket is present only with socket_permission_denied.
+	RuntimeFallbackSocket *RuntimeSocketDenial `json:"runtime_fallback_socket,omitempty"`
+	// AcceleratorPreference is the operator's choice of which vendor's
+	// cards the node manages: auto, a vendor, or absent when never chosen
+	// (which is automatic). AcceleratorVendors is every vendor whose cards
+	// the agent last saw on the host's bus, the managed one (GPUVendor)
+	// included, and on a Kubernetes node only the vendors that run there;
+	// a client offers the choice only when it lists more than one.
+	AcceleratorPreference string                      `json:"accelerator_preference,omitempty"`
+	AcceleratorVendors    []proto.AcceleratorPresence `json:"accelerator_vendors,omitempty"`
+	Runtimes              []string                    `json:"runtimes,omitempty"`
+	PartitionCapabilities []proto.PartitionCapability `json:"partition_capabilities,omitempty"`
+	Labels                map[string]string           `json:"labels"`
+	// SystemLabels are the labels the platform generates from the node's own
+	// facts (planning.SystemLabels). They are kept apart from Labels, which
+	// an operator writes, because only one of the two can be edited.
+	SystemLabels []SystemLabel `json:"system_labels,omitempty"`
+	// Source is the external platform the node joined through; absent for a
+	// node added by hand.
+	Source *NodeSource `json:"source,omitempty"`
+	// SourceUnknown: where the node came from could not be read, so Source
+	// is absent without the node having been added by hand.
+	SourceUnknown bool `json:"source_unknown,omitempty"`
+	// ManagementAddress is the address the node's agent reaches the server
+	// from: its address on the management network.
+	ManagementAddress string `json:"management_address,omitempty"`
+	// ComputeNetwork / ComputeAddress name the network the node would use
+	// for compute traffic on its own (its compute network, else the
+	// management network) and its address there.
+	ComputeNetwork     string        `json:"compute_network,omitempty"`
+	ComputeAddress     string        `json:"compute_address,omitempty"`
+	ServerURL          string        `json:"server_url,omitempty"`
+	ConnectMode        string        `json:"connect_mode,omitempty"`
+	ServerDialAddress  string        `json:"server_dial_address,omitempty"`
+	ServerDialListen   string        `json:"server_dial_listen,omitempty"`
+	AgentVersionChange string        `json:"agent_version_change,omitempty"`
+	AgentEligibility   string        `json:"agent_eligibility,omitempty"`
+	AgentVersion       string        `json:"agent_version,omitempty"`
+	Caps               []string      `json:"caps,omitempty"`
+	LastRemoteAddr     string        `json:"last_remote_addr,omitempty"`
+	LastRejectReason   string        `json:"last_reject_reason,omitempty"`
+	LastRejectAt       *time.Time    `json:"last_reject_at,omitempty"`
+	LastSeenAt         *time.Time    `json:"last_seen_at,omitempty"`
+	RecoveryPhase      string        `json:"recovery_phase,omitempty"`
+	RecoveryAttempts   int           `json:"recovery_attempts,omitempty"`
+	LastProbeAt        *time.Time    `json:"last_probe_at,omitempty"`
+	LastRecoveryError  string        `json:"last_recovery_error,omitempty"`
+	LastRecoveryCode   string        `json:"last_recovery_code,omitempty"` // names LastRecoveryError; absent on errors recorded before codes
+	HasSSHCredential   bool          `json:"has_ssh_credential"`
+	CreatedAt          time.Time     `json:"created_at"`
+	GPUs               []GPU         `json:"gpus"`
+	Topology           *NodeTopology `json:"topology,omitempty"`
+	// GPUIsolation is set while the node's NVIDIA instance pods are kept to
+	// their own card by CUDA alone (soft isolation); absent when strict, and
+	// while the node is offline.
+	GPUIsolation *NodeGPUIsolation `json:"gpu_isolation,omitempty"`
+	// UCXNetlinkHang is set while the node's kernel hangs UCX (NIXL), so PD
+	// over NIXL cannot start on it; absent otherwise, and while the node is
+	// offline.
+	UCXNetlinkHang *NodeUCXNetlinkHang `json:"ucx_netlink_hang,omitempty"`
+}
+
+// SystemLabel is one generated node label: a key in the reserved
+// aiseed.ai namespace, one of the node's values for it, and how to show
+// that value. A key appears once per value a node carries.
+//
+// Display is the text to show when nothing translates the value - a node or
+// network name, a GPU model, a CPU architecture. DisplayCode names an
+// existing client translation for the values that are platform vocabulary
+// (a vendor, the management network) and is absent for the rest.
+type SystemLabel struct {
+	Key         string `json:"key"`
+	Value       string `json:"value"`
+	Display     string `json:"display"`
+	DisplayCode string `json:"display_code,omitempty"`
+}
+
+// Health is the /healthz payload. Edition is the build's edition
+// (version.Edition), shown for support; it never changes what the server does.
+type Health struct {
+	Status   string `json:"status"`
+	Version  string `json:"version"`
+	Edition  string `json:"edition"`
+	Nodes    int    `json:"nodes"`
+	Sessions int    `json:"sessions"`
+}
+
+// CardSchedulingRequest sets whether one card of a node takes new work: the
+// card is named by its PCI address (pcie_bdf), or by its UUID when it has
+// none; scheduling is stopped or schedulable.
+type CardSchedulingRequest struct {
+	PCIeBDF    string `json:"pcie_bdf,omitempty"`
+	UUID       string `json:"uuid,omitempty"`
+	Scheduling string `json:"scheduling"`
+}
+
+// NodeSchedulingRequest sets whether a node takes new replicas
+// (PUT /nodes/{uuid}/scheduling): schedulable, cordoned (nothing new is
+// launched there) or draining (cordoned, and the replicas a pool placed
+// there are replaced on other nodes before they are retired).
+type NodeSchedulingRequest struct {
+	Scheduling string `json:"scheduling"`
+}
+
+// NodeReplicas is what still runs on a node, for following a drain
+// (GET /nodes/{uuid}/replicas).
+type NodeReplicas struct {
+	DrainOffline bool          `json:"drain_offline,omitempty"`
+	Scheduling   string        `json:"scheduling"`
+	Items        []NodeReplica `json:"items"`
+}
+
+// NodeReplica is one instance on a node and whether a drain moves it: "pool"
+// replicas are replaced on another node; a "pinned" deployment names only
+// this node, so its replica waits until the node is schedulable or the
+// deployment's node requirements change; a "named" one is a multi-node or PD
+// rank that names its node: a drain starts its unit on other nodes first and
+// moves it once that runs, or it waits when no node fits.
+type NodeReplica struct {
+	Instance     string `json:"instance"`
+	DeploymentID uint   `json:"deployment_id"`
+	Deployment   string `json:"deployment"`
+	State        string `json:"state"`
+	Kind         string `json:"kind"`
+	// Latest scheduler feedback and failed attempt are observations, not a
+	// separate persisted drain state. Only populated while awaiting replacement.
+	DrainReason   *ScheduleReason `json:"drain_reason,omitempty"`
+	DrainReasonAt *time.Time      `json:"drain_reason_at,omitempty"`
+	DrainMessage  string          `json:"drain_message,omitempty"`
+	// DrainFailure is the failed attempt's structured reason; absent for an
+	// attempt without one, whose DrainMessage is all there is.
+	DrainFailure *ProductMessage `json:"drain_failure,omitempty"`
+}
+
+// NodeEviction is what POST /nodes/{uuid}/evict took off the node: the
+// leaders it set draining, the replicas they fill rebuilt wherever they may
+// run.
+type NodeEviction struct {
+	Evicted []string `json:"evicted"`
+}
+
+// NodeSource is the external platform a node joined through
+// (store.NodeSource): an instance of a platform account an agent was
+// installed on, or a Kubernetes cluster whose DaemonSet runs the agent.
+type NodeSource struct {
+	// Resource is what the node is on the platform (a provider.Resource):
+	// vm | container | host for an instance, kubernetes for a cluster node;
+	// empty when the platform's kind does not say.
+	Resource string `json:"resource"`
+	// ProviderID, ProviderName and ProviderKind name the account; absent for
+	// a cluster connected on its own.
+	ProviderID   uint   `json:"provider_id,omitempty"`
+	ProviderName string `json:"provider_name,omitempty"`
+	ProviderKind string `json:"provider_kind,omitempty"`
+	// ClusterUUID and ClusterName name the cluster entry of a cluster node.
+	ClusterUUID string `json:"cluster_uuid,omitempty"`
+	ClusterName string `json:"cluster_name,omitempty"`
+}
+
+// RuntimeSocketDenial is a container daemon socket the node agent's account
+// may not open, as the agent found it, and the operator's way out.
+type RuntimeSocketDenial struct {
+	// Cause is the server's reading of the facts (RuntimeSocketCause*); a
+	// client words its notice by it.
+	Cause string `json:"cause"`
+	// Socket is the socket's path; Group the group that owns it, absent when
+	// its gid has no name on the host, and GID that group's id, absent when
+	// the agent could not read the socket.
+	Socket string `json:"socket"`
+	Group  string `json:"group,omitempty"`
+	GID    *int   `json:"gid,omitempty"`
+	// Account is the account the agent runs as, absent when it could not
+	// tell.
+	Account string `json:"account,omitempty"`
+	// SameNameGID is the id of another group of the socket group's name that
+	// the account is in, as a directory service (NIS, LDAP) may define;
+	// absent when there is none. Being in it does not open the socket.
+	SameNameGID int `json:"same_name_gid,omitempty"`
+	// Supervisor is what restarts the agent: systemd, nohup (the install's
+	// agent-restart.sh), or absent when the agent cannot tell.
+	Supervisor string `json:"supervisor,omitempty"`
+	// Command adds the account to the group (unless that is done) and
+	// restarts the agent the way it was installed; without a known
+	// supervisor it only adds the account. Absent when the cause is not
+	// group membership, or the account or the group's name is unknown.
+	Command string `json:"command,omitempty"`
+}
+
+// Why the agent's account may not open the socket (RuntimeSocketDenial.Cause).
+const (
+	// RuntimeSocketCauseNotInGroup: the account is not in the socket's
+	// group; adding it and restarting the agent lets it in.
+	RuntimeSocketCauseNotInGroup = "not_in_group"
+	// RuntimeSocketCauseRestartPending: the account database already lists
+	// the account in the group; only a restart of the agent is missing.
+	RuntimeSocketCauseRestartPending = "restart_pending"
+	// RuntimeSocketCauseGroupHeld: the agent already holds the group, so the
+	// socket's mode or a security module (SELinux, AppArmor) refuses it.
+	RuntimeSocketCauseGroupHeld = "group_held"
+	// RuntimeSocketCauseRootGroup: the socket belongs to the root group,
+	// which a service account should not join.
+	RuntimeSocketCauseRootGroup = "root_group"
+	// RuntimeSocketCauseUnknown: the agent could not read the socket's group.
+	RuntimeSocketCauseUnknown = "unknown"
+)
+
+// NodeSlurmFix is one step that brings a Slurm node back to running jobs.
+type NodeSlurmFix struct {
+	// Code names the step: gres_conf (add the line to gres.conf on the Slurm
+	// manager node), reconfigure, resume, restart_slurmd (on the node),
+	// resume_drained (once the drain's cause is dealt with), check_slurmd (on
+	// the node).
+	Code string `json:"code"`
+	// Commands are run in order, as written, where the step's text says.
+	Commands []string `json:"commands"`
+}

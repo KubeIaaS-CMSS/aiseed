@@ -1,0 +1,20 @@
+# Unpublished MI300X ROCm candidate. This is not the AMD395 legacy image.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+ARG SGLANG_VERSION
+ARG FRAMEWORK_VERSION
+ARG IMAGE_ID
+ARG IMAGE_REVISION
+ARG REQUIRES="engine"
+COPY rocm/prepare.py rocm/prepare_sglang.py /opt/aiseed/rocm/
+COPY rocm/audit.py /opt/aiseed/amd-audit.py
+COPY rocm/write_manifest.py /opt/aiseed/rocm/write_manifest.py
+COPY shared/assert_requires.sh /opt/aiseed/shared/assert_requires.sh
+RUN python3 /opt/aiseed/rocm/prepare.py sglang && python3 -m pip check
+ENV AISEED_EXPECT_ENGINE=sglang AISEED_EXPECT_ENGINE_VERSION=${SGLANG_VERSION}
+RUN python3 /opt/aiseed/amd-audit.py
+RUN ENGINE=sglang ENGINE_VERSION=${SGLANG_VERSION} python3 /opt/aiseed/rocm/write_manifest.py \
+    && ENGINE=sglang ENGINE_VERSION=${SGLANG_VERSION} bash /opt/aiseed/shared/assert_requires.sh
+LABEL io.aiseed.image.id="${IMAGE_ID}" io.aiseed.image.revision="${IMAGE_REVISION}" \
+      io.aiseed.hardware-validation="pending" io.aiseed.publication="candidate"

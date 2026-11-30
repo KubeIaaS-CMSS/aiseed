@@ -1,0 +1,64 @@
+model_id: huggingfacetb/smollm2-1.7b-instruct
+source: upstream
+display_title: SmolLM2 1.7B Instruct
+parameter_count: 1.71B
+architecture: dense
+model_config: {model_type: llama, num_hidden_layers: 24, hidden_size: 2048, num_attention_heads: 32, num_key_value_heads: 32, max_position_embeddings: 8192}
+kv_bytes_per_token:
+  vllm: 196608
+  sglang: 196608
+specs:
+- name: bf16-vllm-ppu-31b70e2e
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:hggc13.0-vllm0.23.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: HuggingFaceTB/SmolLM2-1.7B-Instruct
+        revision: 31b70e2e869a7173562077fd711b654946d38674
+    - modelscope:
+        repo_id: HuggingFaceTB/SmolLM2-1.7B-Instruct
+        revision: f53636d9e1fe68433c9f910d3cab51c1b5783610
+  weight_bytes: 3422784472
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)
+  args:
+  - --trust-remote-code
+  env: null
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: HuggingFaceTB/SmolLM2-1.7B-Instruct
+        revision: 31b70e2e869a7173562077fd711b654946d38674
+    - modelscope:
+        repo_id: HuggingFaceTB/SmolLM2-1.7B-Instruct
+        revision: f53636d9e1fe68433c9f910d3cab51c1b5783610
+  weight_bytes: 3422784472
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text]

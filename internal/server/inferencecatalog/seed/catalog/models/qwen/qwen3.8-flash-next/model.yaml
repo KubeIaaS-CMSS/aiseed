@@ -1,0 +1,706 @@
+model_id: qwen/qwen3.8-flash-next
+source: upstream
+display_title: Qwen3.8-Flash-Next
+parameter_count: 176B (125B backbone + 51B embeddings)
+architecture: moe
+input_modalities:
+- text
+- image
+- video
+context_length: 262144
+release_date: '2026-08-24'
+model_config:
+  model_type: qwen4_exp_text
+  num_hidden_layers: 48
+  hidden_size: 2560
+  num_attention_heads: 24
+  num_key_value_heads: 2
+  head_dim: 256
+  max_position_embeddings: 262144
+  layer_types:
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  vision_config:
+    patch_size: 16
+specs:
+- name: fp8-sglang-nvidia-tp4
+  display_name_zh_cn: H20 / H200 · FP8 · 4 卡 · 投机解码
+  display_name_en: H20 / H200 · FP8 · 4 GPUs · Speculative
+  scenario: balanced
+  engine: sglang
+  image: lmsysorg/sglang:qwen38flashnext
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next-FP8
+        revision: 236dfdf285828023ca3bcd3f37366c58a3469b13
+  weight_bytes: 185523317458
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])(?:H200|H20)([^A-Za-z0-9]|$)
+  args:
+  - --ep
+  - '4'
+  - --mem-fraction-static
+  - '0.85'
+  - --chunked-prefill-size
+  - '8192'
+  - --linear-attn-prefill-backend
+  - flashinfer
+  - --linear-attn-decode-backend
+  - flashinfer
+  - --linear-attn-verify-backend
+  - triton
+  - --mamba-ssm-dtype
+  - bfloat16
+  - --speculative-algorithm
+  - NEXTN
+  - --speculative-num-steps
+  - '3'
+  - --speculative-eagle-topk
+  - '1'
+  - --speculative-num-draft-tokens
+  - '4'
+  - --reasoning-parser
+  - auto
+  - --enable-metrics
+  - --tool-call-parser
+  - qwen3_coder
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 4:
+              return reject("this recipe requires exactly 4 GPUs per node")
+          return {"TP_SIZE": 4, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# vLLM on 8 Hopper cards (H200, H20 96/141 GB, H100 80 GB). This loads the BF16
+# checkpoint, the one that was run on hardware (TP8, no expert parallelism):
+# 41.9 GiB per card, so it fits an 80 GB card too. The FP8 repo needs
+# --enable-expert-parallel at TP8 (its 128-wide quantization blocks do not split
+# 8 ways) and was not run, so it is not offered here. --disable-custom-all-reduce
+# is required: with sleep mode on, H20 CUDA graph capture fails in
+# custom_all_reduce.cuh without it. Context is the model's native 256K.
+- name: bf16-vllm-nvidia-hopper-tp8
+  display_name_zh_cn: H20 / H100 / H200 · BF16 · 8 卡
+  display_name_en: H20 / H100 / H200 · BF16 · 8 GPUs
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next
+        revision: de4b8e4d43b917e7706784d8bb445c9af86a3540
+  weight_bytes: 360000192888
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])(?:H200|H20|H100)([^A-Za-z0-9]|$)
+  args:
+  - --max-num-seqs
+  - '256'
+  - --disable-custom-all-reduce
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --enable-auto-tool-choice
+  env:
+    VLLM_ENGINE_READY_TIMEOUT_S: '1800'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8:
+              return reject("this recipe requires exactly 8 GPUs per node")
+          return {"TP_SIZE": 8, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-sglang-amd-tp8
+  display_name_zh_cn: MI350X / MI355X · FP8 · 8 卡
+  display_name_en: MI350X / MI355X · FP8 · 8 GPUs
+  scenario: balanced
+  engine: sglang
+  image: lmsysorg/sglang-rocm:qwen38flashnext
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next-FP8
+        revision: 236dfdf285828023ca3bcd3f37366c58a3469b13
+  weight_bytes: 185523317458
+  gpus:
+    vendor: amd
+    name: (^|[^A-Za-z0-9])(?:MI350X|MI355X)([^A-Za-z0-9]|$)
+  args:
+  - --attention-backend
+  - aiter
+  - --page-size
+  - '32'
+  - --kv-cache-dtype
+  - auto
+  - --chunked-prefill-size
+  - '16384'
+  - --watchdog-timeout
+  - '1200'
+  - --mem-fraction-static
+  - '0.9'
+  - --model-loader-extra-config
+  - '{"enable_multithread_load": true}'
+  - --trust-remote-code
+  - --enable-metrics
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - qwen3_coder
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8:
+              return reject("this recipe requires exactly 8 GPUs per node")
+          return {"TP_SIZE": 8, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: int8-vllm-ascend-a3-tp8
+  display_name_zh_cn: 910C (A3) · INT8 W8A8 · 4 卡（8 NPU） · 投机解码
+  display_name_en: 910C (A3) · INT8 W8A8 · 4 cards (8 NPUs) · Speculative
+  scenario: balanced
+  engine: vllm
+  # vLLM-Ascend's own image for this recipe; the runner matrix carries no CANN
+  # build of it. The upstream tag `qwen3.8-next-a3` names no version and is
+  # re-tagged in place, so the spec pins the index digest instead. quay.io is
+  # slow from the mainland, so the deploy page also offers the NJU quay mirror,
+  # which serves the same digest.
+  image: quay.io/ascend/vllm-ascend@sha256:2cbb274af050cb5be7db7318e1c461fe22ec0643c54f1ed32aa7266513a7d421
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:2cbb274af050cb5be7db7318e1c461fe22ec0643c54f1ed32aa7266513a7d421
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.8-Flash-Next-w8a8-mtp
+        revision: c76aa96a5e730de35211d1b0b3d05cc3c67efae5
+  weight_bytes: 245413330966
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --data-parallel-size
+  - '1'
+  - --data-parallel-size-local
+  - '1'
+  - --data-parallel-start-rank
+  - '0'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '135168'
+  - --max-num-seqs
+  - '8'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.93'
+  - --enable-prefix-caching
+  - --mamba-cache-mode
+  - align
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_xml
+  - --reasoning-parser
+  - qwen3
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[4,8,12,16,20,24,28,32],"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --speculative-config
+  - '{"method":"qwen3_5_mtp","num_speculative_tokens":3,"enforce_eager":true}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"ascend_compilation_config":{"fuse_norm_quant":false}}'
+  env:
+    VLLM_ASCEND_ENABLE_QSA_E3V: '1'
+    VLLM_ASCEND_ENABLE_QSA_LIGHTNING_INDEXER: '1'
+  # This image's vllm-ascend wraps the whole initialize_kv_cache() in the
+  # discardable kv_cache memory pool, so a level-1 sleep also frees the
+  # persistent metadata built there (attention metadata builders, block
+  # tables, graph-safe constants) while keeping its virtual address. Sleep and
+  # wake still report success and the damage only surfaces on the next real
+  # forward pass, where this model's GDN layers make every worker abort at
+  # once with ERR00100 "PTA call acl api failed". This pre-start patch applies
+  # the upstream fix (vllm-ascend PR #16096, merged after this image was
+  # built) to the installed sources; it is digest-pinned to them and fails the
+  # container start loudly on any other content instead of half-patching, so
+  # an image revision that changes these two files is a deliberate re-pin.
+  # Source and builder: build/inference-templates/flash-next-sleep-pool/.
+  assets:
+  - file: assets/ascend-sleep-pool-patch.tar.gz
+    sha256: 100a3ababb730b6df032bb277b79eb9a6550a3fa73c2e237cbaec30d1db20ef6
+    size_bytes: 4063
+    unpack_to: /opt/aiseed/ascend-sleep-pool-patch
+  pre_start_script: python3 /opt/aiseed/ascend-sleep-pool-patch/ascend_sleep_pool_patch.py
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8:
+              return reject("the A3 recipe requires exactly 8 logical devices")
+          if gpu.min_memory_gib < 64:
+              return reject("each device requires at least 64 GiB")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": 8, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Ascend 910B (A2), four 64 GiB cards, TP4 with expert parallelism. The
+# arguments are a launch measured on 4x 910B4 64 GiB on 2026-11-19 (W4A8
+# weights, no MTP): 18.65 GiB of weights per card, a fixed 20 GiB KV pool,
+# ACL decode graphs, chat traffic served. The same arguments were written for
+# and run with the W8A8 weights. --engram-config keeps the 51B-parameter
+# per-layer embedding table in host memory: each rank maps its own 23.8 GiB
+# copy (dp_shared_memory false), so the node needs about 96 GiB of free RAM
+# on top of the page cache for the checkpoint. The image is vLLM-Ascend's
+# v0.32.0rc1 openEuler release, pinned by index digest; the NJU quay mirror
+# and the public aiseed SWR copy serve the same digest (quay.io reached
+# 50-200 KB/s from a Gitee 910B rental). The MTP profiles add the checkpoints' own BF16 MTP
+# layer (method mtp, this image's name for the 910C recipe's deprecated
+# qwen3_5_mtp; three draft tokens as in that recipe) and
+# move the decode graph sizes to multiples of four (one target plus three
+# draft tokens per sequence). Two arguments come from measuring the MTP
+# profile on 4x 910B2: --max-num-seqs is 16, since the fixed KV pool holds
+# about 1.44M tokens and the previous 4 was a scheduler ceiling, with the
+# decode graphs captured up to the matching batch (16, and 64 = 16 x 4 under
+# MTP); and the MTP drafter replays graphs (enforce_eager false) where
+# vLLM-Ascend's 910C recipe runs it eager, which on its own is +61% single
+# stream. Together they measured 268.78 tokens/s of output at concurrency 16
+# against 89.49 for the previous arguments, 3.0x, with median TPOT at
+# concurrency 1 down from 39.4 to 24.9 ms.
+# TORCHNPU_PRECOMPILE_THREADS bounds torch_npu's kernel precompile pool, as in
+# the measured launches.
+- name: int8-vllm-910b-tp4
+  display_name_zh_cn: 910B (A2) · INT8 W8A8 · 4 卡
+  display_name_en: 910B (A2) · INT8 W8A8 · 4 cards
+  scenario: balanced
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  - swr.cn-southwest-2.myhuaweicloud.com/aiseed/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.8-Flash-Next-w8a8-mtp
+        revision: c76aa96a5e730de35211d1b0b3d05cc3c67efae5
+  weight_bytes: 245413330966
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args: &q38_910b_args
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --enable-expert-parallel
+  - --pipeline-parallel-size
+  - '1'
+  - --data-parallel-size
+  - '1'
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '16'
+  - --max-num-batched-tokens
+  - '8192'
+  - --long-prefill-token-threshold
+  - '1024'
+  - --long-prefill-token-threshold-adaptive
+  - --gpu-memory-utilization
+  - '0.95'
+  - --kv-cache-memory-bytes
+  - '21474836480'
+  - --mamba-ssm-cache-dtype
+  - float32
+  - --enable-prefix-caching
+  - --mamba-cache-mode
+  - align
+  - --block-size
+  - '4096'
+  - --limit-mm-per-prompt
+  - '{"image":32,"video":0}'
+  - --mm-processor-kwargs
+  - '{"max_pixels":1048576,"min_pixels":786432}'
+  - --mm-encoder-tp-mode
+  - weights
+  - --reasoning-parser
+  - qwen3
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_xml
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[1,2,4,8,16],"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --additional-config
+  - '{"enable_cpu_binding":false,"ascend_compilation_config":{"fuse_norm_quant":false}}'
+  - --no-async-scheduling
+  env: &q38_910b_env
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    OMP_NUM_THREADS: '8'
+    HCCL_BUFFSIZE: '200'
+    TASK_QUEUE_ENABLE: '1'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    TORCHNPU_PRECOMPILE_THREADS: '4'
+  placement: &q38_910b_placement
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 4:
+              return reject("the 910B recipe runs exactly 4 cards on one node")
+          if gpu.min_memory_gib < 64:
+              return reject("each card requires at least 64 GiB")
+          return {"GPU_COUNT": 4, "TP_SIZE": 4, "SP_DEGREE": 1}
+  api: &q38_910b_api
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+  shm_bytes: 137438953472
+- name: int8-vllm-910b-tp4-mtp
+  display_name_zh_cn: 910B (A2) · INT8 W8A8 · 4 卡 · MTP 投机解码
+  display_name_en: 910B (A2) · INT8 W8A8 · 4 cards · MTP speculative
+  scenario: balanced
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  - swr.cn-southwest-2.myhuaweicloud.com/aiseed/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.8-Flash-Next-w8a8-mtp
+        revision: c76aa96a5e730de35211d1b0b3d05cc3c67efae5
+  weight_bytes: 245413330966
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args: &q38_910b_mtp_args
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --enable-expert-parallel
+  - --pipeline-parallel-size
+  - '1'
+  - --data-parallel-size
+  - '1'
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '16'
+  - --max-num-batched-tokens
+  - '8192'
+  - --long-prefill-token-threshold
+  - '1024'
+  - --long-prefill-token-threshold-adaptive
+  - --gpu-memory-utilization
+  - '0.95'
+  - --kv-cache-memory-bytes
+  - '21474836480'
+  - --mamba-ssm-cache-dtype
+  - float32
+  - --enable-prefix-caching
+  - --mamba-cache-mode
+  - align
+  - --block-size
+  - '4096'
+  - --limit-mm-per-prompt
+  - '{"image":32,"video":0}'
+  - --mm-processor-kwargs
+  - '{"max_pixels":1048576,"min_pixels":786432}'
+  - --mm-encoder-tp-mode
+  - weights
+  - --reasoning-parser
+  - qwen3
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_xml
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[4,8,12,16,24,32,48,64],"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3,"enforce_eager":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":false,"ascend_compilation_config":{"fuse_norm_quant":false}}'
+  - --no-async-scheduling
+  env: *q38_910b_env
+  placement: *q38_910b_placement
+  api: *q38_910b_api
+  shm_bytes: 137438953472
+- name: w4a8-vllm-910b-tp4
+  display_name_zh_cn: 910B (A2) · INT4 W4A8 · 4 卡
+  display_name_en: 910B (A2) · INT4 W4A8 · 4 cards
+  scenario: balanced
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  - swr.cn-southwest-2.myhuaweicloud.com/aiseed/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.8-Flash-Next-w4a8
+        revision: d75537fdf781e6a8e85bfb6bf091b987e3b0ab96
+  weight_bytes: 194325007155
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args: *q38_910b_args
+  env: *q38_910b_env
+  placement: *q38_910b_placement
+  api: *q38_910b_api
+  shm_bytes: 137438953472
+- name: w4a8-vllm-910b-tp4-mtp
+  display_name_zh_cn: 910B (A2) · INT4 W4A8 · 4 卡 · MTP 投机解码
+  display_name_en: 910B (A2) · INT4 W4A8 · 4 cards · MTP speculative
+  scenario: balanced
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  - swr.cn-southwest-2.myhuaweicloud.com/aiseed/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.8-Flash-Next-w4a8
+        revision: d75537fdf781e6a8e85bfb6bf091b987e3b0ab96
+  weight_bytes: 194325007155
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args: *q38_910b_mtp_args
+  env: *q38_910b_env
+  placement: *q38_910b_placement
+  api: *q38_910b_api
+  shm_bytes: 137438953472
+# Ascend 910B (A2), eight cards, TP8 with expert parallelism, W4A8 weights
+# with the checkpoint's MTP layer. The switches in --additional-config (CPU
+# binding, shared-expert DP, FlashComm1, shared-expert multistream overlap,
+# NPUGraph EX), async scheduling, KV sized by --gpu-memory-utilization and
+# the environment come from a published vLLM-Ascend v0.32.0rc1 recipe for
+# eight NPUs. Four values are not the recipe's: 16 sequences and 8192 batched
+# tokens (the recipe has 8 and 4096), decode graphs captured at multiples of
+# four up to 64 (one target plus three draft tokens for 16 sequences), and
+# OMP_NUM_THREADS 8 (the recipe has 10, which the engine warns against).
+# Measured on 8x 910B4 32 GiB on 2026-11-23 against the four-card profiles'
+# arguments on the same eight cards, 196 input tokens, thinking off: at 16
+# concurrent requests 219 against 193 output tokens/s with 360-token
+# outputs and 284 against 234 with 1024-token outputs, median TTFT 1.1-1.6 s
+# against 4.3-6.9 s; a single stream decodes 31 tokens/s against 36, and
+# with the recipe's own 8 sequences the profile stayed at 164 and 198. The
+# floor is the measured card's 32 GiB (11.2 GiB of weights per card; there
+# is no fixed KV pool as in the four-card profiles, which need 64 GiB).
+# Thinking is off unless a request turns it on
+# (chat_template_kwargs.enable_thinking).
+# The image is the pinned v0.32.0rc1 openEuler index the four-card profiles
+# run; the speculative method is `mtp`, this image's name for the recipe's
+# deprecated `qwen3_5_mtp`. The recipe's node-specific settings (HCCL_IF_IP,
+# the *_SOCKET_IFNAME interface names) and its jemalloc preload are left
+# out. --engram-config maps one copy of the embedding table per rank: the
+# run logged 11.9 GiB mapped per rank, about 95 GiB of host memory for eight.
+- name: w4a8-vllm-910b-tp8-mtp
+  display_name_zh_cn: 910B (A2) · INT4 W4A8 · 8 卡 · MTP 投机解码
+  display_name_en: 910B (A2) · INT4 W4A8 · 8 cards · MTP speculative
+  scenario: balanced
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  - swr.cn-southwest-2.myhuaweicloud.com/aiseed/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.8-Flash-Next-w4a8
+        revision: d75537fdf781e6a8e85bfb6bf091b987e3b0ab96
+  weight_bytes: 194325007155
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --data-parallel-size
+  - '1'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '16'
+  - --max-num-batched-tokens
+  - '8192'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --mamba-cache-mode
+  - align
+  - --async-scheduling
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_xml
+  - --reasoning-parser
+  - qwen3
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[4,8,12,16,24,32,48,64],"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3,"enforce_eager":false}'
+  - --default-chat-template-kwargs
+  - '{"enable_thinking":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"enable_shared_expert_dp":true,"enable_fused_mc2":0,"enable_flashcomm1":true,"multistream_overlap_shared_expert":true,"ascend_compilation_config":{"fuse_norm_quant":false,"enable_npugraph_ex":true,"enable_static_kernel":false,"enable_super_kernel":false}}'
+  env:
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    VLLM_ENGINE_READY_TIMEOUT_S: '7200'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_CHAT_TEMPLATE_RENDER_TIMEOUT: '300'
+    HCCL_BUFFSIZE: '1024'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '8'
+    TASK_QUEUE_ENABLE: '1'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8:
+              return reject("the eight-card 910B recipe runs exactly 8 cards on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("each card requires at least 32 GiB")
+          return {"GPU_COUNT": 8, "TP_SIZE": 8, "SP_DEGREE": 1}
+  api: *q38_910b_api
+  shm_bytes: 274877906944
+- name: fp8-sglang-ppu-m890p-tp8-256k
+  display_name_zh_cn: PPU M890P · FP8 · 8 卡
+  display_name_en: PPU M890P · FP8 · 8 GPUs
+  scenario: balanced
+  engine: sglang
+  image: reg.docker.alibaba-inc.com/ai_container/asllm:1.10.16-890P-pytorch2.10.0-ubuntu24.04-sail2.1.0-cuda13.0-sglang0.5.13-vllm0.23.0-py312
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next-FP8
+        revision: 236dfdf285828023ca3bcd3f37366c58a3469b13
+  weight_bytes: 185523317458
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --pp-size
+  - '${PP_SIZE}'
+  - --context-length
+  - '262144'
+  - --mem-fraction-static
+  - '0.9'
+  - --host
+  - 0.0.0.0
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - qwen3_coder
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8:
+              return reject("M890P profile requires exactly 8 GPUs")
+          return {"GPU_COUNT": 8, "TP_SIZE": 8, "PP_SIZE": 1, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+readme_zh_cn: README.zh-CN.md
+readme_en: README.en.md

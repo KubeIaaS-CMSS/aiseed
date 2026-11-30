@@ -1,0 +1,175 @@
+{
+  "column": {"namespace": "Namespace", "cardReturn": "Card return", "createdAt": "Created"},
+  "clusterUid": {
+    "notEnrolled": "Not connected yet", "stalled": "Not connected for long",
+    "notEnrolledHint": "No node has joined from this cluster yet.",
+    "troubleshoot": "Troubleshoot"
+  },
+  "returnPolicy": {
+    "afterIdle": "Returned after {{duration}} idle",
+    "keep": "Kept (never returned)"
+  },
+  "duration": {
+    "seconds": "{{count}} s",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h"
+  },
+  "status": {
+    "active": "Active",
+    "revoked": "Revoked"
+  },
+  "actions": { "commandCopied": "Connect command copied","copyCommand": "Copy connect command", "manifest": "View manifest", "revoke": "Revoke", "revokeConfirm": "Revoke the connect token of {{name}}?", "revokeHelp": "Nodes already connected keep working. New nodes can no longer join with this command.", "revoked": "Cluster {{name}} revoked", "delete": "Delete", "deleteConfirm": "Delete cluster {{name}}?", "deleteHelp": "Only the cluster record here is removed. A cluster that still has nodes cannot be deleted: uninstall it from the Kubernetes cluster first and delete it once its nodes are gone.", "deleted": "Cluster {{name}} deleted", "cancel": "Cancel", "failed": "The action failed", "apply": "Apply to the cluster", "remove": "Remove from the cluster", "edit": "Edit", "uninstall": "Uninstall", "deleteHasNodes_one": "This cluster still has {{count}} node, so it cannot be deleted yet. Uninstall it from the cluster first.", "deleteHasNodes_other": "This cluster still has {{count}} nodes, so it cannot be deleted yet. Uninstall them from the cluster first."},
+  "manifest": {
+    "title": "Manifest of {{name}}",
+    "copy": "Copy manifest",
+    "close": "Close",
+    "failed": "The manifest could not be loaded"
+  },
+  "drawer": {"title": "Connect a Kubernetes cluster", "editTitle": "Edit cluster", "name": "Name", "nameRequired": "Enter a name for the cluster", "namePlaceholder": "prod-gpu", "serverUrl": "Management node address", "serverUrlHelp": "The address the agents in the cluster connect to the AISeed management node at. It must be reachable from the cluster's Pods. This is not the Kubernetes API server's address.", "serverUrlRequired": "Enter the management node address", "serverUrlInvalid": "Enter an http:// or https:// address", "pools": "GPU node pools", "nodeSelector": "Node selector", "nodeSelectorPlaceholder": "nvidia.com/gpu.present=true", "nodeSelectorHelp": "Optional. Comma-separated key=value pairs; only Kubernetes nodes with all of these labels join. Empty means every node.", "advanced": "Advanced", "namespace": "Namespace", "namespaceHelp": "Where the DaemonSet and its resources are created.", "stateDir": "State directory", "stateDirHelp": "The agent's directory on the host. Set a different one to let the agent run beside an agent already installed on the host; empty uses the default shown in the box.", "agentImageSource": "Agent image registry", "agentImageSourceHelp": "Nodes pull the published agent image from here. Clusters in mainland China usually cannot reach Docker Hub: choose Huawei Cloud SWR. A cluster of a cloud account starts with the registry its region reaches.", "agentImageSources": {"dockerhub": "Docker Hub", "swr": "Huawei Cloud SWR", "quay": "quay.io"}, "agentImage": "Agent image", "agentImagePlaceholder": "Default image", "defaultsFailed": "The defaults could not be loaded", "defaultsFailedHelp": "Fields left empty still take the server's defaults; the hints are missing.", "agentImageHelp": "Runs your own image instead (for example a copy in a private registry) rather than pulling from the registry above.", "imagePullSecret": "Image pull secret", "imagePullSecretPlaceholder": "None", "imagePullSecretHelp": "For an agent image in a registry that needs a login: the name of a docker-registry Secret in the namespace, created before applying.", "runtimeClass": "RuntimeClass", "runtimeClassPlaceholder": "Automatic", "runtimeClassHelp": "Only affects the instance Pods on NVIDIA nodes (other vendors ignore it): the RuntimeClass they reach the GPUs with. Empty decides on each node: the cluster's nvidia RuntimeClass when it has one (k3s), the node's default runtime otherwise (as on managed Kubernetes).", "containerdSocket": "containerd socket", "containerdSocketHelp": "Path on the node. Empty lets the agents find it themselves; set it only for an unusual location.", "containerdSocketPlaceholder": "Auto-detect (containerd, k3s, RKE2, microk8s)", "apiServer": "API server address", "apiServerHelp": "Only for nodes where nothing serves Service addresses (no kube-proxy or replacement, such as KubeEdge or OpenYurt edge nodes). The address must be in the API server's certificate. Empty uses the cluster's kubernetes Service.", "apiServerPlaceholder": "https://host:6443", "enginePorts": "Engine port range", "enginePortsHelp": "Host ports the inference engines listen on. It must not overlap the cluster's NodePort range (30000-32767 by default).", "priority": "Priority", "priorityHelp": "The PriorityClass value of aiseed hold and instance pods; larger runs first, and ordinary pods are 0. When a node runs short of memory or disk, Kubernetes evicts lower-priority pods first.", "allowPreemption": "Allow preemption", "allowPreemptionHelp": "Off (the default), a card aiseed cannot fit waits, and the scheduler never evicts your other pods for it. On, with HAMi or ACK GPU sharing the scheduler may evict lower-priority pods for a hold pod.", "allowPreemptionSwitch": "Evict lower-priority pods", "idleReturn": "Idle return", "secondsUnit": "s", "idleReturnSeconds": "Seconds idle before a card is returned", "idleReturnHelp": "A card borrowed from Kubernetes goes back to it after sitting idle for this long.", "keepCards": "Keep borrowed cards", "keepCardsHelp": "Never hand borrowed cards back to Kubernetes.", "submit": "Connect", "save": "Save", "cancel": "Cancel", "close": "Close", "fromSource": "Source: {{source}}", "nodeSelectorCloud": "This entry picks its nodes by the cloud cluster's node pools, so its node selector cannot change; to change the pools, click “Change” under “GPU node pools” in the cluster's group.", "fixedAfterCreate": "Fixed once the cluster entry is created."},
+  "created": {
+    "title": "Cluster {{name}} is ready",
+    "note": "Run this command in the cluster. The GPU nodes it selects show up in the node list by themselves.",
+    "command": "Connect command",
+    "copyCommand": "Copy connect command",
+    "secret": "The command contains the connect token. Treat it like a password.",
+    "noteSource": "Next, apply the manifest to the cluster, one way or the other:",
+    "byAiseed": "Let aiseed apply it",
+    "byAiseedHelp": "aiseed uses short-lived cluster credentials issued to the cloud account now (valid 15 minutes, discarded after use, never stored), checks first, and lists the objects for you to confirm before applying.",
+    "applyNow": "Check and apply…",
+    "byKubectl": "Or run this in the cluster yourself",
+    "applyBlocked": "aiseed cannot apply it for you"
+  },
+  "blocked": {
+    "no_source": "This cluster was added by hand, so aiseed has no way into it. Run the kubectl command in the cluster.",
+    "private_api": "The cloud reports this cluster's API server has no public address, so aiseed cannot reach it. Run the kubectl command from inside the cluster's network.",
+    "revoked": "The connect token is revoked, so the manifest cannot be applied again. Removing it from the cluster still works."
+  },
+  "stalled": {
+    "title": "No node has joined yet",
+    "intro": "The cluster has waited a while for its first node and none has joined. Look at the agent DaemonSet and its Pods in the cluster:",
+    "introMore": "If that does not say enough, look at the agent's DaemonSet and Pods:",
+    "causes": "Common causes",
+    "pull": "Pods in ImagePullBackOff: the agent image cannot be pulled. For a registry that needs a login, create a docker-registry Secret in the namespace and name it as the image pull secret when creating the cluster.",
+    "selector": "The DaemonSet wants 0 Pods: the node selector selects no node.",
+    "connect": "Pods run but no node appears: the agents cannot reach the management node address; read the agent log.",
+    "copy": "Copy commands"
+  },
+  "pools": {
+    "title": "Node pools of {{name}}",
+    "group": "GPU node pools",
+    "autoJoin": "The pools' nodes join as compute nodes, and so do nodes added to the pools later.",
+    "add": "Add a node pool",
+    "removeOne": "Remove {{name}}",
+    "removing": "Pools taken out: {{names}}",
+    "removingHelp": "Once saved and applied again, these pools' nodes leave, and the services running on them stop.",
+    "legacy": "This entry selects nodes by a node selector",
+    "legacyHelp": "It was made before node pools were chosen: it selects nodes with \"{{selector}}\". Saving node pools replaces that selector, and the entry then runs on those pools alone.",
+    "loading": "Loading the cluster's node pools",
+    "loadFailed": "Cannot read the cluster's node pools",
+    "clusterGone": "The cloud account no longer lists this cluster.",
+    "none": "The cluster has no GPU node pool to choose from.",
+    "save": "Save node pools",
+    "saved": "Node pools of {{name}} saved",
+    "savedHelp": "Apply the manifest again so the cluster follows (or run kubectl apply again). Agents on node pools taken away exit; their nodes stay in the node list until they are cleaned up as offline.",
+    "applyNow": "Check and apply…"
+  },
+  "operation": {
+    "applyTitle": "Apply to the cluster · {{name}}",
+    "removeTitle": "Remove from the cluster · {{name}}",
+    "applyIntro": "aiseed will create or update the objects below in cluster {{cluster}}, with short-lived credentials the cloud account {{account}} issues now (not stored).",
+    "removeIntro": "aiseed will delete the objects below from cluster {{cluster}}, with short-lived credentials the cloud account {{account}} issues now (not stored): the agents, hold pods and instance pods go with the DaemonSet, and the cards go back to Kubernetes.",
+    "checking": "Asking the cluster to check these changes (dry run; nothing changes)…",
+    "checkedApply": "Checked. Nothing is applied until you confirm.",
+    "checkedRemove": "Checked. Nothing is deleted until you confirm.",
+    "applying": "Applying…",
+    "removing": "Deleting…",
+    "applied": "Applied to the cluster",
+    "appliedNext": "The selected GPU nodes appear on the Nodes page in about half a minute.",
+    "removed": "Removed from the cluster",
+    "failed": {
+      "kubeconfig": "The cloud account did not issue usable cluster credentials",
+      "api_server": "The cluster refused the operation",
+      "other": "The operation failed"
+    },
+    "planTitle": "Changes to make",
+    "resultTitle": "Result",
+    "retry": "Check again",
+    "close": "Close",
+    "cancel": "Cancel",
+    "confirmApply": "Apply",
+    "confirmRemove": "Remove",
+    "column": {
+      "kind": "Kind",
+      "name": "Name",
+      "action": "Action"
+    },
+    "plan": {
+      "create": "will create",
+      "update": "will update",
+      "delete": "will delete",
+      "absent": "absent",
+      "failed": "refused",
+      "not_tried": "not tried",
+      "dependent": "created with its namespace",
+      "replace": "will delete and create again"
+    },
+    "done": {
+      "create": "created",
+      "update": "updated",
+      "delete": "deleted",
+      "absent": "absent",
+      "failed": "refused",
+      "not_tried": "not tried",
+      "dependent": "created with its namespace",
+      "replace": "deleted and created again"
+    }
+  },
+  "vendors": {
+    "entry": "{{vendor}} ×{{count}}",
+    "separator": " · ",
+    "none": "No accelerator"
+  },
+  "selectionDrops": {
+    "title": "Nodes that still run instances leave the selection",
+    "intro": "This change no longer selects the nodes below, and they still run instances. Confirming asks those instances to stop first, then saves the change; it does not wait for them to finish. Their agents are removed when the manifest is applied again. A deployment that runs only on these nodes is left without a replica.",
+    "unverified": "No agent of this cluster could be asked, so these nodes may be affected.",
+    "deployments": "Deployments: {{names}}",
+    "noDeployments": "No deployment on record",
+    "later": "Nothing else changes in the cluster until the manifest is applied again.",
+    "cancel": "Cancel",
+    "confirm": "Stop instances and save"
+  },
+  "edit": {
+    "saved": "Cluster {{name}} saved",
+    "savedTitle": "Cluster {{name}} saved",
+    "savedHelp": "The cluster still runs the previous manifest until it is applied again.",
+    "applyNow": "Check and apply…",
+    "commandsTitle": "Run these in the cluster, in order",
+    "commandsHelp": "aiseed cannot reach this cluster, so bring it in line yourself. Kubernetes cannot change a PriorityClass in place, so the first command deletes it when its value or preemption changed; the apply command creates it again.",
+    "savedLiveHelp": "The change applies to the cluster at once; nothing needs to be applied again."
+  },
+  "commands": {
+    "command": "Command {{n}}",
+    "copy": "Copy command {{n}}",
+    "copyAll": "Copy all commands"
+  },
+  "uninstall": {
+    "title": "Uninstall from the cluster · {{name}}",
+    "intro": "aiseed cannot reach this cluster, so run these commands in it, in order. They remove the agents and the inference and hold pods the agents started from the cluster, and the cards go back to Kubernetes.",
+    "next": "Afterwards the nodes go offline and aiseed removes them from the node list. Once they are gone, delete this cluster entry.",
+    "close": "Close"
+  },
+  "namespaceShared": {
+    "badge": "Shared namespace",
+    "hint": "Uses namespace {{namespace}} like {{names}}. If they connect the same Kubernetes cluster, the manifest applied later takes over the other entry's agents. The namespace cannot change after creation: delete one entry and create it again with another namespace."
+  },
+  "stopped": {
+    "title_one": "{{count}} instance was asked to stop",
+    "title_other": "{{count}} instances were asked to stop",
+    "help": "Their nodes leave the selection, so the instances were asked to stop before the change was saved. They stop as their agents act; a deployment left with no node to run on stays without a replica.",
+    "item": "{{deployment}} · instance {{instance}}"
+  },
+  "check": {"copy": "Copy", "fixLabel": "What to do about {{code}}", "copyCommand": "Copy {{title}}", "verifyTitle": "Check every node after applying", "verifyHint": "Run it after applying, on the same machine; it needs bash and curl and only reads the cluster.", "codesTitle": "What the codes mean", "codes": {"OK": {"text": "The node passed.", "fixHelp": "In the pre-check, the node pulled the image and reached the server address. After applying, the node's agent runs; whether it joined shows in the node list."}, "IMAGE_PULL_FAILED": {"text": "The node cannot pull the image; the detail is the kubelet's reason.", "fixHelp": "A timeout, a name that does not resolve or no route to host mostly means the node cannot reach the registry (an offline site): copy the image to a registry the nodes reach and enter that address as the agent image. Unauthorized means it needs a login: create a docker-registry Secret in the namespace and enter it as the image pull secret. Not found means the image name or tag is wrong."}, "SERVER_UNREACHABLE": {"text": "The node cannot open a TCP connection to the server address.", "fixHelp": "Check the address, and the node's route to it, firewalls and proxies. The nodes must reach it themselves, not your browser."}, "PULL_SECRET_MISSING": {"text": "The image pull secret is not in the namespace.", "fixHelp": "Create the docker-registry Secret in the namespace first, or clear the image pull secret."}, "NO_NODE_SELECTED": {"text": "The node selector matches no node.", "fixHelp": "Check that the selector's labels are on the nodes that should join."}, "NOT_SCHEDULED": {"text": "The scheduler did not place the pod on the node; the detail says why.", "fixHelp": "Mostly the node lacks CPU or memory: free some as the detail says, then check again."}, "POD_CREATE_FAILED": {"text": "The DaemonSet could not create some pods; the detail says why.", "fixHelp": "For PodSecurity: the manifest labels the namespace privileged, while the pre-check leaves an existing namespace's labels alone, so applying may not hit it. For a quota, raise the namespace's ResourceQuota."}, "CONTAINER_FAILED": {"text": "The container exited or could not start.", "fixHelp": "Read its log with the command in the detail."}, "STILL_STARTING": {"text": "Not decided yet, mostly because the image is still downloading.", "fixHelp": "Look again a little later: the console's table refreshes by itself, and the script can be run again."}, "DAEMONSET_MISSING": {"text": "The namespace has no agent DaemonSet.", "fixHelp": "Apply the connect command first, or check that the current kubeconfig is on the same cluster."}, "APPLY_FAILED": {"text": "The pre-check's objects were not created; the detail is the error.", "fixHelp": "Usually the account may not create a DaemonSet or a namespace."}, "KUBECTL_MISSING": {"text": "kubectl is not installed where the script runs.", "fixHelp": "Install kubectl on a machine that reaches the cluster and run it there."}, "KUBECTL_FAILED": {"text": "kubectl cannot reach the cluster; the detail is its error.", "fixHelp": "Check the kubeconfig and the current context."}}},
+  "precheck": {"open": "Pre-check", "title": "Pre-check before connecting", "loading": "Rendering the pre-check script", "failed": "The pre-check script was not rendered", "intro": "Before connecting you can run this script: node by node, it checks that the image is pulled and the server reached.", "image": "Image pull", "server": "Connection to", "run": "Run it on a machine where kubectl reaches the cluster", "runHelp": "Needs bash and kubectl and uses the current kubeconfig context; it waits up to 3 minutes. When it ends, also when interrupted, it deletes the DaemonSet it created, and the namespace if it created that too. Each line it prints is \"node code detail\"; it exits 0 when every node passed.", "showScript": "Show the script", "script": "Pre-check script", "copy": "Copy script", "download": "Download script", "close": "Close"},
+  "rollout": {"title": "Agents by node", "reading": "Reading the agents' state from the cluster", "failed": "The agents' state could not be read from the cluster", "retry": "Retry", "waiting": "Some nodes are undecided; this refreshes in {{seconds}} s.", "column": {"node": "Node", "state": "State"}}
+}

@@ -1,0 +1,103 @@
+model_id: huggingfacetb/smollm2-360m-instruct
+source: upstream
+display_title: SmolLM2 360M Instruct
+parameter_count: 362M
+architecture: dense
+model_config: {model_type: llama, num_hidden_layers: 32, hidden_size: 960, num_attention_heads: 15, num_key_value_heads: 5, max_position_embeddings: 8192}
+kv_bytes_per_token:
+  vllm: 40960
+  sglang: 40960
+specs:
+- name: bf16-vllm-ppu-a10cc151
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:hggc13.0-vllm0.23.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: HuggingFaceTB/SmolLM2-360M-Instruct
+        revision: a10cc1512eabd3dde888204e902eca88bddb4951
+    - modelscope:
+        repo_id: HuggingFaceTB/SmolLM2-360M-Instruct
+        revision: 41afc025e05a12e7348c12b49cf1896a4a44722f
+  weight_bytes: 723681432
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)
+  args:
+  - --trust-remote-code
+  env: null
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-sglang-ascend-a3-smollm2-360m
+  display_name_zh_cn: 910C (A3) · BF16 · 1 NPU
+  display_name_en: 910C (A3) · BF16 · 1 NPU
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cann9.0-a3-sglang0.5.18-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: HuggingFaceTB/SmolLM2-360M-Instruct
+        revision: a10cc1512eabd3dde888204e902eca88bddb4951
+    - modelscope:
+        repo_id: HuggingFaceTB/SmolLM2-360M-Instruct
+        revision: 41afc025e05a12e7348c12b49cf1896a4a44722f
+  weight_bytes: 723681432
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --enable-metrics
+  - --device
+  - npu
+  - --attention-backend
+  - ascend
+  - --dtype
+  - bfloat16
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.count != 1: return reject(\"the measured\
+      \ recipe runs one device\")\n    if gpu.min_memory_gib < 32: return reject(\"\
+      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": 1, \"TP_SIZE\"\
+      : 1, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: HuggingFaceTB/SmolLM2-360M-Instruct
+        revision: a10cc1512eabd3dde888204e902eca88bddb4951
+    - modelscope:
+        repo_id: HuggingFaceTB/SmolLM2-360M-Instruct
+        revision: 41afc025e05a12e7348c12b49cf1896a4a44722f
+  weight_bytes: 723681432
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text]

@@ -1,0 +1,1235 @@
+{
+  "contract_id": "aiseed/deployment/wizard-create",
+  "name": "部署 / 页面创建 / 自有模型与 spec、手工节点、本地权重镜像、真实启动和网关",
+  "priority": "P0",
+  "page_id": "deploy",
+  "control_id": "deployment-wizard-create",
+  "scope": "One registered local model, one user vLLM running spec, one explicit node, one replica; partial deployment form coverage",
+  "test_file": "test/e2e/deployment_wizard_create.py",
+  "test_function": "test_deployment_wizard_create",
+  "command": "python3 -B test/e2e/deployment_wizard_create.py --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "admin browser, real local agent and Docker; inference API key for gateway",
+  "fixture": "Fresh real server/SQLite, Chrome, run-scoped local weights copied from testdata/fake-model; user running spec imported before browser; synthetic A100 facts without GPU injection; real Docker fake-engine. Preparation performs no deployment create.",
+  "product_contracts": [
+    "ui/src/pages/DeployPage.tsx",
+    "ui/src/pages/deploy/ModelPicker.tsx",
+    "ui/src/pages/deploy/TemplateRecommendations.tsx",
+    "ui/src/pages/deploy/DeployWeightSourceModal.tsx",
+    "ui/src/pages/deploy/DeployNodeSection.tsx",
+    "ui/src/pages/deploy/DeployNodeAcquisition.tsx",
+    "ui/src/pages/deploy/useDeploySubmit.ts",
+    "internal/server/api/request_validation.go",
+    "internal/server/deploy/vllm.go",
+    "test/fake-engine/handler"
+  ],
+  "required_evidence": [
+    "ui",
+    "request",
+    "persistence",
+    "execution",
+    "cleanup"
+  ],
+  "crud": {
+    "create": "covered: blank-name UI rejection; real FIELD_INVALID 400 with zero persisted resources; corrected successful browser POST, exact full body/count/order",
+    "read": "covered: independent GET identity and instance node, list/detail after reload, precise route and image",
+    "update": "N/A: new deployment draft only; editing existing deployments is a separate contract",
+    "delete": "covered: UI confirmation names exact deployment and cleanup impact; independent GET 404 and Docker absence"
+  },
+  "oracle_chain": [
+    "Fixture-owned registered model/node/spec identities and local files determine expected full create body independently of evaluate",
+    "Page POST response event records full actual wire body; separate bearer GET checks persisted identities",
+    "docker inspect checks image, actual model mount and spec environment; gateway completion equals audited fake-engine output",
+    "After browser deletion, independent bearer GET=404 and scoped docker inspect explicitly reports absent"
+  ],
+  "dimensions": [
+    "1.10",
+    "1.14",
+    "14.8"
+  ],
+  "inventory": [
+    {
+      "component": "ModelPicker / Select",
+      "fields": [
+        "model_id"
+      ],
+      "contract": "required; searches GET /models?page=1&page_size=50&q=; fixture model selected by readable name; local registered source"
+    },
+    {
+      "component": "Vendor / Select",
+      "fields": [
+        "target_vendor"
+      ],
+      "contract": "required; nvidia selected; other server/catalog vendors MISSING"
+    },
+    {
+      "component": "TemplateRecommendations / Button",
+      "fields": [
+        "template_id",
+        "template_spec_source",
+        "template_spec_name",
+        "engine",
+        "scenario"
+      ],
+      "contract": "fixture user spec browser-vllm, engine vllm, balanced, explicit selected class; alternatives MISSING"
+    },
+    {
+      "component": "Weight-source confirmation / Modal + Radio",
+      "fields": [
+        "model_id"
+      ],
+      "contract": "registered local model explicitly confirmed; alternative register-from-template/provider branches MISSING"
+    },
+    {
+      "component": "Basic text fields / Input",
+      "fields": [
+        "name",
+        "served_name"
+      ],
+      "contract": "name required; server name text limit 256 Unicode runes; 257 ASCII tested; explicit route; default/trim/unicode matrices MISSING"
+    },
+    {
+      "component": "HealthCheckFields",
+      "fields": [
+        "health_check",
+        "health_check_threshold_sec"
+      ],
+      "contract": "default server health policy left unchanged; toggle/threshold MISSING"
+    },
+    {
+      "component": "TokenizeField / Checkbox",
+      "fields": [
+        "tokenize_enabled"
+      ],
+      "contract": "default (on, field omitted from the body) left unchanged; unchecking to send false, the detail switch and the gateway 404 when off MISSING (RTL deploymentTokenize and proxy/L2 tests only)"
+    },
+    {
+      "component": "Node placement",
+      "fields": [
+        "node_selection_mode",
+        "node_uuid",
+        "node_labels",
+        "system_conditions",
+        "pool_nodes",
+        "placement_strategy",
+        "gpu_indexes",
+        "nnodes",
+        "distributed_nodes",
+        "pd_mode",
+        "pd_roles",
+        "pd_fallback",
+        "pd_kv_load_failure"
+      ],
+      "contract": "manual selected; exact fixture node and real execution; auto/multi/PD and label/hardware combinations MISSING"
+    },
+    {
+      "component": "Image AutoComplete",
+      "fields": [
+        "image"
+      ],
+      "contract": "exact fake-engine reference entered and read from persisted/Docker identities; auto/catalog alternatives and image version compatibility MISSING"
+    },
+    {
+      "component": "Weight source fields / Select and local forecast / Table",
+      "fields": [
+        "model_source.provider",
+        "model_source.storage_id"
+      ],
+      "contract": "local registered weights confirmed, both image and weights forecast present on selected node; local acquisition itself is read-only, no local-candidate select control; provider/storage branches MISSING"
+    },
+    {
+      "component": "Quick resources and dictionary feature controls",
+      "fields": [
+        "replicas",
+        "tp",
+        "pp",
+        "max_model_len",
+        "gpu_memory_utilization",
+        "sleepable",
+        "vram_limit_gib",
+        "kv_offloading_size",
+        "kv_disk_offload",
+        "all currently visible /engines parameter keys"
+      ],
+      "contract": "one replica with default balanced/performance_mode/cache-report/kv-cache dtype, initial evaluation dtype=auto and request metrics=true preserved across spec selection, 0.9 memory; exhaustive parameter/type/boundary/version, sleep and dGPU MISSING"
+    },
+    {
+      "component": "DeployKvOffloadSection KV offload backend cards",
+      "fields": [
+        "kv_offload_backend"
+      ],
+      "contract": "MISSING: vllm/lmcache is now published via /engines kv_backends (ADR 0069) on NVIDIA and Ascend targets, and DeployKvOffloadSection renders its card; browser E2E execution against a real LMCache daemon is not yet added, so backend selection, replaced-key tombstones and the instance panel label remain covered by RTL and Go tests"
+    },
+    {
+      "component": "ContainerOverridesEditor and advanced inputs",
+      "fields": [
+        "container_model_mount_path",
+        "container_env_rows",
+        "container_env_unset",
+        "container_mount_rows",
+        "container_docker_args",
+        "container_shm_gib",
+        "container_entrypoint",
+        "container_cmd",
+        "command_mode",
+        "extra_args",
+        "start_timeout_sec"
+      ],
+      "contract": "Spec-provided E2E_WIZARD environment reaches real Docker. Structured custom args/form-to-manual-text-to-form draft preservation and explicit discard warning are checked; other browser override controls and manual-mode workload execution remain MISSING"
+    },
+    {
+      "component": "Quick/Expert Segmented + expert Tabs",
+      "fields": [
+        "deployMode"
+      ],
+      "contract": "Quick/Expert default, explicit false and Auto-unset roundtrips preserve the complete draft on real evaluate; complete model/performance/resource/runtime tab inventory remains MISSING"
+    },
+    {
+      "component": "Evaluation and runtime preview",
+      "fields": [
+        "evaluate response",
+        "command preview",
+        "mount preview",
+        "estimated VRAM"
+      ],
+      "contract": "Settled evaluation enables submit; full displayed launch command/env/runtime JSON, persisted snapshot and actual single-rank dispatch agree with the evaluated launch. Numerical estimate validation remains MISSING"
+    },
+    {
+      "component": "DeploySubmitBar / Button",
+      "fields": [
+        "createDeployment body"
+      ],
+      "contract": "blank name sends no mutation; real 400 draft preserved; corrected submit emits exactly one 201; held double-submit matrix MISSING"
+    },
+    {
+      "component": "Deployments row + detail Drawer + delete Modal",
+      "fields": [
+        "name",
+        "served_name",
+        "image",
+        "delete force"
+      ],
+      "contract": "reload identity and normal delete with exact name and impact; forced deletion, edit, clone, list filters/paging MISSING"
+    }
+  ],
+  "fields": [
+    {
+      "field_id": "deployment.identity",
+      "covered": [
+        "full body fixture identities/name/served_name/node/model/spec/image",
+        "independent persisted values",
+        "reload route and image"
+      ],
+      "missing": [
+        "alternate sources/vendors/engines/specs",
+        "default/unset/null and whitespace/unicode matrices"
+      ]
+    },
+    {
+      "field_id": "deployment.defaults",
+      "covered": [
+        "full literal request compares all keys/types including spread, nnodes=1, replicas=1, quick parameters and spec env"
+      ],
+      "missing": [
+        "all other engine dictionary defaults and version visibility",
+        "all optional deployment fields and boundaries"
+      ]
+    },
+    {
+      "field_id": "deployment.local_assets",
+      "covered": [
+        "confirmed registered local weights",
+        "exact local forecast row for selected node",
+        "Docker image and host model mount",
+        "spec E2E_WIZARD env and exact gateway completion"
+      ],
+      "missing": [
+        "real GPU compute",
+        "public download, peer copy, remote storage and expired candidates"
+      ]
+    }
+  ],
+  "failure_table": [
+    {
+      "wrong_implementation": "submit uses wrong or omits model, spec, image, node or route",
+      "killed_by": "expected_body exact dictionary equality on both browser POSTs"
+    },
+    {
+      "wrong_implementation": "257-rune name accepted or partially persisted",
+      "killed_by": "literal FIELD_INVALID 400 wire + independent deployment list total=0"
+    },
+    {
+      "wrong_implementation": "server swallows template env or runtime uses other local weights/image/node",
+      "killed_by": "independent GET instance node + docker inspect exact image/mount/env"
+    },
+    {
+      "wrong_implementation": "control plane reports ready without a functioning engine route",
+      "killed_by": "gateway chat exact assistant completion from real fake-engine"
+    },
+    {
+      "wrong_implementation": "delete acknowledges but keeps DB record/container",
+      "killed_by": "independent GET=404 and scoped docker inspect absent"
+    },
+    {
+      "wrong_implementation": "AntD required validation leaks unhandled rejection",
+      "killed_by": "strict pageerror=[] plus RTL deploySubmitValidation test"
+    }
+  ],
+  "missing": [
+    "Real GPU inference, GPU memory release, dGPU quota and vendor driver behavior",
+    "Remote weight/image download, peer copy, storage and provider choices, acquisition candidate expiry",
+    "Numeric boundaries are measured for two documented integer/number keys on the vLLM surface only; the remaining bounds, engine-version-specific option sets other than kv_disk_min_kernel, and sglang's own UI driving stay outside this contract, as do numerical estimates and mode preservation beyond the one-rank launch this case creates",
+    "Auto placement, multihost, PD, replica scaling and execution failure/cancellation",
+    "Non-admin permissions, authentication expiry and reconnect",
+    "Full keyboard/focus/layout and 10/30/100 candidate/list matrices",
+    "Held handler, external cleanup timeout and persistent filesystem failure matrices remain MISSING; dedicated selftests run actual main for successful baseline, context/browser close failure, first/finally report write failure, screenshot failure and failed context setup",
+    "Each run covers one --locale; both locales require separate reports",
+    "Product defect, recorded and not repaired here: data_parallel_size is a published parameter spec with Group parallel and flags for both engines (--data-parallel-size on vLLM, --dp-size on sglang), the server injects and validates it (DATA_PARALLEL_GPU_COUNT, plus the sglang DATA_PARALLEL_ATTENTION_DIVISOR check) and the localizations exist, but no UI surface renders a control for it - ui/src matches data_parallel_size zero times, and parallel is the only parameter group with no consumer among the four group lists the draft steps draw from, while every other group is read by one of them. The value is projected into the request body when present, so only the input control is missing. Data parallel size is therefore settable through the API but not through the interface.",
+    "The deploy pickers swallow a failed catalog load: usePolling records the error (api.ts:4760) and returns it (api.ts:4793), but nothing in ui/src/pages/deploy reads it, so a failed image, series, model or node load is indistinguishable from \"there are no options\". Measured by code, not yet by a run: noted as a product gap rather than a covered error state.",
+    "The edit form cannot express a placement change on a single-node deployment that was created in manual mode. Switching the form's placement control to automatic leaves placement_mode manual: buildPayload only states placement_mode \"auto\" when unitsPlacementAuto(draft) is true (ui/src/pages/deploy/deployHelpers.ts:253), and that value is derived from the draft rather than from the control, so the review keeps seeing changes === 0 and the Review control stays disabled (DeploySubmitBar.tsx:50). Measured twice: strategy_edit_enabled False with strategy_edit_disabled True, while the last evaluation request carried placement_strategy \"spread\" and placement_mode \"manual\" after the form had been switched to automatic. Recorded as a product gap, not as a covered behaviour: the item's main path - change a select, save, read it back - is not reachable on a single-node manual deployment."
+  ],
+  "not_applicable_sections": {
+    "4": "No URL/path entry is exercised in the deployment draft; fixture paths are prepared through APIs.",
+    "7": "No product secret control is under test; setup credentials use existing artifact redaction helper.",
+    "9": "No time-range control is exercised.",
+    "11": "No table preference or batch-selection operation is under test.",
+    "16": "Files/image preloaded; no upload/download/import business operation under test.",
+    "18": "No logs viewer operation under test.",
+    "19": "No terminal operation under test.",
+    "20": "Gateway chat execution oracle only; no Playground UI claim.",
+    "21": "No clipboard/code-copy operation under test.",
+    "23": "No AI helper operation under test."
+  },
+  "checklist": [
+    {
+      "item": "1.1",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 字段盘点：逐个登记标签、组件类型、必填性、默认值、单位、合法范围、条件显示、请求字段和持久化字段。"
+    },
+    {
+      "item": "1.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 首次打开：默认值正确；编辑时回填已保存值；异步加载结束前不能提交不完整数据；secret 不回显。"
+    },
+    {
+      "item": "1.3",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 必填校验：每个必填字段分别输入空字符串和纯空白，错误定位到该字段，且没有 mutation 请求。"
+    },
+    {
+      "item": "1.4",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 字段边界：按后续组件清单逐字段执行最小、最大、越界、非法格式等适用场景；不虚构产品没有的上限。"
+    },
+    {
+      "item": "1.5",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 枚举穷举：每个实际可选项单独选择，验证选中态、精确提交值、保存回读及适用运行时效果。"
+    },
+    {
+      "item": "1.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 条件字段：切换控制项，验证显隐、首次默认值、隐藏值的提交规则、重新显示后的保留或重置规则。"
+    },
+    {
+      "item": "1.7",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 最小创建：仅填写必填项，通过 UI 提交，验证 method/path/body、响应、列表与详情，并刷新和独立 GET 回读。"
+    },
+    {
+      "item": "1.8",
+      "status": "COVERED",
+      "assertion": "The draft fills every optional surface the wizard offers and the stored record is compared field by field against what was sent: snapshot_checks asserts engine, image, served_name, quick_params, template_id, template_spec_source, template_spec_name, node_uuid, nnodes and replicas individually, plus the persisted catalog selection snapshot, so a field silently dropped or replaced cannot pass. Proven by mutation - forcing the stored replicas to 2 fails with 'persisted replicas: expected 1; actual 2'. The independent GET, the refresh and the real Docker/gateway execution confirm the record is the one that runs."
+    },
+    {
+      "item": "1.9",
+      "status": "covered",
+      "assertion": "While the create POST is held the deploy button stays loading and a second click sends no further create. That held request is the only create until the corrected 201"
+    },
+    {
+      "item": "1.10",
+      "status": "covered",
+      "assertion": "Real FIELD_INVALID 400, exact localized notice, unchanged image/name draft, independent total=0, corrected 201."
+    },
+    {
+      "item": "1.11",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 取消退出：分别取消、关闭、Esc；不发送 mutation，原数据保持不变；未保存提示按产品合同验证。"
+    },
+    {
+      "item": "1.12",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 编辑变更：分别覆盖 A→B、开→关→开、有值→空、绑定 A→B→无；仅改一个字段时其他字段保持原值。"
+    },
+    {
+      "item": "1.13",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 并发与失效：编辑期间资源被删除或被另一个会话更新，按真实 API 合同验证冲突或最后写入结果及恢复入口。"
+    },
+    {
+      "item": "1.14",
+      "status": "covered",
+      "assertion": "Independent GET identity + refreshed route/image + actual Docker image/model mount/spec env + exact gateway completion."
+    },
+    {
+      "item": "1.15",
+      "status": "COVERED",
+      "assertion": "Enter in a filled draft field does not create the deployment - the run counts the recorded creates, presses Enter in the name field and re-counts, so an implicit submit is caught. Tab walks the draft from that field to the deploy button instead of leaving the page, asserted by watching document.activeElement for up to 220 presses and by requiring the trail to hold several distinct stops. At the recorded 1440x900 viewport the submit bar is scrolled into view, measured inside the viewport (823..855 against 900) and the page is checked for horizontal overflow (0). Proven by mutation: making Enter click the submit button fails with 'Enter in a draft field created the deployment'."
+    },
+    {
+      "item": "2.1",
+      "status": "covered",
+      "assertion": "The display name and served name controls were read from the live page rather than assumed: each publishes its own label, the name control publishes its required state, and both start empty. The default is asserted as the control's own value and explicitly compared against the placeholder, so a control that merely showed its placeholder would fail rather than pass."
+    },
+    {
+      "item": "2.2",
+      "status": "covered",
+      "assertion": "Names that are empty, spaces-only and tabs-only were each submitted through the browser and each was refused with the required-name message, while the case records zero deployment mutations for all three attempts. A refused request that still created a deployment would be caught by that count."
+    },
+    {
+      "item": "2.3",
+      "status": "covered",
+      "assertion": "The length contract is 256 runes counted as characters, not bytes, and both sides of it were measured. A 256-rune name of three-byte characters (768 bytes) was accepted and stored verbatim where a byte-counted limit would already have refused it; 257 runes (771 bytes) was refused with FIELD_INVALID and the 'at most 256 characters' detail. Only the pair together shows the limit counts runes and sits at 256, because a single over-limit sample cannot distinguish the two units."
+    },
+    {
+      "item": "2.4",
+      "status": "covered",
+      "assertion": "The fixture-owned display name contains literal markup, Chinese, an ampersand and quoted text. The exact browser create body and an independent deployment read agree on that name character for character, so the value survives the request and the store without being escaped, trimmed or re-encoded."
+    },
+    {
+      "item": "2.5",
+      "status": "covered",
+      "assertion": "A real server constraint was constructed, refused, corrected and then accepted. A deployment name carries no uniqueness rule - store/deploy.go states a served name is intentionally not a database unique key - so the constraint exercised is the mount-target one: two extra mounts claiming the same container path were refused at create with the MOUNT_TARGET_DUPLICATE product code and the contested target named in params (deploy/assemble.go validateResolvedMounts, reached because create preflights the resolved launch). The refusal created no deployment. Changing only the second target cleared the conflict and the same request was then accepted, so the failure was the constraint rather than the payload."
+    },
+    {
+      "item": "2.6",
+      "status": "MISSING",
+      "assertion": "Not covered yet: the probe for this item is written but has not passed a recorded run, so nothing is claimed for it."
+    },
+    {
+      "item": "2.7",
+      "status": "covered",
+      "assertion": "The fixture-owned display name contains literal <b> markup, Chinese, ampersand and quoted text. The exact browser create body and independent deployment GET retain those bytes. After page reload the list button, the actual detail drawer title and the named delete preview display the complete literal name and contain no b element. The real runtime and cleanup still complete; this checks these display surfaces, not a comprehensive XSS audit."
+    },
+    {
+      "item": "3.1",
+      "status": "covered",
+      "assertion": "All reachable numeric and slider controls across the reviewed Quick/Expert surfaces are matched to the independently frozen dictionary/hardware contract: unique controls, actual defaults or explicit empty automatic values, accessible labels, help/units, min/max/step and conditional required/disabled states; GPU/rank counts, GiB/MiB-derived memory, percentage, seconds and concurrency stay distinct. Exact complete surface multisets include partition, multi-node, PD and KV-tier branches. Real dictionary API is verified against the frozen snapshot. Slider step is verified through the dictionary and product binding; interaction remains3.3. Preserves the entire original real400/recovery/create/persistence/container/gateway/delete mainline in both locales. Does not claim3.2–3.6 or a new topology/runtime."
+    },
+    {
+      "item": "3.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 分别验证 0、最小、最大、上下越界；负数、小数、空值和非数字按真实字段合同接受或拒绝。"
+    },
+    {
+      "item": "3.3",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 使用键盘、加减按钮和滑块实际改变值；有联动输入框时值与限制一致。"
+    },
+    {
+      "item": "3.4",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 检查 JSON 数值类型，不得把字符串、空字符串、null、0 和省略混为一谈。"
+    },
+    {
+      "item": "3.5",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 保存后刷新和 GET 回读单位换算与精度；运行时按保存值执行，不能只比较格式化展示文本。"
+    },
+    {
+      "item": "3.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 对服务端字典提供的范围与 step 验证前后端一致，拒绝后原配置保持不变。"
+    },
+    {
+      "item": "5.1",
+      "status": "covered",
+      "assertion": "The placement-mode options this page actually draws were enumerated with their visible labels and which one is selected, and the disabled state was read off the control instead of assumed."
+    },
+    {
+      "item": "5.2",
+      "status": "MISSING",
+      "assertion": "Not covered yet: the probe for this item is written but has not passed a recorded run, so nothing is claimed for it."
+    },
+    {
+      "item": "5.3",
+      "status": "MISSING",
+      "assertion": "Not covered yet: assert_searchable_select in deployment_wizard_create.py:916 has no caller, so the search path this item describes is never entered and nothing is claimed for it. The helper stays in place rather than being removed, because editing this file would invalidate the recorded run that backs its other declarations; treat it as unwritten when picking this item up."
+    },
+    {
+      "item": "5.4",
+      "status": "covered",
+      "assertion": "Clearing a defaulted dictionary select means 'the engine decides' rather than 'no value'. A non-default option was chosen, the control's own clear affordance was used, and the cleared state was followed into a real evaluation request: the clear triggered an evaluation by itself and the key was absent from the quick_params that request submitted, so it was proved by what the form sent rather than by the control looking blank."
+    },
+    {
+      "item": "5.5",
+      "status": "covered",
+      "assertion": "Switching the placement mode replaces the region rather than layering over it: the automatic description, the manual description and the automatic description on the way back were each measured as different text, and after switching back the manual-only region is gone entirely (its text matches zero elements), so no stale value survives the switch."
+    },
+    {
+      "item": "5.6",
+      "status": "covered",
+      "assertion": "The node picker was driven from the keyboard on the manual placement where it is drawn: focus was taken by the control itself, ArrowDown opened the portal, Enter chose the active option and closed it, and after closing, focus was neither left on the removed option list nor fallen back to the document body but stayed on the control's own input. Moving between options is not claimed: the fixture provisions a single node, so the active row cannot change and that step was recorded as unobservable rather than asserted."
+    },
+    {
+      "item": "5.7",
+      "status": "N/A",
+      "assertion": "This surface has no user-facing branch for a failed options load. The loaders do record the failure - api.ts stores it via setError and returns it - but no deploy consumer reads it: DeployPage.tsx references images.error and imageSeries.error zero times, and the two searching pickers take only loading (ModelPicker.tsx, NodePicker.tsx, whose own .error is referenced nowhere). What the product does when the catalog request fails is return loading to false and render an empty option list, so the picker shows its notFoundContent rather than an error with a retry. The error notices the surface does emit are submit and review failures (useDeploySubmit.ts, useDeployEditSubmit.ts), not option loads. The item's subject - an async option load that fails and can be retried - therefore has no object here."
+    },
+    {
+      "item": "6.1",
+      "status": "COVERED",
+      "assertion": "当前fixture逐项核对引擎完整布尔字典及Quick白名单、Quick/Expert默认态、精确可访问名称、禁用态及具体原因；区分Auto、显式布尔、静态开关、未提供字段与辅助能力按钮。固定注册/有效API及公开GPU事实独立核验；原挂载行与独立页新行的read-only默认值均实查，独立页零创建并观察关闭，原草稿完整wire恢复后完成原真实创建、运行、刷新与删除。"
+    },
+    {
+      "item": "6.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 分别完成关→开、开→关并检查精确布尔请求值及刷新回读。"
+    },
+    {
+      "item": "6.3",
+      "status": "COVERED",
+      "assertion": "真实 Quick/Expert 检查当前引擎完整三态参数集合及 Quick 白名单缺席项；逐项选择由引擎决定/显式 true/显式 false，以独立完整 evaluate wire 严格区分省略、JSON 布尔与 null/0/1/字符串，并恢复原始草稿后完成原创建、运行与删除流程。"
+    },
+    {
+      "item": "6.4",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 控制项影响其他字段时验证显隐、禁用、默认值与陈旧值提交规则。"
+    },
+    {
+      "item": "6.5",
+      "status": "covered",
+      "assertion": "The draft is seeded through three real UI actions (cache tri-state off, prefix caching tri-state on, an owned read-only mount row appended through the real Add/checkbox) and proven on the wire by an exact complete evaluate body; the real server refuses the 257-rune name with 400 FIELD_INVALID and the exact detail; the error toast carries the localized reason and no success toast appears; an independent GET proves zero deployments persisted; the complete reviewed boolean matrix (30 vLLM entries including the conditional owned mount row read on quick and expert) is re-read on the retained draft; restoring both tri-states and deleting exactly the owned row through its real Delete button reproduces the original draft byte-exact on the evaluate wire; the sole successful create then matches the original body and the full mutation sequence exactly."
+    },
+    {
+      "item": "6.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 涉及运行时能力的开关通过真实 workload/调用观察效果；disabled 不一律等同于现有资源立即不可读。"
+    },
+    {
+      "item": "8.1",
+      "status": "covered",
+      "assertion": "Real paged model selector and weight-source lookup return the fixture id/name/local source/repository exactly; visible options show readable model name/source/repository. Actual online-node selector returns exact fixture UUID/name/GPU count and localized full option. Browser choice, exact create request, independent GET and real container/gateway prove those identities."
+    },
+    {
+      "item": "8.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 验证搜索、无结果、清空搜索、候选加载失败与重试，精确检查 query 和候选集合。"
+    },
+    {
+      "item": "8.3",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 验证选中值回填；候选因新搜索不在当前集合时，已选资源名称仍正确。"
+    },
+    {
+      "item": "8.4",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 分别绑定 A、换绑 B、移除/清空，刷新查询正向关系；有反向查询能力时同时验证旧关系已解除。"
+    },
+    {
+      "item": "8.5",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 多选添加或删除一项不影响其他项；最大选择数和重复选择按合同验证。"
+    },
+    {
+      "item": "8.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 禁用、离线、不兼容、已删除或无权限候选有正确提示且不可错误提交；提交时失效要由真实后端拒绝。"
+    },
+    {
+      "item": "8.7",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 大集合目标仍可找到：当前 NodePicker 搜索返回单页，验证第 51 条可通过搜索找到，不虚构分页按钮。"
+    },
+    {
+      "item": "8.8",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: EligibleNodePicker 分别覆盖在线、硬件适配和多机地址条件；影响调度/挂载的选择继续验证真实落点。"
+    },
+    {
+      "item": "10.1",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 分别构造 loading、空数据、失败和有数据，验证完整状态、总数、重试和恢复后的行集合。"
+    },
+    {
+      "item": "10.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 搜索覆盖完整、部分、不存在、特殊字符、清空及大小写/空白合同，检查 query、命中和排除行。"
+    },
+    {
+      "item": "10.3",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 每个实际筛选项独立执行；组合至少两个条件，覆盖各自有结果但交集为空，检查参数与集合。"
+    },
+    {
+      "item": "10.4",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 每个可排序列验证升降序和相同值稳定顺序，确保先按产品合同排序再分页。"
+    },
+    {
+      "item": "10.5",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 独立切换全部实际 page-size；ResourceTable 默认 20，可选 10/20/50/100，以页面配置为准。"
+    },
+    {
+      "item": "10.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 验证首页、上一页、下一页、末页及边界禁用；逐页收集稳定 ID，无重复无遗漏，返回顺序一致。"
+    },
+    {
+      "item": "10.7",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 搜索、筛选、page-size 或数据变化后保持合法页；删除末页最后一条后总数、页码和行集合正确。"
+    },
+    {
+      "item": "10.8",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 分别准备总量 10、30、100 的真实归属数据，验证跨页查询与操作；page-size 选项不能代替总量证据。"
+    },
+    {
+      "item": "10.9",
+      "status": "partial",
+      "assertion": "PARTIAL: the unique run-owned row name is checked without scrolling; its name button is completely in the viewport before the real click, and the resulting browser GET and detail drawer id/name match the fixture. The other applicable row menu/terminal/diagnostic entry paths are not fully exercised."
+    },
+    {
+      "item": "10.10",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 修改后手动刷新与后台更新按合同保留筛选；轮询不能覆盖未保存草稿或让已删除对象重新出现。"
+    },
+    {
+      "item": "10.11",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 有分组/汇总时验证已知 2+1 分组、合计、切换及筛选联动；不同投影不能跨维度相加。"
+    },
+    {
+      "item": "10.12",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 允许的表格内部横向滚动与页面整体溢出分开检查，固定操作列仍可达。"
+    },
+    {
+      "item": "10.13",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 按主规范的组合查询合同，逐条验证相互影响的控件路径：同时命中、单项命中、交集为空、"
+    },
+    {
+      "item": "12.1",
+      "status": "covered",
+      "assertion": "Weight dialog opens from spec selection with exact title and the checked model radio. Delete dialog opens from the detail drawer with the exact deployment-name title and description. Each locator matches one dialog."
+    },
+    {
+      "item": "12.2",
+      "status": "covered",
+      "assertion": "Both dialogs at 1440x900: dialog and footer action are inside the viewport, and title, body and footer sit inside the dialog without overlap."
+    },
+    {
+      "item": "12.3",
+      "status": "covered",
+      "assertion": "Default focus is inside each dialog. Tab and Shift+Tab each cycle across at least two controls and never leave the dialog."
+    },
+    {
+      "item": "12.4",
+      "status": "COVERED",
+      "assertion": "The delete confirmation is dismissed four ways - cancel, Escape, the close button and the mask - and after each one the dialog is hidden, the drawer behind it is still visible, focus is back on the drawer's Delete button that opened it, and the DELETE count is unchanged, so a dismissal that sent the request would fail. This is the same helper and the same mutation-count guard the acquisition cases use for 12.4. Proven rather than assumed: pointing the focus assertion at another element fails with 'expected to be focused, actual inactive'."
+    },
+    {
+      "item": "12.5",
+      "status": "covered",
+      "assertion": "Delete dialog over the detail drawer: cancel, Escape, close and mask each hide the child, leave the drawer open, hide the child buttons, and send no DELETE. Reopen uses the deployment-name dialog."
+    },
+    {
+      "item": "12.6",
+      "status": "covered",
+      "assertion": "While the create POST is held the Deploy button shows the loading state and a second click sends no further create; the real 400 keeps the overlong name and image and shows the field reason, and stores no deployment; the later 201 matches the independent detail GET and the reloaded row"
+    },
+    {
+      "item": "12.7",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 删除确认包含名称及实际影响；引用阻止、允许清理和失败无部分修改分别验证。"
+    },
+    {
+      "item": "12.8",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 仅产品实际提供删除预览/revision/CAS 时验证预览变化冲突；teardown 不充当删除业务断言。"
+    },
+    {
+      "item": "13.1",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 验证触发器可访问名称，鼠标和适用键盘操作可打开、选择和关闭，禁用项不可执行。"
+    },
+    {
+      "item": "13.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 长列表末行及屏幕边缘打开时浮层在视口内、不遮挡必要操作，关闭后焦点合理返回。"
+    },
+    {
+      "item": "13.3",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 菜单项权限、状态条件与真实 API 一致；隐藏按钮之外还需后端权限拒绝证据。"
+    },
+    {
+      "item": "13.4",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: Tooltip 只补充说明，不作为唯一可达操作或唯一错误信息；有键盘触发能力时必须验证。"
+    },
+    {
+      "item": "13.5",
+      "status": "covered",
+      "assertion": "Real FIELD_INVALID name rejection shows exactly one visible error notification containing the localized create operation and concrete server reason, with no false create-success notification. Correcting the draft produces a real 201 and exactly one visible localized success notification. Independent GET, actual container/gateway execution and refreshed UI prove the stored result; notification disappearance is not used as recovery evidence."
+    },
+    {
+      "item": "13.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 连续事件或轮询不产生无限重复通知，不遮挡后续重试、取消或编辑入口。"
+    },
+    {
+      "item": "14.1",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 检查步骤名、初始步骤、前进/返回及每步校验；非法输入不能绕过必需步骤提交。"
+    },
+    {
+      "item": "14.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 前后切换保持同一草稿；取消整个向导不创建半成品，已创建的异步资源按产品合同处理。"
+    },
+    {
+      "item": "14.3",
+      "status": "covered",
+      "assertion": "Quick-to-Expert and back preserve the entire fixture quick_params object, stable deployment/source/storage/placement fields and unset list on genuine evaluate POSTs. Untouched defaults, explicit cache-report false, explicit prefix-cache false and return-to-Auto omission are checked with actual controls. A reversible served-name textbox edit triggers evaluation when a mode switch correctly sends none; the original draft is restored before normal creation."
+    },
+    {
+      "item": "14.4",
+      "status": "covered",
+      "assertion": "The Expert draft is driven key by key from the server's own GET /api/v1/engines payload, 24 published non-boolean param specs in all: the 11 integer/number specs render an InputNumber whose aria-valuemin, aria-valuemax and step equal the dictionary bounds and whose placeholder is the dictionary text, the 7 enum specs render a Select or Segmented whose option set and order equal the dictionary options, the 1 json spec renders a text area, the 2 comboboxes render an AutoComplete, the 2 plain strings render an input, and the slider renders a Slider carrying the dictionary min and max; every one is asserted to sit in a form row labelled with the dictionary's localized label. Beyond shape, 2 non-default enum picks are followed through the real evaluate request body into the server's form_values, effective_params and the rendered engine argv, and 2 out-of-range typed values are measured settling on the dictionary bound before the request and reaching the server as that bound, read back independently of the DOM. The 10 published keys this draft shape cannot reach are recorded with the condition that hides each: 4 multimodal_only under a text-only fixture model, 5 tier companions while offload is off, and data_parallel_size, which has no renderer on any surface. kv_disk_min_kernel is published by vLLM alone. Driving is vLLM-only because the editor locks the engine field, so sglang is covered by dictionary equality and the release-publication readback rather than by UI driving."
+    },
+    {
+      "item": "14.5",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 更换模型、引擎、spec 或硬件时验证兼容性、模板锁定/偏离、依赖字段更新和失效选择提示。"
+    },
+    {
+      "item": "14.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 获取来源由用户明确选择；候选过期须展示真实拒绝，不得静默替换模型/镜像来源。"
+    },
+    {
+      "item": "14.7",
+      "status": "covered",
+      "assertion": "The real rendered full command, environment and resolved-runtime JSON agree with the evaluated one-rank launch. Engine/image/node, known utilization and complete fixture/system environment have independent fixture oracles. Independent GET checks persisted quick parameters and original template selection/env/residual arguments/entrypoint; the actual instance must retain the complete evaluated entrypoint/argv/env/mounts/docker arguments/shm/model mount. The only permitted normalization is the unique preview API port30000 to the assigned instance port. No second engine-command builder or general token/path filter is used."
+    },
+    {
+      "item": "14.8",
+      "status": "covered",
+      "assertion": "Browser POST continues through real server reconcile, WS agent and Docker fake-engine; exact gateway output and observed deletion."
+    },
+    {
+      "item": "15.1",
+      "status": "COVERED",
+      "assertion": "真实 shell 命令 textarea 验证完整生成初值、结构化预览只读及完整命令、pending 时禁止编辑、格式与动态绑定说明；实际键盘验证导航/选择/Tab/换行/撤销/删除和完整 evaluate wire，恢复原草稿且不产生额外 deployment POST；不声明 YAML/schema 编辑能力。"
+    },
+    {
+      "item": "15.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 输入语法错误、schema 错误、未知字段和缺必填字段，验证具体位置/原因及不发送非法 mutation。"
+    },
+    {
+      "item": "15.3",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 格式化、复制、保存和重开后语义一致；敏感字段遵守 secret 合同。"
+    },
+    {
+      "item": "15.4",
+      "status": "covered",
+      "assertion": "Structured custom arguments are entered through the actual form and captured in a real evaluate request. Canceling text-mode entry retains them; confirmed entry produces a complete shell script whose set/export/exec tokens and environment match the evaluated launch. Edited manual text reaches evaluate; canceling return retains it. The exact localized discard warning is checked and confirmed return must reproduce the complete earlier structured request and visible custom arguments without manual-only keys. The original empty draft is restored. This tests roundtrip preservation, not manual-mode workload execution."
+    },
+    {
+      "item": "15.5",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 手工命令模式禁用应禁用的字段，placement 等仍可编辑项保持有效；切回表单恢复参数来源合同。"
+    },
+    {
+      "item": "15.6",
+      "status": "covered",
+      "assertion": "For the one actual standalone rank0 of this contract, real Docker inspect verifies complete image/Entrypoint+Cmd, environment including independently inspected OCI defaults, bind-mount set and RO/RW flags, and shm bytes. Actual fake-engine process argv is read from the running container and compared with persisted dispatch and evaluated launch, with only the documented API-port rebinding. Fixture-owned model paths, and applicable acquired/override files, remain independently checked. This proves actual fake-engine dispatch, not real GPU inference, PD or multiple roles/ranks."
+    },
+    {
+      "item": "15.7",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 系统模板只读与克隆后可编辑边界正确，失败不修改原模板。"
+    },
+    {
+      "item": "17.1",
+      "status": "N/A",
+      "assertion": "no chart loading, empty, error or stale state exists on these pages, because no chart is drawn. N/A: the deploy surfaces render no chart, metric card or timeline. A recursive search of ui/src/pages/deploy/ finds no echarts, no EChart, no Statistic, no Timeline, no Progress and no canvas: the acquisition view is one antd Table with five Tags (ui/src/pages/deploy/DeployNodeAcquisition.tsx), and the health-check view is three antd Forms with a Checkbox and an InputNumber (ui/src/pages/deploy/HealthCheckFields.tsx). The charts this item describes live in ui/src/pages/analytics/EChart.tsx, which no deploy page imports."
+    },
+    {
+      "item": "17.2",
+      "status": "N/A",
+      "assertion": "there is no query parameter, time range, aggregation, unit or precision to check, because no series is drawn. N/A: the deploy surfaces render no chart, metric card or timeline. A recursive search of ui/src/pages/deploy/ finds no echarts, no EChart, no Statistic, no Timeline, no Progress and no canvas: the acquisition view is one antd Table with five Tags (ui/src/pages/deploy/DeployNodeAcquisition.tsx), and the health-check view is three antd Forms with a Checkbox and an InputNumber (ui/src/pages/deploy/HealthCheckFields.tsx). The charts this item describes live in ui/src/pages/analytics/EChart.tsx, which no deploy page imports."
+    },
+    {
+      "item": "17.3",
+      "status": "N/A",
+      "assertion": "there is no legend, tooltip or time control, and no series to link them to. N/A: the deploy surfaces render no chart, metric card or timeline. A recursive search of ui/src/pages/deploy/ finds no echarts, no EChart, no Statistic, no Timeline, no Progress and no canvas: the acquisition view is one antd Table with five Tags (ui/src/pages/deploy/DeployNodeAcquisition.tsx), and the health-check view is three antd Forms with a Checkbox and an InputNumber (ui/src/pages/deploy/HealthCheckFields.tsx). The charts this item describes live in ui/src/pages/analytics/EChart.tsx, which no deploy page imports."
+    },
+    {
+      "item": "17.4",
+      "status": "N/A",
+      "assertion": "there is no chart response that a later response could overwrite, and no follow or pause control. N/A: the deploy surfaces render no chart, metric card or timeline. A recursive search of ui/src/pages/deploy/ finds no echarts, no EChart, no Statistic, no Timeline, no Progress and no canvas: the acquisition view is one antd Table with five Tags (ui/src/pages/deploy/DeployNodeAcquisition.tsx), and the health-check view is three antd Forms with a Checkbox and an InputNumber (ui/src/pages/deploy/HealthCheckFields.tsx). The charts this item describes live in ui/src/pages/analytics/EChart.tsx, which no deploy page imports."
+    },
+    {
+      "item": "17.5",
+      "status": "N/A",
+      "assertion": "no card maps a metric to an authoritative source, because no metric card exists. N/A: the deploy surfaces render no chart, metric card or timeline. A recursive search of ui/src/pages/deploy/ finds no echarts, no EChart, no Statistic, no Timeline, no Progress and no canvas: the acquisition view is one antd Table with five Tags (ui/src/pages/deploy/DeployNodeAcquisition.tsx), and the health-check view is three antd Forms with a Checkbox and an InputNumber (ui/src/pages/deploy/HealthCheckFields.tsx). The charts this item describes live in ui/src/pages/analytics/EChart.tsx, which no deploy page imports."
+    },
+    {
+      "item": "17.6",
+      "status": "N/A",
+      "assertion": "no timeline is drawn; deployment status transitions are asserted from the deployment record and its events endpoint, not from a timeline widget. N/A: the deploy surfaces render no chart, metric card or timeline. A recursive search of ui/src/pages/deploy/ finds no echarts, no EChart, no Statistic, no Timeline, no Progress and no canvas: the acquisition view is one antd Table with five Tags (ui/src/pages/deploy/DeployNodeAcquisition.tsx), and the health-check view is three antd Forms with a Checkbox and an InputNumber (ui/src/pages/deploy/HealthCheckFields.tsx). The charts this item describes live in ui/src/pages/analytics/EChart.tsx, which no deploy page imports."
+    },
+    {
+      "item": "17.7",
+      "status": "N/A",
+      "assertion": "there is no chart axis, series label or unit rendering whose size, overlap or colour could be measured. N/A: the deploy surfaces render no chart, metric card or timeline. A recursive search of ui/src/pages/deploy/ finds no echarts, no EChart, no Statistic, no Timeline, no Progress and no canvas: the acquisition view is one antd Table with five Tags (ui/src/pages/deploy/DeployNodeAcquisition.tsx), and the health-check view is three antd Forms with a Checkbox and an InputNumber (ui/src/pages/deploy/HealthCheckFields.tsx). The charts this item describes live in ui/src/pages/analytics/EChart.tsx, which no deploy page imports."
+    },
+    {
+      "item": "22.1",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 每个实际页面入口与深链分别进入，检查标题、选中态、目标组件及刷新后位置。"
+    },
+    {
+      "item": "22.2",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 浏览器前进/后退、Tabs 切换与 URL 参数按合同保留状态，不能出现页面内容和导航选中态不一致。"
+    },
+    {
+      "item": "22.3",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: admin/user 分别验证菜单、按钮和直接 API 权限；AISeed 不套用 Router 的组织/IAM 权限模型。"
+    },
+    {
+      "item": "22.4",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 登录失效与重新认证验证目的页面和可恢复草稿；后台轮询不能被当成人类活动无限续期。"
+    },
+    {
+      "item": "22.5",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: zh/en 分别检查导航、首屏、表单、错误、空态及实际动态文本，内部字段名不能代替翻译。"
+    },
+    {
+      "item": "22.6",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 真实键盘操作验证 focus-visible；颜色、间距和禁用态使用浏览器 computed style 与主题 token 语义比较。"
+    },
+    {
+      "item": "22.7",
+      "status": "MISSING",
+      "assertion": "Not fully exercised: 新窗口、外链与下载按产品合同执行，错误链接/深链不能被 SPA fallback 的 200 掩盖。"
+    }
+  ],
+  "selector_evidence": {
+    "contract": "aiseed/deployment/wizard-create",
+    "mutation": {
+      "run_id": "20261026T083435Z-8ad46d1d",
+      "report": "secrets/e2e/20261026T083435Z-8ad46d1d/report.json",
+      "last_step": "selector-model-readable-identity",
+      "status": "FAIL_TEST",
+      "test_sha256": "ab74289b6af5b156a888246a61fcecf37e6b719502af784a89823271608ee02e"
+    },
+    "restored": {
+      "en": {
+        "run_id": "20261026T091825Z-8a7776cb",
+        "report": "secrets/e2e/20261026T091825Z-8a7776cb/report.json",
+        "status": "PASS",
+        "test_sha256": "ab74289b6af5b156a888246a61fcecf37e6b719502af784a89823271608ee02e",
+        "binary_sha256": "2087023dee0f35ca81ee92bfb3ac046d28935e200e90b7a8dad8a338455cfaf2"
+      },
+      "zh": {
+        "run_id": "20261026T091828Z-201e9edf",
+        "report": "secrets/e2e/20261026T091828Z-201e9edf/report.json",
+        "status": "PASS",
+        "test_sha256": "ab74289b6af5b156a888246a61fcecf37e6b719502af784a89823271608ee02e",
+        "binary_sha256": "2087023dee0f35ca81ee92bfb3ac046d28935e200e90b7a8dad8a338455cfaf2"
+      }
+    },
+    "selector_helper_sha256": "be1d8ee73006edea1b3a4606923418cf3d408d128d807bbd16083d2d79e28613"
+  },
+  "batch_c_evidence": {
+    "items": [
+      "14.3",
+      "15.4",
+      "14.7",
+      "15.6"
+    ],
+    "normal_binary_sha256": "671e93a1b3783695f799ffd494ca2e2d0801c374f69374f5413236e177125e1b",
+    "input_manifest_sha256": "9416117b300a71d86b04392d6286172f5f4312d5520d078099461268b4f42f2b",
+    "deployment_helper_sha256": "44a51cdc08a077912964551ac5d7e4def958c5aa93c91c4607dd414a7271f374",
+    "frozen_consumed_test_sources": {
+      "deployment_launch_checks.py": "44a51cdc08a077912964551ac5d7e4def958c5aa93c91c4607dd414a7271f374",
+      "deployment_batch_checks.py": "e080d6b710dc05b0b6740d696d914a7db6c780be93d5656c0993db8cdb77fc42",
+      "deployment_selector_checks.py": "be1d8ee73006edea1b3a4606923418cf3d408d128d807bbd16083d2d79e28613",
+      "deployment_wizard_create.py": "5463121061331a3668457529ffcc5480948feb64400353711c2da31d1c1e0cac",
+      "deployment_wizard_fixture.py": "2e37f51b650b2515e76fdc93e21f91592ec950ff8251ec016483cc22c96c8f4b",
+      "deployment_override_create.py": "8bb5323012e2a0b5b65d93e053952977cc88f26ccac26db610e74ba392d64868",
+      "deployment_override_fixture.py": "a19d81692c51cae80bd4d2192c158d17018e6affc58c5b23ea7a8091d0453c92",
+      "deployment_acquisition.py": "6649ca31132499be2a003021d16bd7d55d0523ffc1f12f1ac0fef789d5fbcd5d",
+      "deployment_acquisition_browser.py": "5d95f087f36803a6df82f7b285f2be7878eab682eaa6dd3d2b253575a6bc22b5",
+      "deployment_acquisition_fixture.py": "b024d2238a9928107c958c87520adfe3212bc193146cd8daba37cabd8cca09f6",
+      "deployment_acquisition_oracles.py": "935f270a663eb45abd233bc12ddbcf5383891efd022b04d54aa2b5384b15ab94"
+    },
+    "restored_all": [
+      {
+        "locale": "en",
+        "run_id": "20261026T161042Z-a7a8f45d",
+        "report": "secrets/e2e/20261026T161042Z-a7a8f45d/report.json",
+        "report_sha256": "233bf34a2b95d5732abf7478aebcd7b590b4129a08eb4416b479261f7ad1a9e4"
+      },
+      {
+        "locale": "zh",
+        "run_id": "20261026T161201Z-329d42a8",
+        "report": "secrets/e2e/20261026T161201Z-329d42a8/report.json",
+        "report_sha256": "02a301ea272d14b3c5c3d8586cdf5bd712cdced0eaeceb2f8046c36ba7a2342a"
+      }
+    ],
+    "mutations": [
+      {
+        "locale": "en",
+        "run_id": "20261026T154743Z-b30f02af",
+        "report": "secrets/e2e/20261026T154743Z-b30f02af/report.json",
+        "report_sha256": "8cafb87d33db59da0329e10b6930678114aae6a96fbd50b4920771781d017a3d",
+        "family": "quick-expert",
+        "expected_failure_step": "quick-expert-false-quick"
+      },
+      {
+        "locale": "en",
+        "run_id": "20261026T155536Z-7d520333",
+        "report": "secrets/e2e/20261026T155536Z-7d520333/report.json",
+        "report_sha256": "b54bc3162f27caaacb353b9494a6cff12877e2b6ca3c83990e8611666b9a1313",
+        "family": "manual-roundtrip",
+        "expected_failure_step": "manual-roundtrip-explicit-discard"
+      },
+      {
+        "locale": "en",
+        "run_id": "20261026T155911Z-79ba6d36",
+        "report": "secrets/e2e/20261026T155911Z-79ba6d36/report.json",
+        "report_sha256": "b703d938221ac3b430ac4cf0f3b688765f645a9944702b80c22737df28343cbc",
+        "family": "launch-contract",
+        "expected_failure_step": "launch-contract-real-process"
+      }
+    ],
+    "positive_archive_index": "secrets/mr-validation-20261026/batch-c-final-deployments-persisted.json",
+    "negative_archive_index": "secrets/mr-validation-20261026/batch-c-post-css-negatives-persisted.json",
+    "scope": "All one actual standalone rank0 for this contract; no PD, multi-node or GPU inference claim. Only planning.PreviewAPIPort to allocated instance API port is normalized.",
+    "note": "Supersedes earlier partial statements only for these four items; earlier selector/batch evidence retained as historical."
+  },
+  "batch_d_editor_boolean_evidence": {
+    "items": [
+      "6.3",
+      "15.1"
+    ],
+    "input_manifest_sha256": "2890e8d93df68980d4b9a582074f58eca1979de596a63d40aa8334c35a84670b",
+    "normal_binary_sha256": "e595a7ac1f9a3a10c5c453a74432cbb40290f158a38f17dc7cecc299544c538f",
+    "frozen_consumed_test_sources": {
+      "deployment_editor_checks.py": "6120e5f62236feed3baca78e18598bceb1a77b61b29cc2bf3ec23129e9ceee80",
+      "deployment_launch_checks.py": "49d91b81981d6870a73a388838972e4d180c4c3bdbadfeb94370dc7620417be8",
+      "deployment_batch_checks.py": "e080d6b710dc05b0b6740d696d914a7db6c780be93d5656c0993db8cdb77fc42",
+      "deployment_selector_checks.py": "be1d8ee73006edea1b3a4606923418cf3d408d128d807bbd16083d2d79e28613",
+      "deployment_wizard_create.py": "49f61bfbec95823eecd0588925f6328798b007495b80c67790a720a67226f78b",
+      "deployment_wizard_fixture.py": "2e37f51b650b2515e76fdc93e21f91592ec950ff8251ec016483cc22c96c8f4b",
+      "deployment_override_create.py": "8bb5323012e2a0b5b65d93e053952977cc88f26ccac26db610e74ba392d64868",
+      "deployment_override_fixture.py": "a19d81692c51cae80bd4d2192c158d17018e6affc58c5b23ea7a8091d0453c92",
+      "deployment_acquisition.py": "577c773673c18dce925a3da29212491a6e151cce76a29334650a0b46720c4581",
+      "deployment_acquisition_browser.py": "5d95f087f36803a6df82f7b285f2be7878eab682eaa6dd3d2b253575a6bc22b5",
+      "deployment_acquisition_fixture.py": "b024d2238a9928107c958c87520adfe3212bc193146cd8daba37cabd8cca09f6",
+      "deployment_acquisition_oracles.py": "935f270a663eb45abd233bc12ddbcf5383891efd022b04d54aa2b5384b15ab94",
+      "deployment_boolean_checks.py": "38d5884d7553a30dfee4078092c94380b3e6340b1b6359179c48d8cf74241ef4",
+      "deployment_boolean_contracts.py": "a0dcd67fcf0313a8233a0a487fc24a4f094419e5f957c8da4649daa57fb848fa"
+    },
+    "restored_all": [
+      {
+        "run_id": "20261026T181029Z-b7de52db",
+        "locale": "en",
+        "phase": "restored",
+        "persisted_report": "secrets/e2e/20261026T181029Z-b7de52db/report.json",
+        "report_sha256": "73d8ac36e7330fef34980075b006bb0954c9d32ffdd1bb87fe84f919b658b914",
+        "binary_sha256": "e595a7ac1f9a3a10c5c453a74432cbb40290f158a38f17dc7cecc299544c538f",
+        "last_step": "deletion-observed"
+      },
+      {
+        "run_id": "20261026T182126Z-83c88c06",
+        "locale": "zh",
+        "phase": "restored",
+        "persisted_report": "secrets/e2e/20261026T182126Z-83c88c06/report.json",
+        "report_sha256": "83b7e5bd267943d1d95f42cae9eaa22405c5ac3c21618b8234053bc141d57018",
+        "binary_sha256": "e595a7ac1f9a3a10c5c453a74432cbb40290f158a38f17dc7cecc299544c538f",
+        "last_step": "deletion-observed"
+      }
+    ],
+    "product_mutations": [
+      {
+        "run_id": "20261026T175841Z-9ae2482c",
+        "locale": "en",
+        "phase": "editor-negative",
+        "persisted_report": "secrets/e2e/20261026T175841Z-9ae2482c/report.json",
+        "report_sha256": "2ef4d3b8a38be2dda9204b33e769b468f3a28ee369eebf69f76eabc8530644e9",
+        "binary_sha256": "6a937a89c88e7826e23e7e71f6248ccb1663cb3bc01c14aa905afe40f9895bbd",
+        "last_step": "manual-editor-initial-content"
+      },
+      {
+        "run_id": "20261026T180623Z-191848a8",
+        "locale": "en",
+        "phase": "boolean-negative",
+        "persisted_report": "secrets/e2e/20261026T180623Z-191848a8/report.json",
+        "report_sha256": "ba601b8a4549604d05613d1f8ebbaf760076032b3e8f7f9dab5e936f335e50a2",
+        "binary_sha256": "5a085af31d18fed3b354b2768df6832ae0d3a36d9120eda59680629d3eba5be3",
+        "last_step": "boolean-tristate-enable_prefix_caching-on-quick"
+      }
+    ],
+    "archive_index": "secrets/mr-validation-20261026/next-editor-boolean-persisted.json",
+    "scope": "Current fixture engine tri-state universe on Quick and Expert, native shell textarea only; each complete original create, real standalone rank0 runtime and delete flow retained. No YAML/schema, multi-node or GPU inference claim."
+  },
+  "batch_e_boolean_inventory_evidence": {
+    "items": [
+      "6.1"
+    ],
+    "input_manifest_sha256": "2c8a49088dc8cde6e954a6bb07337485b7343e403c6fac7cd9926e7f7a87d6fb",
+    "refreshed_enum_snapshot_manifest_sha256": "2c8a49088dc8cde6e954a6bb07337485b7343e403c6fac7cd9926e7f7a87d6fb",
+    "source_snapshot_refresh_receipt": "secrets/mr-validation-20261026/enum-source-refresh-audit/applied-refresh.json",
+    "normal_binary_sha256": "1db9e6ab539cad1cb5f6292ac2efffa036a7f4c7d7ec8cb5a089a14274cfcb81",
+    "frozen_consumed_test_sources": {
+      "deployment_editor_checks.py": "6120e5f62236feed3baca78e18598bceb1a77b61b29cc2bf3ec23129e9ceee80",
+      "deployment_launch_checks.py": "17432e5c6054f39def4e333cf07235694ed10289bd638094f5222c22d3430b4a",
+      "deployment_batch_checks.py": "e080d6b710dc05b0b6740d696d914a7db6c780be93d5656c0993db8cdb77fc42",
+      "deployment_selector_checks.py": "be1d8ee73006edea1b3a4606923418cf3d408d128d807bbd16083d2d79e28613",
+      "deployment_wizard_create.py": "3ec4390ee8acdc70b0adcfca9b7279d0ce899bcd3a533c2b50cafaa8f8d45f9e",
+      "deployment_wizard_fixture.py": "2e37f51b650b2515e76fdc93e21f91592ec950ff8251ec016483cc22c96c8f4b",
+      "deployment_override_create.py": "6d6e822e8d60a1c59ef867f56fb2fed02ae0f301827c9b8fb4ef5c30833ef80d",
+      "deployment_override_fixture.py": "a19d81692c51cae80bd4d2192c158d17018e6affc58c5b23ea7a8091d0453c92",
+      "deployment_acquisition.py": "a6d23addb25a94faff5034458ec1d1e230054d20ac3099dad6869468a922cb59",
+      "deployment_acquisition_browser.py": "8a79c9f3fe7e7226d920577a654832c74147b91311008e349d4995f4a128c042",
+      "deployment_acquisition_fixture.py": "b024d2238a9928107c958c87520adfe3212bc193146cd8daba37cabd8cca09f6",
+      "deployment_acquisition_oracles.py": "935f270a663eb45abd233bc12ddbcf5383891efd022b04d54aa2b5384b15ab94",
+      "deployment_boolean_checks.py": "38d5884d7553a30dfee4078092c94380b3e6340b1b6359179c48d8cf74241ef4",
+      "deployment_boolean_contracts.py": "a0dcd67fcf0313a8233a0a487fc24a4f094419e5f957c8da4649daa57fb848fa",
+      "deployment_boolean_inventory.py": "e958a02d6143f09af35158c9e6f021d0ab10ac85d7eed5757bbb057501a200af",
+      "deployment_boolean_inventory_contracts.py": "658833066643f648c6804772bcdb1db1a83d1716deb19cd2cf5f956ae8eacaba",
+      "deployment_boolean_inventory_probe.py": "293f7117ed1eadb09d7449d255be2cdf592669365fe5c8330065a57315c3c289"
+    },
+    "restored_all": [
+      {
+        "run_id": "20261026T190252Z-239c81a9",
+        "locale": "en",
+        "phase": "restored",
+        "persisted_report": "secrets/e2e/20261026T190252Z-239c81a9/report.json",
+        "report_sha256": "97082ea03d768798ca8319899adee73ef80837c20bf80226829eef06b77568c0",
+        "binary_sha256": "1db9e6ab539cad1cb5f6292ac2efffa036a7f4c7d7ec8cb5a089a14274cfcb81",
+        "last_step": "deletion-observed"
+      },
+      {
+        "run_id": "20261026T191521Z-61da19de",
+        "locale": "zh",
+        "phase": "restored",
+        "persisted_report": "secrets/e2e/20261026T191521Z-61da19de/report.json",
+        "report_sha256": "eb213bc6dc20d73992b71125d67eafddeb81ffd2e6b65ff821bf22a75c557424",
+        "binary_sha256": "1db9e6ab539cad1cb5f6292ac2efffa036a7f4c7d7ec8cb5a089a14274cfcb81",
+        "last_step": "deletion-observed"
+      }
+    ],
+    "known_unfixed_counterexamples": [
+      {
+        "run_id": "20261026T184941Z-12e53f25",
+        "locale": "en",
+        "phase": "unfixed",
+        "persisted_report": "secrets/e2e/20261026T184941Z-12e53f25/report.json",
+        "report_sha256": "a533758fbc48466a927c2d12e64a96cb36c6d9b8fd09e6130f6e60a80df0f1c4",
+        "binary_sha256": "48c8cd641ea1356ed9f4567bb271a0ae8d860e1f0bd112919b46d9e8f596def3",
+        "last_step": "boolean-inventory-complete-contract"
+      }
+    ],
+    "source_difference_receipt": "secrets/mr-validation-20261026/next-product-fixes/inventory-fixed-unfixed-binaries-and-source.json",
+    "archive_index": "secrets/mr-validation-20261026/next-boolean-inventory-persisted.json",
+    "scope": "Full current-fixture dictionary and static/conditional field/surface matrices: vLLM30 entries, SGLang24 entries, including explicit unavailable controls and typed auxiliary buttons. The independent conditional mount page creates no deployment; original lifecycle retains sole actual standalone rank0 creation/runtime/refresh/deletion. Synthetic GPU facts establish UI capability readiness, not GPU enforcement."
+  },
+  "numeric31_inventory_evidence": {
+    "items": [
+      "3.1"
+    ],
+    "normal_binary_sha256": "dd3b3e5dd9acca2c3179e9a79cd1936bffba0bd403130b1cad6bd983c92cf0c5",
+    "agent_binary_sha256": "0ff06d0af402ef1da40777cca67399266d98ee93f2f03d6f7fa9eadd7c3a4920",
+    "test_closure_freeze": "secrets/recovery-20261027/numeric-sglang-normal-cohort-v2/source-freeze.json",
+    "dictionary_contract_sha256": "b46a634fbceb945df7f2f438c1047fee8c95bb2fbcf844fc364ffc319c96040e",
+    "numeric_checks_sha256": "b85d059abe700a183079bf5d4d9a39218d7f0f144f8b8d93b14573d3b98ccd3f",
+    "numeric_checks_old_helper_sha256": "23713b5c9d30c34818bab2c7836c609cd6b58afd96af52ef6137ab9f9932dfe7",
+    "source_bridge": "secrets/recovery-20261027/numeric-sglang-pd-correction-v1/source-bridge.json",
+    "source_bridge_sha256": "c4a852710a2c146980fb9bb4747571e52a98ce93c84f6e0a808f4bab3f403548",
+    "combined_evidence_index": "secrets/recovery-20261027/numeric31-combined-evidence-v2/index.json",
+    "combined_evidence_index_sha256": "ad82b66628c3d5d86c3cddbc9b2dad4263f96c1590e7a6a2b9171b2a79f8352e",
+    "restored_complete_runs": [
+      {
+        "locale": "en",
+        "run_id": "20261027T051813Z-d903a1b2",
+        "cohort": "numeric-normal-cohort-v1",
+        "report": "secrets/e2e/numeric3.1-normal-all-20261027-wizard-en/report.json",
+        "report_sha256": "0b7e9b581ca71a0c594b62b61638f4fe446246733b92a416a2246fcbc9870296",
+        "archive": "secrets/recovery-20261027/numeric-normal-cohort-v1/wizard-en-raw.tar.gz",
+        "archive_sha256": "ec21a1692bd38737ee4d80f3b839f546a6dabcc5238bd9952e1b2efc71e7d48b",
+        "archive_files_verified": 449,
+        "family": "all",
+        "surfaces": 11,
+        "numeric_checks_sha256": "23713b5c9d30c34818bab2c7836c609cd6b58afd96af52ef6137ab9f9932dfe7",
+        "helper_identity": "old"
+      },
+      {
+        "locale": "zh",
+        "run_id": "20261027T052017Z-7a0e5928",
+        "cohort": "numeric-normal-cohort-v1",
+        "report": "secrets/e2e/numeric3.1-normal-all-20261027-wizard-zh/report.json",
+        "report_sha256": "20f6d9c71ffa6ef7b405ad7f6e01b674fa7defb4006eec02375a0c826c811492",
+        "archive": "secrets/recovery-20261027/numeric-normal-cohort-v1/wizard-zh-raw.tar.gz",
+        "archive_sha256": "1d277e6e6e9c5a29f44562008eb29b2965f6c4d33024084372b05cd3d70d1bf2",
+        "archive_files_verified": 449,
+        "family": "all",
+        "surfaces": 11,
+        "numeric_checks_sha256": "23713b5c9d30c34818bab2c7836c609cd6b58afd96af52ef6137ab9f9932dfe7",
+        "helper_identity": "old"
+      }
+    ],
+    "single_source_mutation": {
+      "binary_sha256": "57a204e9f214f0663001b9a32dcf9d3c2f69f026c56e43200271db3976867934",
+      "source_delta": [
+        "ui/src/pages/deploy/DeployQuickForm.tsx"
+      ],
+      "raw_status": "FAIL_TEST",
+      "run_id": "20261027T051200Z-8c151bc9",
+      "report_sha256": "e45c8714a24c76d5c3ce111ec70452eb1a3b33eab61b4be1d544d9e49965113b",
+      "assertion": "visible nnodes count expected1 actual2 in quick-multi",
+      "archive_sha256": "1e936c8c39360e5b02536d6d6ef8d6d702779ef8949f7689ace8e69c36cb2f9c",
+      "helper_identity": "old"
+    },
+    "sglang_v1_failure_preserved": {
+      "run_id": "20261027T053917Z-66204f10",
+      "status": "FAIL_TEST",
+      "report": "secrets/e2e/numeric3.1-normal-all-20261027-sglang-huggingface-en/report.json",
+      "report_sha256": "63237b5c9f43038a2a0432dd4230623a60a6a90149207b7a342dbe66bdfbd41e",
+      "last_step": "numeric-inventory-pd-empty-nodes",
+      "failure_archive": "secrets/recovery-20261027/numeric-normal-cohort-v1/sglang-huggingface-en-pd-expectation-failure.tar.gz",
+      "failure_archive_sha256": "c9bd4bf4cb9b6fce307eb0775ba0cc111751586198985a99cd634ecc735eb690",
+      "used_as_expected_oracle": false
+    },
+    "independent_review": "secrets/recovery-20261027/numeric3.1-independent-review.md",
+    "limits": [
+      "3.2–3.6 remain unchanged",
+      "matrix rows are not numerator units",
+      "old VLLM reports keep old helper identity per the scoped bridge; no report rewritten or falsified as a new-source rerun",
+      "input manifests/raw report not_covered remain their prepublication snapshots",
+      "existing broad numerical missing text refers to remaining boundary/interaction/wire/estimate gaps"
+    ]
+  },
+  "boolean_rejection_evidence": {
+    "item": "6.5",
+    "family": "boolean-rejection",
+    "normal_binary_sha256": "1a4ae32905e9f781f54c5715245b0294dd16270ca6c2671ea1c28124b7d40493",
+    "agent_binary_sha256": "0ff06d0af402ef1da40777cca67399266d98ee93f2f03d6f7fa9eadd7c3a4920",
+    "normal_runs": [
+      {
+        "case": "wizard",
+        "locale": "en",
+        "run_id": "20261028T041614Z-da9fc085",
+        "report_sha256": "384f14a3f4cc2b3f84fa499297d63801e2aa247567ba1cf7bc2f0f4575f0a060",
+        "archive_sha256": "c9577c4325282ac7faaa8b30cd0508cee503f16123a6ade0bfef7fd2b69b2d61"
+      },
+      {
+        "case": "wizard",
+        "locale": "zh",
+        "run_id": "20261028T041710Z-6807e6fe",
+        "report_sha256": "bab95c0a5bd7abc37c316ba3861a143fccbeef113f80892be02846bd24d7189c",
+        "archive_sha256": "db94dd0a81eadc324058f5b12dc05ebae384c8a3ef4e2d0abaaf517641944b19"
+      }
+    ],
+    "fault_runs": [
+      {
+        "name": "boolrej-mount-readonly-default-checked",
+        "cohort": "boolean-rejection-fault-cohort-v1",
+        "run_id": "20261028T043431Z-f5d7b49a",
+        "report_sha256": "64bfe21adb0d73500383aa9ea7ce59c777f07ac2f23626d407030427a0cc326c",
+        "archive_sha256": "3d7f110a0d591de8c2013d1adc4e2a2260cbe68bc2a57c63f186a41ed2bf1c54",
+        "binary_sha256": "d8819280dd6dba66da6b192cfc3990c91e4bea9cbd1cec04e8eb2c733cab1268",
+        "leaked_containers_swept": [],
+        "review_note": "Killed by the mount-seed oracle: the added mount row is created with read_only: true, so _append_mount's expect(checkbox).not_to_be_checked() fails inside the seeded-wire step (\"Locator expected not to be checked / Actual value: checked\", 9 polls resolving the real #container_mount_rows_0_read_only input). The mutated behaviour is the product default of a newly added mount row, exactly what the 6.5 seeded draft asserts."
+      },
+      {
+        "name": "boolrej-mount-delete-first-row-x",
+        "cohort": "boolean-rejection-fault-cohort-v2",
+        "run_id": "20261028T044753Z-d8606171",
+        "report_sha256": "b6751ee79051d3d47cfbc9025563b7ee4d2fc1b9603c72b34f756403d1521c13",
+        "archive_sha256": "db20ece273fc8ea28c6df4363b60e2c821b357b5bb8a22689f8933c402fe7d1c",
+        "binary_sha256": "3492922e4dd067ec549bfa98f68131644bb536ee50b1787b9d851202bc93612c",
+        "leaked_containers_swept": [],
+        "review_note": "Killed by the original-restored evaluate-wire oracle in the overrides context: remove(0) deletes the first original row instead of the owned pending row, so the restored draft sent for evaluate carries [override-rw, e2e-...-weights] while the contract expects [override-ro, override-rw]. The diff is visible field by field in the recorded expected/actual bodies, so the kill is the byte-exact draft-restoration assertion rather than any UI timeout."
+      },
+      {
+        "name": "boolrej-tristate-change-swallowed-x",
+        "cohort": "boolean-rejection-fault-cohort-v3",
+        "run_id": "20261028T045729Z-f5fe5c93",
+        "report_sha256": "e68fca9111790fb4fe6f0c8e93a34700ade9ed3b9bc35ddbe0bc530e431708d1",
+        "archive_sha256": "3b70973305ad2cfad8684cd0d947ef88308b3dd2fa58719c788df950625dceef",
+        "binary_sha256": "ca003bca75ba64794e4ef63c1f2af18474dda8e5c928df1ee423e482afb3d449",
+        "leaked_containers_swept": [],
+        "review_note": "Killed by the seeded evaluate-wire byte comparison after the mutation was retargeted to the component that actually writes the quick-surface tri-state: with DeployFeatureChoice onChange reduced to a no-op, the seeded draft reaches the wire as enable_cache_report=true and enable_prefix_caching=null, while the contract requires false and true. Both differing keys are reported in the same assertion, so the failure is the tri-state seeding path and nothing else."
+      },
+      {
+        "name": "boolrej-create-failure-silent",
+        "cohort": "boolean-rejection-fault-cohort-v3",
+        "run_id": "20261028T050054Z-b4c8fdfd",
+        "report_sha256": "27f0d4de5ea1fc05500ac1ed8b78c703f6e8ac246372223a8a10af48c59ed7b3",
+        "archive_sha256": "b69fa3ea397cdc6dfefcde8b3539929e81939b96e69cab35644027b4f3d5d42a",
+        "binary_sha256": "d41055f56825f7ba7914a4431f8da0e518f9b4e6658e72a03de761a8538b2d91",
+        "leaked_containers_swept": [],
+        "review_note": "Killed by the rejection-notice oracle: the catch path shows the success message text instead of the server detail, so the error toast carrying the exact FIELD_INVALID detail never appears (\".ant-message-error\" filtered by the 256-character detail resolves to 0 elements across the 12s expectation window, actual value 0). This proves the 6.5 rejection notice is asserted on real product copy and not merely on the presence of any toast."
+      },
+      {
+        "name": "boolrej-name-length-check-removed",
+        "cohort": "boolean-rejection-fault-cohort-v3",
+        "run_id": "20261028T050144Z-201e9c6e",
+        "report_sha256": "6088d095992b64679d9a6578905f56a23199d95f8e62fd3eecc50369fbbd1d93",
+        "archive_sha256": "14e77315c256b76ed6a0bee824b2381836ba0e9e91980c8753d647a59a728ecb",
+        "binary_sha256": "fde96312a3818a62b76c6816ec4922024c575217f7644946d2797a81216d7d13",
+        "leaked_containers_swept": [],
+        "review_note": "Killed by the rejected-wire oracle on a real Go mutation: with the rune-count maximum removed from validateTextField the 257-rune name is accepted, so the create returns 201 where the contract requires 400 (\"AssertionError: overlong name HTTP 201\" at deployment_wizard_create.py:213). The mutant is a single-file Go change rebuilt into its own binary; the normal binary is untouched."
+      },
+      {
+        "name": "boolrej-stale-provider-accepted",
+        "cohort": "boolean-rejection-fault-cohort-v3",
+        "run_id": "20261028T050225Z-b8b3671d",
+        "report_sha256": "abf0d9b3db635a9d83086c284a7b73d116944f12ff4d7e763b54e6487228e711",
+        "archive_sha256": "069b48ece4935046c181c7617dbf7bf1dfcfdd6616dfb047b2e66418589554eb",
+        "binary_sha256": "a278f351c549551c12df5a5b0b0f14f8a11c16411fb25a4a7db50274fe9b4c3e",
+        "leaked_containers_swept": [],
+        "review_note": "Killed by the acquisition refusal oracle on a real Go mutation: returning nil instead of ErrorAcquisitionCandidateStale lets the expired weight provider through, so the stale submit answers 201 where the contract requires 400 (\"expired selected provider HTTP: expected=400; actual=201\"). This is the second independent proof that the retained draft is evaluated against live provider state."
+      },
+      {
+        "name": "boolrej-evaluate-on-stale-error",
+        "cohort": "boolean-rejection-fault-cohort-v3",
+        "run_id": "20261028T050613Z-cadde93d",
+        "report_sha256": "a6c7ecc1d18771da2afbe26bf0a2f6b90682bd971e1508b6e8a2f0015367aeaa",
+        "archive_sha256": "6f13d9848c543fdd734acf4e1f2c21d028231a6ca45e60d5fbdf8522ba0e36a6",
+        "binary_sha256": "b5fb6fd1253ef76284a19ca3d6845088534c1b1f7062bce3887630e9033ca801",
+        "leaked_containers_swept": [],
+        "review_note": "Killed by the expiry guard: injecting a real api.evaluate({}) into the catch path makes the client emit evaluate traffic while the selected provider is expired, so the guard's \"requests\" list is non-empty and \"6.5 mode/read observations emitted evaluate while provider expired\" fails at the retained mount read-only expert step. The observation is recorded by a request guard rather than inferred from the UI."
+      }
+    ],
+    "contract_notes": [
+      "dictionary control dispatch uses the TRISTATE product fact instead of the position proxy (proven field-by-field equivalent for unseeded states)",
+      "the wizard final full-sequence assertion is wrapped by expected_mutations like the four other binding sites"
+    ],
+    "controls": [
+      "v1 mount-delete-first-row mutant PASSED in the wizard context (zero original mounts make remove(0) identical to remove(field.name)); archived as ineffective-for-wizard, never counted, retargeted to overrides and killed there",
+      "v2 tristate-change-swallowed mutant PASSED because the DeployParamField branch is not the component that writes the quick-surface tri-state; archived as ineffective-for-seed, never counted, retargeted to DeployFeatureChoice and killed there",
+      "the seven reviewed kills cover five distinct mutation sites plus one request-guard observation; both ineffective mutants above are excluded from every count",
+      "a real product race found by the zh run (polling re-refilled a cleared deployment name) fixed separately as MR768; the evidence binary includes that fix"
+    ],
+    "limits": [
+      "deployment-health/replicas/node-removal keep their own 6.5 open: different save-rejection contexts not covered here"
+    ]
+  }
+}

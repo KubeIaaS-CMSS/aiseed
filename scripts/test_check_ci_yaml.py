@@ -1,0 +1,157 @@
+"""Exercise CI scheduling, bounded test output and Make's failure boundary offline."""
+
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CHECK = ROOT / "scripts/check_ci_yaml.sh"
+
+
+def change_job_needs(text, name, needs):
+    pattern = r"(?ms)^" + re.escape(name) + r":\n.*?(?=^[A-Za-z0-9_.-]+:|\Z)"
+    match = re.search(pattern, text)
+    if match is None:
+        raise AssertionError("missing fixture job " + name)
+    block = re.sub(r"(?m)^  needs:.*\n(?:^    .*\n)*", "", match.group())
+    block = block.replace(name + ":\n", name + ":\n  needs: " + needs + "\n", 1)
+    return text[:match.start()] + block + text[match.end():]
+
+
+class CIGateTests(unittest.TestCase):
+    def gitlab_ci(self):
+        """The GitLab pipeline is not part of every checkout: check_ci_yaml.sh
+        already accepts its absence, and so do these cases."""
+        path = ROOT / ".gitlab-ci.yml"
+        if not path.is_file():
+            self.skipTest(".gitlab-ci.yml is not part of this checkout")
+        return path.read_text()
+
+    def core_test_command(self):
+        text = self.gitlab_ci()
+        job = re.search(r"(?ms)^core-test:\n(.*?)(?=^[A-Za-z0-9_.-]+:|\Z)", text).group(1)
+        script = re.search(r"(?ms)^  script:\n(.*?)(?=^  [a-z_]+:|\Z)", job).group(1)
+        for item in re.findall(r"(?ms)^    - (.*?)(?=^    - |\Z)", script):
+            if "-coverprofile=coverage-core.out ./..." in item:
+                return textwrap.dedent(item[2:] if item.startswith("|\n") else item)
+        self.fail("core-test Go command not found")
+
+    def run_noisy_core_test(self, status):
+        with tempfile.TemporaryDirectory(prefix="aiseed-ci-test-log-") as directory:
+            root = pathlib.Path(directory)
+            binary = root / "go"
+            binary.write_text("#!" + sys.executable + "\n" + textwrap.dedent("""\
+                import os, sys
+                status = int(os.environ['AISEED_FIXTURE_GO_EXIT'])
+                if status:
+                    print('--- FAIL: TestEarlyFailure (0.00s)')
+                for _ in range(70000):
+                    print('verbose successful test output ' + 'x' * 50)
+                if status:
+                    print('--- FAIL: TestLateFailure (0.00s)')
+                    print('FAIL aiseed.fixture/late')
+                else:
+                    print('PASS')
+                sys.exit(status)
+                """))
+            binary.chmod(0o755)
+            env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                   "AISEED_FIXTURE_GO_EXIT": str(status)}
+            command = self.core_test_command() + "\nprintf ready > next-step\n"
+            result = subprocess.run(["sh", "-e", "-c", command], cwd=root,
+                                    env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, status, result.stderr)
+            self.assertEqual((root / "next-step").exists(), status == 0,
+                             "a successful test must continue to the build-tag checks; a failure must stop")
+            self.assertLess(len(result.stdout.encode()), 65536, "console output must fit below the runner's 4 MB cap")
+            log = (root / ".testlogs/core-test.log").read_text()
+            self.assertGreater(len(log.encode()), 4 * 1024 * 1024)
+            return result.stdout, log
+
+    def test_noisy_core_failure_keeps_early_and_late_failures_and_exit_status(self):
+        output, log = self.run_noisy_core_test(23)
+        for name in ("TestEarlyFailure", "TestLateFailure"):
+            self.assertIn(name, output)
+            self.assertIn(name, log)
+
+    def test_noisy_core_success_keeps_the_full_log_without_flooding_the_console(self):
+        output, _ = self.run_noisy_core_test(0)
+        self.assertIn("PASS", output)
+
+    def check(self, text):
+        with tempfile.TemporaryDirectory(prefix="aiseed-ci-dag-") as directory:
+            pathlib.Path(directory, ".gitlab-ci.yml").write_text(text)
+            return subprocess.run([str(CHECK)], cwd=directory, text=True,
+                                  capture_output=True, check=False)
+
+    def test_current_pipeline_is_gated(self):
+        result = self.check(self.gitlab_ci())
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_ui_shards_cannot_bypass_gate_with_empty_needs(self):
+        text = change_job_needs(self.gitlab_ci(), "core-ui-test", "[]")
+        result = self.check(text)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("core-ui-test can start without", result.stderr)
+
+    def test_inherited_go_and_docker_jobs_cannot_bypass_gate(self):
+        text = change_job_needs(self.gitlab_ci(), "core-ui", "[]")
+        result = self.check(text)
+        self.assertNotEqual(result.returncode, 0)
+        for job in ("core-ui", "core-test", "core-l2", "core-l3"):
+            self.assertIn(job + " can start without", result.stderr)
+
+    def test_gate_cannot_depend_on_ui(self):
+        text = change_job_needs(self.gitlab_ci(), "change-record", "[core-ui]")
+        result = self.check(text)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("earlier stage", result.stderr)
+
+    def test_gate_failure_cannot_be_ignored(self):
+        text = self.gitlab_ci().replace(
+            "change-record:\n", "change-record:\n  allow_failure: true\n", 1)
+        result = self.check(text)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("mandatory on_success job", result.stderr)
+
+    def test_legacy_pipeline_without_gate_is_rejected(self):
+        result = self.check("stages:\n  - core-prepare\n  - core\n"
+                            "core-ui:\n  stage: core-prepare\n"
+                            "core-test:\n  stage: core\n  needs: [core-ui]\n"
+                            "core-ui-test:\n  stage: core\n  needs: []\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing change-record job", result.stderr)
+
+    def test_make_parallel_failure_stops_ui_and_tests(self):
+        text = (ROOT / "Makefile").read_text()
+        targets = ("test", "test-unit", "test-unit-checked")
+        rules = []
+        prerequisites = set()
+        for target in targets:
+            match = re.search(r"(?m)^" + target + r":([^\n]*)\n((?:\t[^\n]*\n)*)", text)
+            self.assertIsNotNone(match, target)
+            rules.append(match.group())
+            prerequisites.update(match.group(1).split())
+        for goal in ("test", "test-unit"):
+            with self.subTest(goal=goal), tempfile.TemporaryDirectory(prefix="aiseed-make-gate-") as directory:
+                fixture = pathlib.Path(directory, "Makefile")
+                bodies = [".PHONY: " + " ".join(prerequisites | set(targets)) + "\n"] + rules
+                for target in sorted(prerequisites - set(targets)):
+                    recipe = "sleep 0.1; exit 9" if target == "check-change-record" else "touch work-started"
+                    bodies.append(target + ":\n\t@" + recipe + "\n")
+                fixture.write_text("\n".join(bodies))
+                result = subprocess.run(["make", "--no-print-directory", "-j8", goal],
+                                        cwd=directory, text=True, capture_output=True, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("check-change-record", result.stderr)
+                self.assertFalse(pathlib.Path(directory, "work-started").exists(), result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,243 @@
+model_id: deepseek-ai/deepseek-v4.1-flash
+source: upstream
+display_title: DeepSeek-V4.1-Flash
+parameter_count: 748B (552B backbone + 196B Engram)
+architecture: moe
+input_modalities:
+- text
+- image
+context_length: 1048576
+release_date: '2026-09-10'
+model_config:
+  model_type: deepseek_v41_text
+  num_hidden_layers: 40
+  hidden_size: 5120
+  num_attention_heads: 64
+  num_key_value_heads: 1
+  head_dim: 512
+  max_position_embeddings: 1048576
+  qk_rope_head_dim: 64
+  sliding_window: 128
+  vision_config:
+    patch_size: 14
+specs:
+- name: fp4-sglang-nvidia-h200-tp8
+  display_name_zh_cn: H20 / H200 · FP4 · 8 卡
+  display_name_en: H20 / H200 · FP4 · 8 GPUs
+  scenario: balanced
+  engine: sglang
+  image: lmsysorg/sglang:dev-dsv41
+  weights:
+    quantization: fp4
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash
+        revision: 314113f8a7dadb388215396ba5fbee2c610a04d6
+  weight_bytes: 510296708312
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])(?:H200|H20)([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --ep-size
+  - '8'
+  - --mem-fraction-static
+  - '0.8'
+  - --attention-backend
+  - dsv4
+  - --moe-runner-backend
+  - flashinfer_mxfp4
+  - --cuda-graph-max-bs-decode
+  - '64'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8:
+              return reject("this recipe requires exactly 8 GPUs per node")
+          return {"TP_SIZE": 8, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp4-sglang-nvidia-b200-tp4
+  display_name_zh_cn: B200 / B300 / GB300 · FP4 · 4 卡 · 投机解码
+  display_name_en: B200 / B300 / GB300 · FP4 · 4 GPUs · Speculative
+  scenario: balanced
+  engine: sglang
+  image: lmsysorg/sglang:dev-dsv41
+  weights:
+    quantization: fp4
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash
+        revision: 314113f8a7dadb388215396ba5fbee2c610a04d6
+  weight_bytes: 510296708312
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])(?:B200|B300|GB300)([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --ep-size
+  - '4'
+  - --mem-fraction-static
+  - '0.8'
+  - --speculative-algorithm
+  - DSPARK
+  - --speculative-dspark-block-size
+  - '5'
+  - --cuda-graph-max-bs-decode
+  - '64'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 4:
+              return reject("this recipe requires exactly 4 GPUs per node")
+          return {"TP_SIZE": 4, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: int8-vllm-ascend-a3-tp4-dp4
+  display_name_zh_cn: 910C (A3) · INT8 W8A8 · 8 卡（16 NPU） · Engram 卸载
+  display_name_en: 910C (A3) · INT8 W8A8 · 8 cards (16 NPUs) · Engram offload
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cann9.2-a3-vllm0.30.0rc2-r1
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend:v0.30.0rc2-a3
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/DeepSeek-V4.1-Flash-w8a8
+        revision: 155aced390c4692698400b744546a8bc396699c6
+  weight_bytes: 797570284599
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C([^A-Za-z0-9]|$)
+  shm_bytes: 549755813888
+  memlock_unlimited: true
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --tensor-parallel-size
+  - '4'
+  - --data-parallel-size
+  - '4'
+  - --api-server-count
+  - '1'
+  - --max-model-len
+  - '150000'
+  - --max-num-batched-tokens
+  - '8192'
+  - --max-num-seqs
+  - '32'
+  - --enable-expert-parallel
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --safetensors-load-strategy
+  - lazy
+  - --block-size
+  - '128'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --async-scheduling
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":true}'
+  - --additional-config
+  - '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":1,"enable_dsa_cp":true,"enable_flashcomm1":true,"enable_shared_expert_dp":true}'
+  env:
+    VLLM_USE_V2_MODEL_RUNNER: '0'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 16:
+              return reject("the A3 recipe requires exactly 16 logical devices")
+          if gpu.min_memory_gib < 64:
+              return reject("each device requires at least 64 GiB")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": 4, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-sglang-ppu-m890p-tp8-256k
+  display_name_zh_cn: PPU M890P · FP8 · 8 卡
+  display_name_en: PPU M890P · FP8 · 8 GPUs
+  scenario: balanced
+  engine: sglang
+  image: reg.docker.alibaba-inc.com/ai_container/asllm:1.10.16-890P-pytorch2.10.0-ubuntu24.04-sail2.1.0-cuda13.0-sglang0.5.13-vllm0.23.0-py312
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash
+        revision: 314113f8a7dadb388215396ba5fbee2c610a04d6
+  weight_bytes: 510296708312
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --pp-size
+  - '${PP_SIZE}'
+  - --context-length
+  - '262144'
+  - --mem-fraction-static
+  - '0.9'
+  - --host
+  - 0.0.0.0
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8:
+              return reject("M890P profile requires exactly 8 GPUs")
+          return {"GPU_COUNT": 8, "TP_SIZE": 8, "PP_SIZE": 1, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+readme_zh_cn: README.zh-CN.md
+readme_en: README.en.md

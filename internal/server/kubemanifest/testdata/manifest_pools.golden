@@ -1,0 +1,211 @@
+# AISeed agents for cluster "prod".
+# Apply with kubectl apply -f; delete the same file to remove every agent and
+# instance pod AISeed started (the pods are owned by the DaemonSet).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "aiseed-system"
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    app.kubernetes.io/managed-by: aiseed
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiseed-agent
+  namespace: "aiseed-system"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aiseed-enroll
+  namespace: "aiseed-system"
+type: Opaque
+stringData:
+  token: "enroll-token"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiseed-agent
+  namespace: "aiseed-system"
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets"]
+    resourceNames: ["aiseed-agent"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiseed-agent
+  namespace: "aiseed-system"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aiseed-agent
+subjects:
+  - kind: ServiceAccount
+    name: aiseed-agent
+    namespace: "aiseed-system"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: "aiseed-agent-aiseed-system"
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+  # Other namespaces' pods on the agent's own node: where HAMi or ACK GPU
+  # sharing allocates cards, their allocation annotations are the only record
+  # of who holds how much of a card.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
+  - apiGroups: ["node.k8s.io"]
+    resources: ["runtimeclasses"]
+    resourceNames: ["nvidia"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "aiseed-agent-aiseed-system"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: "aiseed-agent-aiseed-system"
+subjects:
+  - kind: ServiceAccount
+    name: aiseed-agent
+    namespace: "aiseed-system"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: "aiseed-inference-aiseed-system"
+value: 10000
+preemptionPolicy: Never
+globalDefault: false
+description: "AISeed hold and inference pods of namespace aiseed-system."
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: aiseed-agent
+  namespace: "aiseed-system"
+  labels:
+    app.kubernetes.io/name: aiseed-agent
+    app.kubernetes.io/managed-by: aiseed
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aiseed-agent
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aiseed-agent
+        app.kubernetes.io/managed-by: aiseed
+    spec:
+      serviceAccountName: aiseed-agent
+      hostNetwork: true
+      hostPID: true
+      # The node's own resolver, as an agent installed on the host has: the
+      # agent reaches the server and model sources outside the cluster, and
+      # the API server by address.
+      dnsPolicy: Default
+      priorityClassName: system-node-critical
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: "alibabacloud.com/nodepool-id"
+                    operator: In
+                    values:
+                      - "np-a10"
+                      - "np-h20"
+                      - "np-l20"
+      tolerations:
+        - operator: Exists
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: agent
+          image: "registry.example/aiseed/aiseed-agent:v1.2.3"
+          imagePullPolicy: IfNotPresent
+          args:
+            - run
+            - "--server=https://gw.example:8800"
+            - "--state=/opt/aiseed"
+            - "--driver=kube"
+          env:
+            - name: AISEED_KUBE_ENROLL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiseed-enroll
+                  key: token
+            - name: AISEED_KUBE_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: AISEED_KUBE_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: AISEED_KUBE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: AISEED_KUBE_PRIORITY_CLASS
+              value: "aiseed-inference-aiseed-system"
+            - name: "NVIDIA_DRIVER_CAPABILITIES"
+              value: "compute,utility"
+            - name: "NVIDIA_VISIBLE_DEVICES"
+              value: "all"
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: state
+              mountPath: "/opt/aiseed"
+              mountPropagation: Bidirectional
+            - name: storage-mounts
+              mountPath: "/mnt/aiseed"
+              mountPropagation: Bidirectional
+            - name: pod-resources
+              mountPath: /var/lib/kubelet/pod-resources
+              readOnly: true
+            - name: device-plugins
+              mountPath: /var/lib/kubelet/device-plugins
+      volumes:
+        - name: state
+          hostPath:
+            path: "/opt/aiseed"
+            type: DirectoryOrCreate
+        - name: storage-mounts
+          hostPath:
+            path: "/mnt/aiseed"
+            type: DirectoryOrCreate
+        - name: pod-resources
+          hostPath:
+            path: /var/lib/kubelet/pod-resources
+            type: DirectoryOrCreate
+        - name: device-plugins
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+            type: DirectoryOrCreate

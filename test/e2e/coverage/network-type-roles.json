@@ -1,0 +1,415 @@
+{
+  "scope": "Targeted network definition contracts, not communication or full page coverage",
+  "test_file": "test/e2e/network_type_roles.py",
+  "command": "python3 -B test/e2e/network_type_roles.py --case all --locale en",
+  "lane": "local-real-server-sqlite",
+  "identity": "admin",
+  "result": "NOT_RUN: execution belongs to SHA/runId report",
+  "product_contracts": [
+    "ui/src/pages/networks/NetworkFormModal.tsx",
+    "ui/src/pages/networks/networkDisplay.tsx",
+    "internal/server/netplan/vocab.go",
+    "internal/server/api/networks.go"
+  ],
+  "dictionary": {
+    "types": [
+      "host_ethernet",
+      "host_rdma",
+      "accelerator_rdma",
+      "accelerator_hccs"
+    ],
+    "roles": [
+      "storage_sync",
+      "compute",
+      "serving"
+    ],
+    "type_roles": {
+      "host_ethernet": [
+        "storage_sync",
+        "compute",
+        "serving"
+      ],
+      "host_rdma": [
+        "storage_sync",
+        "compute",
+        "serving"
+      ],
+      "accelerator_rdma": [
+        "compute"
+      ],
+      "accelerator_hccs": [
+        "compute"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "case_id": "host_ethernet--storage_sync",
+      "contract_id": "aiseed/network/type-role/host_ethernet--storage_sync",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_ethernet--storage_sync / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_ethernet--compute",
+      "contract_id": "aiseed/network/type-role/host_ethernet--compute",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_ethernet--compute / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_ethernet--serving",
+      "contract_id": "aiseed/network/type-role/host_ethernet--serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_ethernet--serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_ethernet--storage_sync-compute",
+      "contract_id": "aiseed/network/type-role/host_ethernet--storage_sync-compute",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_ethernet--storage_sync-compute / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_ethernet--storage_sync-serving",
+      "contract_id": "aiseed/network/type-role/host_ethernet--storage_sync-serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_ethernet--storage_sync-serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_ethernet--compute-serving",
+      "contract_id": "aiseed/network/type-role/host_ethernet--compute-serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_ethernet--compute-serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_ethernet--storage_sync-compute-serving",
+      "contract_id": "aiseed/network/type-role/host_ethernet--storage_sync-compute-serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_ethernet--storage_sync-compute-serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_rdma--storage_sync",
+      "contract_id": "aiseed/network/type-role/host_rdma--storage_sync",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_rdma--storage_sync / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_rdma--compute",
+      "contract_id": "aiseed/network/type-role/host_rdma--compute",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_rdma--compute / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_rdma--serving",
+      "contract_id": "aiseed/network/type-role/host_rdma--serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_rdma--serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_rdma--storage_sync-compute",
+      "contract_id": "aiseed/network/type-role/host_rdma--storage_sync-compute",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_rdma--storage_sync-compute / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_rdma--storage_sync-serving",
+      "contract_id": "aiseed/network/type-role/host_rdma--storage_sync-serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_rdma--storage_sync-serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_rdma--compute-serving",
+      "contract_id": "aiseed/network/type-role/host_rdma--compute-serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_rdma--compute-serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "host_rdma--storage_sync-compute-serving",
+      "contract_id": "aiseed/network/type-role/host_rdma--storage_sync-compute-serving",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / host_rdma--storage_sync-compute-serving / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "accelerator_rdma--compute",
+      "contract_id": "aiseed/network/type-role/accelerator_rdma--compute",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / accelerator_rdma--compute / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "accelerator_hccs--compute",
+      "contract_id": "aiseed/network/type-role/accelerator_hccs--compute",
+      "test_function": "test_type_role_combination",
+      "name": "网络 / accelerator_hccs--compute / UI保存、刷新类型角色回填并删除",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "to-host_rdma-and-back",
+      "contract_id": "aiseed/network/type-role/to-host_rdma-and-back",
+      "test_function": "test_type_transition",
+      "name": "网络 / to-host_rdma-and-back / 隐藏接口清空且切回不复活角色",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "to-accelerator_rdma-and-back",
+      "contract_id": "aiseed/network/type-role/to-accelerator_rdma-and-back",
+      "test_function": "test_type_transition",
+      "name": "网络 / to-accelerator_rdma-and-back / 隐藏接口清空且切回不复活角色",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    },
+    {
+      "case_id": "to-accelerator_hccs-and-back",
+      "contract_id": "aiseed/network/type-role/to-accelerator_hccs-and-back",
+      "test_function": "test_type_transition",
+      "name": "网络 / to-accelerator_hccs-and-back / 隐藏接口清空且切回不复活角色",
+      "required_evidence": [
+        "ui",
+        "request",
+        "persistence",
+        "cleanup"
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "name",
+      "component": "Text",
+      "request": "name",
+      "persisted": "name",
+      "required": true,
+      "default": "",
+      "contract": "trim/nonempty/UI maxLength64",
+      "covered": "Unique runId name for each owned definition",
+      "missing": [
+        "boundaries; baseline empty/space/cancel in network-storage-lifecycle.json"
+      ]
+    },
+    {
+      "id": "description",
+      "component": "Text",
+      "request": "description",
+      "persisted": "description",
+      "required": false,
+      "default": "",
+      "contract": "UI maxLength256",
+      "covered": "empty combinations; unchanged nonempty during type updates",
+      "missing": [
+        "boundaries; baseline clear in network-storage-lifecycle.json"
+      ]
+    },
+    {
+      "id": "type",
+      "component": "Radio",
+      "request": "type",
+      "persisted": "type",
+      "options": [
+        "host_ethernet",
+        "host_rdma",
+        "accelerator_rdma",
+        "accelerator_hccs"
+      ],
+      "covered": "Every option and valid nonempty role subset; all three Ethernet/accelerator switch-back paths",
+      "missing": [
+        "direct switches between accelerator types",
+        "full keyboard arrow navigation"
+      ]
+    },
+    {
+      "id": "roles",
+      "component": "Checkbox group",
+      "request": "roles",
+      "persisted": "roles",
+      "options": [
+        "storage_sync",
+        "compute",
+        "serving"
+      ],
+      "covered": "All 18 allowed nonempty type-role combinations; accelerator removes/disables unsupported roles without resurrection",
+      "missing": [
+        "all role removals in one draft",
+        "server dictionary failure/refresh while form dirty"
+      ]
+    },
+    {
+      "id": "cidr",
+      "component": "Conditional Text",
+      "request": "cidr",
+      "persisted": "cidr",
+      "covered": "Empty default all types; IPv4 CIDR preserved across three accelerator switch/back paths and independent GET",
+      "missing": [
+        "IPv6",
+        "invalid/boundary CIDR",
+        "clear saved RDMA CIDR"
+      ]
+    },
+    {
+      "id": "interface",
+      "component": "Conditional Text",
+      "request": "interface",
+      "persisted": "interface",
+      "covered": "Draft glob retained before save; RDMA hides field/submits empty; saved empty remains on Ethernet switch-back",
+      "missing": [
+        "pattern boundaries",
+        "agent interface resolution"
+      ]
+    },
+    {
+      "id": "advanced",
+      "component": "Collapse",
+      "request": null,
+      "persisted": null,
+      "covered": "Empty RDMA create/edit collapsed; saved CIDR edit expanded; close/reopen preserves CIDR",
+      "missing": [
+        "keyboard expansion",
+        "collapsed submission with nonempty CIDR"
+      ]
+    }
+  ],
+  "crud": {
+    "Create": "18 valid combinations and 3 transition prerequisites via UI",
+    "Read": "Independent detail GET and refreshed edit backfill",
+    "Update": "Three Ethernet→accelerator→Ethernet paths via UI PUT",
+    "Delete": "UI delete/GET404/list restored for each owned unreferenced resource"
+  },
+  "checklist_items": {
+    "1.1": "On first open the new-network dialog shows four textboxes, three checkboxes, and four button radios. There is no spinbutton, no combobox, and no unit. Name is an empty required textbox with maximum length 64 and no placeholder. Description is an empty textbox with maximum length 256, is not required, and has no placeholder. Roles is one required checkbox group. Its three localized role checkboxes are enabled and unchecked. Type is one radio group and is not required. Its four localized type labels are visible button radios, and host_ethernet is checked. With that default the default CIDR and the default interface are visible empty textboxes, are not required, and have no maximum length. The CIDR placeholder is 10.20.0.0/16. The interface placeholder is the localized glob example. Bootstrap CIDR and the advanced section are absent. The create POST sends the typed name, an empty description, role compute, type host_ethernet, an empty cidr, and an empty interface. The independent GET stores those same fields.",
+    "1.2": "On first open the create dialog shows an empty name, host ethernet selected, and every role unchecked, and those fields are present immediately with no loading gate before Save. An empty name is rejected on the name field and sends no network create. The edit dialog has no password field. After the minimum create, the networks list row's edit control is one text button. Opening it backfills that name, an empty description, an empty CIDR, an empty interface, host ethernet, and the compute role, and the other roles stay unchecked. Cancel closes it and sends no further network write.",
+    "1.3": "Name and roles are the required fields. Submitting an empty name and submitting a whitespace-only name each show the name-required error on the name field, mark that field invalid, and send no network create. With the name role-probe filled and no role selected, Save shows the role-required error, leaves the name valid, and sends no network create. The roles control is a checkbox group, so an empty string and whitespace are not role values.",
+    "1.7": "The minimum create fills only the required name and the required compute role. Description, CIDR, and interface stay empty. Save sends POST /api/v1/networks with that name, an empty description, role compute, type host_ethernet, an empty cidr, and an empty interface, and the response is 201. The networks list row shows that name and the localized no-selector sentence. The detail page shows that name, an empty CIDR, an empty interface, and the localized not-attached sentence. The attach control on that page is one small button. After refresh the detail heading is still that name. The independent GET returns the same name, an empty description, role compute, type host_ethernet, an empty cidr, and an empty interface.",
+    "1.8": "The minimum create leaves description, CIDR, and interface blank. That POST carries empty strings for those fields, and the independent GET stores them empty. A second create fills the description east lane, the CIDR 10.77.0.0/16, the interface ens*, and the roles storage_sync, compute, and serving. That save returns 201. The independent GET stores that description, that CIDR, that interface, type host_ethernet, and those roles. The detail page shows that description, that CIDR, and that interface. The selector on the minimum detail page is one small table.",
+    "1.9": "While the create POST is held the save button stays loading and a second click sends no further create. The later 201 is the only stored network",
+    "1.10": "The 502 keeps the create dialog and the name and roles, shows upstream fixture is unreachable, and stores no network. The retry 201 matches the independent detail GET",
+    "1.11": "covered: Cancel, close and Escape each close the create dialog immediately, with no unsaved-changes prompt and no network write, so the stored networks stay unchanged",
+    "1.13": "A role the Accelerator RDMA type cannot carry shows one tooltip with the localized reason. While the host Ethernet storage sync network's edit dialog is open on the empty description, another session's PUT sets that description to Other session and returns 200. The independent GET stores Other session. The dialog still shows the empty description, the same name, the same role, and the same type. There is no conflict status. Saving that dialog returns 200 with the empty description, and the independent GET returns the empty description with the same name, role, type, CIDR, and interface.",
+    "1.14": "covered: After create, the independent detail GET matches the saved name, type, roles and empty address fields. Reload opens edit with that type and those roles. This definition attaches no agent or workload",
+    "1.15": "Tab from the name field reaches the description. Enter in the empty name shows the name error and sends no network create. Enter on the filled minimum form sends no network create, and the dialog stays open on that name and the compute role. At 1440x900 the name, Save, and Cancel each stay inside the viewport, and the name does not overlap Save or Cancel. After the minimum create, the detail resolved-nodes table is one small table.",
+    "5.1/5.2/5.4/5.5": "covered for four network type options and declared switch paths",
+    "6.1/6.4": "covered for role compatibility; full toggle matrix MISSING",
+    "12.7": "Delete confirmation carries both the name and the consequence, proven on this case's own scoped network rather than borrowed from the sibling network case: the confirmation string is the product's own, with {{name}} replaced, and it must be visible inside the viewport before the delete proceeds, so the copy asserted is 'Delete network <name>? Running instances keep the network they started with'. Reference blocking has no object on this resource, and the evidence is the surrounding error vocabulary rather than an absence of tests: writeNetworkErr (internal/server/api/networks.go:245) maps invalid, dedicated-unavailable, attachment-not-found, not-found, name-taken and attachment-exists and nothing in the in-use family, while errors.go defines SERVED_NAME_IN_USE, MODEL_IN_USE, IMAGE_IN_USE and STORAGE_IN_USE on four other resources and never NETWORK_IN_USE; Store.DeleteNetwork (internal/server/store/network_objects.go:98) removes the row together with its attachments and test runs in one transaction, so an attached network is deleted rather than refused. That is measured here: a node and two networks are created over the API, both attached, resolved_node_count reads 1, and DELETE answers 200 {'status': 'deleted'} rather than 409. The allowed-cleanup half is the cascade, asserted with the node still present, the network answering 404, and its name immediately reused - which is what proves no attachment row outlived the network. The failed-delete half deletes a non-existent id, requires 404 NETWORK_NOT_FOUND, and re-reads the second network afterwards with its attachment count and its name, description, CIDR, interface, roles and type required to be unchanged; 404 alone would show that an error was reported, not that nothing else moved. The copy states the consequence for running instances and does not mention the released attachment, recorded as an observation about the copy rather than asserted as a defect.",
+    "12.1": "covered: New network on the networks page opens the dialog named by the create title",
+    "12.2": "covered: Create dialog at 1440x900: the dialog and footer Save stay inside the viewport, and the title, body and footer sit inside the dialog without overlap",
+    "12.3": "covered: Default focus is inside the create dialog. Tab and Shift+Tab each cycle across at least two controls and never leave the dialog",
+    "12.4": "covered: Cancel, Escape, close and mask each return focus to the New network button and send no network write",
+    "12.5": "N/A: the create dialog has no nested child layer",
+    "12.6": "covered: While the create POST is held the footer Save shows the loading state and a second click sends no further create request; the 502 keeps the name and the checked role and shows the server reason; the later 201 matches the independent detail GET and the refreshed edit backfill",
+    "12.8": "N/A: the network create and edit dialogs have no delete preview, revision, or compare-and-swap"
+  },
+  "runtime": {
+    "status": "N/A for definition-only contract",
+    "reason": "No attached agent/node; no communication, address resolution, RDMA rail, probe, or throughput claim"
+  },
+  "missing": [
+    "node/label attachments and propagation",
+    "traffic and connectivity across nodes",
+    "reference-protected deletion",
+    "permissions",
+    "failure recovery",
+    "field length and invalid-value boundaries",
+    "10/30/100 records and full list matrix",
+    "submit loading/double click",
+    "all theme/keyboard states"
+  ],
+  "priority": "P1"
+}

@@ -1,0 +1,314 @@
+package automationadapter
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/automation"
+	"aiseed.ai/aiseed/internal/server/deployment"
+	"aiseed.ai/aiseed/internal/server/lifecycle"
+	"aiseed.ai/aiseed/internal/server/messages"
+	"aiseed.ai/aiseed/internal/server/placewait"
+	"aiseed.ai/aiseed/internal/server/planning"
+	"aiseed.ai/aiseed/internal/server/proxy"
+	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/yieldpolicy"
+)
+
+// Adapter backs the scheduling automation with the store, the
+// ledger, the gateway's request clock and the host memory the agents report.
+// Every order takes the lifecycle order lock, as an operator's does.
+type Adapter struct {
+	Store *store.Store
+	Acct  *proxy.Accountant
+	// host reads a node's host memory as its agent recently reported it
+	// (planning.RecentHostMemory, the reader an operator's sleep uses); nil knows
+	// nothing.
+	Host  planning.HostMemory
+	Scale func(deploymentID uint, role string, replicas int) error
+	// waits are the replicas waiting to be placed (the controller's): a wake
+	// does not take the cards one that keeps them against it waits for.
+	Waits *placewait.Registry
+	// orders is the server's sleep and wake order lock (the controller's).
+	Orders *lifecycle.Orders
+	Log    *slog.Logger
+	Now    func() time.Time
+}
+
+// Run carries out schedules, auto sleep, waiting wakes and the
+// residency arbiter until ctx ends. A change to an instance or a deployment
+// nudges it, since a waiting wake may fit once another instance sleeps or
+// goes; a request the gateway holds for a sleeping deployment asks it to wake
+// that one.
+func Run(ctx context.Context, st *store.Store, px *proxy.Proxy, acct *proxy.Accountant, host planning.HostMemory, scale func(deploymentID uint, role string, replicas int) error, waits *placewait.Registry, orders *lifecycle.Orders, log *slog.Logger) {
+	adapter := &Adapter{Store: st, Acct: acct, Host: host, Scale: scale, Waits: waits, Orders: orders, Log: log, Now: time.Now}
+	evaluator := automation.New(adapter, adapter, log)
+	if px != nil {
+		residency := &Residency{Store: st, Proxy: px, Acct: acct, Host: host, Waits: waits, Orders: orders, Now: time.Now}
+		evaluator.WithResidency(residency, residency)
+		if waits != nil {
+			waits.OnWait(evaluator.Demand)
+		}
+		px.SetWakeDemand(evaluator.Demand)
+	}
+	if st.Bus != nil {
+		sub := st.Bus.Subscribe(64, "instance", "deployment")
+		go func() {
+			defer sub.Close()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-sub.C():
+					evaluator.Nudge()
+				}
+			}
+		}()
+	}
+	evaluator.Run(ctx)
+}
+
+// Schedules are the enabled schedules of active deployments. One whose time
+// zone the server does not know is skipped and logged rather than run in the
+// wrong zone.
+func (a *Adapter) Schedules() ([]automation.Schedule, error) {
+	rows, err := a.Store.EnabledLifecycleSchedules()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]automation.Schedule, 0, len(rows))
+	for _, row := range rows {
+		s, err := deployment.AutomationSchedule(row)
+		if err != nil {
+			a.Log.Warn("automation: schedule time zone unknown; skipped", "schedule", row.ID, "timezone", row.Timezone)
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// WaitingWakes groups the instances whose wake waits by deployment, each
+// group's wait starting at its oldest.
+func (a *Adapter) WaitingWakes() ([]automation.WaitingWake, error) {
+	insts, err := a.Store.InstancesWakeWaiting()
+	if err != nil {
+		return nil, err
+	}
+	var out []automation.WaitingWake
+	at := map[uint]int{}
+	for _, in := range insts {
+		index, ok := at[in.DeploymentID]
+		if !ok {
+			at[in.DeploymentID] = len(out)
+			out = append(out, automation.WaitingWake{DeploymentID: in.DeploymentID, Since: *in.WakeWaitingSince})
+			index = len(out) - 1
+		}
+		out[index].Instances = append(out[index].Instances, in.UUID)
+		if in.WakeWaitingSince.Before(out[index].Since) {
+			out[index].Since = *in.WakeWaitingSince
+		}
+	}
+	return out, nil
+}
+
+// Sleep orders a deployment to sleep as an operator's deployment-wide order
+// does (planning.OrderSleep): refused when the deployment cannot sleep, or at
+// an explicit L1 when a host cannot hold the weights; at the auto level
+// (automation.LevelAuto) it sleeps at L1, or at L2 where the host cannot hold
+// the weights. It returns the level ordered.
+func (a *Adapter) Sleep(deploymentID uint, level int, held bool) (int, error) {
+	defer a.Orders.Lock()()
+	dep, err := a.Store.GetDeployment(deploymentID)
+	if err != nil {
+		return 0, err
+	}
+	ordered, refusal, err := planning.OrderSleep(a.Store, dep, planning.SleepOrder{
+		Pref: planning.SleepPreference(level), Mode: proto.SleepModeWait, Held: held,
+	}, a.Host)
+	if refusal != nil {
+		return 0, refusal.Err()
+	}
+	return ordered, err
+}
+
+// Wake wakes the deployment's sleepers that fit and leaves the rest waiting
+// for room. A held wake (a schedule's) names every sleeper; one a request or
+// a resume drives names only those a request wakes
+// (store.Deployment.WakesOnRequest), so the sleepers an operator or a
+// schedule holds stay asleep and held.
+func (a *Adapter) Wake(deploymentID uint, held bool) (automation.WakeResult, error) {
+	defer a.Orders.Lock()()
+	dep, err := a.Store.GetDeployment(deploymentID)
+	if err != nil {
+		return automation.WakeResult{}, err
+	}
+	if code := planning.SleepEligibility(dep); code != "" {
+		return automation.WakeResult{}, messages.NewProductError(code, "the deployment cannot sleep or wake", map[string]any{"engine": dep.Engine})
+	}
+	insts, err := a.Store.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return automation.WakeResult{}, err
+	}
+	match, err := planning.DeploymentMatch(a.Store, dep, insts)
+	if err != nil {
+		return automation.WakeResult{}, err
+	}
+	named := planning.Sleepers(insts)
+	whole := true
+	if !held {
+		named, whole = WakesOnRequest(dep, named)
+	}
+	sleepers, kept := a.NotForPlacement(dep, named)
+	var woken []store.Instance
+	var refused []planning.WakeRefusal
+	if len(sleepers) > 0 {
+		woken, refused, err = planning.OrderWake(a.Store, dep, match, sleepers, true, whole && len(kept) == 0)
+		if err != nil {
+			return automation.WakeResult{}, err
+		}
+	}
+	result := automation.WakeResult{Woken: UUIDList(woken), Waiting: UUIDList(kept)}
+	for _, r := range refused {
+		result.Waiting = append(result.Waiting, UUIDList(r.Instances)...)
+	}
+	if err := a.Store.MarkWakeWaiting(dep.ID, result.Waiting, a.Now()); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+// WakesOnRequest are the sleepers a request wakes, and whether they are all
+// of them: a held sleeper stays asleep, so a wake that leaves one is not the
+// deployment-wide wake.
+func WakesOnRequest(dep *store.Deployment, sleepers []store.Instance) ([]store.Instance, bool) {
+	out := make([]store.Instance, 0, len(sleepers))
+	for i := range sleepers {
+		if dep.WakesOnRequest(&sleepers[i]) {
+			out = append(out, sleepers[i])
+		}
+	}
+	return out, len(out) == len(sleepers)
+}
+
+// WakeWaiting wakes the named waiting instances whose GPUs can take them back
+// now. An instance no longer waiting asleep (removed, rebuilt, woken or slept
+// again by an operator) drops out.
+func (a *Adapter) WakeWaiting(deploymentID uint, uuids []string) ([]string, error) {
+	defer a.Orders.Lock()()
+	dep, err := a.Store.GetDeployment(deploymentID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	insts, err := a.Store.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, uuid := range uuids {
+		want[uuid] = true
+	}
+	var gone []string
+	var waiting []store.Instance
+	for _, in := range insts {
+		if !want[in.UUID] {
+			continue
+		}
+		if !store.HoldsSleepIntent(&in) || planning.InstanceSleepIntent(&in) == 0 {
+			gone = append(gone, in.UUID)
+			continue
+		}
+		waiting = append(waiting, in)
+	}
+	if len(gone) > 0 {
+		if err := a.Store.EndWakeWaiting(dep.ID, gone); err != nil {
+			return nil, err
+		}
+	}
+	if len(waiting) == 0 {
+		return nil, nil
+	}
+	match, err := planning.DeploymentMatch(a.Store, dep, insts)
+	if err != nil {
+		return nil, err
+	}
+	waiting, _ = a.NotForPlacement(dep, waiting)
+	if len(waiting) == 0 {
+		return nil, nil
+	}
+	woken, _, err := planning.OrderWake(a.Store, dep, match, waiting, true, false)
+	if err != nil {
+		return nil, err
+	}
+	return UUIDList(woken), nil
+}
+
+// NotForPlacement splits the sleepers of dep into those a wake may take
+// cards for and those it leaves asleep: the ones on a card a replica waits
+// to be placed on, of a deployment that keeps them against dep
+// (yieldpolicy.KeepsCardsAgainst: the cards were given up for it). The
+// placement waits name the cards they wait for, so the cards stay the
+// waiter's after the holders' sleeps are ordered, until it is placed.
+func (a *Adapter) NotForPlacement(dep *store.Deployment, sleepers []store.Instance) (free, held []store.Instance) {
+	if a.Waits == nil {
+		return sleepers, nil
+	}
+	waits := a.Waits.Waiting(a.Now())
+	if len(waits) == 0 {
+		return sleepers, nil
+	}
+	taken := map[planning.Card]bool{}
+	policy := dep.Policy()
+	for _, w := range waits {
+		if w.DeploymentID == dep.ID {
+			continue
+		}
+		waiter, err := a.Store.GetDeployment(w.DeploymentID)
+		if err != nil || !yieldpolicy.KeepsCardsAgainst(waiter.Policy(), policy) {
+			continue
+		}
+		for _, index := range w.Cards.GPUIndexes {
+			taken[planning.Card{NodeID: w.Cards.NodeID, Index: index}] = true
+		}
+	}
+	if len(taken) == 0 {
+		return sleepers, nil
+	}
+	return planning.SplitByCards(sleepers, taken)
+}
+
+func (a *Adapter) EndWaiting(deploymentID uint, uuids []string) error {
+	return a.Store.EndWakeWaiting(deploymentID, uuids)
+}
+
+// ScaleReplicas sets the deployment's replica count through the API's own
+// path (planning.Scaling.ScaleScheduled): a multi-node deployment the platform places gets
+// its nodes picked as an operator's request would, a PD deployment's role is
+// scaled through the PD update, and a refusal (a deployment placed by hand,
+// no room for a replica, a role below its minimum) comes back as the product
+// error the failure event records.
+func (a *Adapter) ScaleReplicas(deploymentID uint, role string, replicas int) error {
+	return a.Scale(deploymentID, role, replicas)
+}
+
+func (a *Adapter) MarkFired(scheduleID uint, at time.Time) error {
+	return a.Store.MarkLifecycleScheduleFired(scheduleID, at)
+}
+
+func (a *Adapter) Record(deploymentID uint, code string, params map[string]any) {
+	a.Store.AddDeploymentEventCode(deploymentID, store.EventKindAutomation, code, params)
+}
+
+func UUIDList(insts []store.Instance) []string {
+	out := make([]string, 0, len(insts))
+	for _, in := range insts {
+		out = append(out, in.UUID)
+	}
+	return out
+}

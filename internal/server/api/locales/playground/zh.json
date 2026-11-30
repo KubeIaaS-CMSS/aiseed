@@ -1,0 +1,25 @@
+{
+  "parameters": {
+    "temperature": "温度",
+    "top_p": "Top P",
+    "max_tokens": "最大输出 Token",
+    "seed": "随机种子",
+    "stop": "停止词",
+    "frequency_penalty": "频率惩罚",
+    "presence_penalty": "存在惩罚"
+  },
+  "presets": {
+    "low_reasoning_effort": "低推理强度",
+    "disable_thinking": "关闭思考"
+  },
+  "preset_unavailable": {
+    "disable_thinking": {
+      "engine": "该部署的对话请求不经过支持 chat_template_kwargs 的引擎，模板开关在此不会生效。只有在引擎接受该参数时，才需要在「额外参数」中加入，例如 {{examples}}。",
+      "model": "试验场尚未确认该模型用哪个 chat_template_kwargs 字段关闭思考，因此不下发模板可能忽略的字段。请在「额外参数」中自行加入，例如 {{examples}}。"
+    }
+  },
+  "stream_options": {
+    "include_usage": { "label": "返回用量（include_usage）", "description": "在流的最后一个块返回 prompt / completion token 数，用于计算回答结束后的准确指标。" },
+    "continuous_usage_stats": { "label": "逐 chunk 返回用量（continuous_usage_stats）", "description": "每个 chunk 都带累计 token 数，速度指标随回答实时刷新（vLLM、SGLang 支持）。端点不认这个参数而报错时关闭，指标改按 chunk 数估算。" }
+  }
+}

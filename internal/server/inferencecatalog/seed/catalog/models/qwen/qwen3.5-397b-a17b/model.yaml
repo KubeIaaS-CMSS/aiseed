@@ -1,0 +1,413 @@
+model_id: qwen/qwen3.5-397b-a17b
+source: upstream
+display_title: Qwen3.5-397B
+parameter_count: 397B
+architecture: moe
+context_length: 262144
+release_date: '2026-02-16'
+model_config: {model_type: qwen3_5_moe, num_hidden_layers: 60, hidden_size: 4096, num_attention_heads: 32, num_key_value_heads: 2, head_dim: 256, max_position_embeddings: 262144, layer_types: [linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention], vision_config: {patch_size: 16, max_position_embeddings: 2304}}
+kv_bytes_per_token:
+  vllm: 30720
+  sglang: 30720
+specs:
+- name: int4-vllm-ppu-tp4-df333de3
+  display_name_zh_cn: PPU · INT4 GPTQ · 4 卡
+  display_name_en: PPU · INT4 GPTQ · 4 GPUs
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:hggc13.0-vllm0.23.0-r2
+  weights:
+    quantization: int4
+    sources:
+    - huggingface: {repo_id: Qwen/Qwen3.5-397B-A17B-GPTQ-Int4, revision: df333de344e06b492063d1ca04e2d4ee878f7595}
+    - modelscope: {repo_id: Qwen/Qwen3.5-397B-A17B-GPTQ-Int4, revision: ff0ea7b12c6367b392e3a963ac8ba7b1071e82fc}
+  weight_bytes: 235708083992
+  gpus: {vendor: ppu, name: '(?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)'}
+  args: [--trust-remote-code, --enable-auto-tool-choice, --tool-call-parser, qwen3_coder, --reasoning-parser, qwen3, --mm-encoder-tp-mode, data]
+  env:
+    VLLM_FLASHINFER_MOE_BACKEND: latency
+    VLLM_USE_DEEP_GEMM: '0'
+    VLLM_DEEP_GEMM_WARMUP: skip
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 4: return reject("PPU profile requires exactly 4 GPUs")
+          return {"GPU_COUNT": 4, "TP_SIZE": 4, "PP_SIZE": 1, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations: [{type: openai.chat, endpoint: /v1/chat/completions, mode: stream}]
+- name: bf16-sglang-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.5-397B-A17B
+        revision: 8472618112abcbd45acbcdc58436aff4233c23f7
+    - modelscope:
+        repo_id: Qwen/Qwen3.5-397B-A17B
+        revision: a24651dbee882237c1de0bf324abe2e27f7f4645
+  weight_bytes: 806819566361
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --enable-metrics
+  - --reasoning-parser
+  - qwen3
+  - --tool-call-parser
+  - qwen3_coder
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.5-397B-A17B
+        revision: 8472618112abcbd45acbcdc58436aff4233c23f7
+    - modelscope:
+        repo_id: Qwen/Qwen3.5-397B-A17B
+        revision: a24651dbee882237c1de0bf324abe2e27f7f4645
+  weight_bytes: 806819566361
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --trust-remote-code
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --mm-encoder-tp-mode
+  - data
+  env:
+    VLLM_FLASHINFER_MOE_BACKEND: latency
+    VLLM_USE_DEEP_GEMM: '0'
+    VLLM_DEEP_GEMM_WARMUP: skip
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-sglang-nvidia-general
+  display_name_zh_cn: Ada 及以上 · FP8
+  display_name_en: Ada+ · FP8
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.5-397B-A17B-FP8
+        revision: ea5b4f81096f3901c91dea97f81324302495781d
+    - modelscope:
+        repo_id: Qwen/Qwen3.5-397B-A17B-FP8
+        revision: 7d3bb0b4b4a640bb0756045e536dcdff45240180
+  weight_bytes: 406198638888
+  gpus:
+    vendor: nvidia
+    cc: '>=8.9'
+  args:
+  - --enable-metrics
+  - --reasoning-parser
+  - qwen3
+  - --tool-call-parser
+  - qwen3_coder
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: int4-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · INT4 GPTQ
+  display_name_en: Ampere+ · INT4 GPTQ
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: int4
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.5-397B-A17B-GPTQ-Int4
+        revision: df333de344e06b492063d1ca04e2d4ee878f7595
+    - modelscope:
+        repo_id: Qwen/Qwen3.5-397B-A17B-GPTQ-Int4
+        revision: ff0ea7b12c6367b392e3a963ac8ba7b1071e82fc
+  weight_bytes: 235776363540
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --trust-remote-code
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --mm-encoder-tp-mode
+  - data
+  env:
+    VLLM_FLASHINFER_MOE_BACKEND: latency
+    VLLM_USE_DEEP_GEMM: '0'
+    VLLM_DEEP_GEMM_WARMUP: skip
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: nvfp4-sglang-nvidia-cc100
+  display_name_zh_cn: Blackwell · NVFP4
+  display_name_en: Blackwell · NVFP4
+  scenario: throughput
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: nvidia/Qwen3.5-397B-A17B-NVFP4
+        revision: 12b28061efd8145b11226e4fab2528ee4f39ef09
+    - modelscope:
+        repo_id: nv-community/Qwen3.5-397B-A17B-NVFP4
+        revision: 11124f65451d30a554848e386935cfdcd1b9cd4f
+  weight_bytes: 251246440190
+  gpus:
+    vendor: nvidia
+    cc: '>=10.0'
+  args:
+  - --enable-metrics
+  - --reasoning-parser
+  - qwen3
+  - --tool-call-parser
+  - qwen3_coder
+  - --attention-backend
+  - trtllm_mha
+  - --moe-runner-backend
+  - flashinfer_trtllm
+  - --fp4-gemm-backend
+  - flashinfer_cutlass
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: nvfp4-vllm-nvidia-cc100
+  display_name_zh_cn: Blackwell · NVFP4
+  display_name_en: Blackwell · NVFP4
+  scenario: throughput
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: nvidia/Qwen3.5-397B-A17B-NVFP4
+        revision: 12b28061efd8145b11226e4fab2528ee4f39ef09
+    - modelscope:
+        repo_id: nv-community/Qwen3.5-397B-A17B-NVFP4
+        revision: 11124f65451d30a554848e386935cfdcd1b9cd4f
+  weight_bytes: 251246440190
+  gpus:
+    vendor: nvidia
+    cc: '>=10.0'
+  args:
+  - --trust-remote-code
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --mm-encoder-tp-mode
+  - data
+  env:
+    VLLM_FLASHINFER_MOE_BACKEND: latency
+    VLLM_USE_DEEP_GEMM: '0'
+    VLLM_USE_FLASHINFER_MOE_FP4: '1'
+    VLLM_DEEP_GEMM_WARMUP: skip
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: int8-vllm-ascend-a3-w8a8-mtp-99f2a045
+  display_name_zh_cn: 910C (A3) · INT8 W8A8 · 8 卡（16 NPU） · 投机解码
+  display_name_en: 910C (A3) · INT8 W8A8 · 8 cards (16 NPUs) · Speculative
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cann9.2-a3-vllm0.30.0rc2-r1
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend:v0.30.0rc2-a3
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.5-397B-A17B-w8a8-mtp
+        revision: 99f2a04549fc0de1f456a4092efaf70eaff803b3
+  weight_bytes: 447236376010
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --tensor-parallel-size
+  - '16'
+  - --data-parallel-size
+  - '1'
+  - --enable-expert-parallel
+  - --seed
+  - '1024'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --mm-encoder-tp-mode
+  - data
+  - --max-num-seqs
+  - '128'
+  - --max-model-len
+  - '133000'
+  - --max-num-batched-tokens
+  - '16384'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  # rc2 lacks causal_conv1d_update_npu; the PyTorch fallback stalls FULL_DECODE_ONLY
+  # graph capture (upstream issue #18978).
+  - --enforce-eager
+  - --speculative-config
+  - '{"method":"qwen3_5_mtp","num_speculative_tokens":3,"enforce_eager":true}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"enable_fused_mc2":1}'
+  performance_tradeoffs:
+  - param: --enforce-eager
+    reason: hardware_plugin_requires
+    detail_en: "This image's rc2 build lacks causal_conv1d_update_npu, and the PyTorch fallback stalls FULL_DECODE_ONLY graph capture (upstream issue #18978)."
+    detail_zh: "该镜像的 rc2 版本缺少 causal_conv1d_update_npu，PyTorch 回退实现会让 FULL_DECODE_ONLY 图捕获停滞（上游 issue #18978）。"
+  - param: --speculative-config.enforce_eager
+    reason: hardware_plugin_requires
+    detail_en: "The MTP drafter runs eager for the same reason as the target model: the rc2 build lacks causal_conv1d_update_npu and the fallback stalls graph capture."
+    detail_zh: "MTP 草稿模型与主模型同因使用 eager：rc2 版本缺少 causal_conv1d_update_npu，回退实现会让图捕获停滞。"
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 16:
+              return reject("the A3 recipe requires exactly 16 logical devices")
+          if gpu.min_memory_gib < 64:
+              return reject("each device requires at least 64 GiB")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": 16, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# 950DT serves this model from W4A4-MXFP4 weights across 8 devices with expert
+# parallelism, where the A3 profile above uses W8A8-MTP across 16. The two are
+# different quantizations with different parallel shapes, so neither recipe can
+# stand in for the other. No 950DT hardware was available, so these arguments
+# are the published recipe, not a measured one.
+- name: mxfp4-vllm-ascend-950dt-446ef8e9
+  display_name_zh_cn: 950DT · MXFP4 · 投机解码
+  display_name_en: 950DT · MXFP4 · Speculative
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cann9.2-950-vllm0.30.0rc2-r1
+  weights:
+    quantization: mxfp4
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen3.5-397B-A17B-w4a4-mxfp4
+        revision: 446ef8e99564a9c2d0b9fd69a6b2f38cfa3b4428
+  weight_bytes: 231855876735
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])950DT([^A-Za-z0-9]|$)
+  args:
+  - --distributed-executor-backend
+  - mp
+  - --enable-expert-parallel
+  - --seed
+  - '1024'
+  - --quantization
+  - ascend
+  - --max-num-seqs
+  - '128'
+  - --max-model-len
+  - '133000'
+  - --max-num-batched-tokens
+  - '8192'
+  - --trust-remote-code
+  - --enable-prefix-caching
+  - --gpu-memory-utilization
+  - '0.90'
+  - --async-scheduling
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --mm-encoder-tp-mode
+  - data
+  - --speculative-config
+  - '{"method":"qwen3_5_mtp","num_speculative_tokens":3}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"enable_fused_mc2":1,"enable_flashcomm1":true}'
+  env:
+    HCCL_BUFFSIZE: '400'
+    HCCL_INTRA_ROCE_ENABLE: '0'
+    HCCL_OP_EXPANSION_MODE: AIV
+    VLLM_ASCEND_ENABLE_PREFETCH_MLP: '1'
+    VLLM_USE_V2_MODEL_RUNNER: '0'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          # Any card count whose memory holds the weights (215.9 GiB) and the KV
+          # cache of one 133000-token request (3.8 GiB), which vLLM checks at
+          # start, within the engine's 0.9 share less about 2 GiB of runtime
+          # overhead per card. The scheduler takes the fewest such cards and keeps
+          # the tensor-parallel size a divisor of the attention heads.
+          if gpu.count * (gpu.min_memory_gib * 0.9 - 2) < 220:
+              return reject("the weights and one 133000-token request need 220 GiB; these cards offer less")
+          if gpu.min_memory_gib < 96: return reject("each device requires at least 96 GiB")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": gpu.count, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text, image]

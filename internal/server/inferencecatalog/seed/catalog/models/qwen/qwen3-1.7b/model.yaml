@@ -1,0 +1,297 @@
+model_id: qwen/qwen3-1.7b
+source: upstream
+display_title: Qwen3-1.7B
+parameter_count: 1.7B
+architecture: dense
+context_length: 40960
+release_date: '2025-04-27'
+model_config: {model_type: qwen3, num_hidden_layers: 28, hidden_size: 2048, num_attention_heads: 16, num_key_value_heads: 8, head_dim: 128, max_position_embeddings: 40960}
+kv_bytes_per_token:
+  vllm: 114688
+  sglang: 114688
+specs:
+- name: bf16-sglang-ascend-a3-qwen3-1p7b
+  display_name_zh_cn: 910C (A3) · BF16 · 1 NPU
+  display_name_en: 910C (A3) · BF16 · 1 NPU
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cann9.0-a3-sglang0.5.18-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4079450740
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --enable-metrics
+  - --device
+  - npu
+  - --attention-backend
+  - ascend
+  - --dtype
+  - bfloat16
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.count != 1: return reject(\"the measured\
+      \ recipe runs one device\")\n    if gpu.min_memory_gib < 32: return reject(\"\
+      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": 1, \"TP_SIZE\"\
+      : 1, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-sglang-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  args:
+  - --enable-metrics
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4079450110
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4079450110
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hermes
+  - --reasoning-parser
+  - qwen3
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-amd-mi300
+  display_name_zh_cn: Instinct MI300 系列 · BF16
+  display_name_en: Instinct MI300 series · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:rocm7.2.3-vllm0.30.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4079450110
+  gpus:
+    vendor: amd
+    arch_id: gfx942
+  args:
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hermes
+  - --reasoning-parser
+  - qwen3
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-amd-ryzen-ai-max
+  display_name_zh_cn: Ryzen AI Max 系列 · BF16
+  display_name_en: Ryzen AI Max series · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:rocm7.2.3-vllm0.30.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4079450110
+  gpus:
+    vendor: amd
+    arch_id: gfx1151
+  args:
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hermes
+  - --reasoning-parser
+  - qwen3
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-turing
+  display_name_zh_cn: Turing · BF16
+  display_name_en: Turing · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda12.9-vllm0.31.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4079450110
+  gpus:
+    vendor: nvidia
+    cc: 7.5..7.9
+  args:
+  - --dtype
+  - half
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hermes
+  - --reasoning-parser
+  - qwen3
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp8-sglang-nvidia-general
+  display_name_zh_cn: Ada 及以上 · FP8
+  display_name_en: Ada+ · FP8
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cuda13.0-sglang0.5.21-r2
+  args:
+  - --enable-metrics
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B-FP8
+        revision: 1641e6c1b620b7ed7e8711b443990429a23b1b99
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B-FP8
+        revision: a615075cbbc32ab6853d1a954ff57075fe3cd4f0
+  weight_bytes: 2670335894
+  gpus:
+    vendor: nvidia
+    cc: '>=8.9'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-ppu-70d244cc
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:hggc13.0-vllm0.23.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4063515592
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)
+  args:
+  - --trust-remote-code
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hermes
+  - --reasoning-parser
+  - qwen3
+  env: null
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Apple silicon (macOS 15+, M1-M5): vllm-metal runs as a host process from the
+# aiseed-runner metal package. weight_bytes is the measured safetensors total.
+- name: bf16-vllm-apple
+  display_name_zh_cn: Apple 芯片 · BF16
+  display_name_en: Apple silicon · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:metal15.0-vllm0.31.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+    - modelscope:
+        repo_id: Qwen/Qwen3-1.7B
+        revision: 4855588ea1a12789f2e965e5f52a9e4a24c94b2a
+  weight_bytes: 4063515592
+  gpus:
+    vendor: apple
+  args:
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hermes
+  - --reasoning-parser
+  - qwen3
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text]

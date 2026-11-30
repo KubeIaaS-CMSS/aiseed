@@ -1,0 +1,119 @@
+model_id: qwen/qwen3-omni-30b-a3b-instruct
+source: upstream
+display_title: qwen3-omni-30b-a3b-instruct
+parameter_count: 30B nominal MoE
+architecture: Qwen3OmniMoeForConditionalGeneration
+context_length: 65536
+release_date: '2025-09-20'
+model_config: {model_type: qwen3_omni_moe, num_hidden_layers: 48, hidden_size: 2048, num_attention_heads: 32, num_key_value_heads: 4, head_dim: 128, max_position_embeddings: 65536, vision_config: {image_size: 768, patch_size: 16}, audio_config: {max_source_positions: 1500}}
+kv_bytes_per_token:
+  vllm: 98304
+  sglang: 98304
+specs:
+- name: bf16-sglang-ascend-68c174cb
+  display_name_zh_cn: 910B (A2) · BF16
+  display_name_en: 910B (A2) · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cann9.0-910b-sglang0.5.18-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-Omni-30B-A3B-Instruct
+        revision: 26291f793822fb6be9555850f06dfe95f2d7e695
+    - modelscope:
+        repo_id: Qwen/Qwen3-Omni-30B-A3B-Instruct
+        revision: ea64d566a2a0731823dc44965e7f89bad78f95cb
+  weight_bytes: 70530597320
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --enable-metrics
+  - --trust-remote-code
+  - --attention-backend
+  - ascend
+  - --mm-attention-backend
+  - ascend_attn
+  - --device
+  - npu
+  - --dtype
+  - bfloat16
+  - --enable-multimodal
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          # Any card count whose memory holds the weights (65.7 GiB) and a KV pool
+          # of 4.0 GiB, within the engine's 0.85 share less about 2 GiB of runtime
+          # overhead per card. The scheduler takes the fewest such cards and keeps
+          # the tensor-parallel size a divisor of the attention heads.
+          if gpu.count * (gpu.min_memory_gib * 0.85 - 2) < 70:
+              return reject("the weights and a minimal KV pool need 70 GiB; these cards offer less")
+          if gpu.min_memory_gib < 32: return reject("each GPU requires at least 32 GiB")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": gpu.count, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-sglang-ascend-a3-68c174cb
+  display_name_zh_cn: 910C (A3) · BF16
+  display_name_en: 910C (A3) · BF16
+  scenario: balanced
+  engine: sglang
+  image: aiseed/aiseed-runner:cann9.0-a3-sglang0.5.18-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-Omni-30B-A3B-Instruct
+        revision: 26291f793822fb6be9555850f06dfe95f2d7e695
+    - modelscope:
+        repo_id: Qwen/Qwen3-Omni-30B-A3B-Instruct
+        revision: ea64d566a2a0731823dc44965e7f89bad78f95cb
+  weight_bytes: 70530597320
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --enable-metrics
+  - --trust-remote-code
+  - --attention-backend
+  - ascend
+  - --mm-attention-backend
+  - ascend_attn
+  - --device
+  - npu
+  - --dtype
+  - bfloat16
+  - --enable-multimodal
+  # Graph capture stayed in health-check until timeout. The eager path
+  # completed startup and a real text chat request on four 910C dies.
+  - --disable-cuda-graph
+  performance_tradeoffs:
+  - param: --disable-cuda-graph
+    reason: hardware_plugin_requires
+    detail_en: "Graph capture stayed in the health check until timeout on 910C; the eager path completed startup and a real text chat request."
+    detail_zh: "910C 上图捕获一直停在健康检查直到超时；eager 路径完成了启动和一次真实文本对话请求。"
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          # Any card count whose memory holds the weights (65.7 GiB) and a KV pool
+          # of 4.0 GiB, within the engine's 0.85 share less about 2 GiB of runtime
+          # overhead per card. The scheduler takes the fewest such cards and keeps
+          # the tensor-parallel size a divisor of the attention heads.
+          if gpu.count * (gpu.min_memory_gib * 0.85 - 2) < 70:
+              return reject("the weights and a minimal KV pool need 70 GiB; these cards offer less")
+          if gpu.min_memory_gib < 32: return reject("each GPU requires at least 32 GiB")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": gpu.count, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text, image, audio]

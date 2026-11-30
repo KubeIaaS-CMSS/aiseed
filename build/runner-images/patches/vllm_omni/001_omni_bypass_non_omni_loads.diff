@@ -1,0 +1,7 @@
+--- a/vllm_omni/patch.py
++++ b/vllm_omni/patch.py
+@@ -298,2 +298,4 @@
+         continue
++    if "--omni" not in sys.argv:
++        continue
+     if hasattr(module, "EngineCoreOutput") and module.EngineCoreOutput == _OriginalEngineCoreOutput:

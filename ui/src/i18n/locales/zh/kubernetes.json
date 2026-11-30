@@ -1,0 +1,175 @@
+{
+  "column": {"namespace": "命名空间", "cardReturn": "卡归还", "createdAt": "创建时间"},
+  "clusterUid": {
+    "notEnrolled": "未接入", "stalled": "长时间未接入",
+    "notEnrolledHint": "还没有节点从这个集群接入。",
+    "troubleshoot": "排查"
+  },
+  "returnPolicy": {
+    "afterIdle": "空闲 {{duration}}后归还",
+    "keep": "常驻（不归还）"
+  },
+  "duration": {
+    "seconds": "{{count}} 秒",
+    "minutes": "{{count}} 分钟",
+    "hours": "{{count}} 小时"
+  },
+  "status": {
+    "active": "正常",
+    "revoked": "已吊销"
+  },
+  "actions": { "commandCopied": "接入命令已复制","copyCommand": "复制接入命令", "manifest": "查看 manifest", "revoke": "吊销", "revokeConfirm": "吊销 {{name}} 的接入令牌？", "revokeHelp": "已接入的节点不受影响，新节点不能再用这条命令接入。", "revoked": "集群 {{name}} 已吊销", "delete": "删除", "deleteConfirm": "删除集群 {{name}}？", "deleteHelp": "只删除这里的集群记录。仍有节点的集群不能删除：请先从 Kubernetes 集群里卸载，等节点都消失后再删除。", "deleted": "集群 {{name}} 已删除", "cancel": "取消", "failed": "操作失败", "apply": "应用到集群", "remove": "从集群卸载", "edit": "编辑", "uninstall": "卸载", "deleteHasNodes_one": "这个集群还有 {{count}} 个节点，暂时不能删除，请先从集群里卸载。", "deleteHasNodes_other": "这个集群还有 {{count}} 个节点，暂时不能删除，请先从集群里卸载。"},
+  "manifest": {
+    "title": "{{name}} 的 manifest",
+    "copy": "复制 manifest",
+    "close": "关闭",
+    "failed": "无法加载 manifest"
+  },
+  "drawer": {"title": "接入 Kubernetes 集群", "editTitle": "编辑集群", "name": "名称", "nameRequired": "请输入集群名称", "namePlaceholder": "prod-gpu", "serverUrl": "管理节点接入地址", "serverUrlHelp": "集群里的 agent 用这个地址连接 AISeed 的管理节点，须能从集群的 Pod 里访问到。这里填的不是 Kubernetes API Server 的地址。", "serverUrlRequired": "请输入管理节点接入地址", "serverUrlInvalid": "请输入 http:// 或 https:// 开头的地址", "pools": "GPU 节点池", "nodeSelector": "节点选择器", "nodeSelectorPlaceholder": "nvidia.com/gpu.present=true", "nodeSelectorHelp": "可选。以逗号分隔的 key=value，只有同时带有这些标签的 Kubernetes 节点才会接入；留空表示所有节点。", "advanced": "高级", "namespace": "命名空间", "namespaceHelp": "DaemonSet 及其资源创建在哪个命名空间。", "stateDir": "状态目录", "stateDirHelp": "agent 在主机上的目录。改成别的目录，可以让 agent 与主机上已安装的 agent 共存；留空使用框里显示的默认目录。", "agentImageSource": "agent 镜像仓库", "agentImageSourceHelp": "节点从这里拉取发布的 agent 镜像。国内集群通常拉不到 Docker Hub，请选华为云 SWR；从云账号接入时按集群地域预选。", "agentImageSources": {"dockerhub": "Docker Hub", "swr": "华为云 SWR", "quay": "quay.io"}, "agentImage": "agent 镜像", "agentImagePlaceholder": "默认镜像", "defaultsFailed": "默认值没有加载成功", "defaultsFailedHelp": "留空的字段仍然采用 server 的默认值；只是看不到提示。", "agentImageHelp": "填写后使用你自己的镜像（例如推到私有仓库的副本），不再从上面的仓库拉取。", "imagePullSecret": "镜像拉取凭据", "imagePullSecretPlaceholder": "不使用", "imagePullSecretHelp": "agent 镜像在需要登录的仓库时填写：命名空间里一个 docker-registry 类型 Secret 的名称，须在 apply 前建好。", "runtimeClass": "RuntimeClass", "runtimeClassPlaceholder": "自动", "runtimeClassHelp": "只影响 NVIDIA 节点上的实例 Pod（其他厂商的节点忽略它）：实例 Pod 访问 GPU 用的 RuntimeClass。留空时自动判断：集群里有 nvidia RuntimeClass 就用它（如 k3s），没有就用节点的默认运行时（托管 Kubernetes 一般如此）。", "containerdSocket": "containerd socket", "containerdSocketHelp": "节点上的路径。留空由 agent 自行探测，只有路径特殊时才需要填写。", "containerdSocketPlaceholder": "留空自动探测（containerd、k3s、RKE2、microk8s）", "apiServer": "API server 地址", "apiServerHelp": "只用于节点上没有组件提供 Service 地址的集群（没有 kube-proxy 或其替代品，例如 KubeEdge、OpenYurt 的边缘节点）。地址须在 API server 的证书里。留空使用集群的 kubernetes Service。", "apiServerPlaceholder": "https://host:6443", "enginePorts": "引擎端口段", "enginePortsHelp": "推理引擎监听的主机端口，须避开集群的 NodePort 端口段（默认 30000-32767）。", "priority": "优先级", "priorityHelp": "aiseed 占位 Pod 与实例 Pod 的 PriorityClass 数值，越大越优先，普通 Pod 是 0。节点内存或磁盘紧张时，Kubernetes 先驱逐优先级低的 Pod。", "allowPreemption": "允许抢占", "allowPreemptionHelp": "关闭时（默认）aiseed 借卡放不下就等待，不会让调度器驱逐你的其他 Pod。开启后，HAMi 与 ACK 共享 GPU 模式下调度器可能为占位 Pod 驱逐优先级更低的 Pod。", "allowPreemptionSwitch": "允许驱逐优先级更低的 Pod", "idleReturn": "空闲归还", "secondsUnit": "s", "idleReturnSeconds": "空闲多少秒后归还卡", "idleReturnHelp": "向 Kubernetes 借来的卡，空闲这么久后还给它。", "keepCards": "常驻", "keepCardsHelp": "借来的卡不再归还给 Kubernetes。", "submit": "接入", "save": "保存", "cancel": "取消", "close": "关闭", "fromSource": "来源：{{source}}", "nodeSelectorCloud": "这个条目按云集群的节点池选节点，节点选择器不能改；要改节点池，在集群分组的「GPU 节点池」下点「修改」。", "fixedAfterCreate": "集群条目创建后不能再修改。"},
+  "created": {
+    "title": "集群 {{name}} 已创建",
+    "note": "在集群里执行这条命令；被选中的 GPU 节点会自动出现在节点列表。",
+    "command": "接入命令",
+    "copyCommand": "复制接入命令",
+    "secret": "命令里含有接入令牌，请像密码一样保管。",
+    "noteSource": "接下来把 manifest 应用到集群，二选一：",
+    "byAiseed": "由 aiseed 应用到集群",
+    "byAiseedHelp": "aiseed 用云账号现取的临时集群凭据（15 分钟内有效，用完即弃，不保存）先检查再应用，应用前会列出要创建的对象请你确认。",
+    "applyNow": "检查并应用…",
+    "byKubectl": "或者自己在集群里执行",
+    "applyBlocked": "aiseed 不能替你应用"
+  },
+  "blocked": {
+    "no_source": "这个集群是手动添加的，aiseed 没有进入它的途径，请在集群里执行 kubectl 命令。",
+    "private_api": "云厂商说这个集群的 API Server 没有公网地址，aiseed 连不上；请在集群的内网里执行 kubectl 命令。",
+    "revoked": "接入令牌已吊销，不能再次应用 manifest；仍可从集群里删除。"
+  },
+  "stalled": {
+    "title": "还没有节点接入",
+    "intro": "集群已等了一阵，仍没有节点接入。先在集群里看 agent 的 DaemonSet 和 Pod：",
+    "introMore": "上面说得不够时，再看 agent 的 DaemonSet 和 Pod：",
+    "causes": "常见原因",
+    "pull": "Pod 处于 ImagePullBackOff：拉不到 agent 镜像。镜像在需要登录的仓库时，在命名空间里建好 docker-registry Secret，并在新建集群时填写“镜像拉取凭据”。",
+    "selector": "DaemonSet 的 DESIRED 为 0：节点选择器没有选中任何节点。",
+    "connect": "Pod 在运行但节点没出现：agent 连不上管理节点接入地址，看 agent 日志。",
+    "copy": "复制命令"
+  },
+  "pools": {
+    "title": "{{name}} 的节点池",
+    "group": "GPU 节点池",
+    "autoJoin": "节点池里的节点会自动同步为计算节点，之后加入节点池的节点也会。",
+    "add": "添加节点池",
+    "removeOne": "移除 {{name}}",
+    "removing": "去掉的节点池：{{names}}",
+    "removingHelp": "保存并重新应用后，这些节点池的节点会下线，上面运行的服务会中断。",
+    "legacy": "这个条目用节点选择器选节点",
+    "legacyHelp": "它建于可选节点池之前，用「{{selector}}」选节点。保存节点池会替换这个选择器，之后条目只在这些节点池上运行。",
+    "loading": "正在读取集群的节点池",
+    "loadFailed": "无法读取集群的节点池",
+    "clusterGone": "云账号里已经没有这个集群了。",
+    "none": "这个集群没有可选的 GPU 节点池。",
+    "save": "保存节点池",
+    "saved": "{{name}} 的节点池已保存",
+    "savedHelp": "请再应用一次 manifest，集群才跟着变（或重新执行 kubectl apply）。去掉的节点池上的 agent 会退出，对应节点留在节点列表里，直到按离线节点清理。",
+    "applyNow": "检查并应用…"
+  },
+  "operation": {
+    "applyTitle": "应用到集群 · {{name}}",
+    "removeTitle": "从集群卸载 · {{name}}",
+    "applyIntro": "aiseed 将用云账号 {{account}} 现取的临时凭据（不保存）在集群 {{cluster}} 中创建或更新下列对象。",
+    "removeIntro": "aiseed 将用云账号 {{account}} 现取的临时凭据（不保存）删除集群 {{cluster}} 中的下列对象：agent、占位 Pod 和实例 Pod 随 DaemonSet 一起删除，卡还给 Kubernetes。",
+    "checking": "正在请集群检查这些改动（dry run，不会改动集群）…",
+    "checkedApply": "检查通过。确认后才会真正应用。",
+    "checkedRemove": "检查通过。确认后才会真正删除。",
+    "applying": "正在应用…",
+    "removing": "正在删除…",
+    "applied": "已应用到集群",
+    "appliedNext": "被选中的 GPU 节点约半分钟后出现在节点页。",
+    "removed": "已从集群卸载",
+    "failed": {
+      "kubeconfig": "云账号没能签发可用的集群凭据",
+      "api_server": "集群拒绝了这次操作",
+      "other": "操作失败"
+    },
+    "planTitle": "将要进行的改动",
+    "resultTitle": "结果",
+    "retry": "重新检查",
+    "close": "关闭",
+    "cancel": "取消",
+    "confirmApply": "确认应用",
+    "confirmRemove": "确认卸载",
+    "column": {
+      "kind": "类型",
+      "name": "名称",
+      "action": "操作"
+    },
+    "plan": {
+      "create": "将创建",
+      "update": "将更新",
+      "delete": "将删除",
+      "absent": "不存在",
+      "failed": "被拒绝",
+      "not_tried": "未执行",
+      "dependent": "随命名空间创建",
+      "replace": "将删除后重建"
+    },
+    "done": {
+      "create": "已创建",
+      "update": "已更新",
+      "delete": "已删除",
+      "absent": "不存在",
+      "failed": "被拒绝",
+      "not_tried": "未执行",
+      "dependent": "随命名空间创建",
+      "replace": "已删除并重建"
+    }
+  },
+  "vendors": {
+    "entry": "{{vendor}} ×{{count}}",
+    "separator": " · ",
+    "none": "无加速卡"
+  },
+  "selectionDrops": {
+    "title": "仍有实例运行的节点将退出选择",
+    "intro": "这次修改不再选中下面的节点，而它们上面还有实例在运行。确认后会先请求停止这些实例，再保存这次修改，不会等它们停完。再次应用 manifest 时，这些节点上的 agent 会被移除。只运行在这些节点上的部署会因此没有副本。",
+    "unverified": "没有可询问的 agent，无法核实，这些节点可能受影响。",
+    "deployments": "部署：{{names}}",
+    "noDeployments": "没有部署记录",
+    "later": "在再次应用 manifest 之前，集群里没有其他变化。",
+    "cancel": "取消",
+    "confirm": "停止实例并保存"
+  },
+  "edit": {
+    "saved": "集群 {{name}} 已保存",
+    "savedTitle": "集群 {{name}} 已保存",
+    "savedHelp": "重新应用之前，集群里运行的仍是之前的 manifest。",
+    "applyNow": "检查并应用…",
+    "commandsTitle": "请按顺序在集群里执行",
+    "commandsHelp": "aiseed 够不到这个集群，需要你自己让它跟上。Kubernetes 不能原地修改 PriorityClass，所以优先级或抢占策略变了时，第一条命令会先删除它，随后的 apply 命令再把它建回来。",
+    "savedLiveHelp": "这次修改立即对集群生效，不需要再次应用。"
+  },
+  "commands": {
+    "command": "命令 {{n}}",
+    "copy": "复制命令 {{n}}",
+    "copyAll": "复制全部命令"
+  },
+  "uninstall": {
+    "title": "从集群卸载 · {{name}}",
+    "intro": "aiseed 够不到这个集群，请按顺序在集群里执行下面的命令。它们会把 agent 以及 agent 启动的推理 Pod 和占位 Pod 从集群里清除，卡还给 Kubernetes。",
+    "next": "之后这些节点会离线，由平台从节点列表里清理；等节点都消失后，再删除这个集群条目。",
+    "close": "关闭"
+  },
+  "namespaceShared": {
+    "badge": "命名空间重复",
+    "hint": "与 {{names}} 同用命名空间 {{namespace}}。它们接入的是同一个 Kubernetes 集群时，后应用的 manifest 会接管先应用的那个条目的 agent。命名空间创建后不能改：删掉其中一个条目，换个命名空间重建。"
+  },
+  "stopped": {
+    "title_one": "已请求停止 {{count}} 个实例",
+    "title_other": "已请求停止 {{count}} 个实例",
+    "help": "这些实例所在的节点退出了选择，所以保存之前先请求停止它们。它们由各自的 agent 执行停止；没有节点可运行的部署会一直没有副本。",
+    "item": "{{deployment}} · 实例 {{instance}}"
+  },
+  "check": {"copy": "复制", "fixLabel": "{{code}} 怎么处理", "copyCommand": "复制{{title}}", "verifyTitle": "apply 之后检查各节点", "verifyHint": "apply 之后在同一台机器上运行，需要 bash 和 curl，只读集群。", "codesTitle": "状态码说明", "codes": {"OK": {"text": "该节点通过检查。", "fixHelp": "预检查时表示拉到了镜像、连通了管理节点接入地址。apply 之后表示 agent 在运行，是否已接入以节点列表为准。"}, "IMAGE_PULL_FAILED": {"text": "该节点拉不到镜像，详情是 kubelet 给出的原因。", "fixHelp": "连接超时、无法解析或 no route to host，多半是节点访问不了该仓库（离线环境）：把镜像同步到节点能访问的内网仓库，在“agent 镜像”里填新地址。unauthorized 表示要登录：在命名空间里建 docker-registry Secret，填进“镜像拉取凭据”。not found 表示镜像名或 tag 不对。"}, "SERVER_UNREACHABLE": {"text": "该节点连不上管理节点接入地址（TCP）。", "fixHelp": "检查地址是否填对，以及节点到它的路由、防火墙和代理。地址要能从节点本身访问到，而不是从你的浏览器。"}, "PULL_SECRET_MISSING": {"text": "命名空间里没有填写的镜像拉取凭据 Secret。", "fixHelp": "先在该命名空间里建好 docker-registry 类型的 Secret，或清空“镜像拉取凭据”。"}, "NO_NODE_SELECTED": {"text": "节点选择器没有选中任何节点。", "fixHelp": "确认选择器里的标签确实在要接入的节点上。"}, "NOT_SCHEDULED": {"text": "调度器没有把 Pod 放到该节点，详情是它给出的原因。", "fixHelp": "多是节点的 CPU 或内存不足，按详情释放资源后再检查。"}, "POD_CREATE_FAILED": {"text": "DaemonSet 没能创建部分 Pod，详情是原因。", "fixHelp": "PodSecurity 拒绝时：正式的 manifest 会把命名空间标为 privileged，预检查不改已有命名空间的标签，apply 之后可能就没有这个问题。配额不够时放宽命名空间的 ResourceQuota。"}, "CONTAINER_FAILED": {"text": "容器退出或无法启动。", "fixHelp": "按详情里的命令查看容器日志。"}, "STILL_STARTING": {"text": "还没有结论，多半是镜像还在下载。", "fixHelp": "稍后再看：控制台里的表会自动刷新，脚本可以再运行一次。"}, "DAEMONSET_MISSING": {"text": "命名空间里没有 agent 的 DaemonSet。", "fixHelp": "先 apply 接入命令，或确认当前 kubeconfig 连的是同一个集群。"}, "APPLY_FAILED": {"text": "预检查的对象没有建成，详情是报错。", "fixHelp": "常见原因是当前账号没有创建 DaemonSet 或命名空间的权限。"}, "KUBECTL_MISSING": {"text": "运行脚本的机器上没有 kubectl。", "fixHelp": "在能访问集群的机器上安装 kubectl 后再运行。"}, "KUBECTL_FAILED": {"text": "kubectl 连不上集群，详情是它的报错。", "fixHelp": "检查 kubeconfig 和当前 context。"}}},
+  "precheck": {"open": "预检查", "title": "接入前预检查", "loading": "正在生成预检查脚本", "failed": "预检查脚本没有生成", "intro": "接入前可先运行这个脚本，逐个节点检查能否拉到镜像、连通管理节点。", "image": "拉取镜像", "server": "连通地址", "run": "在能用 kubectl 访问集群的机器上运行", "runHelp": "需要 bash 和 kubectl，使用当前的 kubeconfig context；最多等待 3 分钟。脚本结束（包括中途中断）时会删掉它创建的 DaemonSet，命名空间是它创建的也一并删除。每行输出是“节点 状态码 详情”，全部通过时退出码为 0。", "showScript": "查看脚本内容", "script": "预检查脚本", "copy": "复制脚本", "download": "下载脚本", "close": "关闭"},
+  "rollout": {"title": "各节点的 agent", "reading": "正在读取集群里 agent 的状态", "failed": "读不到集群里 agent 的状态", "retry": "重试", "waiting": "还有节点没有结论，{{seconds}} 秒后自动刷新。", "column": {"node": "节点", "state": "状态"}}
+}

@@ -1,0 +1,110 @@
+{
+  "actions": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "create": "Create",
+    "revoke": "Revoke",
+    "save": "Save"
+  },
+  "breadcrumb": {
+    "platform": "Platform"
+  },
+  "create": {
+    "button": "Create inference token",
+    "failed": "Failed to create token: {{detail}}",
+    "namePlaceholder": "For example, my-app",
+    "nameRequired": "Enter a name",
+    "title": "Create API token"
+  },
+  "description": "Issue and manage two kinds of credential: inference tokens for calling deployed models, and platform API tokens for the management API and MCP",
+  "empty": "No API tokens",
+  "never": "Never",
+  "secret": {
+    "saved": "I have saved it",
+    "title": "Save this API token now",
+    "warning": "This API token is shown only once. It cannot be viewed again after this dialog is closed.",
+    "copy": "Copy API token",
+    "copied": "API token copied"
+  },
+  "table": {
+    "priority": "Priority",
+    "createdAt": "Created",
+    "lastUsed": "Last used",
+    "name": "Name",
+    "prefix": "Prefix",
+    "status": "Status",
+    "tokensToday": "Tokens today",
+    "tokens7d": "Tokens, last 7 days",
+    "scope": "Scope",
+    "requests7d": "Requests, last 7 days",
+    "ttftP95": "TTFT p95",
+    "errors7d": "Errors, last 7 days"
+  },
+  "title": "API Tokens",
+  "usage": "Usage",
+  "usageBatches": "The same API key also calls the OpenAI-compatible batch API, /v1/files and /v1/batches; examples are on",
+  "usageBatchesLink": "Batches",
+  "gateway": {
+    "title": "Inference tokens",
+    "description": "For applications calling deployed models (/v1, OpenAI-compatible); they start with gw-. They cannot call the platform management API."
+  },
+  "platform": {
+    "title": "Platform API tokens",
+    "description": "Call the platform management API without signing in, and connect to the MCP service; they start with gwp_. A token acts as you, with your current permissions, narrowed by its scope: a read token can only read; a read-write token can do what you can in the console. Tokens are created and revoked from a signed-in session only.",
+    "create": "Create platform token",
+    "createTitle": "Create a platform API token",
+    "namePlaceholder": "e.g. claude-code, ci",
+    "scope": "Scope",
+    "scopeHelp": "MCP needs read only. A read-write token can change the platform; give one only to programs that need it.",
+    "scopes": {
+      "read": "Read",
+      "write": "Read-write"
+    },
+    "expiresAt": "Expires",
+    "noExpiry": "No expiry",
+    "days": "{{count}} days",
+    "revoke": "Revoke",
+    "revokeConfirm": "Revoke “{{name}}”? Programs using it lose access at once.",
+    "revoked": "Revoked",
+    "empty": "No platform API tokens",
+    "nameTooLong": "Name must not exceed 128 UTF-8 bytes (Chinese characters usually use 3 bytes each)"
+  },
+  "revoke": {
+    "confirm": "Revoke “{{name}}”? Programs using it lose access at once; its past usage stays in Usage analytics. If no active tokens remain, the gateway refuses every /v1 request until another token is created, unless an administrator turned on keyless access under Settings > Security.",
+    "failed": "Failed to revoke token: {{detail}}",
+    "success": "Token revoked"
+  },
+  "status": {
+    "active": "Active",
+    "revoked": "Revoked",
+    "revokedAt": "Revoked {{time}}"
+  },
+  "showRevoked": "Show revoked ({{count}})",
+  "ownership": {
+    "legacyLabel": "Legacy token ownership",
+    "legacyHelp": "This token has no recorded user. Create a personal replacement, then ask an administrator to revoke the old token. Its old batches stay with the old token."
+  },
+  "tokens": {
+    "tooltip": "Input {{input}} (cached {{cached}}) · Output {{output}}",
+    "open": "{{tokens}} tokens of {{name}}, open in Usage analytics"
+  },
+  "scope": {
+    "label": "Model services it can call",
+    "all": "All model services",
+    "some": "Selected model services",
+    "pick": "Choose model services",
+    "required": "Choose at least one model service",
+    "noDeployments": "No model services",
+    "loadFailed": "Could not load model services: {{detail}}",
+    "noneLeft": "None (deleted)",
+    "noneLeftHelp": "Every chosen model service has been deleted, so this token cannot call any model now.",
+    "more": "+{{count}}",
+    "edit": "Change scope",
+    "editAria": "Change what “{{name}}” can call",
+    "editTitle": "Model services “{{name}}” can call",
+    "editHelp": "The token's next request uses the new scope.",
+    "saved": "Updated",
+    "saveFailed": "Could not save: {{detail}}"
+  },
+  "priority": {"title": "Request priority of {{name}}", "class": "Class", "useDefault": "Use the default class (now {{name}})", "policy": "What clients may ask for", "policyHelp": "Clients name a class with the X-AISeed-Priority-Class request header. Within ceiling: any class up to the ceiling, a higher one is lowered to it; Fixed: the header is ignored; Down only: only classes up to the key's own.", "policies": {"within_ceiling": "Within ceiling", "fixed": "Fixed", "down_only": "Down only"}, "ceiling": "Ceiling", "ownClass": "The key's own class", "save": "Save", "edit": "Edit", "editAria": "Edit the request priority of {{name}}", "defaultClass": "Default"}
+}

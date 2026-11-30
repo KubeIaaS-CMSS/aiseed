@@ -1,0 +1,270 @@
+model_id: qwen/qwen3-tts-12hz-0.6b-customvoice
+source: upstream
+display_title: Qwen3-TTS-12Hz-0.6B-CustomVoice
+release_date: '2026-01-21'
+model_config: {model_type: qwen3_tts, num_hidden_layers: 28, hidden_size: 1024, num_attention_heads: 16, num_key_value_heads: 8, head_dim: 128, max_position_embeddings: 32768}
+specs:
+- name: bf16-customvoice-0-6b-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm-omni0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+        revision: 85e237c12c027371202489a0ec509ded67b5e4b5
+    - modelscope:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+        revision: 70b274883e68023af521a9199603192d58ccdd3f
+  weight_bytes: 2498388392
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --omni
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options: []
+        required: true
+        label:
+          en: Voice
+          zh: 音色
+      - name: instructions
+        kind: text
+        label:
+          en: Style or emotion instructions
+          zh: 风格或情绪说明
+      - name: language
+        kind: select
+        options:
+        - Auto
+        - Chinese
+        - English
+        - Japanese
+        - Korean
+        - German
+        - French
+        - Russian
+        - Portuguese
+        - Spanish
+        - Italian
+        default: Auto
+        label:
+          en: Language
+          zh: 语言
+- name: bf16-vllm-ascend-a3-tts06
+  display_name_zh_cn: 910C (A3) · BF16 · 1 NPU
+  display_name_en: 910C (A3) · BF16 · 1 NPU
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cann9.1-a3-vllm-omni0.30.0-r3
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+        revision: 85e237c12c027371202489a0ec509ded67b5e4b5
+    - modelscope:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+        revision: 70b274883e68023af521a9199603192d58ccdd3f
+  weight_bytes: 2498388392
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --omni
+  - --deploy-config
+  - /vllm-workspace/vllm-omni/vllm_omni/deploy/qwen3_tts.yaml
+  env:
+    VLLM_WORKER_MULTIPROC_METHOD: spawn
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.count != 1: return reject(\"the measured\
+      \ recipe runs one device\")\n    if gpu.min_memory_gib < 32: return reject(\"\
+      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": 1, \"TP_SIZE\"\
+      : 1, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options: []
+        required: true
+        label:
+          en: Voice
+          zh: 音色
+      - name: instructions
+        kind: text
+        label:
+          en: Style or emotion instructions
+          zh: 风格或情绪说明
+      - name: language
+        kind: select
+        options:
+        - Auto
+        - Chinese
+        - English
+        - Japanese
+        - Korean
+        - German
+        - French
+        - Russian
+        - Portuguese
+        - Spanish
+        - Italian
+        default: Auto
+        label:
+          en: Language
+          zh: 语言
+- name: bf16-customvoice-0-6b-vllm-nvidia-turing
+  display_name_zh_cn: Turing · BF16
+  display_name_en: Turing · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm-omni0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+        revision: 85e237c12c027371202489a0ec509ded67b5e4b5
+    - modelscope:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+        revision: 70b274883e68023af521a9199603192d58ccdd3f
+  weight_bytes: 2498388392
+  gpus:
+    vendor: nvidia
+    cc: 7.5..7.9
+  args:
+  - --omni
+  - --dtype
+  - float32
+  - --init-timeout
+  - '1800'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options: []
+        required: true
+        label:
+          en: Voice
+          zh: 音色
+      - name: instructions
+        kind: text
+        label:
+          en: Style or emotion instructions
+          zh: 风格或情绪说明
+      - name: language
+        kind: select
+        options:
+        - Auto
+        - Chinese
+        - English
+        - Japanese
+        - Korean
+        - German
+        - French
+        - Russian
+        - Portuguese
+        - Spanish
+        - Italian
+        default: Auto
+        label:
+          en: Language
+          zh: 语言
+# Apple silicon (macOS 15+, M1-M5): served by the aiseed adapter in the
+# aiseed-runner metal package, which pins the instance to this model
+# (the gateway rewrites every request's "model").
+- name: mlx8-mlx-audio-apple
+  display_name_zh_cn: Apple 芯片 · MLX 8bit
+  display_name_en: Apple silicon · MLX 8bit
+  scenario: balanced
+  engine: callable
+  image: aiseed/aiseed-runner:metal15.0-mlx-audio0.5.9-r1
+  weights:
+    quantization: mlx-8bit
+    sources:
+    - huggingface:
+        repo_id: mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit
+        revision: 049ef77fe8816b536193c0c25f9a214d17921282
+    - modelscope:
+        repo_id: mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit
+        revision: a04a567b78dae1d0bb08bb63eb90a13976e09fd0
+  weight_bytes: 1969036262
+  gpus:
+    vendor: apple
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  entrypoint:
+  - aiseed-mlx-audio
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options: []
+        required: true
+        label:
+          en: Voice
+          zh: 音色
+      - name: instructions
+        kind: text
+        label:
+          en: Style or emotion instructions
+          zh: 风格或情绪说明
+      - name: language
+        kind: select
+        options:
+        - Auto
+        - Chinese
+        - English
+        - Japanese
+        - Korean
+        - German
+        - French
+        - Russian
+        - Portuguese
+        - Spanish
+        - Italian
+        default: Auto
+        label:
+          en: Language
+          zh: 语言
+input_modalities: [text]

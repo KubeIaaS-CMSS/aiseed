@@ -1,0 +1,308 @@
+package accesslog
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5/middleware"
+
+	"aiseed.ai/aiseed/internal/server/serverconfig"
+)
+
+const maxAccessLogBody = 64 << 10
+
+var accessLogSensitiveFields = map[string]struct{}{
+	"authorization": {}, "cookie": {}, "credentials": {}, "env": {},
+	"extra_args": {}, "docker_args": {}, "pre_start_script": {},
+}
+
+// Handler emits one completion record for ordinary requests. Long
+// lived SSE and WebSocket requests additionally get an opening record so an
+// active connection is visible before it eventually closes.
+func Handler(log *slog.Logger, next http.Handler) http.Handler {
+	return HandlerFor(log, "", next)
+}
+
+// HandlerFor is Handler for a server whose data directory
+// is dataDir: an error answering a full disk names it (api.writeErr).
+func HandlerFor(log *slog.Logger, dataDir string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		requestID := "r" + strconv.FormatUint(middleware.NextRequestID(), 10)
+		r.Header.Set("X-Request-ID", requestID)
+		w.Header().Set("X-Request-ID", requestID)
+		params := accessLogParams(r)
+		stream := isStreamingRequest(r)
+		if stream {
+			log.Info("http stream opened", "request_id", requestID, "method", r.Method,
+				"path", r.URL.Path, "remote", r.RemoteAddr)
+		}
+
+		rw := &accessResponseWriter{ResponseWriter: w, dataDir: dataDir}
+		defer func() {
+			message := "http request"
+			if stream {
+				message = "http stream closed"
+			}
+			attrs := []any{"request_id", requestID, "method", r.Method, "path", r.URL.Path,
+				"status", rw.statusCode(), "bytes", rw.bytes, "duration_ms", time.Since(started).Seconds() * 1000}
+			if params != "" {
+				attrs = append(attrs, "params", params)
+			}
+			if rw.evaluationOK != nil {
+				attrs = append(attrs, "business_ok", *rw.evaluationOK, "evaluation_skipped", rw.evaluationSkipped)
+			}
+			if rw.errorCode != "" {
+				attrs = append(attrs, "code", rw.errorCode)
+				if len(rw.errorParams) > 0 {
+					encoded, _ := json.Marshal(rw.errorParams)
+					attrs = append(attrs, "error_params", string(encoded))
+				}
+			}
+			log.Info(message, attrs...)
+		}()
+		next.ServeHTTP(rw, r)
+	})
+}
+
+func accessLogParams(r *http.Request) string {
+	if r.Body == nil || (r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodPatch) {
+		return ""
+	}
+	// An upload's body is file content, whatever type the browser labels it
+	// with: never read ahead of the handler, never logged.
+	if isStorageFileTransfer(r) {
+		return ""
+	}
+	// An inference body is the conversation itself: the platform does not keep
+	// prompts or replies (the gateway's request records carry no text, and
+	// the request ID in this record finds them), and reading it here would put
+	// a parse of every gateway request on the hot path.
+	if isInferenceRequest(r) {
+		return ""
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return ""
+	}
+	original := r.Body
+	prefix, err := io.ReadAll(io.LimitReader(original, maxAccessLogBody+1))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{Reader: io.MultiReader(bytes.NewReader(prefix), original), Closer: original}
+	if err != nil || len(prefix) > maxAccessLogBody {
+		return ""
+	}
+	var value any
+	if json.Unmarshal(prefix, &value) != nil {
+		return ""
+	}
+	redactAccessLogValue(value)
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+func redactAccessLogValue(value any) {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, child := range typed {
+			switch text, isText := child.(string); {
+			case sensitiveAccessLogField(key):
+				typed[key] = "[REDACTED]"
+			case accessLogHeadersField(key):
+				typed[key] = redactAccessLogHeaders(child)
+			case isText:
+				typed[key] = redactAccessLogUserinfo(text)
+			default:
+				redactAccessLogValue(child)
+			}
+		}
+	case []any:
+		for i, child := range typed {
+			if text, ok := child.(string); ok {
+				typed[i] = redactAccessLogUserinfo(text)
+				continue
+			}
+			redactAccessLogValue(child)
+		}
+	}
+}
+
+// accessLogHeadersField names a set of HTTP headers the server is told to
+// send (the telemetry collector's): the names say what is configured, the
+// values are credentials more often than not.
+func accessLogHeadersField(key string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(key))
+	return normalized == "headers" || strings.HasSuffix(normalized, "_headers")
+}
+
+// redactAccessLogHeaders keeps the header names and drops every value,
+// whether the headers are a list of {name, value} or a map of name to value.
+// Headers in any other shape are dropped whole: where the names end and the
+// values begin is not known.
+func redactAccessLogHeaders(headers any) any {
+	switch typed := headers.(type) {
+	case nil:
+		return nil
+	case map[string]any:
+		for name := range typed {
+			typed[name] = "[REDACTED]"
+		}
+		return typed
+	case []any:
+		for i, header := range typed {
+			entry, ok := header.(map[string]any)
+			if !ok {
+				typed[i] = "[REDACTED]"
+				continue
+			}
+			for key, value := range entry {
+				if strings.ToLower(key) != "name" && value != nil {
+					entry[key] = "[REDACTED]"
+				}
+			}
+		}
+		return typed
+	}
+	return "[REDACTED]"
+}
+
+// accessLogUserinfo is the user and password of a URL: what stands between
+// the scheme and the last @ before the path, query or fragment begins (a
+// password may itself hold an @).
+var accessLogUserinfo = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/?#\s]*@`)
+
+func redactAccessLogUserinfo(text string) string {
+	return accessLogUserinfo.ReplaceAllString(text, "${1}[REDACTED]@")
+}
+
+func sensitiveAccessLogField(key string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(key))
+	if _, ok := accessLogSensitiveFields[normalized]; ok {
+		return true
+	}
+	return strings.Contains(normalized, "password") ||
+		strings.Contains(normalized, "secret") ||
+		strings.Contains(normalized, "private_key") ||
+		// An SSH key given to install an agent is a private key under
+		// another name (ssh_key_pem).
+		strings.Contains(normalized, "ssh_key") ||
+		strings.Contains(normalized, "api_key") ||
+		strings.Contains(normalized, "credential") ||
+		normalized == "token" || strings.HasSuffix(normalized, "_token")
+}
+
+func isStreamingRequest(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
+		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") ||
+		r.URL.Path == "/api/v1/events" ||
+		(strings.HasPrefix(r.URL.Path, "/api/v1/instances/") && strings.HasSuffix(r.URL.Path, "/logs")) ||
+		isStorageFileTransfer(r)
+}
+
+// isStorageFileTransfer matches a storage-files upload or download (ADR
+// 0053): a transfer of arbitrary length, logged when it opens as well as when
+// it ends.
+// isInferenceRequest reports whether r is model traffic: the OpenAI-compatible
+// gateway or the Playground's proxy to it.
+func isInferenceRequest(r *http.Request) bool {
+	return serverconfig.FunctionOf(r.URL.Path) == serverconfig.FunctionGateway ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/playground/v1/")
+}
+
+func isStorageFileTransfer(r *http.Request) bool {
+	p := r.URL.Path
+	return strings.HasPrefix(p, "/api/v1/storages/") &&
+		(strings.HasSuffix(p, "/files/upload") || strings.HasSuffix(p, "/files/download"))
+}
+
+type accessResponseWriter struct {
+	http.ResponseWriter
+	status  int
+	bytes   int64
+	written bool
+	// errorCode and errorParams are the product error the response carries
+	// (api.noteProductError).
+	errorCode         string
+	errorParams       map[string]any
+	dataDir           string
+	evaluationOK      *bool
+	evaluationSkipped bool
+}
+
+func (w *accessResponseWriter) NoteEvaluationOutcome(ok, skipped bool) {
+	w.evaluationOK, w.evaluationSkipped = &ok, skipped
+}
+
+// ServerDataDir is the data directory of the server answering.
+func (w *accessResponseWriter) ServerDataDir() string { return w.dataDir }
+
+// NoteProductError records the product error the response carries.
+func (w *accessResponseWriter) NoteProductError(code string, params map[string]any) {
+	w.errorCode, w.errorParams = code, params
+}
+
+func (w *accessResponseWriter) WriteHeader(code int) {
+	if w.written {
+		return
+	}
+	// Informational responses do not commit the final response. A protocol
+	// upgrade is terminal, matching net/http's handling of 101.
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
+	w.status = code
+	w.written = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *accessResponseWriter) Write(p []byte) (int, error) {
+	if !w.written {
+		w.WriteHeader(http.StatusOK)
+	}
+	n, err := w.ResponseWriter.Write(p)
+	w.bytes += int64(n)
+	return n, err
+}
+
+func (w *accessResponseWriter) Flush() {
+	if !w.written {
+		w.WriteHeader(http.StatusOK)
+	}
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *accessResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("http hijacking is not supported")
+	}
+	return h.Hijack()
+}
+
+func (w *accessResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *accessResponseWriter) statusCode() int {
+	if w.status == 0 {
+		return http.StatusOK
+	}
+	return w.status
+}

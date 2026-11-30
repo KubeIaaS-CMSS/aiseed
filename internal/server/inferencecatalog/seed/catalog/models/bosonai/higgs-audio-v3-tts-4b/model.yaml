@@ -1,0 +1,112 @@
+model_id: bosonai/higgs-audio-v3-tts-4b
+source: upstream
+display_title: Higgs Audio V3 TTS
+parameter_count: 4B
+architecture: dense
+release_date: '2026-06-04'
+model_config: {model_type: higgs_multimodal_qwen3, num_hidden_layers: 36, hidden_size: 2560, num_attention_heads: 32, num_key_value_heads: 8, head_dim: 128, max_position_embeddings: 32768, layer_types: [full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention, full_attention]}
+specs:
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm-omni0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: bosonai/higgs-tts-3-4b
+        revision: 239f63fb7b02b1aa085f98d9efae5e35cc5523e8
+    - modelscope:
+        repo_id: bosonai/higgs-tts-3-4b
+        revision: 337c2e754886476e45d6addce12e638ae92c6283
+  weight_bytes: 9321521878
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --omni
+  - --trust-remote-code
+  env:
+    HIGGS_AUDIO_TOKENIZER_PATH: /models/audio-tokenizer
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: bosonai/higgs-tts-3-4b
+          revision: 239f63fb7b02b1aa085f98d9efae5e35cc5523e8
+      - modelscope:
+          repo_id: bosonai/higgs-tts-3-4b
+          revision: 337c2e754886476e45d6addce12e638ae92c6283
+    weight_bytes: 9321521878
+    mount_path: /model
+  - name: audio-tokenizer
+    role: auxiliary
+    weights:
+      quantization: fp32
+      sources:
+      - huggingface:
+          repo_id: k2-fsa/OmniVoice
+          revision: 18db15024ce4b7e15638be6ef0e283d99d282f39
+          subfolder: audio_tokenizer
+      - modelscope:
+          repo_id: k2-fsa/OmniVoice
+          revision: 316f89b819e04e49dfbd0239f85e4e363b862cce
+          subfolder: audio_tokenizer
+    # HF snapshot size; ModelScope is 805682710 bytes (extra LICENSE, no .gitattributes).
+    weight_bytes: 805675058
+    mount_path: /models/audio-tokenizer
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      inputs:
+      - name: ref_audio
+        label:
+          en: Reference audio
+          zh: 参考音频
+        kind: audio
+        encoding: data_url
+- name: bf16-vllm-ppu-7556c17e
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:hggc13.0-vllm0.23.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: bosonai/higgs-tts-3-4b
+        revision: 7556c17e05201fccd9c8cc120bc216dcc7b5d561
+    - modelscope:
+        repo_id: bosonai/higgs-tts-3-4b
+        revision: 2a348e3ee35922faf91f232de9efebccdacb77b0
+  weight_bytes: 9309834930
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)
+  args:
+  - --omni
+  - --deploy-config
+  - /usr/local/lib/python3.12/site-packages/vllm_omni/deploy/higgs_multimodal_qwen3.yaml
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      inputs:
+      - name: ref_audio
+        label:
+          en: Reference audio
+          zh: 参考音频
+        kind: audio
+        encoding: data_url
+input_modalities: [text, audio]

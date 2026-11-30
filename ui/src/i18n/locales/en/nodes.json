@@ -1,0 +1,1455 @@
+{
+  "pullProxy": {
+    "title": "Pull proxy",
+    "entry": "Proxy #{{n}}",
+    "none": "No proxy",
+    "noneDetail": "No proxy (the node's agent uses its own environment)",
+    "httpProxy": "HTTP proxy",
+    "httpsProxy": "HTTPS proxy",
+    "user": "User: {{user}}",
+    "appliesTo": "Applies to:",
+    "allNodes": "All nodes",
+    "direct": "direct",
+    "settingsLink": "Manage proxies in Settings",
+    "loadFailed": "Cannot load this node's proxy configuration"
+  },
+  "runtimeProxy": {
+    "driver": "Container runtime: {{driver}}",
+    "unknownDriver": "unknown",
+    "perPull": "The proxy applies on every pull; no restart is needed.",
+    "unknownOffline": "The runtime proxy state is unknown while the node is offline.",
+    "applied": "Applied",
+    "notApplied": "Not applied",
+    "using": "dockerd is using {{proxy}}",
+    "unmanaged": "No proxy is set for this node in the platform; dockerd uses its own setting: {{proxy}}",
+    "stillUsing": "dockerd is still using {{proxy}}",
+    "direct": "a direct connection",
+    "daemonJsonWins": "The proxies in /etc/docker/daemon.json take precedence over the platform setting; remove them there.",
+    "liveRestoreOn": "live-restore on",
+    "liveRestoreOff": "live-restore off",
+    "systemd": "managed by systemd",
+    "noSystemd": "not managed by systemd",
+    "privilegeRoot": "agent runs as root",
+    "privilegeSudo": "agent runs via sudo",
+    "privilegeNone": "agent has no privileges",
+    "noSystemdNote": "dockerd is not managed by systemd, so the platform cannot manage its proxy. Change it on the node.",
+    "restart": "Restart dockerd",
+    "confirmTitle": "Restart dockerd?",
+    "confirmOk": "Restart",
+    "confirmLive": "live-restore is on; containers keep running.",
+    "confirmNoLive": "All containers on this node stop, including inference instances; the platform restarts them afterwards.",
+    "restarted": "dockerd restarted",
+    "restartFailed": "Could not restart dockerd",
+    "noPrivilege": "The agent is neither root nor has passwordless sudo, so the platform cannot change dockerd. Run the commands below on the node.",
+    "fileHint": "Save this content as the file below.",
+    "fileAuthority": "Based on the saved settings; the file the platform actually writes on the node is authoritative.",
+    "copyFile": "Copy file content",
+    "copyCommand": "Copy command: {{command}}",
+    "autoRefresh": "This page shows Applied automatically once dockerd uses the proxy.",
+    "refresh": "Refresh status"
+  },
+  "page": {
+    "title": "Nodes",
+    "description": "View the hardware, health, and interconnect topology of onboarded nodes",
+    "resourceBreadcrumb": "Resources",
+    "count": "{{filtered}}/{{total}} nodes",
+    "search": "Search by name, hostname or ID"
+  },
+  "source": {
+    "manual": "Added by hand",
+    "unknown": "Source could not be read",
+    "cluster": "Cluster {{name}}",
+    "clusterOf": "Cluster {{name}} ({{provider}})",
+    "standaloneCluster": "Kubernetes cluster",
+    "selected": "The chosen source",
+    "standaloneSlurm": "Slurm cluster"
+  },
+  "column": {
+    "source": "Source",
+    "status": "Status",
+    "name": "Name",
+    "createdAt": "Created",
+    "node": "Node",
+    "lastReject": "Latest rejection",
+    "memory": "Memory",
+    "driver": "Driver",
+    "framework": "Framework"
+  },
+  "action": {
+    "details": "Details",
+    "terminal": "Terminal",
+    "delete": "Delete",
+    "more": "More",
+    "cancel": "Cancel",
+    "add": "Add node",
+    "edit": "Edit",
+    "doctor": "Diagnose",
+    "save": "Save"
+  },
+  "message": {
+    "deleted": "Node deleted",
+    "deleteFailed": "Failed to delete node: {{detail}}",
+    "doctorFailed": "Diagnostics failed: {{detail}}",
+    "forceDeleted": "Management records deleted; the agent may still be running"
+  },
+  "delete": {
+    "confirm": "Delete this node?",
+    "description": "Stop deployment instances on this node first.",
+    "uninstallDescription": "Normal removal uninstalls the agent over SSH before deleting the node record.",
+    "noSSHDescription": "This node has no saved SSH credentials. Configure SSH credentials for normal deletion, or uninstall the agent manually and then select Force removal to delete its management record.",
+    "force": "Force removal: only delete management records",
+    "forceWarning": "The agent may still be running on the node. Stop it manually when the node is accessible."
+  },
+  "waitingFirstConnection": "Waiting for first connection",
+  "noGPU": "No GPU",
+  "cpuCores": "{{count}} cores",
+  "terminal": {
+    "openHost": "Open this node's host terminal in the browser",
+    "offline": "The node is offline, so its terminal cannot be opened"
+  },
+  "labelFilter": {
+    "label": "Labels",
+    "aria": "Filter by label",
+    "placeholder": "Select key=value labels",
+    "none": "No labels on any node"
+  },
+  "add": {
+    "replaceAgent": {
+      "title": "Replace the agent already on this host?",
+      "content": "Installing replaces the aiseed-agent service on the host; the node or server it belongs to loses this host.",
+      "confirm": "Install anyway",
+      "cancel": "Cancel"
+    },
+    "waitingForConnection": "Waiting for the agent to connect",
+    "waitingForConnectionHelp": "This drawer closes when this node is online. You can close it now and check the node list later.",
+    "commandPlaceholder": "Create the node to generate an installation command with its unique Token",
+    "sshSupportLabel": "Does the target machine support SSH?",
+    "sshSupported": "SSH supported",
+    "sshUnsupported": "SSH unavailable",
+    "nodeNameOptional": "Node name (optional)",
+    "nodeNamePlaceholder": "Leave blank to use the hostname on first connection",
+    "connectionDirection": "Connection direction",
+    "hostAddress": "Compute node address",
+    "hostAddressHelp": "The address the server connects to this host at: an IP, a domain, or the mapped address a platform gives. With a host only, the port is the listen port; when a platform maps the port to another number, give the mapped address and port.",
+    "hostAddressPlaceholder": "For example: 10.0.0.8, gpu-worker-01, or http://0.tcp.ap.ngrok.io:25408",
+    "target": "SSH target",
+    "targetRequired": "Enter an SSH address or ssh command",
+    "targetHelp": "user@host[:port], or paste an ssh command such as ssh -p 2222 root@192.0.2.10",
+    "advanced": "Advanced",
+    "installDir": "Installation directory",
+    "installDirHelp": "Holds the agent, models and runtime data; empty means /opt/aiseed on Linux and ~/aiseed on a Mac (an existing agent keeps its directory)",
+    "installDirPlaceholder": "Leave empty for the default directory (/opt/aiseed or ~/aiseed)",
+    "installDirTooltip": "On nodes without docker the runveil runtime keeps images and container root filesystems here too, so choose a local filesystem; a network volume that refuses ':' in file names (such as RunPod's /workspace) does not work.",
+    "useSystemd": "Start via systemd",
+    "useSystemdHelp": "On: the agent is registered as the aiseed-agent systemd service, started at boot and restarted when it crashes. Off: it runs under nohup, with agent-restart.sh in the install directory for restarting it by hand; the host's existing agent service and agents in other directories are left alone (another install directory adds one more agent to the host). Without systemd, or without root or passwordless sudo, nohup is always used; macOS uses launchd.",
+    "useSystemdOff": "The agent does not start at boot and is not restarted when it exits",
+    "agentListenAddress": "Agent listen address",
+    "agentListenAddressHelp": "Where the agent listens on this host (or in its container): its --listen.",
+    "offlineInstructions": "The node cannot reach the management node, so it installs from the offline package: download it, copy it to the node (scp, a web terminal or JupyterLab upload), and run the command below in the directory that holds it. The package holds no token and is the same for every node.",
+    "offlineDownload": "Download the offline package aiseed-agent.run",
+    "offlineChecksum": "sha256: {{sum}}",
+    "startPrecheck": "Start precheck",
+    "installAgent": "Install Agent",
+    "precheckSummary": "Precheck summary",
+    "precheckResults": "Precheck results",
+    "installSummary": "Installation summary",
+    "installResults": "Installation results · {{binary}} · {{installDir}}{{address}}",
+    "manualInstructions": "First create a node (shown as Connecting until its Agent arrives) to obtain its unique Token, then run the following command on the target machine:",
+    "createCommand": "Create node and generate command",
+    "tokenSaved": "Node created and Token saved. Copy the command below and run it on the target host.",
+    "copyCommand": "Copy command",
+    "message": {
+      "hostAddressRequired": "A server-initiated connection needs the compute node address",
+      "created": "Node created. Copy the command and run it on the target machine.",
+      "createFailed": "Failed to create node: {{detail}}",
+      "copied": "Installation command copied",
+      "precheckWithIssues": "Precheck completed with warnings. Installation can still continue.",
+      "precheckWithErrors": "Precheck found failures. Review them before installing: the installation may fail.",
+      "precheckComplete": "Precheck completed",
+      "precheckFailed": "Precheck failed: {{detail}}",
+      "connected": "Node connected successfully",
+      "installExecuted": "Installation command executed",
+      "installFailed": "Installation failed: {{detail}}"
+    },
+    "check": {
+      "item": "Check",
+      "status": "Status",
+      "detail": "Details",
+      "okCount": "Passed {{count}}",
+      "warnCount": "Warnings {{count}}",
+      "errorCount": "Failed {{count}}",
+      "skipCount": "Not checked {{count}}"
+    }
+  },
+  "rejects": {
+    "summary": "{{count}} Agents cannot connect: their node credential does not match this server",
+    "causeHelp": "Usual causes: the node was removed or re-added while its old Agent kept running; a second Agent runs from another state directory on the host; the server was restored from a backup. Lists connections from the last 30 minutes.",
+    "source": "{{host}} · credential {{prefix}}… · {{count}} attempts · first {{first}} · last {{last}}",
+    "more": "{{count}} more not shown",
+    "fixesTitle": "What to do, host by host",
+    "fix": {
+      "readd": "The host should be a node of this server: add the node again.",
+      "uninstall": "The Agent on the host is a leftover: run the command below on that host to uninstall it."
+    },
+    "stateDir": "<state directory>",
+    "emptyToken": "(empty)",
+    "unknownAddress": "Unknown address"
+  },
+  "empty": {
+    "all": "No nodes yet. Click Add node to onboard one.",
+    "filtered": "No nodes match the search or the selected labels",
+    "inBatch": "An upgrade batch is running; its nodes are not listed under this filter"
+  },
+  "connection": {
+    "serverDial": "Server-initiated connection",
+    "serverDialAddress": "Server-initiated connection · {{address}}",
+    "agentDial": "Agent-initiated connection"
+  },
+  "upgrade": {
+    "failed": "Upgrade failed",
+    "available": "Upgrade available",
+    "completed": "{{name}}: the Agent was upgraded and is back online",
+    "timeout": "{{name}}: the upgrade did not complete within 2 minutes. Check the Agent logs.",
+    "dispatched": "Upgrade dispatched; waiting for the node to reconnect with the new version",
+    "requestFailed": "Upgrade failed: {{detail}}",
+    "waitingReconnect": "Waiting to reconnect",
+    "action": "Upgrade Agent",
+    "inProgress": "Upgrading; waiting to reconnect",
+    "failedDetail": "{{name}}: Agent upgrade failed: {{detail}}",
+    "upgrading": "Upgrading"
+  },
+  "rename": {
+    "updated": "Node name updated",
+    "failed": "Failed to update node name: {{detail}}",
+    "title": "Edit node name",
+    "placeholder": "Leave blank to use no display name"
+  },
+  "runtime": {
+    "select": "Select runtime",
+    "updated": "Runtime switched",
+    "failed": "Failed to switch runtime: {{detail}}",
+    "pluginMissingHint": "The selected container runtime cannot expose this accelerator until its vendor plugin is installed.",
+    "pluginNotInstalled": "not installed",
+    "copyInstallCommand": "Copy install command",
+    "pluginInstallCopied": "Plugin install command copied",
+    "manualCopyTitle": "Copy plugin install command",
+    "autoCurrent": "auto (now {{runtime}})",
+    "copyConfigureCommand": "Copy configure command",
+    "configureCopied": "Configure command copied",
+    "copySocketCommand": "Copy the command",
+    "socketCommandCopied": "Command copied",
+    "socketCommandTitle": "Copy the command",
+    "fallback": {
+      "gpu_plugin_missing": "{{from}} is installed but {{plugin}} is not, so this node uses runveil. Install {{plugin}}; the node switches back to {{from}} once it is idle.",
+      "daemon_not_ready": "{{from}} is installed but did not answer when the agent started (still starting or busy), so this node uses runveil for now. The agent retries every minute and switches back to {{from}} once it answers and the node is idle.",
+      "gpu_runtime_unconfigured": "{{from}} and {{plugin}} are installed but {{from}} is not configured for GPUs, so this node uses runveil. Configure it and restart {{from}}; the node switches back once it is idle.",
+      "gpu_ready": "{{from}} is ready and can be switched to; the node switches automatically once it is idle.",
+      "socket": {
+        "summary": {
+          "not_in_group": "The agent's account {{account}} may not open the {{from}} socket {{socket}}, which belongs to {{group}}.",
+          "restart_pending": "{{account}} is now in {{group}}, but the agent started before that and keeps only the groups it started with.",
+          "group_held": "{{from}} refuses the agent's account {{account}} its socket {{socket}} although the agent already has {{group}}.",
+          "root_group": "{{from}}'s socket {{socket}} belongs to the root group, which the agent's account {{account}} should not join.",
+          "unknown": "The agent's account {{account}} may not open the {{from}} socket {{socket}}, and the agent could not read the socket's group."
+        },
+        "impact": "This node uses runveil for now.",
+        "sameName": "{{account}} is in another group named {{name}} (gid {{sameGid}}), likely from a directory service such as NIS or LDAP. Only the host's own {{name}} group (gid {{gid}}) opens the socket.",
+        "fix": {
+          "not_in_group": "Add {{account}} to that group, then restart the agent: it keeps only the groups it started with.",
+          "restart_pending": "Restart the agent.",
+          "group_held": "Check the socket's mode or a security module (SELinux, AppArmor); adding groups will not help.",
+          "root_group": "Give the socket a group of its own that {{account}} is in, then restart the agent."
+        },
+        "restart": {
+          "systemd": "With systemd:",
+          "manual": "Without systemd, stop the agent, then run this in its state directory as {{account}}:",
+          "copy": "Copy the restart command"
+        },
+        "after": "After the restart the agent uses {{from}}. Instances on runveil are not moved: they keep running when the agent stops and are started again in {{from}}, so stop this node's deployments first.",
+        "optOut": "If {{account}} is not meant to use {{from}}, set this node's runtime to runveil (udocker); the notice and the per-minute check then stop.",
+        "group": "group {{group}} (gid {{gid}})",
+        "gid": "the group with gid {{gid}}",
+        "accountUnknown": "(unknown)"
+      }
+    }
+  },
+  "accelerator": {
+    "autoCurrent": "Auto (now {{vendor}})",
+    "cards": "{{vendor}} ×{{n}}",
+    "cardsWithModel": "{{vendor}} ×{{n}} ({{model}})",
+    "separator": ", ",
+    "unmanaged": "This machine also has {{cards}}, not managed by this node; you can switch. A node manages one vendor's cards at a time.",
+    "switching": "Switching to {{vendor}}: the agent restarts and then manages its cards.",
+    "updated": "Switched. The agent is restarting; the new cards appear shortly",
+    "failed": "Could not switch accelerators: {{detail}}"
+  },
+  "detail": {
+    "title": "Node details",
+    "name": "Name",
+    "os": "Operating system",
+    "kernel": "Kernel",
+    "kvDiskKernelTooOld": "The KV Cache disk tier needs kernel {{required}} or newer; this node runs {{current}}. A deployment that turns the disk tier on will fail to start here.",
+    "disk": "Disk",
+    "gpuDriver": "GPU driver",
+    "computeFramework": "Compute framework",
+    "runtime": "Runtime",
+    "runtimePlugin": "Runtime plugin",
+    "connectionMode": "Connection mode",
+    "sshChannel": "Out-of-band SSH channel",
+    "serverExternalAddress": "Management node address",
+    "agentExternalAddress": "Compute node address",
+    "managementAddress": "Management network address",
+    "agentListenAddress": "Agent listen address",
+    "agentVersion": "Agent version",
+    "sourceAddress": "Source address",
+    "partitioningCapability": "dGPU",
+    "partitioningCapabilityEmpty": "No dGPU backend detected",
+    "accelerator": "Accelerator",
+    "tab": {
+      "basic": "Overview",
+      "accelerators": "GPUs",
+      "doctor": "Diagnosis",
+      "count": "{{count}} in total"
+    },
+    "section": {
+      "node": "Node",
+      "runtime": "Runtime",
+      "storage": "Storage",
+      "network": "Network"
+    }
+  },
+  "accelerators": {
+    "title": "Accelerators ({{count}})",
+    "capabilityCards": "{{count}} cards",
+    "empty": "No GPU was detected on this node",
+    "telemetry": "Live metrics",
+    "topology": "Accelerator topology",
+    "column": {
+      "model": "Model",
+      "vram": "VRAM",
+      "architecture": "Architecture",
+      "partitioning": "dGPU",
+      "health": "Health",
+      "utilizationShort": "Util.",
+      "temperatureShort": "Temp."
+    },
+    "overview": "Summary",
+    "list": "GPU list",
+    "listHint": "Live readings refresh every 10 s. Click a row for its architecture, NUMA node, PCIe address and more.",
+    "expand": "Show details",
+    "collapse": "Hide details",
+    "field": {
+      "pcie": "PCIe address",
+      "uuid": "UUID",
+      "updatedAt": "Reported at",
+      "scheduling": "Scheduling"
+    }
+  },
+  "state": {
+    "online": "Online",
+    "offline": "Offline",
+    "connecting": "Connecting"
+  },
+  "gpuIsolation": {
+    "tag": "GPU devices are soft-isolated",
+    "summary": "Instances on this node can see every GPU device of the node; CUDA_VISIBLE_DEVICES keeps each one to the card it was given. Software that ignores CUDA_VISIBLE_DEVICES, or opens /dev/nvidiaN directly, can reach the other cards.",
+    "reason": {
+      "cdi_names_missing": "No CDI spec on the node names its {{cards}} NVIDIA cards (usually because HAMi or another device plugin replaced NVIDIA's), so instances get every card and are held to theirs by CUDA only."
+    },
+    "fixesTitle": "Restore strict isolation (choose one)",
+    "fix": {
+      "gpu_operator_device_plugin": "The cluster uses the GPU Operator and no other GPU device plugin: keep the Operator's own device plugin enabled, which writes the per-card CDI names. Do not run it next to HAMi or another device plugin; both would advertise the same GPUs.",
+      "gpu_operator_toolkit_legacy_append": "Switch the Operator's toolkit to legacy mode, which isolates by card index. Use this when spec.toolkit.env already exists: it appends to the list and keeps its entries.",
+      "gpu_operator_toolkit_legacy_create": "Use this one instead when the command above fails because spec.toolkit.env does not exist yet: it creates the list (and would replace one that exists).",
+      "host_toolkit_legacy": "The toolkit is installed on the node without the GPU Operator: run the commands below to switch it to legacy mode, then restart the container runtime (containerd, or rke2-agent, k3s or your distribution's service)."
+    },
+    "copy": "Copy commands",
+    "copied": "Commands copied",
+    "manualCopyTitle": "Copy the commands"
+  },
+  "ucxNetlinkHang": {
+    "tag": "UCX/NIXL hangs on this node (PD disaggregation unavailable)",
+    "summary": "This node's kernel answers an IPv6 route dump in a way UCX 1.20-1.22 (bundled with NIXL) cannot read, so a PD engine that moves its KV with NIXL never finishes starting here, with one thread spinning at 100% CPU.",
+    "kernel": "Kernel: {{kernel}}",
+    "impact": "Ordinary deployments are not affected; PD deployments in the NIXL modes over Ethernet are refused on this node. Turning IPv6 off on the node ends it, and this disables IPv6 for the whole host (turning it off on single interfaces does not help). The check runs again every 15 minutes, so the notice goes away by itself.",
+    "fixesTitle": "End the hang (run on the node)",
+    "fix": {
+      "disable_ipv6_now": "Turn IPv6 off on the whole host until the next reboot:",
+      "disable_ipv6_persist": "Keep it off after a reboot as well:"
+    },
+    "copy": "Copy commands",
+    "copied": "Commands copied",
+    "manualCopyTitle": "Copy the commands"
+  },
+  "gpuProbeFailed": {
+    "tag": "Vendor tool did not answer",
+    "detail": "Since {{at}} the vendor tool has not answered, so for this node's own cards anything only that tool knows — memory, UUID, health — is still what it last reported: {{detail}}\n\nWhich cards are in the machine, whose they are and where they sit comes from the PCI bus and is unaffected."
+  },
+  "ssh": {
+    "title": "Out-of-band SSH connection",
+    "configured": "Configured",
+    "notConfigured": "Not configured",
+    "edit": "Edit",
+    "configure": "Configure",
+    "save": "Save",
+    "cancel": "Cancel",
+    "clear": "Clear",
+    "clearConfirm": "Clear the SSH connection details?",
+    "host": "Host",
+    "hostRequired": "Enter the SSH host",
+    "port": "Port",
+    "user": "User",
+    "userRequired": "Enter the SSH user",
+    "portRequired": "Enter the SSH port",
+    "probeAfterSave": "Run a probe immediately after saving",
+    "existingAuth": "Saved credential: {{method}}. Credentials are never displayed for security reasons and must be entered again when saving.",
+    "savedPasswordNote": "During recovery, a saved password can be tried with password or keyboard-interactive authentication.",
+    "password": "SSH password",
+    "passwordRequired": "Enter the SSH password",
+    "keyboardInteractiveHelp": "For targets that ask for one hidden password prompt. Multi-step verification and MFA prompts are not supported.",
+    "privateKey": "SSH private key",
+    "privateKeyRequired": "Enter the SSH private key",
+    "authorizesPlatformKey": "After signing in, the server tries to authorize its platform key. If that succeeds, only the platform key is kept; otherwise, the supplied credential is retained for recovery.",
+    "platformKey": {
+      "unavailable": "The platform SSH key is not available: {{detail}}",
+      "authorizeLabel": "Authorize the platform key on the target",
+      "authorizeHelp": "Run this once on the target as the SSH user (or add the public key in your cloud console). Key fingerprint: {{fingerprint}}"
+    },
+    "auth": {
+      "label": "Authentication",
+      "password": "Password",
+      "keyboardInteractive": "Keyboard-interactive",
+      "key": "Private key",
+      "platformKey": "Platform key"
+    },
+    "message": {
+      "savedProbeFailed": "SSH details were saved, but the probe failed: {{detail}}",
+      "savedProbeForeignAgent": "SSH details were saved, but the aiseed-agent service on this host belongs to another server ({{server}}); this node's agent is not running",
+      "switchedToPlatformKey": "SSH saved: the platform key was added to the node, the password or key was not kept",
+      "platformKeyNotAuthorized": "The platform key could not be added ({{detail}}); the credential you entered was saved instead",
+      "saved": "Out-of-band SSH connection details saved",
+      "saveFailed": "Failed to save SSH details: {{detail}}",
+      "cleared": "Out-of-band SSH connection details cleared",
+      "clearFailed": "Failed to clear SSH details: {{detail}}"
+    }
+  },
+  "recovery": {
+    "title": "Out-of-band recovery",
+    "currentPhase": "Current phase",
+    "attempts": "Attempts",
+    "lastProbe": "Last probe",
+    "lastError": "Last error",
+    "reconnect": "Reconnect",
+    "reconnectGone": "The instance was destroyed, so there is nothing to reconnect to",
+    "manual": {
+      "title": "Reconnect this node by hand",
+      "hint": "The platform has no SSH credential for this node, so run this on the node itself to bring its agent back. It is the same command that installed it.",
+      "copy": "Copy command",
+      "copied": "Command copied",
+      "unavailable": "This node has no install command: it has no server address or token recorded. Add an SSH credential, or remove and add the node again."
+    },
+    "phase": {
+      "probing": "Probing",
+      "probeFailed": "Recovery probe failed",
+      "artifactCheck": "Checking the agent package",
+      "uploading": "Uploading the agent",
+      "verifying": "Verifying the agent",
+      "replacing": "Replacing the agent",
+      "reconnecting": "Waiting for the agent to reconnect",
+      "blocked": "Recovery blocked",
+      "restarting": "Restarting",
+      "reinstalling": "Reinstalling",
+      "unreachable": "Unreachable",
+      "stopped": "Instance terminated"
+    },
+    "message": {
+      "recovered": "Out-of-band recovery succeeded and the Agent is back online",
+      "probeComplete": "Out-of-band probe completed",
+      "probeFailed": "Out-of-band probe failed: {{detail}}"
+    },
+    "skipped": {
+      "RECOVERY_SKIPPED_DISABLED": "Out-of-band recovery is turned off on this server.",
+      "RECOVERY_SKIPPED_IN_PROGRESS": "Recovery is already running for this node.",
+      "RECOVERY_SKIPPED_ONLINE": "The node is online.",
+      "RECOVERY_SKIPPED_NEVER_CONNECTED": "The node has never connected, so there is nothing to recover.",
+      "RECOVERY_SKIPPED_STOPPED": "The node’s cloud instance no longer exists.",
+      "RECOVERY_SKIPPED_NO_SSH_CREDENTIAL": "The node has no SSH credentials.",
+      "RECOVERY_SKIPPED_GRACE_PERIOD": "The node went offline moments ago; waiting for it to reconnect.",
+      "RECOVERY_SKIPPED_BACKOFF": "Waiting before the next recovery attempt.",
+      "RECOVERY_SKIPPED_SERVER_DIAL_BACKOFF": "The server is still trying to dial the agent.",
+      "RECOVERY_SKIPPED_REDIAL": "The cloud provider moved the agent’s address; the server dials it there."
+    }
+  },
+  "telemetry": {
+    "waiting": "Waiting for GPU metrics",
+    "waitingDescription": "The Agent reports utilization, VRAM, temperature, and power every 10 seconds by default. Metrics may be empty while a node is onboarding or offline.",
+    "notReported": "Not reported",
+    "utilization": "Utilization",
+    "vram": "VRAM",
+    "temperature": "Temperature",
+    "power": "Power"
+  },
+  "topology": {
+    "accelerator": "Accelerator",
+    "numaUnknown": "NUMA unknown",
+    "acceleratorCount": "{{count}} accelerators",
+    "empty": "No topology information collected",
+    "fastLinkCount": "High-speed links {{count}}",
+    "scheduleHighlight": "Schedule selection highlighted",
+    "view": "Topology view",
+    "legend": {
+      "fast": "High-speed link",
+      "other": "Other link",
+      "selected": "Selected",
+      "cardDescription": "GPU cards show the name, architecture, and health"
+    }
+  },
+  "terminalView": {
+    "cannotOpen": "Unable to open terminal",
+    "containerUnsupported": "This runtime does not support container terminals",
+    "runveilShell": "runveil shell: a new PTY is started from the workload rootfs with its environment, mounts, GPU visibility, and working directory. The model process runs separately; view its standard output in Instance Logs.",
+    "sessionEnded": "Session ended",
+    "connectionClosed": "Connection closed",
+    "container": "Container terminal",
+    "host": "Host terminal",
+    "reconnect": "Reconnect",
+    "status": {
+      "connecting": "Connecting",
+      "open": "Connected",
+      "exited": "Ended",
+      "error": "Unavailable"
+    },
+    "preflight": {
+      "unavailable": "terminal streaming is not available",
+      "disabled": "web terminal is disabled in platform settings",
+      "nodeOffline": "node is not connected",
+      "agentUnsupported": "this node's agent does not support terminals; upgrade the agent",
+      "nodeLimit": "too many terminal sessions on this node",
+      "globalLimit": "too many terminal sessions on this platform",
+      "containerUnsupported": "this node's agent does not support container terminals",
+      "runveilUnavailable": "runveil container shell is unavailable on this agent"
+    }
+  },
+  "labels": {
+    "title": "Node labels",
+    "edit": "Edit labels",
+    "help": "Use key=value labels for purpose, location, or resource pools, then filter nodes and target deployments by them. Editing labels does not move running instances; placement is checked again for new instances.",
+    "key": "Label key",
+    "value": "Label value",
+    "keyRequired": "Enter a label key",
+    "duplicate": "Label keys must be unique",
+    "add": "Add label",
+    "remove": "Remove label",
+    "saved": "Labels saved",
+    "failed": "Could not save labels: {{detail}}",
+    "placement": "Node label constraints",
+    "placementHelp": "All labels must match. Choose nodes within this scope; hardware and capacity are checked separately.",
+    "placeholder": "For example pool=inference",
+    "noMatch": "No nodes match these labels. Change the constraints or node labels.",
+    "matches": "Matching {{count}} nodes: {{nodes}}"
+  },
+  "scheduling": {
+    "menu": "Scheduling and drain",
+    "title": "Scheduling on {{node}}",
+    "current": "Scheduling:",
+    "blocked": {
+      "title": "This node's runtime cannot use its accelerators",
+      "description": "{{reason}}\n\nEvery deployment placed here would fail when its container starts. The platform cordoned the node for this reason and will do so again on its next report unless the cause is fixed.",
+      "reason": {
+        "gpu_plugin_missing": "The container runtime {{runtime}} needs the vendor GPU plugin {{plugin}}, which is not installed, so a container cannot be given this node's accelerators.",
+        "gpu_runtime_unconfigured": "{{runtime}} has no GPU support configured, so a container cannot be given this node's accelerators. Point {{runtime}} at the vendor plugin (NVIDIA: nvidia-ctk runtime configure --runtime=docker, then restart Docker)."
+      }
+    },
+    "recordon": {
+      "title": "The platform will stop scheduling this node again",
+      "description": "{{reason}}\n\nThe platform will stop scheduling this node again on its next report unless the cause is fixed."
+    },
+    "held": "Scheduling cannot be turned back on while this node is held",
+    "state": {
+      "schedulable": "Schedulable",
+      "cordoned": "Cordoned",
+      "draining": "Draining"
+    },
+    "help": {
+      "schedulable": "The node takes new replicas. Cordon it to keep new ones off while what runs keeps running, or drain it to also move the replicas placed from a pool onto other nodes.",
+      "cordoned": "No new replica is started here; what runs keeps running. Drain to move the pool-placed replicas off, or make it schedulable again.",
+      "draining": "No new replica is started here. Replacements start on other nodes before existing replicas retire, so service capacity is retained. Pinned replicas wait for a placement change; multi-node and PD units wait until suitable replacement nodes are available."
+    },
+    "action": {
+      "cordon": "Cordon",
+      "drain": "Drain",
+      "uncordon": "Make schedulable",
+      "uncordonAnyway": "Make schedulable anyway",
+      "evict": "Evict now",
+      "evictConfirm": "Take every replica off this node now, without waiting for replacements? Pinned replicas and multi-node or PD ranks wait until the node is schedulable again or their deployment names another node.",
+      "stopDrain": "Stop drain"
+    },
+    "done": {
+      "schedulable": "The node takes new replicas again",
+      "cordoned": "The node is cordoned",
+      "draining": "The node is draining"
+    },
+    "evicted": "{{count}} replica(s) evicted",
+    "stuck": "{{count}} replica(s) are pinned to this node. Change their deployment’s node requirements, or explicitly evict them.",
+    "replicas": "Replicas on this node ({{count}})",
+    "empty": "Nothing runs on this node",
+    "columns": {
+      "deployment": "Deployment",
+      "instance": "Instance",
+      "state": "State",
+      "drain": "On drain",
+      "feedback": "Progress and feedback"
+    },
+    "kind": {
+      "pool": "Waits for a replacement elsewhere",
+      "pinned": "Pinned here: waits",
+      "named": "Moves its unit after a replacement is ready"
+    },
+    "drainHint": "Open Scheduling and drain to see waiting replicas, scheduling feedback, or stop the drain while keeping the node cordoned.",
+    "waiting": "Waiting for {{count}} replica(s) to leave: replacements must be ready before existing service is retired.",
+    "stopHint": "Check each deployment’s latest feedback. You can stop further drain work while keeping the node cordoned; work already in progress may finish. The platform does not automatically enable scheduling or force replicas off the node.",
+    "completed": "No active replicas remain. The node still takes no new replicas; stop the drain to leave it cordoned.",
+    "retiring": "Retiring this instance; waiting for in-flight requests and removal confirmation.",
+    "pinnedReason": "The deployment is pinned to this node. Change its node requirements, or explicitly evict it.",
+    "lastFeedback": "Latest scheduling feedback: {{reason}}",
+    "lastFailedAttempt": "Latest failed attempt on another node: {{message}}",
+    "awaitingReason": "Waiting for a replacement. No scheduling refusal has been reported yet; check the deployment’s instances and model/image preparation.",
+    "offline": "The node is offline: retirement and container removal cannot be confirmed.",
+    "offlineHint": "Restore its agent connection and check its instances. You can stop the drain while keeping the node cordoned; the platform will not enable scheduling or claim that removal succeeded.",
+    "by": {
+      "operator": "Stopped by an administrator; the platform never lifts it.",
+      "platformLifts": "The platform turns scheduling back on once the reason is gone."
+    },
+    "cordonReason": {
+      "card_needs_host_reboot": "Stopped by the platform: a card reports that only a host reboot or power cycle recovers it, and the other cards sit behind the same driver.",
+      "kube_unschedulable": "Stopped by the platform: Kubernetes stopped scheduling onto this node (kubectl cordon or drain, or the node is being replaced).",
+      "slurm_node_unavailable": "Stopped by the platform: Slurm will not start jobs on this node, and the platform's cards are borrowed with Slurm jobs, so a deployment placed here would wait out the pending timeout and fail."
+    }
+  },
+  "systemLabels": {
+    "title": "System labels",
+    "more": "{{count}} more",
+    "key": {
+      "node": "Node",
+      "vendor": "Vendor",
+      "cpu-arch": "CPU arch",
+      "gpu-model": "GPU model",
+      "gpu-arch": "GPU arch",
+      "compute-network": "Compute network",
+      "storage-sync-network": "Storage sync network",
+      "serving-network": "Serving network",
+      "storage": "Storage",
+      "kubernetes-cluster": "Kubernetes cluster",
+      "kubernetes-node": "Kubernetes node",
+      "slurm-cluster": "Slurm cluster",
+      "slurm-node": "Slurm node"
+    }
+  },
+  "diskUsage": {
+    "unknown": "Disk capacity unknown",
+    "title": "Disk usage",
+    "loading": "Loading disk usage…",
+    "loadFailed": "Could not load the disk usage",
+    "barAria": "Disk used",
+    "pathAria": "Usage of {{path}}",
+    "breakdown": "Managed models {{models}} · images {{images}} · other {{other}} · available {{available}}",
+    "none": "No disk usage reported yet",
+    "column": {
+      "kind": "Path type",
+      "path": "Path",
+      "usage": "Used"
+    },
+    "kind": {
+      "models": "Models directory",
+      "docker": "Docker",
+      "udocker": "runveil",
+      "host": "Environment packages",
+      "storage": "Storage {{name}}",
+      "storageCache": "Cache of storage {{name}}",
+      "managedDirs": "Managed directories"
+    }
+  },
+  "doctor": {
+    "title": "Diagnostic report",
+    "legacy": "This node runs an older agent; below is its raw diagnostic output. Upgrade the agent to see the structured report.",
+    "rawToggle": "Show raw output",
+    "overview": "Overview",
+    "host": "Host",
+    "cpu": "CPU",
+    "memory": "Memory",
+    "disk": "Disk",
+    "memoryValue": "{{total}} total, {{avail}} available",
+    "diskValue": "{{path}}: {{total}} total, {{avail}} available ({{percent}}%)",
+    "runtimes": "Runtimes",
+    "runtimeNotFound": "Not installed",
+    "runtimeQueryFailed": "Installed (query failed)",
+    "runtimeSelected": "Selected",
+    "accelerators": "Accelerators",
+    "noAccelerator": "No accelerator tool found (CPU-only node or driver not installed).",
+    "acceleratorSummary": "Vendor {{vendor}} · driver {{driver}} · {{total}} total: {{ok}} OK, {{warning}} warning, {{error}} fault",
+    "column": {
+      "index": "#",
+      "name": "Model",
+      "memory": "Memory",
+      "bdf": "BDF",
+      "numa": "NUMA",
+      "health": "Status"
+    },
+    "findings": "Action required",
+    "noFindings": "No issues require action.",
+    "phenomenon": "Finding",
+    "evidence": "Evidence",
+    "recheck": "Recheck",
+    "impact": "Impact",
+    "action": "Action",
+    "cards": "{{count}} cards: {{indexes}}",
+    "card": "Accelerator {{index}} ({{bdf}})",
+    "runningProcess": "Process {{pid}} {{name}} still runs on this card; stop it first.",
+    "rerun": "No single command reproduces this check; run the diagnosis again.",
+    "notChecked": "Not checked: {{reason}}",
+    "finding": {
+      "DISK_LOW": {
+        "label": "Low disk space",
+        "summary": "{{path}} has {{avail}} available, {{percent}}% of {{total}}.",
+        "impact": "Image pulls and model downloads may fail."
+      },
+      "RUNTIME_UNAVAILABLE": {
+        "label": "Container runtime not responding",
+        "summary": "The selected container runtime query failed.",
+        "impact": "This node cannot start inference instances."
+      },
+      "RUNTIME_PROVISION_FAILED": {
+        "label": "Runtime setup failed",
+        "summary": "The container runtime could not be set up on this node. Its last attempt failed with the error below.",
+        "impact": "Every deployment on this node fails until the cause is fixed. The agent tries again by itself, waiting 30 seconds after the first failure and up to 5 minutes later on."
+      },
+      "RUNTIME_STATE_UNTRAVERSABLE": {
+        "label": "Runtime user cannot reach the agent directory",
+        "summary": "{{directory}} is not searchable by {{user}}, the user workloads run as, so it cannot reach the agent directory {{stateDir}}.",
+        "impact": "Every workload launch on this node fails with permission denied on the runtime's own files. Open the directory with `{{fix}}`, which grants search only, no listing or writing, or reinstall the agent with an install directory outside it."
+      },
+      "PATH_NOEXEC": {
+        "label": "Path mounted noexec",
+        "summary": "{{path}} is on {{point}} ({{fstype}}), which is mounted noexec.",
+        "impact": "Programs the runtime runs from this path cannot start. Install the agent into a directory on a filesystem that allows execution, or remount without noexec."
+      },
+      "PATH_READ_ONLY": {
+        "label": "Path mounted read-only",
+        "summary": "{{path}} is on {{point}} ({{fstype}}), which is mounted read-only.",
+        "impact": "The agent cannot write models, images or runtime state there. Use a writable directory or remount read-write."
+      },
+      "PATH_EPHEMERAL": {
+        "label": "Data on the container layer",
+        "summary": "{{path}} is on this container's own filesystem layer ({{fstype}} at {{point}}), not on a volume.",
+        "impact": "Models, images and runtime state are lost when the container is recreated. Install the agent into a persistent volume on a local filesystem if the instance has one; a network volume that refuses ':' in file names, such as RunPod's /workspace, cannot hold the runveil runtime's images."
+      },
+      "ACCELERATOR_PROBE_FAILED": {
+        "label": "Accelerator probe failed",
+        "summary": "The vendor tool failed.",
+        "impact": "The accelerators on this node cannot be scheduled."
+      },
+      "ACCELERATOR_UNRECOGNIZED": {
+        "label": "Unrecognized accelerator devices",
+        "summary": "This host has PCI devices belonging to a supported vendor that match none of that vendor's rules, usually a model we have not seen.",
+        "impact": "They are left out of the accelerator list and are unavailable for allocation. Send the PCI ids below so the rule can be added."
+      },
+      "CUDA_INIT_FAILED": {
+        "label": "CUDA initialization failed",
+        "summary": "The CUDA driver failed to initialize. The recheck command prints 0 when initialization succeeds.",
+        "impact": "This node cannot run CUDA inference."
+      },
+      "MULTI_GPU_CHECK_FAILED": {
+        "label": "Multi-GPU check failed",
+        "summary": "A multi-GPU communication check did not pass.",
+        "impact": "Multi-GPU tensor parallelism may fail to start."
+      },
+      "MACOS_UNSUPPORTED": {
+        "label": "macOS too old",
+        "summary": "Mac nodes need macOS {{required}} or later; the evidence shows this Mac's version.",
+        "impact": "Environment packages cannot run here, so no instance can be deployed on this node. Upgrade macOS and run the diagnosis again."
+      },
+      "MACOS_IDLE_SLEEP": {
+        "label": "Sleeps when idle",
+        "summary": "With the settings for its current power source, this Mac goes to sleep after being idle. The agent prevents idle sleep while an instance runs, not otherwise.",
+        "impact": "A sleeping Mac is offline: new deployments cannot be scheduled here until it wakes. To keep it available, turn off idle sleep on AC power: sudo pmset -c sleep 0 (the platform does not change this setting)."
+      },
+      "PEER_MEMORY_MISSING": {
+        "label": "GPUDirect RDMA unavailable",
+        "summary": "This host has RDMA NICs, but the peer-memory module {{module}} is not loaded, so the NICs cannot register the cards' memory.",
+        "impact": "Instances still run, but PD modes that move KV over RDMA cannot be placed on this node. Run the fix command in the evidence on the node (it also loads the module at boot), then diagnose again."
+      },
+      "MOUNT_TABLE_UNREADABLE": {
+        "label": "Mounts not checked",
+        "summary": "The mount table could not be read, so no path was checked for noexec, read-only or container-layer mounts."
+      },
+      "CUDA_CHECK_NOT_PASSED": {
+        "label": "Not checked: CUDA did not pass",
+        "summary": "This check needs the CUDA driver, and the CUDA check did not pass. Fix that first, then diagnose again."
+      },
+      "CHECK_PREREQUISITE_MISSING": {
+        "label": "Not checked: prerequisite missing",
+        "summary": "The host lacks something this check needs; the evidence says what."
+      },
+      "CHECK_TOOL_FAILED": {
+        "label": "Not checked: command failed",
+        "summary": "The command this check reads failed or returned nothing usable; the evidence shows its result."
+      },
+      "CHECK_CANCELLED": {
+        "label": "Not checked: diagnosis cancelled",
+        "summary": "The diagnosis was cancelled before these cards were checked."
+      },
+      "CHECK_BUDGET_EXHAUSTED": {
+        "label": "Not checked: out of time",
+        "summary": "The diagnosis ran out of time before these cards were checked. They are not counted as passed."
+      },
+      "CARD_UNADDRESSABLE": {
+        "label": "Not checked: no device number",
+        "summary": "The vendor tool gave these cards no device number to check them by."
+      },
+      "UCX_NETLINK_HANG": {
+        "label": "UCX/NIXL hangs on this kernel",
+        "summary": "This kernel answers an IPv6 route dump in a way UCX 1.20-1.22 (bundled with NIXL) cannot read: it misses the end of the dump and blocks for good.",
+        "impact": "A PD engine that moves its KV with NIXL never finishes starting on this node. Run the fix command in the evidence (it turns IPv6 off for the whole host; the second one keeps it off after a reboot), then diagnose again."
+      }
+    },
+    "facts": "Information",
+    "fact": {
+      "runtime_details": "Runtime details",
+      "runtime_plugin": "Runtime plugin",
+      "device_access": "Device access",
+      "device_injection": "Device injection",
+      "fabric_manager": "Driver and Fabric Manager",
+      "cuda_runtime": "CUDA runtime",
+      "peer_access": "GPU peer access",
+      "nccl": "NCCL multi-GPU",
+      "card_runtime": "Per-card runtime check",
+      "runtime_identity": "Runtime identity",
+      "network_filesystem": "Network filesystem",
+      "metal_working_set": "Metal memory",
+      "power": "Power and sleep",
+      "macos_firewall": "macOS application firewall"
+    },
+    "identity": {
+      "pending": "{{runtime}} is set up on first use",
+      "dedicated": "dedicated user {{user}} (uid {{uid}})",
+      "own": "the agent's own user (uid {{uid}})",
+      "fallback": "the agent's own user (uid {{uid}}); the dedicated runtime user is not used because {{reason}}"
+    },
+    "networkFilesystem": "{{point}} is {{fstype}}; holds {{paths}}",
+    "networkFilesystemFrom": "{{point}} is {{fstype}} ({{source}}); holds {{paths}}",
+    "listSeparator": ", ",
+    "pathKind": {
+      "root": "root",
+      "models": "models",
+      "udocker": "runveil",
+      "host": "Environment packages",
+      "docker": "Docker",
+      "storage": "storage",
+      "storage_cache": "storage cache",
+      "managed_dirs": "managed directories",
+      "agent": "agent"
+    },
+    "pluginNone": "None (aiseed mounts the devices itself)",
+    "injectionExplicit": "At deployment aiseed mounts the accelerator devices into the container itself, only the schedulable cards (OK and warning).",
+    "mountFlag": {
+      "network": "Network",
+      "noexec": "noexec",
+      "readOnly": "Read-only",
+      "ephemeral": "Container layer"
+    }
+  },
+  "fleet": {
+    "notReported": "Not reported",
+    "beforeOffline": "Last known version",
+    "inBatch": "In upgrade batch",
+    "loadError": "Could not load node version information",
+    "retry": "Retry",
+    "noTarget": "The running server has no identifiable Agent target version",
+    "mismatch": "{{count}} nodes run an Agent version that differs from the server",
+    "blockedOnly": "{{count}} nodes cannot upgrade their Agent for now",
+    "upgrading": "An Agent upgrade batch is running",
+    "fact": {
+      "target": "Target version {{target}}",
+      "align": "{{count}} can upgrade",
+      "check": "{{count}} cannot upgrade for now"
+    },
+    "upgradeAll": "Upgrade all",
+    "viewNodes": "View these nodes",
+    "viewBlocked": "See why they cannot upgrade",
+    "progress": "View upgrade progress",
+    "filter": "Agent status",
+    "ignore": "Dismiss this notice",
+    "versionChange": "Current → target",
+    "willUpgrade": "Will upgrade",
+    "replaceBuild": "Replace with target build",
+    "status": {
+      "upgrade": "Upgrade available",
+      "downgrade": "Pending alignment",
+      "different_build": "Different build",
+      "check": "Currently unavailable for upgrade",
+      "all": "All",
+      "align": "Different version"
+    }
+  },
+  "batchUpgrade": {
+    "targetHeading": "Target for this update",
+    "targetSource": "Provided by the current control plane. After updating, Agent versions will match the control plane.",
+    "versionDetails": "View version and updates",
+    "selected": "Upgrade selected Agents",
+    "selectedCount": "{{count}} nodes selected",
+    "clearSelection": "Clear selection",
+    "scope": "This batch is limited to the nodes listed below. Refreshing the preview updates their status without adding other nodes.",
+    "previewTitle": "Review Agent upgrade",
+    "target": "Target version: {{version}}",
+    "previewCounts": "{{eligible}} eligible of {{total}} nodes; {{skipped}} will be skipped.",
+    "disruption": "Agents will restart one at a time. Connections may be briefly interrupted.",
+    "versionWarning": "Updating replaces Agents with the target shown above. In-flight requests and long-running tasks may be interrupted. For multi-node or PD inference, select one node at a time and verify the model service before upgrading the next.",
+    "acknowledge": "I have arranged a maintenance window or confirmed that the affected workloads can be interrupted.",
+    "start": "Update to this version",
+    "refreshPreview": "Refresh preview",
+    "close": "Close",
+    "refresh": "Refresh upgrades",
+    "loadingPreview": "Loading upgrade preview",
+    "loadingRun": "Loading upgrade result",
+    "loadingRuns": "Loading Agent upgrades",
+    "noEligible": "No nodes can be upgraded with this preview. Review the reasons below.",
+    "empty": "No Agent upgrade batches yet.",
+    "details": "View upgrade details",
+    "history": "Recent Agent upgrades",
+    "historyItem": "Batch {{id}} · {{version}}",
+    "runTitle": "Agent upgrade batch {{id}}",
+    "processed": "Processed {{processed}} / {{total}} nodes",
+    "result": {
+      "succeeded": "Succeeded {{value}}",
+      "failed": "Failed {{value}}",
+      "skipped": "Skipped {{value}}",
+      "cancelled": "Cancelled {{value}}",
+      "interrupted": "Interrupted {{value}}",
+      "unconfirmed": "Unconfirmed {{value}}",
+      "queued": "Queued {{value}}",
+      "active": "Active {{value}}"
+    },
+    "processingNotSuccess": "Processing progress includes failures and skipped nodes; 100% does not mean all Agents upgraded successfully.",
+    "blocked": "The earlier upgrade on {{name}} still requires verification. Further upgrades are blocked.",
+    "unconfirmedHelp": "An unconfirmed attempt may still replace the Agent. Check the node and its logs before releasing the reservation. Starting another batch cannot bypass it.",
+    "stop": "Stop remaining upgrades",
+    "stopConfirm": "Stop the nodes that have not started yet?",
+    "stopHelp": "An Agent that is transferring, replacing itself or reconnecting will still be observed. This does not roll it back.",
+    "continue": "Preview retry / remaining nodes",
+    "filter": "Filter upgrade results",
+    "allResults": "All results",
+    "noItems": "No matching upgrade items.",
+    "release": "Verify prior attempt ended",
+    "releaseTitle": "Verify the prior upgrade on {{name}}",
+    "releaseHelp": "Only release this reservation after checking that the previous upgrade has ended. This does not mark the upgrade successful or automatically retry it.",
+    "releaseNote": "What did you check to confirm the prior attempt ended?",
+    "noteRequired": "Record the checks before releasing this reservation.",
+    "verified": "Later verification: {{note}}",
+    "columns": {
+      "node": "Node",
+      "from": "Original version",
+      "current": "Observed version",
+      "platform": "Platform",
+      "result": "Eligibility",
+      "reason": "Details",
+      "phase": "Stage",
+      "time": "Started / finished",
+      "action": "Action"
+    },
+    "runState": {
+      "running": "Running",
+      "stopping": "Stopping remaining nodes",
+      "paused": "Paused for verification",
+      "finished": "Finished",
+      "interrupted": "Interrupted",
+      "unknown": "Status unavailable"
+    },
+    "phase": {
+      "queued": "Queued",
+      "transferring": "Transferring / downloading",
+      "waiting_registration": "Waiting for reconnection",
+      "observing_recovery": "Observing recovery",
+      "succeeded": "Target confirmed",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "cancelled": "Cancelled before starting",
+      "interrupted": "Interrupted",
+      "unconfirmed": "Unconfirmed",
+      "unknown": "Status unavailable"
+    },
+    "eligibility": {
+      "eligible": "Eligible",
+      "already_current": "Already at target",
+      "offline": "Offline",
+      "unsupported": "Unsupported platform or artifact",
+      "legacy_unverified": "Legacy download conditions unverified",
+      "kubernetes": "State directory not executable",
+      "unknown_version": "Version unknown",
+      "busy": "Upgrade already reserved",
+      "unavailable": "Unavailable"
+    },
+    "reason": {
+      "already_current": "Already running the target version.",
+      "offline": "The node is offline.",
+      "unsupported": "The platform or upgrade method is not supported.",
+      "unsupported_platform": "The platform is not supported.",
+      "artifact_missing": "The target Agent artifact is unavailable.",
+      "artifact_untrusted": "The target artifact version or checksum could not be verified.",
+      "legacy_unverified": "The old Agent download conditions cannot be verified; handle this node individually.",
+      "kubernetes": "This Kubernetes node's agent could not start from the node's state directory (for example, it is mounted noexec), so it runs the program built into the agent image, which an upgrade cannot replace. Check the state directory on the node, then delete the node's agent Pod to restart it.",
+      "unknown_version": "The Agent version cannot be identified.",
+      "busy": "An earlier upgrade still owns this node.",
+      "target_changed": "The target or artifact changed; refresh the preview.",
+      "server_restarted": "The server restarted during this attempt.",
+      "server_changed": "The control-plane target changed.",
+      "transfer_failed": "The artifact transfer failed.",
+      "agent_rejected": "The Agent rejected the upgrade.",
+      "rolled_back": "The Agent reported a rollback.",
+      "timeout": "The target version was not confirmed within the observation window.",
+      "unconfirmed": "The prior attempt has not been confirmed to have ended.",
+      "superseded": "The remaining work moved to another confirmed batch.",
+      "stopped": "Stopped before dispatch.",
+      "node_deleted": "The node was removed before dispatch.",
+      "unavailable": "See the reported details or check the node logs.",
+      "capabilities_changed": "The node capabilities changed after preview.",
+      "transport_uncertain": "The transfer outcome is uncertain; the prior attempt must be checked.",
+      "server_stopped": "The control plane stopped during this attempt.",
+      "agent_failed": "The Agent reported an upgrade failure.",
+      "artifact_unavailable": "The fixed target artifact is unavailable.",
+      "confirmation_timeout": "The target version was not confirmed within the observation window.",
+      "target_registered": "A new Agent session confirmed the target version."
+    },
+    "activeBlock": "{{name}} is part of an active upgrade batch. Wait for it to finish or view its progress.",
+    "activeHelp": "The execution slot remains reserved until the current attempt is confirmed. Other batches cannot start in parallel.",
+    "startedAt": "Started: {{at}}",
+    "finishedAt": "Finished: {{at}}",
+    "verifiedAt": "The previous attempt was later verified to have ended: {{at}}",
+    "verification": {
+      "target_registered": "Verified by the system: the node later reconnected on the target version.",
+      "agent_failed": "Verified by the system: the Agent later reported the upgrade failed.",
+      "rolled_back": "Verified by the system: the Agent later reported a rollback.",
+      "node_removed": "Verified by the system: the node was removed from the platform, so no upgrade can still be running.",
+      "reconnected_old_version": "Verified by the system: the node later reconnected on its previous version, so the upgrade did not take effect."
+    }
+  },
+  "cardScheduling": {
+    "stoppedTag": "Scheduling disabled",
+    "allowedTag": "Scheduling enabled",
+    "state": {
+      "stopped": "Disabled by an administrator; remains disabled until enabled",
+      "allowed": "Enabled by an administrator; remains enabled until disabled",
+      "schedulable": "Schedulable",
+      "blocked": "Judged unusable by the platform",
+      "heldOutside": "In use outside the platform; scheduling not enabled"
+    },
+    "stop": "Disable scheduling",
+    "resume": "Enable scheduling",
+    "allowConfirm": "The platform judged this card unusable. Enabling scheduling permits new deployments until you disable it. Health and outside use remain visible. Enable scheduling?",
+    "allowConfirmHeldOutside": "Processes outside the platform use this card. New deployments will share it with them; compute and bandwidth are not isolated. Enable scheduling?",
+    "done": {
+      "stopped": "Scheduling disabled on this card",
+      "schedulable": "This card is schedulable"
+    }
+  },
+  "cardHealth": {
+    "tab": "Health checks",
+    "check": {
+      "vendor_health": "Vendor health",
+      "vendor_cli": "Vendor tool",
+      "occupancy": "Outside use",
+      "pcie_link": "PCIe link",
+      "pcie_errors": "PCIe errors",
+      "xid": "Xid",
+      "nvlink": "NVLink",
+      "runtime": "Runtime",
+      "peer_memory": "GPUDirect RDMA"
+    },
+    "checkHelp": {
+      "vendor_health": "The vendor tool's verdict on the card: ECC, row remapping, npu-smi health, RAS counters and bad pages",
+      "vendor_cli": "Whether the vendor tool answered this round",
+      "occupancy": "Whether compute processes started outside the platform use the card",
+      "pcie_link": "Width and speed of each link from the card to its root port",
+      "pcie_errors": "New AER errors on that path",
+      "xid": "Xid events the NVIDIA driver reported",
+      "nvlink": "Whether all of the card's NVLinks are up",
+      "runtime": "Whether the vendor runtime can create a context and allocate memory on the card",
+      "peer_memory": "Whether the host's RDMA NICs can register the card's memory: the vendor's peer-memory module (alixpu_peermem, nvidia_peermem) is loaded. Only PD over RDMA needs it."
+    },
+    "period": {
+      "minute": "Every minute",
+      "minutes": "Every {{count}} minutes"
+    },
+    "state": {
+      "pass": "Pass",
+      "warn": "Warning",
+      "fail": "Fail",
+      "skip": "Not checked",
+      "na": "Not applicable",
+      "stale": "Stale"
+    },
+    "skip": {
+      "CARD_CHECK_SKIPPED_BUSY": "The card is serving",
+      "CARD_CHECK_SKIPPED_FOREIGN": "Used outside the platform",
+      "CARD_CHECK_SKIPPED_DEFERRED": "The platform does not yet know what the node runs",
+      "CARD_CHECK_SKIPPED_NOT_HELD": "Kubernetes has not lent this card to the platform",
+      "CARD_CHECK_SKIPPED_UNAVAILABLE": "The host cannot be asked right now",
+      "CARD_CHECK_SKIPPED_PROBE_FAILED": "The vendor tool did not answer this round",
+      "CARD_CHECK_NOT_RUN_YET": "Not run since the agent started"
+    },
+    "reason": {
+      "FOREIGN_PROCESSES": "Processes outside the platform",
+      "PEER_MEMORY_MISSING": "Peer-memory module not loaded"
+    },
+    "card": "Card {{index}}",
+    "removed": "Removed",
+    "lastChecked": "Checked {{ago}}",
+    "banner": {
+      "CARD_CHECKS_OFFLINE": "The node is offline; below are the last known results.",
+      "CARD_CHECKS_STALE": "No report for more than two report periods; the results below may be out of date.",
+      "CARD_CHECKS_UNSUPPORTED": "This node's agent is too old to report card health checks. Upgrade the agent to see them all.",
+      "unavailable": "Health check status is unavailable.",
+      "CARD_CHECKS_NO_CARDS": "No GPUs are available for health checks.",
+      "CARD_CHECKS_NO_USABLE_CARDS": "No GPU is available to this host for health checks.",
+      "CARD_CHECKS_HELD_ELSEWHERE": "The GPUs are bound to another driver. To run host health checks, bind them to the GPU vendor driver.",
+      "CARD_CHECKS_NO_DRIVER": "Install and load the GPU vendor driver to enable host health checks.",
+      "CARD_CHECKS_PASSTHROUGH": "GPU passthrough is configured; the host does not run health checks for these cards.",
+      "CARD_CHECKS_WAITING": "No report from this node yet."
+    },
+    "summary": "{{cards}} cards · {{fail}} failing · {{warn}} warnings · {{skip}} not checked",
+    "recheck": "Recheck this card",
+    "recheckDone": "The runtime check passed",
+    "recheckFailed": "The runtime check failed: {{reason}}",
+    "recheckSkipped": "Not checked: {{reason}}",
+    "detail": {
+      "title": "{{card}} · {{check}}",
+      "last": "Last run",
+      "lastRan": "Last run that ran",
+      "lastProblem": "Last problem",
+      "at": "Time",
+      "duration": "Took",
+      "evidence": "Evidence",
+      "probe": "Recheck command",
+      "noRuns": "This check has not run since the agent started.",
+      "agentSinceHelp": "The agent started at {{time}}; only results since then are known.",
+      "noEvidence": "No problem; no evidence recorded."
+    },
+    "records": {
+      "title": "Failure records (last {{days}} days)",
+      "empty": "No failure records in the last {{days}} days.",
+      "ongoing": "Ongoing",
+      "flapping": "Flapping",
+      "count": "{{count}} times",
+      "lasted": "Lasted {{duration}}",
+      "lasting": "Lasting {{duration}}",
+      "first": "First evidence",
+      "latest": "Latest evidence",
+      "filterCard": "All cards",
+      "filterCheck": "All checks",
+      "clear": "Clear filter",
+      "filteredBy": "Filtered: {{card}} · {{check}}"
+    },
+    "duration": {
+      "seconds": "{{count}} s",
+      "minutes": "{{count}} min",
+      "hours": "{{count}} h",
+      "days": "{{count}} d"
+    }
+  },
+  "connectionDiagnostics": {
+    "title": "Connection evidence",
+    "run": "Check connection",
+    "scope": "Reads the running Agent’s connection snapshot over its existing control channel. Offline or older agents may use the optional saved SSH access. It does not change addresses, credentials, installation or recovery state.",
+    "empty": "Run a check to collect evidence, including when the Agent control connection is offline.",
+    "loading": "Collecting connection evidence…",
+    "failed": "The report could not be collected. Retry or inspect the control-plane log.",
+    "unknown": "Not observed",
+    "checkedAt": "Report requested at",
+    "savedAddress": "Saved control-plane address",
+    "lastSeen": "Last successful report",
+    "lastRecovery": "Last recovery probe",
+    "attempts": "{{count}} recovery attempts",
+    "recoveryError": "Last recovery error",
+    "exposure": "Public entry: last observation",
+    "lastObserved": "Last observed at {{time}}",
+    "result": "Observation",
+    "vantage": "Check location",
+    "target": "Checked address",
+    "source": "Configuration source",
+    "observedAt": "Observed at",
+    "stage": {
+      "ssh": "SSH access",
+      "configuration": "Node configuration snapshot",
+      "node_http": "Node → saved control-plane health URL",
+      "agent_control": "Existing Agent control channel"
+    },
+    "location": {
+      "control_plane": "Control-plane host",
+      "node": "Node host, through SSH",
+      "unknown": "Not observed"
+    },
+    "sourceName": {
+      "state_file": "Selected state directory configuration file",
+      "legacy_arguments": "Legacy service arguments"
+    },
+    "outcome": {
+      "unavailable": "Connection evidence is unavailable; other recorded observations remain available.",
+      "not_checked": "Not checked",
+      "not_applicable": "Not applicable for this connection direction",
+      "invalid_address": "Address is invalid or contains unsupported credentials, query parameters or fragments.",
+      "unverified_identity": "Could not verify that this installation belongs to the selected node.",
+      "ssh_failed": "SSH connection or authentication failed.",
+      "cancelled": "Check cancelled",
+      "timeout": "No answer within the check’s time limit.",
+      "connected": "SSH connection established",
+      "command_failed": "The read-only SSH command did not complete.",
+      "invalid_response": "The node returned an unsupported or oversized diagnostic response.",
+      "snapshot": "Configuration snapshot read; running flags or environment overrides have not been verified.",
+      "tool_missing": "curl is unavailable on the node; the HTTP check was not run.",
+      "http_error": "The endpoint answered with an unexpected HTTP status.",
+      "http_ok": "The health URL returned HTTP 200. WebSocket and Agent authentication were not tested.",
+      "dns": "The node could not resolve the target or its configured proxy.",
+      "connect": "The node could not establish a connection.",
+      "tls": "The node could not complete TLS or verify its certificate.",
+      "transport": "The HTTP exchange failed before a complete response.",
+      "unknown": "Unsupported observation",
+      "unsupported": "This installation does not support connection diagnostics.",
+      "credentials_unavailable": "SSH access is not configured; the optional SSH checks were not run.",
+      "credential_error": "Saved SSH credentials could not be read; node-side checks were not run.",
+      "runtime_snapshot": "The control RPC returned a current-process snapshot; no new connection was opened.",
+      "offline": "No live Agent control session; current node-side evidence could not be requested."
+    },
+    "guidance": {
+      "snapshot_scope": "The running process may not use this configuration snapshot. Check the selected state directory, startup flags and environment overrides; never share TOKEN or full process arguments.",
+      "http_scope": "An HTTP health response does not prove WebSocket, Agent authentication, inference streaming or a user’s network path is working. SSH curl uses the SSH session environment, which may differ from the running Agent’s proxy and NO_PROXY settings.",
+      "test_from_node": "On the affected node, run aiseed-agent smoke --state <actual-state-directory> and inspect agent.log from the same directory.",
+      "manual_address_update": "This check does not repair addresses. A change requires an administrator to verify both the platform record and the Agent configuration. In-place address migration is not provided by this diagnostic. Use a stable address for long-term connections.",
+      "addresses_differ": "The saved address differs from the connector’s last observed public entry. Verify the intended entry; this difference alone does not prove the old address is invalid.",
+      "configuration_differs": "The node configuration snapshot differs from the platform’s saved address. Check startup overrides and the intended control plane before changing either value.",
+      "server_dial_scope": "For server-initiated connections, inspect the Agent listen address and the control plane → node path. The node does not need to call a control-plane health URL."
+    },
+    "recoveryPhase": "Recorded recovery phase",
+    "exposureState": {
+      "ready": "Recorded as ready",
+      "starting": "Recorded as starting",
+      "awaiting_route": "Recorded as awaiting a route",
+      "degraded": "Recorded as degraded",
+      "disabled": "Recorded as disabled",
+      "failed": "Recorded as failed",
+      "unknown": "Recorded state unknown"
+    },
+    "currentTitle": "Current Agent observation",
+    "historyTitle": "Platform records and earlier observations",
+    "sshTitle": "Optional SSH evidence",
+    "cliTitle": "Check locally on the node",
+    "cliScope": "An offline Agent cannot receive a new RPC. Run the command through the node’s console using the actual state directory. CLI configuration and proxy settings may differ from the running service. Cancelling this page stops waiting; the Agent limits its own work.",
+    "cliCommand": "aiseed-agent doctor --connectivity --state <actual-state-directory> --json",
+    "lastReject": "Last recorded handshake rejection",
+    "runtime": {
+      "scope": "This is a snapshot of the existing connection, not a new control/data handshake or an inference test. Missing stages remain unverified. A pending or unverified data channel is not a successful data check.",
+      "field": {
+        "source": "Observation source",
+        "checked_at": "Agent snapshot acquired at",
+        "server_url": "Running Agent control-plane address",
+        "connect_mode": "Connection direction",
+        "server_source": "Address configuration source",
+        "token_present": "Credential configured",
+        "control": "Current control channel",
+        "data_lane": "Current data channel",
+        "outcome": "Agent observation result",
+        "reason": "Recorded reason",
+        "retry_at": "Next scheduled reconnect",
+        "proxy": "Observed transport path",
+        "proxy_url": "Observed proxy origin"
+      },
+      "value": {
+        "source": {
+          "agent_runtime": "Running Agent process"
+        },
+        "connect_mode": {
+          "agent_dial": "Agent → control plane",
+          "server_dial": "Control plane → Agent"
+        },
+        "server_source": {
+          "flag": "Command-line flag",
+          "environment": "Environment",
+          "state_file": "State configuration file",
+          "missing": "Not configured",
+          "agent_runtime": "Effective running-process configuration",
+          "unknown": "Source not observed"
+        },
+        "token_present": {
+          "true": "Configured (credential value is never shown)",
+          "false": "Not configured"
+        },
+        "control": {
+          "probing": "Connection in progress",
+          "connected": "Existing control channel connected",
+          "not_connected": "Control channel not connected",
+          "smoke_verified": "One smoke handshake verified; daemon health is unverified",
+          "not_applicable": "Not applicable",
+          "unknown": "Control state not observed"
+        },
+        "data_lane": {
+          "unverified": "Data channel not tested",
+          "attached": "Data channel currently attached; throughput is untested",
+          "detached": "Previously attached data channel is disconnected; data operations wait for reconnection",
+          "disabled": "Dedicated data channel disabled; single-channel mode",
+          "not_negotiated": "Dedicated data channel not negotiated",
+          "pending": "Dedicated data channel has not attached yet",
+          "not_applicable": "Not applicable for this connection direction",
+          "unknown": "Data channel state not observed"
+        },
+        "outcome": {
+          "ok": "The listed observations completed",
+          "failed": "The recorded connection attempt failed",
+          "invalid_configuration": "Invalid connection configuration",
+          "not_applicable": "Not applicable for this connection direction",
+          "probing": "Observation in progress",
+          "unknown": "Result not observed"
+        },
+        "reason": {
+          "bad_token": "Node credential was not accepted",
+          "proto_mismatch": "No compatible protocol version",
+          "stale_session": "Data connection belongs to a stale control session",
+          "dns": "Name resolution failed",
+          "connect": "Connection could not be established",
+          "tls": "TLS negotiation or verification failed",
+          "ws_upgrade": "WebSocket upgrade failed",
+          "timeout": "Observation timed out",
+          "cancelled": "Observation cancelled",
+          "transport": "Transport exchange failed",
+          "invalid_configuration": "Invalid connection configuration",
+          "none": "No failure reason recorded"
+        },
+        "proxy": {
+          "direct": "Direct transport path observed",
+          "environment_proxy": "Environment proxy used by the transport",
+          "unknown": "Transport path not observed"
+        }
+      },
+      "stage": {
+        "configuration": "Connection configuration",
+        "dial": "Connection attempt",
+        "dns": "Observed DNS lookup",
+        "connect": "Observed TCP connection",
+        "proxy_connect": "Proxy CONNECT",
+        "tls": "Observed TLS negotiation",
+        "ws_upgrade": "WebSocket upgrade",
+        "yamux": "Multiplexing session",
+        "hello": "Identity handshake",
+        "wait_registered": "Registration response",
+        "server_hello": "Server hello",
+        "session": "Post-handshake session"
+      },
+      "phase": {
+        "ok": "Stage completed",
+        "failed": "Stage failed",
+        "timeout": "Stage timed out",
+        "cancelled": "Stage cancelled",
+        "in_progress": "Stage in progress",
+        "not_observed": "Stage not observed",
+        "not_checked": "Stage not checked",
+        "not_applicable": "Stage not applicable"
+      },
+      "elapsed": "Observed stage duration",
+      "milliseconds": "{{count}} ms"
+    }
+  },
+  "doctorChecks": {
+    "rerun": "Run diagnosis again",
+    "checkedAt": "Diagnosis requested: {{time}}",
+    "result": "Result",
+    "evidence": "Evidence and next step",
+    "vantage": "Check location",
+    "target": "Target address",
+    "source": "Evidence source",
+    "observedAt": "Evidence observed at",
+    "unknown": "Observation time not provided",
+    "status": {
+      "pass": "Passed",
+      "warn": "Warning",
+      "fail": "Failed",
+      "skip": "Not checked",
+      "na": "Not applicable"
+    },
+    "stage": {
+      "ssh": "SSH inspection channel",
+      "installation": "Agent installation",
+      "process": "Agent process",
+      "connection": "Connection establishment",
+      "authentication": "Authentication",
+      "host": "Host and disk checks",
+      "runtimes": "Runtime checks",
+      "accelerators": "GPU and driver checks",
+      "finding": "Finding"
+    },
+    "vantageName": {
+      "node": "Compute node",
+      "control_plane": "Control plane (Server)"
+    },
+    "sourceName": {
+      "ssh": "Current SSH inspection",
+      "tcp_probe": "Current TCP probe",
+      "http_probe": "Current node-side HTTP probe",
+      "agent_rpc": "Agent self-check for this request"
+    },
+    "summary": {
+      "fail": "Diagnosis completed with failed checks. Review the evidence and suggested actions.",
+      "warn": "Diagnosis completed with checks that need attention.",
+      "skip": "Diagnosis completed, but some checks did not run. Review why.",
+      "pass": "Diagnosis completed. Review the checks and detailed information.",
+      "na": "Diagnosis completed. No check applies to this node."
+    },
+    "code": {
+      "CREDENTIALS_UNAVAILABLE": "No SSH credentials are available for node inspection. Independent Server-side checks still run.",
+      "CREDENTIAL_ERROR": "Saved SSH credentials could not be read. Check the node SSH configuration.",
+      "SSH_UNAVAILABLE": "SSH is unavailable. Check its address, credentials and network.",
+      "SSH_CONNECTED": "SSH connected during this inspection. This verifies only the inspection channel.",
+      "INSPECTION_UNAVAILABLE": "Node information could not be read. Check SSH account permissions and required tools.",
+      "NOT_INSTALLED": "No Agent binary exists in the target installation directory. Check the directory and installation result.",
+      "INSTALLED": "An Agent binary exists in the target installation directory.",
+      "NOT_RUNNING": "This check found no running Agent service or process for the target installation. Check its service state.",
+      "RUNNING": "This check found the Agent service or process for the target installation directory running.",
+      "ADMINISTRATOR_REQUIRED": "Node access inspection requires an administrator. Run diagnosis with an administrator account.",
+      "INVALID_ADDRESS": "No valid connection target is configured. Check the node connection settings.",
+      "TCP_CONNECTED": "The target TCP port is reachable.",
+      "DNS": "Target name resolution failed. Check DNS at the initiating endpoint.",
+      "CONNECT": "Target connection failed. Check the address, port and network path.",
+      "REFUSED": "The target TCP connection was refused. Check the listener, service and reject policies.",
+      "TLS": "TLS establishment failed. Check certificates, system time and target protocol.",
+      "TIMEOUT": "The connection timed out. The blocking location is unknown; check routing and access policies between endpoints.",
+      "CANCELLED": "The check was cancelled before a complete result was available.",
+      "TRANSPORT": "A transport error occurred. Check connection records at both endpoints.",
+      "IDENTITY_UNVERIFIED": "The installation could not be associated with this node. The node-side network probe was not run; check node identity and installation directory.",
+      "HTTP_CONNECTED": "The compute node can access the management node's health check endpoint.",
+      "HTTP_ERROR": "The Server health endpoint returned an unexpected HTTP status. Check the target, service and proxy configuration.",
+      "TOOL_MISSING": "curl is unavailable on the node; the HTTP probe could not run.",
+      "AUTHENTICATION_NOT_CHECKED": "This check tests reachability without performing Agent authentication, so its authentication result is unavailable.",
+      "REQUIRES_AGENT": "This check requires a connected Agent.",
+      "NOT_REPORTED": "The Agent did not return structured results for this item. Review the original report.",
+      "INFORMATION_COLLECTED": "Detailed information is available. Findings are listed separately among the checks."
+    }
+  },
+  "slurm": {
+    "unavailable": {
+      "gres_missing": "Slurm registered node {{node}} without its GPUs (usually a missing gres.conf) and drained it, so jobs that borrow its cards will not start.",
+      "invalid_registration": "Slurm refused the registration of node {{node}}, so it will not start the jobs that borrow its cards.",
+      "down": "Slurm has node {{node}} down or not responding, so it will not start the jobs that borrow its cards.",
+      "drained": "Slurm has node {{node}} drained or draining, so it will not start the jobs that borrow its cards.",
+      "other": "Slurm will not start jobs on this node ({{code}})."
+    },
+    "says": "Slurm says: {{reason}}",
+    "howToFix": "To bring the node back:",
+    "step": {
+      "gres_conf": "On the Slurm manager node (and on this node too, if it keeps its own Slurm config files), add this line to gres.conf:",
+      "reconfigure": "On the Slurm manager node, reload the configuration; the node registers again with its GPUs:",
+      "restart_slurmd": "If the node still shows invalid after that, restart slurmd on this node:",
+      "resume": "On the Slurm manager node, put node {{node}} back in service:",
+      "resume_drained": "Once the reason Slurm gives is dealt with, put node {{node}} back in service on the Slurm manager node:",
+      "check_slurmd": "On this node, check that slurmd is running and read its log:"
+    },
+    "copy": "Copy command",
+    "copied": "Command copied",
+    "manualCopyTitle": "Copy command"
+  }
+}

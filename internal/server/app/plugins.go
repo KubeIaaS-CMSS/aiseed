@@ -1,0 +1,268 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"maps"
+	"os"
+	"runtime"
+	"time"
+
+	"aiseed.ai/aiseed/internal/server/api"
+	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/extpkg"
+	"aiseed.ai/aiseed/internal/server/extpkg/trust"
+	"aiseed.ai/aiseed/internal/server/featuregate"
+	"aiseed.ai/aiseed/internal/server/messages"
+	"aiseed.ai/aiseed/internal/server/pluginbridge"
+	"aiseed.ai/aiseed/internal/server/pluginexec"
+	"aiseed.ai/aiseed/internal/server/pluginhost"
+	"aiseed.ai/aiseed/internal/server/pushstate"
+	"aiseed.ai/aiseed/internal/server/selfinstall"
+	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/version"
+	"aiseed.ai/aiseed/pkg/extapi"
+)
+
+// PluginRuntime adjusts how the plugin host runs, for tests; the zero
+// value runs plugins through this server's own binary, on the system
+// clock, with the default supervision timing.
+type PluginRuntime struct {
+	// Trampoline is the binary started as `<Trampoline> plugin-exec`.
+	Trampoline string
+	// Clock is what pushed state's timelines and grace follow.
+	Clock pushstate.Clock
+	// Timing is the supervisor's intervals.
+	Timing pluginhost.Timing
+	// TickInterval is the least time between two writer ticks of pushed
+	// state (one second when zero).
+	TickInterval time.Duration
+	// UpgradeGate is how long a new version must stay up after an
+	// upgrade (pluginbridge.DefaultUpgradeGate when zero).
+	UpgradeGate time.Duration
+}
+
+// pluginsModuleName is the built-in module's name; no compiled module may
+// take it.
+const pluginsModuleName = "plugins"
+
+// pluginsModule is the built-in module that runs installed plugins
+// (package pluginbridge, docs/dev/extensions.md): its Init loads pushed
+// state before the router is built, declares the installed packages'
+// feature keys in the dynamic feature set (answered by pushed state, and
+// replaced whenever the installed packages change), and registers the node
+// insert guard, the scheduling holder and a banner source; its service
+// starts the plugins. It runs after every compiled module, so the static
+// feature keys are all declared when it makes the dynamic set.
+type pluginsModule struct {
+	cfg    Config
+	st     *store.Store
+	bridge *pluginbridge.Bridge
+}
+
+func (m *pluginsModule) Name() string { return pluginsModuleName }
+
+func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
+	roots := m.cfg.PluginRoots
+	if roots == nil {
+		roots = trust.ProjectRoots()
+	}
+	pkgs, err := extpkg.NewHost(extpkg.Setup{DataDir: m.cfg.DataDir, Roots: roots, Config: m.cfg.Plugins, Store: m.st})
+	if err != nil {
+		return err
+	}
+	rt := m.cfg.PluginRuntime
+	maxGrace, err := m.cfg.Plugins.Policy.DownGraceCeiling()
+	if err != nil {
+		return err
+	}
+	cgRoot, cgParent := pluginCgroups(h.Log(), pluginexec.DetectCgroup, pluginexec.EnterServerLeaf)
+	bus := h.Bus()
+	h.reg.dynamic = featuregate.NewDynamicSet(h.reg.features)
+	b, err := pluginbridge.Open(ctx, pluginbridge.Config{
+		Packages: pkgs,
+		State: pushstate.Config{Store: m.st, Fleet: PushedStateFleet(m.st), Bus: bus, FleetTopic: store.NodeFleetTopic,
+			CoreVersion: version.Version, Clock: rt.Clock, TickInterval: rt.TickInterval, MaxDownGrace: maxGrace,
+			Effects: pushstate.Effects{
+				ReapplyHolds: func(nodes []uint) {
+					if nodes == nil {
+						h.ReapplySchedulingHolds()
+						return
+					}
+					h.ReapplySchedulingHoldsFor(nodes)
+				},
+				FeaturesChanged: func() { bus.PublishChange(pluginbridge.FeatureTopic, "", "changed") },
+				ClockCorrected:  auditClockCorrection(h.Log()),
+			}},
+		Host:             pluginhost.Config{Trampoline: rt.Trampoline, Timing: rt.Timing, CgroupRoot: cgRoot, CgroupParent: cgParent, Reads: PluginReads(m.st), Keys: pluginKeys{master: h.master}},
+		Core:             extapi.CoreInfo{Version: version.Version, InstallID: h.InstallID(), OS: runtime.GOOS, Arch: runtime.GOARCH, HARole: extapi.HARoleSingle},
+		RequireIsolation: m.cfg.Plugins.RequireIsolation,
+		Features:         h.reg.dynamic,
+		StaticFeatures:   maps.Clone(h.reg.featureBy),
+		HealthChanged:    func() { bus.PublishChange(pluginbridge.FeatureTopic, "", "changed") },
+		CompiledModules:  compiledNames(m.cfg.Extensions.Modules, h.reg.apis),
+		UpgradeGate:      rt.UpgradeGate,
+		Log:              h.Log(),
+	})
+	if err != nil {
+		return err
+	}
+	hooks := NewPushedStateHooks(b.State())
+	h.GuardNodeInsert(hooks.GuardNode)
+	if err := h.HoldScheduling(hooks.Holder()); err != nil {
+		return err
+	}
+	h.AddBannerSource(hooks.Banners())
+	h.AddBannerSource(&healthBanners{list: b.HealthBanners})
+	m.bridge = b
+	return nil
+}
+
+func (m *pluginsModule) Run(ctx context.Context) error { return m.bridge.Run(ctx) }
+
+// pluginCgroups gives plugins cgroups of their own when systemd delegates
+// the server's unit cgroup to it (Delegate=yes, which install writes): the
+// server moves into a leaf beside the plugins' parent, as cgroup v2 asks.
+// Otherwise the plugins share the server's cgroup and the RSS watchdog
+// bounds their memory (docs/dev/extensions.md). detect and enter are
+// pluginexec.DetectCgroup and pluginexec.EnterServerLeaf outside tests.
+func pluginCgroups(log *slog.Logger, detect func(unit string) (root, parent string, ok bool),
+	enter func(root, parent string, pid int) error) (root, parent string) {
+	root, parent, ok := detect(selfinstall.ServiceName + ".service")
+	if !ok {
+		log.Info("the server's cgroup is not delegated; plugins share it and the RSS watchdog bounds their memory")
+		return "", ""
+	}
+	if err := enter(root, parent, os.Getpid()); err != nil {
+		log.Warn("plugins share the server's cgroup", "err", err)
+		return "", ""
+	}
+	log.Info("plugins run in cgroups of their own", "cgroup", parent)
+	return root, parent
+}
+
+// healthBanners are the plugin health banners (crashloop, revoked,
+// incompatible), for administrators only; converted once per change.
+type healthBanners struct {
+	list  func() []pushstate.Banner // pluginbridge.Bridge.HealthBanners
+	cache bannerCache
+}
+
+func (h *healthBanners) Banners(_ context.Context, viewer auth.Claims) []dto.ConsoleBanner {
+	if viewer.Role != adminRole {
+		return nil
+	}
+	return h.cache.convert(h.list())
+}
+
+// pluginAdmin adapts the bridge to the API's plugin administration.
+type pluginAdmin struct{ b *pluginbridge.Bridge }
+
+var _ api.PluginAdmin = pluginAdmin{}
+
+func (p pluginAdmin) List(context.Context) []dto.Plugin {
+	views := p.b.List()
+	out := make([]dto.Plugin, len(views))
+	for i, v := range views {
+		out[i] = pluginDTO(v)
+	}
+	return out
+}
+
+func (p pluginAdmin) Check(context.Context) dto.DiagnosticCheck {
+	c := p.b.Check()
+	return dto.DiagnosticCheck{ID: c.ID, Status: c.Status, Message: dto.ProductMessage{Code: c.Code, Params: c.Params, Message: c.Message}}
+}
+
+func (p pluginAdmin) WriteMetrics(w io.Writer) error { return p.b.WriteMetrics(w) }
+
+func (p pluginAdmin) Install(ctx context.Context, body io.Reader, approve string, enable bool, by string) (dto.PluginInstalled, error) {
+	in, err := p.b.Install(ctx, body, pluginbridge.InstallRequest{Approve: extapi.Digest(approve), Enable: enable, By: by})
+	if err != nil {
+		return dto.PluginInstalled{}, productErrorOf(err)
+	}
+	return dto.PluginInstalled{Plugin: pluginDTO(in.View), Previous: in.Previous, Unchanged: in.Unchanged}, nil
+}
+
+func (p pluginAdmin) Enable(ctx context.Context, id, by string) (dto.Plugin, error) {
+	v, err := p.b.Enable(ctx, id, by)
+	return pluginDTO(v), productErrorOf(err)
+}
+
+func (p pluginAdmin) Disable(ctx context.Context, id, by string) (dto.Plugin, error) {
+	v, err := p.b.Disable(ctx, id, by)
+	return pluginDTO(v), productErrorOf(err)
+}
+
+// productErrorOf hands a wire refusal from pkg/extapi on as the product
+// error it is, so the API keeps its code and params.
+func productErrorOf(err error) error {
+	var xe *extapi.Error
+	var pe *messages.ProductError
+	if err == nil || errors.As(err, &pe) || !errors.As(err, &xe) {
+		return err
+	}
+	return messages.WrapProductError(xe.Code, xe.Message, xe.Params, err)
+}
+
+// pluginPermissions gives each permission the server's risk class, so the
+// console shows the class without judging it.
+func pluginPermissions(names []string) []dto.PluginPermission {
+	out := make([]dto.PluginPermission, len(names))
+	for i, name := range names {
+		out[i] = dto.PluginPermission{Name: name, Risk: extpkg.PermissionRisk(name)}
+	}
+	return out
+}
+
+func pluginDTO(v pluginbridge.View) dto.Plugin {
+	out := dto.Plugin{ID: v.ID, Version: v.Version, Publisher: v.Publisher, Trust: v.Trust, Enabled: v.Enabled, State: v.State,
+		Restarts: v.Restarts, Parts: nonNil(v.Parts), Isolation: v.Isolation, Roles: nonNil(v.Roles), Permissions: pluginPermissions(v.Permissions),
+		ApproveHash: v.ApproveHash, Previous: v.Previous, OnDemand: v.OnDemand, Features: make([]dto.PluginFeature, len(v.Features)),
+		Actions: nonNil(v.Actions)}
+	for i, f := range v.Features {
+		out.Features[i] = dto.PluginFeature{Key: f.Key, Availability: f.Access}
+	}
+	if v.Pending != "" {
+		out.Pending = &dto.PluginPending{Version: v.Pending}
+	}
+	if v.Code != "" {
+		out.Message = &dto.ProductMessage{Code: v.Code, Params: v.Params, Message: v.Message}
+	}
+	if !v.Since.IsZero() {
+		since := v.Since.UTC()
+		out.Since = &since
+	}
+	return out
+}
+
+func (p pluginAdmin) Overrides(context.Context) []dto.PluginOverride {
+	list := p.b.Overrides()
+	out := make([]dto.PluginOverride, len(list))
+	for i, o := range list {
+		out[i] = pluginOverrideDTO(o)
+	}
+	return out
+}
+
+func (p pluginAdmin) Override(ctx context.Context, req dto.PluginOverrideRequest, by api.PluginAdministrator) (dto.PluginOverride, error) {
+	o, err := p.b.Override(ctx, pluginbridge.OverrideRequest{Owner: req.Owner, Kind: req.Kind, Entry: req.Entry, Action: req.Action,
+		Value: req.Value, Reason: req.Reason, By: pluginbridge.Administrator{UserID: by.UserID, Username: by.Username}})
+	if err != nil {
+		return dto.PluginOverride{}, productErrorOf(err)
+	}
+	return pluginOverrideDTO(o), nil
+}
+
+func (p pluginAdmin) RemoveOverride(ctx context.Context, id int64, by api.PluginAdministrator) error {
+	_, err := p.b.RemoveOverride(ctx, id, pluginbridge.Administrator{UserID: by.UserID, Username: by.Username})
+	return productErrorOf(err)
+}
+
+func pluginOverrideDTO(o pushstate.Override) dto.PluginOverride {
+	return dto.PluginOverride{ID: o.ID, Owner: o.Owner, Kind: o.Kind, Entry: o.Entry, Generation: o.Generation, Action: o.Action,
+		Value: o.Value, ByUser: o.ByUser, At: o.At.UTC(), Reason: o.Reason}
+}

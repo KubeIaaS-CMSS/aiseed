@@ -1,0 +1,207 @@
+package pushstate
+
+import (
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"aiseed.ai/aiseed/internal/server/featuregate"
+	"aiseed.ai/aiseed/internal/server/fleetcap"
+	"aiseed.ai/aiseed/internal/server/messages"
+	"aiseed.ai/aiseed/pkg/extapi"
+)
+
+// hotState is a State with every kind pushed at a realistic size: 1000
+// nodes placed for capacity, 2000 explicit holds, 200 feature rows.
+func hotState(t testing.TB) *harness {
+	h := newHarness(t, openStore(t, ""), newFakeClock("2026-12-01T00:00:00Z")).load()
+	nodes := make([]fleetcap.Node, 1000)
+	for i := range nodes {
+		nodes[i] = fleetcap.Node{ID: uint(i + 1), Cards: 8}
+	}
+	h.setFleet(nodes...)
+	authority := pusherOf(acmeAuthority, "push:banners")
+	var rows strings.Builder
+	rows.WriteString(`{"rows":[{"down_access":"read_only","feature":"acme.backup","steps":[{"access":"full","limits":[{"dim":"gpus","max":4}]}]}`)
+	rows.WriteString(`,{"down_access":"read_only","feature":"acme.reports","steps":[{"access":"locked","notice":{"code":"ACME_GRACE"}}]}]}`)
+	h.push2(authority, extapi.KindAvailability, 1, rows.String())
+	h.push2(authority, extapi.KindFleetCapacity, 1, capacityBody(900, 8000))
+	h.push2(authority, extapi.KindBanners, 1, authorityBanners)
+	var holds strings.Builder
+	holds.WriteString(`{"nodes":{`)
+	for i := 2001; i <= 4000; i++ {
+		if i > 2001 {
+			holds.WriteByte(',')
+		}
+		holds.WriteString(`"` + strconv.Itoa(i) + `":{"code":"ACME_MAINTENANCE","params":{"ticket":"T"}}`)
+	}
+	holds.WriteString(`}}`)
+	h.push2(pusherOf(acmeOps, "push:node_holds"), extapi.KindNodeHolds, 1, holds.String())
+	h.selectNow()
+	return h
+}
+
+// hookCases are the calls TestHooksDoNotAllocate measures, keyed
+// "<Evaluator method>, <case>". Every method of Evaluator has at least one
+// (TestEveryEvaluatorIsMeasured). The results go to typed sinks: assigning
+// to an interface would itself allocate.
+func hookCases(s *State) map[string]func() {
+	var (
+		av      featuregate.Availability
+		hold    Hold
+		banners []Banner
+		refusal *messages.ProductError
+	)
+	return map[string]func(){
+		"Availability, full":             func() { av = s.Availability("acme.backup") },
+		"Availability, locked":           func() { av = s.Availability("acme.reports") },
+		"Availability, absent":           func() { av = s.Availability("acme.unknown") },
+		"GuardNode, room left":           func() { refusal = s.GuardNode(10, 80) },
+		"GuardNode, refused":             func() { refusal = s.GuardNode(900, 80) },
+		"Hold, kept node":                func() { hold = s.Hold(5, 8) },
+		"Hold, capacity-held node":       func() { hold = s.Hold(950, 8) },
+		"Hold, explicit hold":            func() { hold = s.Hold(3000, 8) },
+		"Hold, unplaced node":            func() { hold = s.Hold(5000, 8) },
+		"Hold, node whose cards changed": func() { hold = s.Hold(7, 16) },
+		"Banners, admin":                 func() { banners = s.Banners(true) },
+		"Banners, member":                func() { banners = s.Banners(false) },
+		// Keeps the sinks used without measuring anything.
+		"": func() { _, _, _, _ = av, hold, banners, refusal },
+	}
+}
+
+func TestHooksDoNotAllocate(t *testing.T) {
+	h := hotState(t)
+	s := h.s
+	for name, fn := range hookCases(s) {
+		if name == "" {
+			continue
+		}
+		if n := testing.AllocsPerRun(1000, fn); n != 0 {
+			t.Errorf("%s: %v allocations per call", name, n)
+		}
+	}
+	if s.Availability("acme.backup").Access != featuregate.Full || !s.Hold(950, 8).held() || !s.Hold(3000, 8).held() || s.Hold(5, 8).held() || s.GuardNode(900, 0) == nil {
+		t.Fatal("the hot state is not what the test measures")
+	}
+}
+
+// The allocation test covers every evaluator: the methods are read from
+// the Evaluator interface (which *State implements and the app's hooks are
+// typed against), not from a list kept by hand, and every case names one
+// of them.
+func TestEveryEvaluatorIsMeasured(t *testing.T) {
+	methods := map[string]bool{}
+	iface := reflect.TypeFor[Evaluator]()
+	for i := range iface.NumMethod() {
+		methods[iface.Method(i).Name] = false
+	}
+	if len(methods) < 4 {
+		t.Fatalf("Evaluator lists %d methods; the reflection reads the wrong type", len(methods))
+	}
+	for name := range hookCases(&State{}) {
+		if name == "" {
+			continue
+		}
+		method, _, ok := strings.Cut(name, ", ")
+		if _, known := methods[method]; !ok || !known {
+			t.Errorf("case %q does not name an Evaluator method", name)
+			continue
+		}
+		methods[method] = true
+	}
+	for method, measured := range methods {
+		if !measured {
+			t.Errorf("Evaluator.%s has no case in TestHooksDoNotAllocate", method)
+		}
+	}
+}
+
+func BenchmarkHooks(b *testing.B) {
+	h := hotState(b)
+	s := h.s
+	b.Run("availability", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = s.Availability("acme.backup")
+		}
+	})
+	b.Run("guard", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = s.GuardNode(10, 80)
+		}
+	})
+	b.Run("hold", func(b *testing.B) {
+		b.ReportAllocs()
+		id := uint(0)
+		for b.Loop() {
+			id = id%5000 + 1
+			_ = s.Hold(id, 8)
+		}
+	})
+	b.Run("banners", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = s.Banners(true)
+		}
+	})
+}
+
+// A full replace of a large table writes only the entries that changed.
+func TestALargePushWritesOnlyItsChangedEntries(t *testing.T) {
+	holds := func(changed map[int]string) *part {
+		t := &extapi.NodeHoldsV1{Nodes: map[string]extapi.Notice{}}
+		for i := 1; i <= extapi.MaxNodeHolds; i++ {
+			code := "ACME_MAINTENANCE"
+			if c, ok := changed[i]; ok {
+				code = c
+			}
+			if code != "" {
+				t.Nodes[strconv.Itoa(i)] = extapi.Notice{Code: code}
+			}
+		}
+		p := &part{owner: "acme_ops", kind: extapi.KindNodeHolds, schema: 1, gen: 1, table: normalize(t)}
+		compile(p)
+		return p
+	}
+	old := holds(nil)
+	next := holds(map[int]string{3: "ACME_QUARANTINE", 4: "ACME_QUARANTINE", 9999: ""})
+	w := tableWrite(old, next)
+	if w.DeleteAll || len(w.DeleteEntries) != 3 || len(w.Insert.NodeHolds) != 2 {
+		t.Fatalf("diff deletes %v (all %v) and inserts %d rows", w.DeleteEntries, w.DeleteAll, len(w.Insert.NodeHolds))
+	}
+	if first := tableWrite(nil, next); !first.DeleteAll || len(first.Insert.NodeHolds) != extapi.MaxNodeHolds-1 {
+		t.Fatal("a first push does not write the whole table")
+	}
+}
+
+// BenchmarkCommitLargeHolds measures one writer tick that replaces a
+// 10 000-node holds table with ten entries changed.
+func BenchmarkCommitLargeHolds(b *testing.B) {
+	h := newHarness(b, openStore(b, ""), newFakeClock("2026-12-01T00:00:00Z")).load()
+	ops := pusherOf(acmeOps, "push:node_holds")
+	body := func(variant int) string {
+		var s strings.Builder
+		s.WriteString(`{"nodes":{`)
+		for i := 1; i <= extapi.MaxNodeHolds; i++ {
+			if i > 1 {
+				s.WriteByte(',')
+			}
+			code := "ACME_MAINTENANCE"
+			if i <= 10 && variant%2 == 1 {
+				code = "ACME_QUARANTINE"
+			}
+			s.WriteString(`"` + strconv.Itoa(i) + `":{"code":"` + code + `"}`)
+		}
+		s.WriteString(`}}`)
+		return s.String()
+	}
+	h.push2(ops, extapi.KindNodeHolds, 1, body(0))
+	gen := uint64(1)
+	for b.Loop() {
+		gen++
+		h.push2(ops, extapi.KindNodeHolds, gen, body(int(gen)))
+	}
+}

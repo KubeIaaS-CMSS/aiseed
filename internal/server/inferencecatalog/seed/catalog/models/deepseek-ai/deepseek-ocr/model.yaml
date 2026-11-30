@@ -1,0 +1,180 @@
+model_id: deepseek-ai/deepseek-ocr
+source: upstream
+display_title: DeepSeek-OCR
+parameter_count: 3B
+architecture: dense
+context_length: 8192
+release_date: '2025-10-17'
+model_config: {model_type: deepseek_vl_v2, num_hidden_layers: 12, hidden_size: 1280, num_attention_heads: 10, num_key_value_heads: 10, max_position_embeddings: 8192, vision_config: {image_size: 1024}}
+kv_bytes_per_token:
+  vllm: 61440
+  sglang: 61440
+specs:
+- name: bf16-vllm-ascend-6baa496b
+  display_name_zh_cn: 910B (A2) · BF16
+  display_name_en: 910B (A2) · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cann9.1-910b-vllm0.26.0rc1-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 9f30c71f441d010e5429c532364a86705536c53a
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 99e7e2063f5efd86e50e69c41d37f53b1438caad
+  weight_bytes: 6684382234
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --dtype
+  - bfloat16
+  - --trust-remote-code
+  - --logits-processors
+  - vllm.model_executor.models.deepseek_ocr:NGramPerReqLogitsProcessor
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\
+      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": gpu.count,\
+      \ \"TP_SIZE\": gpu.count, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-ascend-a3-6baa496b
+  display_name_zh_cn: 910C (A3) · BF16
+  display_name_en: 910C (A3) · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cann9.1-a3-vllm0.26.0rc1-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 9f30c71f441d010e5429c532364a86705536c53a
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 99e7e2063f5efd86e50e69c41d37f53b1438caad
+  weight_bytes: 6684382234
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  args:
+  - --dtype
+  - bfloat16
+  - --trust-remote-code
+  - --logits-processors
+  - vllm.model_executor.models.deepseek_ocr:NGramPerReqLogitsProcessor
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\
+      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": gpu.count,\
+      \ \"TP_SIZE\": gpu.count, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda13.0-vllm0.30.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 9f30c71f441d010e5429c532364a86705536c53a
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 99e7e2063f5efd86e50e69c41d37f53b1438caad
+  weight_bytes: 6684381812
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --trust-remote-code
+  - --logits-processors
+  - vllm.model_executor.models.deepseek_ocr:NGramPerReqLogitsProcessor
+  env:
+    TRITON_ALLOW_NON_CONSTEXPR_GLOBALS: '1'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-nvidia-turing
+  display_name_zh_cn: Turing · BF16
+  display_name_en: Turing · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:cuda12.9-vllm0.31.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 9f30c71f441d010e5429c532364a86705536c53a
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 99e7e2063f5efd86e50e69c41d37f53b1438caad
+  weight_bytes: 6684381812
+  gpus:
+    vendor: nvidia
+    cc: 7.5..7.9
+  args:
+  - --trust-remote-code
+  - --logits-processors
+  - vllm.model_executor.models.deepseek_ocr:NGramPerReqLogitsProcessor
+  - --dtype
+  - half
+  env:
+    TRITON_ALLOW_NON_CONSTEXPR_GLOBALS: '1'
+    VLLM_USE_V2_MODEL_RUNNER: '0'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-ppu-9f30c71f
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: aiseed/aiseed-runner:hggc13.0-vllm0.23.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 9f30c71f441d010e5429c532364a86705536c53a
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-OCR
+        revision: 99e7e2063f5efd86e50e69c41d37f53b1438caad
+  weight_bytes: 6672547120
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)
+  args:
+  - --trust-remote-code
+  - --logits-processors
+  - vllm.model_executor.models.deepseek_ocr:NGramPerReqLogitsProcessor
+  env: null
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text, image]

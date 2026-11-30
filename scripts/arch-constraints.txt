@@ -1,0 +1,85 @@
+# Architecture constraints consumed by scripts/check_architecture.sh.
+# Format: key<TAB>limit<TAB>direction, and nothing else on the line.
+#   max = measured must stay <= limit (ratchet down only)
+#   min = measured must stay >= limit (ratchet up only)
+#   warn = soft budget: over the limit only warns, never fails
+#   A loosened limit (max or warn grew, min shrank) vs the origin/master
+#   baseline fails unless scripts/arch-constraints.md records it in a
+#   "- 放宽" line (format in that file's rules).
+# Rationale, exact measurement command, exclusion list and the history of
+# every limit per key: scripts/arch-constraints.md
+pending_removal_literal	0	max
+deployment_state_literal	0	max
+engine_literal_server	2	max
+engine_literal_ui	4	max
+ui_antd_import_files	286	max
+ui_antd_icon_import_files	91	warn
+ui_bundle_gzip_kb	2450	warn
+ui_untested_shared_files	0	max
+ui_copy_long_strings	0	max
+ui_copy_caveat_strings	0	max
+ui_copy_helper_strings	303	max
+ui_copy_message_strings	42	max
+ui_copy_sentences_strings	26	max
+ui_copy_clauses_strings	24	max
+ui_copy_command_strings	12	max
+ui_copy_en_strings	56	max
+ui_copy_inline_help_refs	95	max
+ui_common_locale_keys	590	max
+ee_ui_internal_imports	0	max
+setting_key_literal	0	max
+vendor_normalize_funcs	1	max
+infer_vendor_callers	0	max
+agent_runtime_name_comparisons	7	max
+agent_container_option_literals	1	max
+vendor_name_files_outside_definitions	39	max
+udocker_vendor_inference_funcs	6	max
+store_list_nodes_callers	9	max
+store_list_deployments_callers	6	max
+store_list_instances_callers	1	max
+store_concrete_importers	30	max
+store_db_accessor_callers	0	max
+controller_struct_fields	34	max
+controller_struct_mutexes	0	max
+controller_struct_maps	0	max
+agent_node_runtime_fields	70	max
+agent_node_runtime_mutexes	9	max
+agent_node_runtime_methods	218	max
+agent_onrpc_cases	43	max
+agent_image_deps_fields	9	max
+agent_engine_struct_maps	9	max
+controller_exported_methods	15	max
+planning_concrete_store_refs	74	max
+planning_sync_files	0	max
+proxy_store_handle_refs	0	max
+proxy_bus_hub_imports	0	max
+proxy_adapter_refs	0	max
+proxy_store_type_files	15	max
+app_new_lines	301	max
+app_run_lines	191	max
+app_run_goroutines	20	max
+app_prod_lines	8973	warn
+api_fanout	52	max
+api_store_import_files	171	max
+api_opaque_response_fields	45	max
+api_deps_fields	64	max
+api_goroutines	5	max
+store_domain_imports	7	max
+agent_direct_exec	3	max
+bare_time_now_ctrl_hub	13	max
+files_over_600	8	max
+milestone_named_files	0	max
+process_name_refs	0	max
+dto_test_lines_min	81	min
+store_text_columns	83	max
+store_text_columns_undocumented	0	max
+store_sql_json_lines	2	max
+error_text_classification	0	max
+instance_failed_without_reason	0	max
+gateway_error_bypass	0	max
+legacy_check_vocabulary	0	max
+console_unlinked_code_packages	0	max
+edition_branches	0	max
+kv_backend_id_literals	0	max
+feature_key_literals_in_core	0	max
+published_tags_outside_grammar	120	max
