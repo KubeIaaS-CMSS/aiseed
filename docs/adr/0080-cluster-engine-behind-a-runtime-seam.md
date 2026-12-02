@@ -59,4 +59,5 @@
 
 - 未实施，已关闭。2026-11-27 的决定是退役控制面集群运行时：删除 `internal/server/cluster`、`go.mod` 里的 go-dqlite、`dqlite` 构建标签及存根文件；server 只保留单机 SQLite（主库加三个观测库）。上面第 1—5 步的实施顺序不再执行，运行时接缝也不需要了。
 - 只保留升级路径的兼容门禁：`internal/server/selfinstall/cluster_member.go` 按标记文件识别旧集群安装目录，在 upgrade / restart / stop 前拒绝操作；`store/runtime_sqlite.go` 拒绝集群专属的打开方式。这些门禁不代表集群运行时仍在仓库里。
+- 退役后的高可用方向由 [ADR 0083](0083-ha-via-external-store-and-leases.md) 承接：外部数据库（MySQL）+ 租约，不再复制数据库、不再有数据库辅助程序；本决策「能力经 `cli.Options` 运行时值注入、不用构建标签」的教训对它是硬约束，其余实施顺序不再执行。
 - 上面的数字是 `52f24211a` 上的静态测量，保留作决策背景；带标签的测试集当时是否全部通过没有验证。

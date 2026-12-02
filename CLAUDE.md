@@ -9,7 +9,7 @@
 - **server**（`cmd/aiseed` → `internal/server`）：控制面 + Web UI + OpenAI 兼容网关。子命令 `serve` / `install` / `upgrade` / `reset-password` / `migrate`。
 - **agent**（`cmd/aiseed-agent` → `internal/agent`）：跑在每个 GPU 节点上，负责探测、容器运行、采集。子命令 `run` / `smoke` / `upgrade` / `doctor` / `grant-device-access` / `bench` / `runveil`（ps/images/exec/logs 排障）/ `uninstall`。
 
-控制面是单机的：server 用 SQLite 存全部状态（glebarez 驱动，`CGO_ENABLED=0`），一个主库 `aiseed.db` 加 `metrics.db` / `logs.db` / `ux.db` 三个观测库，没有成员管理、复制数据库或数据库辅助程序——旧的控制面集群运行时已退役，本仓库没有集群命令、dqlite 构建标签或 cgo 制品。升级/重启/停止时若数据目录仍带有旧集群安装的标记，`selfinstall` 会拒绝在该目录上操作，见下方约束。
+控制面默认是单机的：server 用 SQLite 存全部状态（glebarez 驱动，`CGO_ENABLED=0`），一个主库 `aiseed.db` 加 `metrics.db` / `logs.db` / `ux.db` 三个观测库，没有成员管理、复制数据库或数据库辅助程序——旧的控制面集群运行时已退役（ADR 0080），本仓库没有集群命令、dqlite 构建标签或 cgo 制品，不得恢复。高可用不走集群运行时：形态是数据面 active-active + 控制面 active-standby，状态外置（MySQL 主库 + VictoriaMetrics/VictoriaLogs 观测）经 `RuntimeBackend` 与 `tsdb.Store` 等既有接缝值注入，`app.Config` 零值仍是单机 SQLite（ADR 0083，提议中；实施前本段第一句即为现状）。升级/重启/停止时若数据目录仍带有旧集群安装的标记，`selfinstall` 会拒绝在该目录上操作，见下方约束。
 
 逐包说明见 `docs/dev/code-map.md`。
 
@@ -31,7 +31,7 @@ yamux 流：`ctrl`（双向 JSON Lines 控制面）、`telemetry`（agent 在数
 - `internal/server/deployment` 是部署创建/评估与部署读模型的唯一入口（纯状态推导在 `planning`），不依赖 `net/http` 与 `api`（`make check-architecture` 守护）；api 的 handler 只做解码、调用、按 `Kind` 映射 HTTP 状态，新的部署业务逻辑写进 `deployment`。
 - `messages` 产语言中立 ProductError（稳定 code + 插值参数 + 英文 fallback），人类可读文本归客户端 locale。
 - `selfinstall` / `installcred` 是叶子包，install 与 server 两端共用，不得反向依赖 server。
-- 退役集群的兼容门禁：`internal/server/selfinstall/cluster_member.go` 只按标记文件判断数据目录是否来自旧集群安装（`cluster-enrollment/config.json`、`aiseed.db.join`、`aiseed.db.dqlite/cluster.yaml` 且成员多于一个）；`Installer.refuseClusterMember` 在 upgrade / restart / stop 改动数据前拒绝这类目录，返回 `ErrClusterMember` 并要求移走目录或清理标记。`store` 的 SQLite 后端（`runtime_sqlite.go`）同样拒绝集群专属的打开方式：离线集群元数据、在 `.dqlite` 旁新建 SQLite、旧集群运行时的迁移；`store/runtime.go` / `runtime_options.go` 把这些 `.dqlite` / `.join` 路径视为需约束访问的遗留路径。这些门禁只为保护升级路径，不代表集群运行时仍在本仓库——不要恢复集群命令或 dqlite 依赖，`make check-tagged-build` 编译的是 l2/l3/l4 的集成测试标签（multiproc、docker、kind、cloudgpu 等），与集群运行时无关。
+- 退役集群的兼容门禁（只保升级路径，不是集群能力的入口）：`internal/server/selfinstall/cluster_member.go` 只按标记文件判断数据目录是否来自旧集群安装（`cluster-enrollment/config.json`、`aiseed.db.join`、`aiseed.db.dqlite/cluster.yaml` 且成员多于一个）；`Installer.refuseClusterMember` 在 upgrade / restart / stop 改动数据前拒绝这类目录，返回 `ErrClusterMember` 并要求移走目录或清理标记。`store` 的 SQLite 后端（`runtime_sqlite.go`）同样拒绝集群专属的打开方式：离线集群元数据、在 `.dqlite` 旁新建 SQLite、旧集群运行时的迁移；`store/runtime.go` / `runtime_options.go` 把这些 `.dqlite` / `.join` 路径视为需约束访问的遗留路径。这些门禁不代表集群运行时仍在本仓库——不要恢复集群命令或 dqlite 依赖；高可用的现行方向是外部数据库 + 租约（ADR 0083），不是复制型 SQLite。`make check-tagged-build` 编译的是 l2/l3/l4 的集成测试标签（multiproc、docker、kind、cloudgpu 等），与集群运行时无关。
 - agent `gpu` 不用 NVML cgo，走 `nvidia-smi` + `/proc` + sysfs；`gpu.Prober` 可注入做 hermetic 测试。
 - agent `runtime` driver shell out 到 CLI，不用 Go SDK；`runtime.Driver` 可注入做 hermetic 测试。
 - `internal/engines` 是纯叶子包无依赖：`modelmeta` 经 `inferenceapi` 被 `deploy` 依赖、agent 又不能依赖 server，两侧只能共用这个叶子包。
