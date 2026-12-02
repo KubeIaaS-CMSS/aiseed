@@ -46,6 +46,7 @@ make demo
 - [逐请求引擎排队耗时的观测边界](engine-queue-observation.md)
 - [社区镜像仓库浏览](community-registry-browse.md)
 - [接入 KV 卸载后端](kv-offload-backends.md)
+- [监控读路径数据源切换：实施计划](metrics-read-source-plan.md)
 - [浏览器 E2E 测试规范](../../test/e2e/browser-e2e-testing-standard.md)
 - [浏览器 E2E 组件逐项检查清单](../../test/e2e/browser-e2e-component-checklists.md)
 - [发布构建](release.md)

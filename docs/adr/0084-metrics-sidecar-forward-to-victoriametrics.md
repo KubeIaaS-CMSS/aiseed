@@ -1,7 +1,7 @@
 # ADR 0084: 指标旁路转发到 VictoriaMetrics，主存储路径不变
 
-日期：2026-12-01 · 状态：提议中
-关联：前置认知 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md)（遥测流与入库链路）；与 [ADR 0083](0083-ha-via-external-store-and-leases.md) 阶段 1（观测外置）**互补不竞争**，边界见取舍第 3 条；消费 [ADR 0046](0046-gateway-request-traces.md) 建立的导出器骨架模式（有界队列、退避重试、SafeTransport、设置热切换）；观测语义沿用 [ADR 0043](0043-health-by-probe-not-rules.md)（健康由探测判定，转发器不做阈值告警）。
+日期：2026-12-01 · 状态：已接受（2026-12-02 随 `metricforward` 包、app 接线、settings/API 三件套与前端设置卡片落地；决策 1 的「主存储不动」边界由 [ADR 0085](0085-metrics-read-source-switch.md) 修订：`vm` 读形态下转发器升格为主存储写入器，本 ADR 的旁路定位在 `sqlite`/`shadow` 形态下不变）
+关联：前置认知 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md)（遥测流与入库链路）；与 [ADR 0083](0083-ha-via-external-store-and-leases.md) 阶段 1（观测外置）**互补不竞争**，边界见取舍第 3 条；消费 [ADR 0046](0046-gateway-request-traces.md) 建立的导出器骨架模式（有界队列、退避重试、SafeTransport、设置热切换）；观测语义沿用 [ADR 0043](0043-health-by-probe-not-rules.md)（健康由探测判定，转发器不做阈值告警）；读路径切 VM 的数据源开关与折叠后转发补全见 [ADR 0085](0085-metrics-read-source-switch.md)。
 
 ## 背景
 
@@ -19,7 +19,7 @@
 
 ## 决策
 
-**1. 形态：旁路（fan-out），不是替换。转发器挂在 `obsingest.OnSamples` 上，`metrics.db` 照写、UI 照读、72h 保留不变。**
+**1. 形态：旁路（fan-out），不是替换。转发器挂在 `obsingest.OnSamples` 上，`metrics.db` 照写、UI 照读、72h 保留不变。**（2026-12-02 修订：此边界在 `sqlite`/`shadow` 形态下不变；当 ADR 0085 的 `vm` 读形态启用时，转发器升格为主存储写入器，可靠性模型见 0085 决策 5。另：`onSamples` 位于 `applyQuantiles` 之前，转发的是原始 `_bucket`；折叠后 gauge 的补全由 ADR 0085 决策 2 承接。）
 
 转发失败只损失「VM 侧副本」，不损失任何主数据——主库还在，这与平台遥测哲学（队列满丢批不阻塞、入库反压不丢）方向一致。转发器没有数据可靠性责任，因此不需要 WAL、重放、exactly-once：**有界内存队列 + 满则丢批计数**就是正确语义。
 
@@ -51,7 +51,7 @@ agent 只有到 server 的一条出站连接（安全基点），让 N 个 agent
 1. **转发器内置 vs 外部 vmagent 抓取（选内置）。** vmagent 抓 `/metrics` 零改动，但那个端点只有网关自身计数，agent 的全量节点指标不在其上——抓了也白抓。等 ADR 0083 阶段 1 落地、`tsdb.Store` 有 VM 实现后，「主存储即 VM」时转发器自然退役，两条路线在阶段 1 汇合。
 2. **remote-write 协议 vs VM jsonline（选 jsonline）。** 见决策 3。留一条升级路径：若将来必须对接非 VM 后端，在同一叶子包内加一个编码器实现即可，不影响其余部分。
 3. **与 ADR 0083 阶段 1 的边界。** 本决策是**单机/近期**可用的旁路出口：`app.Config` 零值（SQLite 形态）下开一个开关就能把全量指标镜像进 VM，供长期保留、Grafana、容量分析。ADR 0083 阶段 1 是**替换主存储**的路线（`tsdb.Store` 接口换 VM 实现，UI 查询走 VM）。两者不冲突：本 ADR 先行落地能给阶段 1 验证数据形状与查询负载（VM 里已有全量数据，切主存储时直接对照），阶段 1 落地后本转发器可关闭或保留为双写过渡。
-4. **WAL / at-least-once（未采纳）。** 主存储在本地，转发是增益不是数据源。VM 挂一小时丢一小时转发可接受——只要计数器如实暴露 dropped。若未来有「转发不可丢」的场景（例如 VM 就是唯一长期库），那是 ADR 0083 阶段 1 主存储替换要解决的问题，不是本旁路的责任。
+4. **WAL / at-least-once（未采纳）。** 主存储在本地，转发是增益不是数据源。VM 挂一小时丢一小时转发可接受——只要计数器如实暴露 dropped。若未来有「转发不可丢」的场景（例如 VM 就是唯一长期库），那是 ADR 0083 阶段 1 主存储替换要解决的问题，不是本旁路的责任。（2026-12-02 修订：该场景已由 [ADR 0085](0085-metrics-read-source-switch.md) 承接，可靠性升级随 `vm` 读形态实施。）
 5. **agent 侧直发（未采纳）。** 见决策 2。1000 agent × 各一条 VM 连接的证书、限流、故障面不可取；且 agent 上送的原始样本缺 deployment 标签回填，数据质量低于汇聚点转发。
 6. **每行一样本 vs 同序列合并（第一版选前者）。** 合并能省行数，但引入「序列键排序+连续性判断」复杂度；官方建议批量数千行已足够。若实测带宽成为问题（10s 一轮 × 万级样本/秒，约 1 MB/s 级），加合并优化，编码器内部改动。
 7. **OTel Collector 中转（未采纳）。** VM 不支持 OTLP streaming；且 metrics 过 collector 中转增加一个组件与一跳延迟，收益仅剩「traces 已走 collector 的拓扑一致性」，不值一个常驻中间件。
@@ -67,4 +67,4 @@ agent 只有到 server 的一条出站连接（安全基点），让 N 个 agent
 
 ## 实施状态
 
-提议中。代码改动（`metricforward` 包 + app 接线 + settings/API + `/metrics` 计数 + hermetic 测试 + how-to 文档）不在本 ADR 范围内，按仓库变更记录规则单独记 change-record。
+已实施（2026-12-02）：`internal/server/metricforward` 包 + app 接线（`OnSamples` 挂回调、`startMetricsForward` 装配）+ settings key `metrics_forward` + API 三件套（GET/PUT/POST test）+ `/metrics` 计数族 + hermetic 测试 + 前端设置卡片与 how-to 说明，提交 `e29821c` / `80250e3`。
