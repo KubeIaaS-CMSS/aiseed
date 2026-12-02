@@ -162,6 +162,7 @@ Web 控制台是一个单页应用，随 server 二进制一起提供。本页�
 
 - **AI 服务**。
 - **请求 Trace 导出（OpenTelemetry）**：Collector 地址、加密保存的请求头、采样比例、trace 链接、测试 span 与运行状态。仅管理员可改，见[导出请求 trace 到 OpenTelemetry](../how-to/export-request-traces.md)。
+- **指标转发到 VictoriaMetrics**：填 VM 地址并保存即开始转发；下方显示发往的导入地址、计数与最近错误，也可停止转发。地址存于 SQLite 设置，重启保留；服务端出站策略若限制私网地址，卡片会提示管理员放行该主机。仅管理员可改，见[ADR 0084](../adr/0084-metrics-sidecar-forward-to-victoriametrics.md)。
 
 #### 数据保留
 
