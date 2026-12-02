@@ -126,7 +126,11 @@ func (o *Pipeline) writeMetricsBatch(batch []tsdb.Sample) {
 	if o.onSamples != nil {
 		o.onSamples(batch)
 	}
-	_ = o.tsdb.WriteBatch(o.applyQuantiles(batch))
+	folded := o.applyQuantiles(batch)
+	if o.onQuantileSamples != nil {
+		o.onQuantileSamples(folded)
+	}
+	_ = o.tsdb.WriteBatch(folded)
 }
 
 // clock returns o.now, defaulting to time.Now when unset (test constructions

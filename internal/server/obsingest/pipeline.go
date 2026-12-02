@@ -31,6 +31,14 @@ type Pipeline struct {
 	// is written (the long-term GPU statistics count its card samples).
 	onSamples func([]tsdb.Sample)
 
+	// onQuantileSamples sees each batch after the ingest goroutine resolved
+	// deployment labels and folded histogram buckets into quantile gauges
+	// — the exact sample set writeMetricsBatch writes to the tsdb. A VM
+	// mirror (ADR 0085) needs this shape: the raw _bucket samples onSamples
+	// sees are not what the monitor pages read back. Call it before
+	// RunMetrics.
+	onQuantileSamples func([]tsdb.Sample)
+
 	// logQueue decouples log ingest from the hub's ctrl-stream read loops:
 	// IngestLogs only enqueues, and RunLogs is the sole appender. A
 	// store stall (lock wait, checkpoint) then delays one batcher goroutine
@@ -170,6 +178,13 @@ func (o *Pipeline) SetDeploymentResolver(resolve func(instanceUUID string) (id u
 // OnSamples sets what sees every metrics batch on the ingest goroutine before
 // it is written. Call it before RunMetrics.
 func (o *Pipeline) OnSamples(see func([]tsdb.Sample)) { o.onSamples = see }
+
+// OnQuantileSamples sets what sees each metrics batch after deployment labels
+// resolved and histogram buckets folded into quantile gauges — the samples
+// exactly as they are written to the tsdb. A mirror consumer forwards this
+// shape so an external store answers the same series the monitor pages read
+// (ADR 0085). Call it before RunMetrics.
+func (o *Pipeline) OnQuantileSamples(see func([]tsdb.Sample)) { o.onQuantileSamples = see }
 
 // IngestLogs converts an agent log batch and hands it to the ingest queue;
 // it never touches the store and can never block the caller. Lines from

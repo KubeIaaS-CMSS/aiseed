@@ -162,7 +162,12 @@ func metricsForwardConfigError(err error) error {
 // configured VictoriaMetrics (ADR 0084): the second onSamples consumer
 // after the long-term statistics. Observe never blocks, so a stalled VM
 // costs only the remote copy, never the local ingest.
+//
+// The folded batch (quantile gauges, ADR 0085) rides the same forwarder:
+// the mirror must answer the series the monitor pages read, which is the
+// folded shape, not the raw _bucket samples.
 func (a *App) startMetricsForward(readPrivateHosts func() []string) {
 	a.metricsForward = newMetricsForward(a.store, readPrivateHosts)
 	a.obs.OnSamples(a.metricsForward.forwarder.Observe)
+	a.obs.OnQuantileSamples(a.metricsForward.forwarder.Observe)
 }
