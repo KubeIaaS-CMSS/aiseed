@@ -27,15 +27,22 @@ import (
 // The metrics forwarder's counters (ADR 0084) join the request store's for
 // the same reason: a full or stalled forwarder only lowers the remote copy's
 // freshness, which nothing else would notice.
-func gatewayMetrics(px *proxy.Proxy, ux *uxstore.Store, forward *metricsForwardService) http.HandlerFunc {
+//
+// The shadow read form's counters (ADR 0085) join them: a diverging mirror
+// is only visible in compared/diverged, and only while the shadow form runs.
+func gatewayMetrics(px *proxy.Proxy, ux *uxstore.Store, forward *metricsForwardService, form *metricsReadForm) http.HandlerFunc {
 	ingest := uxIngestSamples(ux)
 	var mirrored func() []tsdb.Sample
 	if forward != nil {
 		mirrored = forward.forwarder.Samples()
 	}
+	var shadowSamples func() []tsdb.Sample
+	if form != nil && form.shadow != nil {
+		shadowSamples = shadowCounters(form.shadow)
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var buf bytes.Buffer
-		if err := px.WritePrometheus(&buf, ingest, mirrored); err != nil {
+		if err := px.WritePrometheus(&buf, ingest, mirrored, shadowSamples); err != nil {
 			http.Error(w, "metrics unavailable", http.StatusInternalServerError)
 			return
 		}
@@ -43,6 +50,25 @@ func gatewayMetrics(px *proxy.Proxy, ux *uxstore.Store, forward *metricsForwardS
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(buf.Bytes())
+	}
+}
+
+// shadowCounters renders the shadow sampler's counters (ADR 0085):
+// compared rounds, diverging answers, and mirror errors. diverged/compared
+// is the form's acceptance metric — under 1% is the vm-form gate.
+func shadowCounters(s *shadowCompare) func() []tsdb.Sample {
+	return func() []tsdb.Sample {
+		compared, diverged, errored := s.counts()
+		tms := time.Now().UnixMilli()
+		labels := map[string]string{"node": "server"}
+		value := func(metric string, v uint64) tsdb.Sample {
+			return tsdb.Sample{Metric: "aiseed_metrics_shadow_" + metric, Labels: labels, Value: float64(v), TimeMS: tms}
+		}
+		return []tsdb.Sample{
+			value("compared_total", compared),
+			value("diverged_total", diverged),
+			value("mirror_errors_total", errored),
+		}
 	}
 }
 

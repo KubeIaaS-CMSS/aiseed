@@ -128,7 +128,9 @@ func (a *App) MetricSeries(metric string, sinceMS int64) ([]tsdb.Series, error) 
 	if a.obs == nil {
 		return nil, errors.New("metrics are not available")
 	}
-	return a.obs.TSDB().QueryRange(metric, nil, sinceMS, time.Now().UnixMilli(), 1000)
+	// The deployment form's read path (ADR 0085): vm form answers from the
+	// mirror; zero form is the embedded store either way.
+	return a.metricsReadStore().QueryRange(metric, nil, sinceMS, time.Now().UnixMilli(), 1000)
 }
 
 // SeedMetrics writes past raw samples, bypassing the live statistics that

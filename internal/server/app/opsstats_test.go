@@ -22,7 +22,7 @@ func newTestOpsStats(t *testing.T, now *time.Time) (*opsStats, *store.Store, *ob
 	t.Helper()
 	dir := t.TempDir()
 	st := telemetryTestStore(t)
-	obs, err := openObservability(dir)
+	obs, err := openObservability(&Config{}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestOpsStatsBackfillsFromTheRequestLogOnce(t *testing.T) {
 	now := time.Date(2026, 10, 22, 6, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	st := telemetryTestStore(t)
-	obs, err := openObservability(dir)
+	obs, err := openObservability(&Config{}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

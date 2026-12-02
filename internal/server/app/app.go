@@ -66,14 +66,16 @@ type App struct {
 	recovery      *recovery.Recoverer
 	// proxyAcct is proxy request accounting (see accounting.go in the proxy
 	// package).
-	proxyAcct *proxy.Accountant
-	proxy     *proxy.Proxy
-	health    *healthcheck.Checker // the deployments' health checks
-	cards     *cardHealth          // each card's checks and their failure records
-	batches   *batch.Service       // the Batch API's executor and files
-	telemetry *telemetryService    // the request trace export
+	proxyAcct      *proxy.Accountant
+	proxy          *proxy.Proxy
+	health         *healthcheck.Checker   // the deployments' health checks
+	cards          *cardHealth            // each card's checks and their failure records
+	batches        *batch.Service         // the Batch API's executor and files
+	telemetry      *telemetryService      // the request trace export
 	metricsForward *metricsForwardService // the metrics mirror to VictoriaMetrics (ADR 0084)
-	http      *http.Server
+	// metricsReadForm is the ADR 0085 read-source switch, assembled in New.
+	metricsReadForm *metricsReadForm
+	http            *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
 	// trackingListener also lets shutdown close hijacked agent websocket
@@ -203,11 +205,19 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 
 	ctrl.SetInferenceNodeLifecycleHandler(provSvc)
 	// Metrics + logs stores, wired to the hub ingest sinks.
-	obs, err := openObservability(cfg.DataDir)
+	obs, err := openObservability(&cfg, cfg.DataDir)
 	if err != nil {
 		return nil, err
 	}
 	a.obs = obs
+	// The deployment form's read path (ADR 0085): zero value keeps every
+	// monitor read on the embedded metrics.db; vm/shadow attach the VM
+	// adapter. Assembled before any reader is handed out.
+	readForm, err := assembleMetricsReadForm(cfg, obs, readPrivateHosts)
+	if err != nil {
+		return nil, err
+	}
+	a.metricsReadForm = readForm
 	diag := newDiagnostics(cfg, st, h, obs, px, log)
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {
 		inst, err := st.InstanceByUUID(instanceUUID)
@@ -242,7 +252,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	// batches' model list share one snapshot of every deployment and instance.
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)
 	batches := batch.New(batchRepo{st}, batchSender{px}, batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), Models: batchModels{st, modelPreparation{h, ctrl}, lists}, PriorityClasses: priorityClassExists(st), Log: log})
-	monSvc := newMonitorAPIServiceOn(lists, st, obs.TSDB(), nil, newRequestSource(st, px.LiveRequests, obs.UX()), health.Health, modelPreparation{h, ctrl}, h.Online)
+	monSvc := newMonitorAPIServiceOn(lists, st, a.metricsReadStore(), string(a.metricsReadSourceValue()), nil, newRequestSource(st, px.LiveRequests, obs.UX()), health.Health, modelPreparation{h, ctrl}, h.Online)
 
 	a.hub, a.ctrl, a.proxyAcct, a.health, a.batches = h, ctrl, acct, health, batches
 	a.slurmSweep = newSlurmSweep(log, st, provSvc, h.Kick)
@@ -298,7 +308,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		GatewayStatus: api.GatewayStatus{
 			SessionCount: h.SessionCount,
 			RoutingReady: px.RoutingReady,
-			Metrics:      gatewayMetrics(px, obs.UX(), a.metricsForward),
+			Metrics:      gatewayMetrics(px, obs.UX(), a.metricsForward, a.metricsReadForm),
 		},
 		AgentConnect:   h.ServeWS,
 		InstallSh:      a.installHandler(),
@@ -354,6 +364,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		LogsSearch:           obs.searchLogs,
 		LogsContext:          obs.contextLogs,
 		LogsHistogram:        obs.histogramLogs,
+		LogsGroups:           obs.groupsLogs,
 		Monitor:              monitorService{Service: monSvc},
 		Telemetry:            telemetry,
 		MetricsForward:       metricsForward,

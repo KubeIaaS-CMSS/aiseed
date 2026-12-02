@@ -38,18 +38,20 @@ type InventoryAdapter struct {
 
 // New builds the monitorapi.Service app.go wires into
 // api.Deps.Monitor. now defaults to time.Now (nil is only ever passed by
-// tests that want a fixed clock).
-func New(st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation) *monitorapi.Service {
-	return NewOn(nil, st, ts, now, requests, health, preparation, nil)
+// tests that want a fixed clock). metricsSource is the deployment form's
+// read source (ADR 0085), carried for the overview's read-only badge.
+func New(st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, metricsSource string) *monitorapi.Service {
+	return NewOn(nil, st, ts, now, requests, health, preparation, nil, metricsSource)
 }
 
 // NewOn is New reading its inventory from
 // lists, the server's snapshot of every deployment and instance; nil reads
 // them per request.
-func NewOn(lists *deployment.Lists, st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, online func(string) bool) *monitorapi.Service {
+func NewOn(lists *deployment.Lists, st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, online func(string) bool, metricsSource string) *monitorapi.Service {
 	a := &InventoryAdapter{Store: st, preparation: preparation, lists: lists, online: online}
 	return monitorapi.New(monitorapi.Deps{
 		TSDB:             ts,
+		MetricsSource:    metricsSource,
 		Inventory:        a.Inventory,
 		DeploymentEvents: a.DeploymentEvents,
 		Now:              now,

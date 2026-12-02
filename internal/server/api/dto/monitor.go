@@ -176,6 +176,11 @@ type MonitorOverview struct {
 	VRAMByNode    []MonitorVRAMNode    `json:"vram_by_node"`
 	ClusterTokens MonitorClusterTokens `json:"cluster_tokens"`
 	Events        []MonitorEvent       `json:"events"`
+	// MetricsSource is where this overview's series were read from
+	// (ADR 0085): "sqlite" (the embedded store, the zero form), "vm"
+	// (the VictoriaMetrics mirror), or "shadow" (embedded reads while the
+	// mirror soaks in the background). Read-only display for the UI badge.
+	MetricsSource string `json:"metrics_source"`
 }
 
 // MonitorDeploymentSummary is the /monitor/deployments/{id} response's

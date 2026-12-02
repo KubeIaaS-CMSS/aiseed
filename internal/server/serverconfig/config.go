@@ -59,6 +59,22 @@ type File struct {
 	StorageDeniedPaths *[]string `yaml:"storage_denied_paths,omitempty"`
 	// MetricsRetention bounds raw metric and log samples (a Go duration).
 	MetricsRetention string `yaml:"metrics_retention,omitempty"`
+	// LogsVictoriaLogsURL points the log store at VictoriaLogs (ADR 0086):
+	// logs have exactly one home, so an empty value is not a silent fallback
+	// but a misconfiguration the assembly refuses to start on once the
+	// deployment expects it (the migration CLI sets it); headers below
+	// carry its auth.
+	LogsVictoriaLogsURL string `yaml:"logs_victorialogs_url,omitempty"`
+	// LogsVictoriaLogsHeaders are extra HTTP headers (auth) for the URL
+	// above.
+	LogsVictoriaLogsHeaders map[string]string `yaml:"logs_victorialogs_headers,omitempty"`
+	// MetricsReadSource is where the console's monitor pages read metrics
+	// from (ADR 0085): empty or "sqlite" is the embedded metrics.db (the
+	// zero value every single-node form keeps); "vm" reads VictoriaMetrics
+	// through the tsdbvm adapter while writes keep flowing to SQLite;
+	// "shadow" reads SQLite but also queries VM and logs divergences, the
+	// soak form before switching a deployment to "vm".
+	MetricsReadSource string `yaml:"metrics_read_source,omitempty"`
 	// PeerRelay bounds archive forwarding on this server process.
 	PeerRelay PeerRelay `yaml:"peer_relay,omitempty"`
 	// Management session deadlines (Go durations).

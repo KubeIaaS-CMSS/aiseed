@@ -19,6 +19,9 @@ import (
 type metricsForwardService struct {
 	store     *store.Store
 	forwarder *metricforward.Forwarder
+	// onSettingChanged re-points the read form's VM adapter after a save
+	// (ADR 0085); nil in tests that assemble the service bare.
+	onSettingChanged func()
 
 	mu sync.Mutex // serializes updates
 	// settingErr is why the stored setting could not be applied; "" when
@@ -89,6 +92,9 @@ func (m *metricsForwardService) UpdateForward(update dto.MetricsForwardUpdate) (
 	if err != nil {
 		return dto.MetricsForward{}, err
 	}
+	// The read form's VM adapter follows the same endpoint (ADR 0085): the
+	// mirror writes what vm/shadow read, so both halves move together.
+	m.onSettingChanged()
 	return m.Forward(), nil
 }
 
@@ -166,8 +172,36 @@ func metricsForwardConfigError(err error) error {
 // The folded batch (quantile gauges, ADR 0085) rides the same forwarder:
 // the mirror must answer the series the monitor pages read, which is the
 // folded shape, not the raw _bucket samples.
+//
+// The same setting also configures the read form's VM adapter (ADR 0085):
+// vm/shadow read what the mirror writes, so one endpoint setting drives
+// both halves. The shadow sampler itself starts with the other background
+// workers (business_workers.go).
 func (a *App) startMetricsForward(readPrivateHosts func() []string) {
 	a.metricsForward = newMetricsForward(a.store, readPrivateHosts)
+	a.metricsForward.onSettingChanged = a.applyMetricsReadTarget
 	a.obs.OnSamples(a.metricsForward.forwarder.Observe)
 	a.obs.OnQuantileSamples(a.metricsForward.forwarder.Observe)
+	a.applyMetricsReadTarget()
+}
+
+// applyMetricsReadTarget points the read form's VM adapter at the endpoint
+// the metrics-forward setting stores, with the same auth headers the
+// forwarder sends. Called at startup and whenever the setting changes.
+func (a *App) applyMetricsReadTarget() {
+	if a.metricsReadForm == nil || a.metricsReadForm.reader == nil {
+		return
+	}
+	stored, err := a.store.MetricsForward()
+	if err != nil {
+		a.log.Warn("metrics read form: cannot read the forward endpoint", "err", err)
+		return
+	}
+	headers := map[string]string{}
+	for _, h := range stored.Headers {
+		headers[h.Name] = h.Value
+	}
+	if err := a.metricsReadForm.reader.Configure(stored.Endpoint, headers); err != nil {
+		a.log.Warn("metrics read form: invalid endpoint", "err", err)
+	}
 }

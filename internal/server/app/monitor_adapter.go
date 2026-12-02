@@ -20,11 +20,11 @@ type monitorInventoryAdapter = monitoradapter.InventoryAdapter
 type monitorService = monitoradapter.Service
 
 func newMonitorAPIService(st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation) *monitorapi.Service {
-	return monitoradapter.New(st, ts, now, requests, health, preparation)
+	return monitoradapter.New(st, ts, now, requests, health, preparation, "")
 }
 
-func newMonitorAPIServiceOn(lists *deployment.Lists, st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, online func(string) bool) *monitorapi.Service {
-	return monitoradapter.NewOn(lists, st, ts, now, requests, health, preparation, online)
+func newMonitorAPIServiceOn(lists *deployment.Lists, st *store.Store, ts tsdb.Store, metricsSource string, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, online func(string) bool) *monitorapi.Service {
+	return monitoradapter.NewOn(lists, st, ts, now, requests, health, preparation, online, metricsSource)
 }
 
 func pdPlacement(raw string) *planning.PDPlacement { return monitoradapter.PDPlacement(raw) }

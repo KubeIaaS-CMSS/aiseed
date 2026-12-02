@@ -66,6 +66,11 @@ func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string
 			cfg.MetricsRetention = d
 		}
 	}
+	// metrics_read_source is a deployment-form decision (ADR 0085): no
+	// command-line flag, the file (or its absence) decides.
+	cfg.MetricsReadSource = strings.TrimSpace(file.MetricsReadSource)
+	cfg.LogsVictoriaLogsURL = strings.TrimSpace(file.LogsVictoriaLogsURL)
+	cfg.LogsVictoriaLogsHeaders = file.LogsVictoriaLogsHeaders
 	if d, err := time.ParseDuration(file.SessionIdleTimeout); err == nil && d > 0 {
 		cfg.SessionIdleTimeout = d
 	}

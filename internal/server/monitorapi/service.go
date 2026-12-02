@@ -49,6 +49,12 @@ type EventRef struct {
 type Deps struct {
 	TSDB tsdb.Store
 
+	// MetricsSource reports where TSDB answers from (ADR 0085): "sqlite"
+	// (the embedded store), "vm" (the VictoriaMetrics mirror) or "shadow"
+	// (embedded reads while the mirror soaks). Read-only display; the
+	// overview carries it for the UI badge. Empty reads as "sqlite".
+	MetricsSource string
+
 	// Inventory returns the current deployments/instances/nodes/GPUs.
 	Inventory func(ctx context.Context) (monitor.Inventory, error)
 

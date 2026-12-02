@@ -125,6 +125,21 @@ type Config struct {
 	// kept on a first start, the data retention setting's initial value for
 	// both (opsStats); the setting decides from then on.
 	MetricsRetention time.Duration
+	// MetricsReadSource is where the console's monitor pages read metrics
+	// from (ADR 0085): "" or "sqlite" reads the embedded metrics.db (the
+	// zero value every single-node deployment keeps); "vm" reads
+	// VictoriaMetrics through the tsdbvm adapter while writes keep flowing
+	// to SQLite; "shadow" reads SQLite but also queries VM and logs the
+	// divergences — the soak form before switching a deployment to "vm".
+	// Deployment-form decision, set at assembly; never switched per request.
+	MetricsReadSource string
+	// LogsVictoriaLogsURL is server.yaml's logs_victorialogs_url (ADR
+	// 0086): the log store's one home. An assembly that expects it and
+	// finds it empty fails to start with a clear message — logs have no
+	// silent local-fallback form.
+	LogsVictoriaLogsURL string
+	// LogsVictoriaLogsHeaders carry the URL's auth headers.
+	LogsVictoriaLogsHeaders map[string]string
 }
 
 // DefaultConfig is the configuration before server.yaml and the command line
