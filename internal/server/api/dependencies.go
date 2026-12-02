@@ -133,7 +133,7 @@ type Deps struct {
 	Bus   *bus.Bus
 	Log   *slog.Logger
 	// GatewayStatus is the gateway's view of itself; three callbacks under one
-	// field, the way Monitor holds its three, keeps api_deps_fields at 64. See
+	// field, the way Monitor holds its three, keeps api_deps_fields low. See
 	// scripts/arch-constraints.md's api_deps_fields entry.
 	GatewayStatus GatewayStatus
 	AgentConnect  http.HandlerFunc // hub.ServeWS
@@ -227,6 +227,10 @@ type Deps struct {
 	// Telemetry is the export of the gateway's request traces to an
 	// OpenTelemetry collector (telemetry_export.go); nil answers 404.
 	Telemetry TelemetryService
+	// MetricsForward is the mirroring of every ingested metrics batch to a
+	// VictoriaMetrics instance (metric_forward.go, ADR 0084); nil answers
+	// 404.
+	MetricsForward MetricsForwardService
 
 	// UsageReport is the user experience improvement program's daily report
 	// (usage_report.go); Notices the console's notice bell. Nil serves an

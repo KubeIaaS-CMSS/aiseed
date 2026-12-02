@@ -72,6 +72,7 @@ type App struct {
 	cards     *cardHealth          // each card's checks and their failure records
 	batches   *batch.Service       // the Batch API's executor and files
 	telemetry *telemetryService    // the request trace export
+	metricsForward *metricsForwardService // the metrics mirror to VictoriaMetrics (ADR 0084)
 	http      *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
@@ -231,6 +232,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	ops, telemetry := a.ops, a.telemetry
+	metricsForward := a.metricsForward
 
 	ai := newAIService(st, obs, box, h.Online)
 	ai.log = log
@@ -296,7 +298,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		GatewayStatus: api.GatewayStatus{
 			SessionCount: h.SessionCount,
 			RoutingReady: px.RoutingReady,
-			Metrics:      gatewayMetrics(px, obs.UX()),
+			Metrics:      gatewayMetrics(px, obs.UX(), a.metricsForward),
 		},
 		AgentConnect:   h.ServeWS,
 		InstallSh:      a.installHandler(),
@@ -354,6 +356,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		LogsHistogram:        obs.histogramLogs,
 		Monitor:              monitorService{Service: monSvc},
 		Telemetry:            telemetry,
+		MetricsForward:       metricsForward,
 		Analytics:            newAnalyticsAPI(ops, st, obs, cfg.DataDir),
 		SchedulingActivity:   ops.sched,
 		CardHealth:           a.cards,

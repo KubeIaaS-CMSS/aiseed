@@ -85,6 +85,12 @@ const (
 	// neither list nor accept it.
 	SettingTelemetryExport SettingKey = "telemetry_export"
 
+	// SettingMetricsForward holds where the ingested metrics batches are
+	// mirrored as one JSON value (store.metricsForwardValue: header values
+	// encrypted), ADR 0084. Only its own route reads and writes it; the
+	// generic settings routes neither list nor accept it.
+	SettingMetricsForward SettingKey = "metrics_forward"
+
 	// SettingDataRetention holds how long every kind of observation and
 	// statistic is kept, and the statistics time zone, as one JSON value
 	// (store.DataRetention). Only its own route reads and writes it; the

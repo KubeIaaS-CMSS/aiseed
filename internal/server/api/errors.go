@@ -177,6 +177,9 @@ const (
 	ErrorTelemetryHeaderValueRequired     = "TELEMETRY_HEADER_VALUE_REQUIRED"
 	ErrorTelemetrySampleRatioInvalid      = "TELEMETRY_SAMPLE_RATIO_INVALID"
 	ErrorTelemetryTraceLinkInvalid        = "TELEMETRY_TRACE_LINK_INVALID"
+	// Metrics forward setting (metric_forward.go, ADR 0084).
+	ErrorMetricsForwardEndpointInvalid = "METRICS_FORWARD_ENDPOINT_INVALID"
+	ErrorMetricsForwardHeaderInvalid   = "METRICS_FORWARD_HEADER_INVALID"
 	ErrorNetworkNotFound                  = "NETWORK_NOT_FOUND"
 	ErrorNetworkDedicatedUnavailable      = "NETWORK_DEDICATED_UNAVAILABLE"
 	ErrorNetworkNameRequired              = "NETWORK_NAME_REQUIRED"

@@ -23,11 +23,19 @@ import (
 // answer 500 with the headers not yet written; the whole body is a few tens of
 // kilobytes (one family per deployment, and only for deployments that have
 // seen traffic since the process started).
-func gatewayMetrics(px *proxy.Proxy, ux *uxstore.Store) http.HandlerFunc {
+//
+// The metrics forwarder's counters (ADR 0084) join the request store's for
+// the same reason: a full or stalled forwarder only lowers the remote copy's
+// freshness, which nothing else would notice.
+func gatewayMetrics(px *proxy.Proxy, ux *uxstore.Store, forward *metricsForwardService) http.HandlerFunc {
 	ingest := uxIngestSamples(ux)
+	var mirrored func() []tsdb.Sample
+	if forward != nil {
+		mirrored = forward.forwarder.Samples()
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var buf bytes.Buffer
-		if err := px.WritePrometheus(&buf, ingest); err != nil {
+		if err := px.WritePrometheus(&buf, ingest, mirrored); err != nil {
 			http.Error(w, "metrics unavailable", http.StatusInternalServerError)
 			return
 		}

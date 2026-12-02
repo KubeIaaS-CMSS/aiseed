@@ -121,6 +121,9 @@ func (a *App) release() error {
 	if a.telemetry != nil {
 		a.telemetry.exporter.Close()
 	}
+	if a.metricsForward != nil {
+		a.metricsForward.forwarder.Close()
+	}
 	if a.obs != nil {
 		a.obs.Close()
 	}
