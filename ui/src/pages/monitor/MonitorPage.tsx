@@ -144,7 +144,7 @@ function MonitorPageContent() {
 
       {layoutData && (
         <div hidden={!data}>
-          <AsOfCaption asOf={layoutData.as_of} stale={layoutData.stale} />
+          <AsOfCaption asOf={layoutData.as_of} stale={layoutData.stale} metricsSource={layoutData.metrics_source} />
           <PickedRangeNote />
 
           <div className="monitor-signal-grid">

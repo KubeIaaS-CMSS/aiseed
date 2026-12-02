@@ -30,6 +30,10 @@
     "asOf": "Data as of {{time}}",
     "noSamples": "No samples yet",
     "stale": "Stale — no fresh samples in the last 30s",
+    "source": {
+      "vm": "— data from the VictoriaMetrics mirror",
+      "shadow": "— data from the embedded store (mirror comparison running)"
+    },
     "loadFailed": "Failed to load the monitor overview",
     "empty": "No deployments to monitor yet",
     "resources": "Resources",
