@@ -21,18 +21,22 @@ afterEach(() => { cleanup(); Object.assign(api, original); });
 after(() => closeChannels());
 
 const value: Retention = {
-  metrics_hours: 72, logs_hours: 72, request_log_days: 7, request_log_max_mb: 2048,
+  metrics_hours: 72, logs_hours: 72, vm_retention_days: 30, vl_retention_days: 30, min_free_disk_space_mb: 10240,
+  request_log_days: 7, request_log_max_mb: 2048,
   usage_hourly_days: 31, usage_daily_days: 400, stats_hourly_days: 31, stats_daily_days: 400,
   quality: true, gpu: true, gpu_time: true, time_zone: "Asia/Shanghai",
 };
 const limits = {
-  metrics_hours: { min: 24, max: 720 }, logs_hours: { min: 24, max: 720 }, request_log_days: { min: 1, max: 90 },
+  metrics_hours: { min: 24, max: 720 }, logs_hours: { min: 24, max: 720 },
+  vm_retention_days: { min: 1, max: 365 }, vl_retention_days: { min: 1, max: 365 },
+  min_free_disk_space_mb: { min: 1024, max: 1048576 },
+  request_log_days: { min: 1, max: 90 },
   request_log_max_mb: { min: 512, max: 51200 }, usage_hourly_days: { min: 7, max: 93 }, usage_daily_days: { min: 31, max: 1825 },
   stats_hourly_days: { min: 7, max: 93 }, stats_daily_days: { min: 31, max: 1825 },
 };
 const status: Status = {
   stores: [
-    { kind: "metrics", file: "metrics.db", file_bytes: 3 * 1024 ** 3, hourly_rows: null, daily_rows: null, earliest_ms: Date.UTC(2026, 9, 19) },
+    { kind: "metrics", file: "VictoriaMetrics", file_bytes: null, hourly_rows: null, daily_rows: null, earliest_ms: Date.UTC(2026, 9, 19) },
     { kind: "usage", file: "main", file_bytes: null, hourly_rows: 1234, daily_rows: 56, earliest_ms: null },
     { kind: "gpu", file: "stats.db", file_bytes: 40 * 1024 ** 2, hourly_rows: 99, daily_rows: 3, earliest_ms: null },
     { kind: "scheduling", file: "stats.db", file_bytes: 40 * 1024 ** 2, hourly_rows: 4321, daily_rows: 7, earliest_ms: null },
@@ -50,8 +54,10 @@ function setup(load: View | Error = { value, limits, server_time_zone: "Asia/Sha
   return { puts, user: userEvent.setup() };
 }
 
-test("shortened lists only the values a draft lowers", () => {
-  assert.deepEqual(shortened(value, { ...value, logs_hours: 48, usage_daily_days: 800, gpu: false }), ["logs_hours"]);
+test("shortened lists the values a draft lowers, VM/VL days included", () => {
+  // vm_retention_days now edits the bundled VM's -retentionPeriod (ADR 0087),
+  // so shortening it warns exactly like any other editable value.
+  assert.deepEqual(shortened(value, { ...value, vm_retention_days: 7, usage_daily_days: 200, gpu: false }), ["vm_retention_days", "usage_daily_days"]);
   assert.deepEqual(shortened(value, value), []);
 });
 
@@ -65,7 +71,12 @@ test("what each store holds is shown beside its retention, with the bounds the s
   setup();
   assert.ok(await screen.findByText(d.groups.usage.title));
   assert.ok(await screen.findByText(i18n.t("settings:dataRetention.rows", { hourly: (1234).toLocaleString(), daily: "56" }), { exact: false }));
-  assert.equal(screen.getAllByText(i18n.t("settings:dataRetention.range.hours", { min: 24, max: 720 })).length, 2);
+  // VM/VL retention days (1–365) and usage/stats daily days (31–1825) each
+  // render the "days" range hint twice; min_free_disk_space_mb shows the "mb" one.
+  assert.equal(screen.getAllByText(i18n.t("settings:dataRetention.range.days", { min: 31, max: 1825 })).length, 2);
+  assert.equal(screen.getAllByText(i18n.t("settings:dataRetention.range.days", { min: 1, max: 365 })).length, 2);
+  assert.equal(screen.getAllByText(i18n.t("settings:dataRetention.range.mb", { min: 1024, max: 1048576 })).length, 1);
+  assert.equal((screen.getByLabelText(d.fields.vm_retention_days) as HTMLInputElement).value, "30");
   assert.ok(screen.getByText(d.billing));
   // The scheduling activity is always counted: its rows show, with no switch.
   assert.ok(screen.getByText(d.alwaysOn.scheduling));
@@ -90,7 +101,7 @@ test("lengthening saves the whole setting at once", async () => {
 
 test("an emptied value keeps save disabled", async () => {
   const { puts, user } = setup();
-  const input = await screen.findByLabelText(d.fields.metrics_hours);
+  const input = await screen.findByLabelText(d.fields.request_log_days);
   await user.clear(input);
   await user.tab();
   const save = screen.getByRole("button", { name: locale.settings.common.save }) as HTMLButtonElement;
@@ -100,13 +111,13 @@ test("an emptied value keeps save disabled", async () => {
 
 test("shortening asks first, names what shrinks, and cancelling saves nothing", async () => {
   const { puts, user } = setup();
-  const input = await screen.findByLabelText(d.fields.logs_hours);
+  const input = await screen.findByLabelText(d.fields.request_log_days);
   await user.clear(input);
-  await user.type(input, "48");
+  await user.type(input, "3");
   await user.click(screen.getByRole("button", { name: locale.settings.common.save }));
   const dialog = await screen.findByRole("dialog");
   assert.ok(within(dialog).getAllByText(d.shrinkTitle).length > 0);
-  assert.ok(within(dialog).getByText(new RegExp(d.fields.logs_hours)));
+  assert.ok(within(dialog).getByText(new RegExp(d.fields.request_log_days)));
   await user.click(within(dialog).getAllByRole("button", { name: locale.settings.common.cancel }).at(-1)!);
   assert.equal(puts.length, 0);
   await user.click(screen.getByRole("button", { name: locale.settings.common.save }));
@@ -114,7 +125,7 @@ test("shortening asks first, names what shrinks, and cancelling saves nothing", 
   await waitFor(() => assert.ok(screen.getAllByRole("button", { name: d.shrinkOk }).length > 0));
   await user.click(screen.getAllByRole("button", { name: d.shrinkOk }).at(-1)!);
   await waitFor(() => assert.equal(puts.length, 1));
-  assert.equal(puts[0].logs_hours, 48);
+  assert.equal(puts[0].request_log_days, 3);
 });
 
 test("reset puts the saved values back", async () => {

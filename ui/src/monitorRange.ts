@@ -3,10 +3,10 @@
 // the URL and through every component as one opaque value. Only these
 // helpers look inside it.
 
-export type MonitorPreset = "15m" | "1h" | "6h" | "24h" | "168h";
+export type MonitorPreset = "15m" | "1h" | "6h" | "24h" | "168h" | "720h";
 export type MonitorRange = MonitorPreset | `${number}~${number}`;
 
-export const MONITOR_PRESETS: MonitorPreset[] = ["15m", "1h", "6h", "24h", "168h"];
+export const MONITOR_PRESETS: MonitorPreset[] = ["15m", "1h", "6h", "24h", "168h", "720h"];
 
 const PRESET_MS: Record<MonitorPreset, number> = {
   "15m": 15 * 60_000,
@@ -14,6 +14,7 @@ const PRESET_MS: Record<MonitorPreset, number> = {
   "6h": 6 * 3_600_000,
   "24h": 24 * 3_600_000,
   "168h": 168 * 3_600_000,
+  "720h": 30 * 24 * 3_600_000,
 };
 
 /** isPreset reports whether a value is one of the presets. */

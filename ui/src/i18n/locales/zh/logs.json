@@ -6,8 +6,12 @@
   "histogram": {
     "caption": "所选时间范围内的日志量，点击柱子缩小到该时间段",
     "legend": {
-      "error": "error / fatal",
-      "other": "其他级别"
+      "error": "错误",
+      "other": "未知",
+      "fatal": "致命",
+      "warn": "警告",
+      "info": "信息",
+      "debug": "调试"
     }
   },
   "range": {
@@ -53,6 +57,7 @@
     "contextTitle": "命中行上下文 ±{{count}} 行",
     "contextClose": "关闭",
     "contextCustom": "自定义",
+    "contextError": "上下文读取失败：{{detail}}",
     "truncated": "超出上限，仅显示最新 {{limit}} 条",
     "sourceLabel": "日志来源",
     "rangeLabel": "时间范围"
@@ -66,5 +71,16 @@
   "traceback": {
     "expand": "展开 {{count}} 行帧",
     "collapse": "收起 {{count}} 行帧"
+  },
+  "view": {
+    "label": "视图",
+    "list": "列表",
+    "group": "分组",
+    "table": "表格",
+    "json": "JSON",
+    "byInstance": "按实例",
+    "byLevel": "按级别",
+    "byNode": "按节点",
+    "bySource": "按来源"
   }
 }

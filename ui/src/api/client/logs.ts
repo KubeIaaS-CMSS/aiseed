@@ -1,6 +1,6 @@
 import { getJSON, type List } from "../http";
 import type { MetricSeries } from "../metrics";
-import type { LogsBucket, LogsFilter, LogsPage, LogsWindow } from "../logs";
+import type { LogsBucket, LogsFilter, LogsGroup, LogsPage, LogsWindow } from "../logs";
 
 export const logsApi = {
   metricsQuery: (
@@ -55,14 +55,30 @@ export const logsApi = {
   logsContext: (
     instance: string,
     node: string,
+    source: string,
     ts: number,
     id: number,
     before: number,
     after: number,
   ) =>
     getJSON<LogsWindow>(
-      `/api/v1/logs/context?instance=${encodeURIComponent(instance)}&node=${encodeURIComponent(node)}&ts=${ts}&id=${id}&before=${before}&after=${after}`,
+      `/api/v1/logs/context?instance=${encodeURIComponent(instance)}&node=${encodeURIComponent(node)}&source=${encodeURIComponent(source)}&ts=${ts}&id=${id}&before=${before}&after=${after}`,
     ),
+  logsGroups: (f: LogsFilter = {}, by: string, limit = 20) => {
+    const p = new URLSearchParams();
+    if (f.q) p.set("q", f.q);
+    if (f.instance) p.set("instance", f.instance);
+    if (f.instances && f.instances.length)
+      p.set("instances", f.instances.join(","));
+    if (f.node) p.set("node", f.node);
+    if (f.level) p.set("level", f.level);
+    if (f.source !== undefined) p.set("source", f.source);
+    if (f.from) p.set("from", String(f.from));
+    if (f.to) p.set("to", String(f.to));
+    p.set("by", by);
+    p.set("limit", String(limit));
+    return getJSON<List<LogsGroup>>(`/api/v1/logs/groups?${p.toString()}`);
+  },
   logsHistogram: (f: LogsFilter = {}, bucketMS = 60_000) => {
     const p = new URLSearchParams();
     if (f.q) p.set("q", f.q);

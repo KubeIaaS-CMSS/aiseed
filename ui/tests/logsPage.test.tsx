@@ -22,6 +22,7 @@ await i18n.use(initReactI18next).init({
 
 const searchCalls: string[] = [];
 const histogramCalls: string[] = [];
+const contextCalls: string[] = [];
 let searchResponse: unknown = { items: [] };
 
 const { MemoryRouter } = await import("react-router-dom");
@@ -48,6 +49,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 		return new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 });
 	}
 	if (url.includes("/api/v1/logs/context")) {
+		contextCalls.push(url);
 		return new Response(JSON.stringify({
 			items: [
 				{ id: 0, instance: "6f9a1c2daaaabbbb", node: "n1", level: "info", source: "instance", time_ms: 1699999999000, line: "loading model weights" },
@@ -81,7 +83,10 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 
 const { default: LogsPage, buildQuery, highlightTokens } = await import("../src/pages/LogsPage.tsx");
 
-afterEach(() => cleanup());
+afterEach(() => {
+	cleanup();
+	contextCalls.length = 0;
+});
 
 test("buildQuery combines chips with OR and quotes multi-word signatures", () => {
 	assert.equal(buildQuery("gpu_memory_utilization", ["OOM"]), "(gpu_memory_utilization) AND OOM");
@@ -114,9 +119,11 @@ test("log console: chips combine, results color and highlight, filters reach the
 	assert.ok(!rows[0].textContent!.includes("6f9a1c2daaaabbbb"), "full UUID must not be shown raw");
 	assert.equal(screen.getAllByTestId("log-level")[0].textContent, "error");
 
-	// The default head search: instance source, newest-first page request.
+	// The default head search: every source (source=, the API's unset default
+	// is instance-only) and a newest-first page request.
 	const head = searchCalls[0];
-	assert.ok(head.includes("source=instance"), `expected instance source: ${head}`);
+	assert.ok(head.includes("source=&"), `expected all sources by default: ${head}`);
+	assert.ok(!head.includes("source=instance"), `instance must not be the default filter: ${head}`);
 
 	// Chips toggle and combine: one click ORs the signature into the query.
 	fireEvent.click(screen.getByText("Traceback"));
@@ -139,6 +146,63 @@ test("log console: chips combine, results color and highlight, filters reach the
 	await waitFor(() => assert.ok(screen.getByText(/上下文 ±5 行/)));
 	assert.ok(screen.getByText("loading model weights"));
 	assert.ok(screen.getByText("engine exiting"));
+	// The clicked row's id is forwarded verbatim; VictoriaLogs rows carry
+	// id=0 and the backend must accept that (covered in the dedicated test).
+	assert.equal(contextCalls.length, 1);
+	assert.match(contextCalls[0], /[?&]id=1(?:&|$)/);
+});
+
+// ADR 0086: server selflog rows carry neither instance nor node, so their
+// context click scopes the window by source — the third scoping tier.
+test("selflog row context click scopes the window by source", async () => {
+	searchResponse = {
+		items: [
+			{ id: 0, instance: "", node: "", level: "info", source: "server", time_ms: 1700000000000, line: "log ingest pipeline taken=1" },
+		],
+	};
+	render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/logs"]}><LogsPage /></MemoryRouter></I18nextProvider>);
+	await waitFor(() => assert.equal(screen.getAllByTestId("log-row").length, 1));
+
+	fireEvent.click(screen.getAllByTestId("context-button")[0]);
+	await waitFor(() => assert.equal(contextCalls.length, 1));
+	const call = decodeURIComponent(contextCalls[0]);
+	assert.match(call, /[?&]instance=&/);
+	assert.match(call, /[?&]node=&/);
+	assert.match(call, /[?&]source=server&/);
+	await waitFor(() => assert.ok(screen.getByText(/上下文 ±5 行/)));
+});
+
+// A failed context request must be visible: it used to be swallowed, so the
+// click looked dead with no feedback at all.
+test("failed context click surfaces an error message", async () => {
+	const ok = searchResponse;
+	searchResponse = {
+		items: [
+			{ id: 0, instance: "6f9a1c2daaaabbbb", node: "n1", level: "error", source: "instance", time_ms: 1700000000000, line: "CUDA out of memory attempt" },
+		],
+	};
+	render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/logs"]}><LogsPage /></MemoryRouter></I18nextProvider>);
+	await waitFor(() => assert.equal(screen.getAllByTestId("log-row").length, 1));
+	searchResponse = ok;
+
+	contextCalls.push("boom"); // marker: next context fetch must fail
+	const original = globalThis.fetch;
+	globalThis.fetch = (async (input: RequestInfo | URL) => {
+		if (String(input).includes("/api/v1/logs/context")) {
+			return new Response(JSON.stringify({ code: "LOGS_CONTEXT_INVALID" }), { status: 400 });
+		}
+		return (original as (i: RequestInfo | URL) => Promise<Response>)(input);
+	}) as typeof fetch;
+	try {
+		fireEvent.click(screen.getAllByTestId("context-button")[0]);
+		await waitFor(() => assert.ok(screen.getByText(/上下文读取失败/)), "an error alert must appear");
+		assert.ok(screen.queryByText(/上下文 ±5 行/) === null, "no context card opens on failure");
+		// The alert is closable, and closing it clears the failure state.
+		fireEvent.click(screen.getByRole("button", { name: /close|关闭/i }));
+		await waitFor(() => assert.ok(screen.queryByText(/上下文读取失败/) === null));
+	} finally {
+		globalThis.fetch = original;
+	}
 });
 
 // /logs search results arrive newest-first (arrival-order pagination), which
@@ -233,7 +297,8 @@ test("histogram renders bars for buckets whose rows have no level", async () => 
 	// What each colour stands for is a legend with a swatch, not a colour
 	// name inside the caption.
 	const legend = [...document.querySelectorAll('[data-part="legend"] li')];
-	assert.deepEqual(legend.map((li) => li.textContent), [i18n.t("logs:histogram.legend.error"), i18n.t("logs:histogram.legend.other")]);
+	// The five-severity stack plus the unknown bucket (ADR 0086 decision 4).
+	assert.deepEqual(legend.map((li) => li.textContent), ["fatal", "error", "warn", "info", "debug", i18n.t("logs:histogram.legend.other")].map((k) => (k === i18n.t("logs:histogram.legend.other") ? k : i18n.t(`logs:histogram.legend.${k}`))));
 	assert.ok(legend.every((li) => (li.firstElementChild as HTMLElement).style.background));
 });
 
@@ -529,4 +594,29 @@ test("exported log CSV includes the UTF-8 BOM and preserves Chinese and CSV esca
     URL.revokeObjectURL = revokeURL;
     dom.window.HTMLAnchorElement.prototype.click = click;
   }
+});
+
+test("VictoriaLogs rows (id=0) still open the context window and toggle by text", async () => {
+	const oldSearch = searchResponse;
+	searchResponse = {
+		items: [
+			{ id: 0, instance: "ctr-4", node: "", level: "error", source: "instance", time_ms: 1796281200000, line: "e1" },
+			{ id: 0, instance: "ctr-4", node: "", level: "info", source: "instance", time_ms: 1796281141000, line: "i0" },
+		],
+	};
+	contextCalls.length = 0;
+	try {
+		render(<I18nextProvider i18n={i18n}><MemoryRouter><LogsPage /></MemoryRouter></I18nextProvider>);
+		await waitFor(() => assert.equal(screen.getAllByTestId("log-row").length, 2));
+		fireEvent.click(screen.getAllByTestId("context-button")[0]);
+		await waitFor(() => assert.ok(screen.getByText(/上下文 ±5 行/)));
+		assert.match(contextCalls[0], /[?&]id=0(?:&|$)/, "VL row id=0 reaches the backend unchanged");
+		assert.ok(screen.getByText("e1"));
+		// Clicking the same text again toggles the window closed even though
+		// every row shares id=0 with every other row.
+		fireEvent.click(screen.getAllByTestId("context-button")[0]);
+		await waitFor(() => assert.equal(screen.queryByText(/上下文 ±5 行/), null));
+	} finally {
+		searchResponse = oldSearch;
+	}
 });

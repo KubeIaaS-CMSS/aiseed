@@ -26,12 +26,12 @@ const original = {
 };
 
 const idle = {
-  active: false, import_url: "", forwarded: 0, dropped: 0, failed: 0, queued: 0,
-  last_error: "", last_error_at: null, last_forward_at: null, setting_error: "",
+  import_url: "", forwarded: 0, spooled: 0, replayed: 0, spool_dropped: 0, dropped: 0,
+  degraded: false, setting_error: "",
 };
 
-function forwarded(over: Partial<MetricsForward> = {}): MetricsForward {
-  return { enabled: false, endpoint: "", headers: [], status: idle, ...over };
+function stored(over: Partial<MetricsForward> = {}): MetricsForward {
+  return { endpoint: "", headers: [], status: idle, ...over };
 }
 
 function stub({ role = "admin", load }: { role?: string; load: () => Promise<MetricsForward> }) {
@@ -46,11 +46,10 @@ function stub({ role = "admin", load }: { role?: string; load: () => Promise<Met
   apiModule.api.updateMetricsForward = async (body) => {
     updates.push(body);
     if (saveError) throw saveError;
-    return forwarded({
-      enabled: body.enabled,
+    return stored({
       endpoint: body.endpoint,
       headers: body.headers.map((header) => ({ name: header.name })),
-      status: { ...idle, active: body.enabled, import_url: body.enabled ? `${body.endpoint}/api/v1/import` : "" },
+      status: { ...idle, import_url: body.endpoint ? `${body.endpoint}/api/v1/import` : "" },
     });
   };
   return {
@@ -75,43 +74,25 @@ afterEach(() => {
 });
 after(() => closeChannels());
 
-test("filling the URL and saving enables forwarding, keeping stored header secrets", async () => {
-  const requests = stub({ load: async () => forwarded({ headers: [{ name: "Authorization" }] }) });
+test("saving the address retargets the metrics store, keeping stored header secrets", async () => {
+  const requests = stub({ load: async () => stored({ headers: [{ name: "Authorization" }] }) });
   const user = renderCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
-  assert.ok(screen.getByText(tl.state.off));
   await user.type(endpoint(), "http://127.0.0.1:8428");
   assert.equal(requests.updates.length, 0, "typing alone does not save");
   await user.click(saveButton());
   await waitFor(() => assert.equal(requests.updates.length, 1));
   assert.deepEqual(requests.updates[0], {
-    enabled: true,
     endpoint: "http://127.0.0.1:8428",
     headers: [{ name: "Authorization", value: null }],
   });
   assert.ok(await screen.findByText(tl.saved));
-  assert.ok(await screen.findByText(tl.state.on));
+  assert.ok(await screen.findByText(tl.state.healthy));
   assert.ok(screen.getByText(/127\.0\.0\.1:8428\/api\/v1\/import/));
 });
 
-test("an active forwarder can be stopped without losing the stored address", async () => {
-  const requests = stub({
-    load: async () => forwarded({
-      enabled: true, endpoint: "http://vm:8428", headers: [{ name: "Authorization" }],
-      status: { ...idle, active: true, import_url: "http://vm:8428/api/v1/import" },
-    }),
-  });
-  const user = renderCard();
-  await waitFor(() => assert.equal(endpoint().value, "http://vm:8428"));
-  await user.click(screen.getByRole("button", { name: tl.stop }));
-  await waitFor(() => assert.equal(requests.updates.length, 1));
-  assert.deepEqual(requests.updates[0], { enabled: false, endpoint: "http://vm:8428", headers: [{ name: "Authorization", value: null }] });
-  assert.ok(await screen.findByText(tl.stopped));
-  assert.ok(await screen.findByText(tl.state.off));
-});
-
 test("a refused URL names the server's reason", async () => {
-  const requests = stub({ load: async () => forwarded() });
+  const requests = stub({ load: async () => stored() });
   requests.failSaveWith(new APIError("METRICS_FORWARD_ENDPOINT_INVALID", undefined, "endpoint must be an http(s) URL", 400));
   const user = renderCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
@@ -120,25 +101,32 @@ test("a refused URL names the server's reason", async () => {
   assert.ok(await screen.findByText(locale.common.apiError.METRICS_FORWARD_ENDPOINT_INVALID));
 });
 
-test("the status shows the counters, a late error and an unusable stored setting", async () => {
-  const at = Date.UTC(2026, 11, 2, 8, 0, 0);
-  stub({ load: async () => forwarded({
-    enabled: true, endpoint: "http://vm:8428",
-    status: { ...idle, active: true, import_url: "http://vm:8428/api/v1/import", forwarded: 120, dropped: 3, failed: 7, queued: 2,
-      last_error: "vm answered 503: busy", last_error_at: at + 1000, last_forward_at: at },
+test("the status shows the write counters, a degraded spool and an unusable stored setting", async () => {
+  stub({ load: async () => stored({
+    endpoint: "http://vm:8428",
+    status: { ...idle, import_url: "http://vm:8428/api/v1/import", forwarded: 120, spooled: 4, replayed: 2, dropped: 3 },
   }) });
   renderCard();
   const counts = tl.counts
     .replace("{{forwarded}}", "120")
-    .replace("{{dropped}}", "3")
-    .replace("{{failed}}", "7")
-    .replace("{{queued}}", "2");
+    .replace("{{spooled}}", "4")
+    .replace("{{replayed}}", "2")
+    .replace("{{dropped}}", "3");
   assert.ok(await screen.findByText(counts));
-  assert.ok(screen.getByText(/vm answered 503: busy/));
-  assert.ok(screen.getByText(tl.state.failing), "an error after the last success reads as failing");
+  assert.ok(screen.getByText(tl.state.healthy));
   cleanup();
 
-  stub({ load: async () => forwarded({ status: { ...idle, setting_error: "metrics_forward header \"A\": decrypt failed" } }) });
+  stub({ load: async () => stored({
+    endpoint: "http://vm:8428",
+    status: { ...idle, import_url: "http://vm:8428/api/v1/import", degraded: true, spooled: 9 },
+  }) });
+  renderCard();
+  assert.ok(await screen.findByText(tl.degraded));
+  assert.ok(screen.getByText(tl.degradedCounts.replace("{{spooled}}", "9")));
+  assert.ok(screen.getByText(tl.state.degraded));
+  cleanup();
+
+  stub({ load: async () => stored({ status: { ...idle, setting_error: "metrics_forward header \"A\": decrypt failed" } }) });
   renderCard();
   assert.ok(await screen.findByText(tl.settingError));
   assert.ok(screen.getByText(tl.state.broken));
@@ -148,7 +136,7 @@ test("a failed load is reported and can be retried; a viewer cannot save", async
   let fail = true;
   const requests = stub({ load: async () => {
     if (fail) throw new Error("settings offline");
-    return forwarded({ endpoint: "http://vm:8428" });
+    return stored({ endpoint: "http://vm:8428" });
   } });
   const user = renderCard();
   assert.ok(await screen.findByText(/settings offline/));
@@ -159,7 +147,7 @@ test("a failed load is reported and can be retried; a viewer cannot save", async
   assert.equal(requests.loads(), 2);
   cleanup();
 
-  stub({ role: "user", load: async () => forwarded({ endpoint: "http://vm:8428" }) });
+  stub({ role: "user", load: async () => stored({ endpoint: "http://vm:8428" }) });
   renderCard();
   assert.ok(await screen.findByText(tl.adminOnly));
   await waitFor(() => assert.equal(endpoint().value, "http://vm:8428"));

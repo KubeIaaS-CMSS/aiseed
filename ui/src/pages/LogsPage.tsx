@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { hasAnsi, parseAnsi } from "../utils/ansi";
 import { AutoComplete, Button, Card, Input, InputNumber, Select, Space, Switch, Typography } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { useSearchParams } from "react-router-dom";
-import { api, type LogsBucket, type LogEntry, type LogsFilter } from "../api";
+import { api, type LogsBucket, type LogEntry, type LogsFilter, type LogsGroup } from "../api";
 import NodePicker from "../nodes/NodePicker";
 import PageHeader from "../components/PageHeader";
-import { formatTimeSec } from "../i18n/datetime";
 import { useTranslation } from "react-i18next";
 import LogsHistogram from "./LogsHistogram";
 import LogsRangeControl from "./LogsRangeControl";
@@ -21,6 +21,17 @@ const PAGE_SIZE = 500;
 
 function shortId(uuid: string): string {
   return uuid ? uuid.slice(0, 8) : "--------";
+}
+
+// logTime renders the dense column prefix: HH:mm:ss.SSS, with the date
+// prefix when the row is from another day (the page's window can cross
+// midnight). Compact by default (ADR 0086 decision 3c); hover shows the
+// full timestamp.
+function logTime(ms: number): string {
+  const d = new Date(ms);
+  const sameDay = new Date().toDateString() === d.toDateString();
+  const t = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+  return sameDay ? t : `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${t}`;
 }
 
 // A traceback head starts a Python exception dump; frame lines indent with
@@ -95,34 +106,68 @@ export function highlightTokens(query: string): string[] {
 }
 
 export function HighlightedLine({ line, tokens }: { line: string; tokens: string[] }) {
-  if (!tokens.length) return <>{line}</>;
+  // Engine output carries ANSI escapes (vLLM/SGLang color their logs);
+  // parse those first, then apply search-token marks inside each styled
+  // segment — the two concerns compose.
+  const segments = hasAnsi(line) ? parseAnsi(line) : [{ text: line, styles: {} as React.CSSProperties }];
+  if (!tokens.length) {
+    return segments.length === 1 ? (
+      <>{segments[0].text}</>
+    ) : (
+      <>
+        {segments.map((seg, i) => (
+          <span key={i} style={seg.styles}>{seg.text}</span>
+        ))}
+      </>
+    );
+  }
   const escaped = tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const re = new RegExp(`(${escaped.join("|")})`, "gi");
-  const parts = line.split(re);
   return (
     <>
-      {parts.map((part, i) =>
-        re.test(part) && escaped.some((e) => new RegExp(`^${e}$`, "i").test(part)) ? (
-          <mark key={i} style={{ padding: "0 1px", borderRadius: 2, background: "#ffe58f" }}>
-            {part}
-          </mark>
-        ) : (
-          <span key={i}>{part}</span>
-        ),
-      )}
+      {segments.map((seg, si) => {
+        const parts = seg.text.split(re);
+        return (
+          <span key={si} style={seg.styles}>
+            {parts.map((part, i) =>
+              re.test(part) && escaped.some((e) => new RegExp(`^${e}$`, "i").test(part)) ? (
+                <mark key={i} style={{ padding: "0 1px", borderRadius: 2, background: "#ffe58f" }}>
+                  {part}
+                </mark>
+              ) : (
+                <span key={i}>{part}</span>
+              ),
+            )}
+          </span>
+        );
+      })}
     </>
   );
 }
 
+import { colors as themeColors } from "../theme/tokens";
+import { guessLogLevel } from "../utils/logLevel";
+
+// Level colors on platform design tokens (ADR 0086 decision 4): the page
+// said hardcoded hex before, which never followed the dark theme.
 const LEVEL_COLORS: Record<string, string> = {
-  error: "#cf1322",
-  fatal: "#a8071a",
-  warn: "#d46b08",
-  debug: "#8a94a6",
+  error: themeColors.dangerText,
+  fatal: themeColors.dangerText,
+  warn: themeColors.warningText,
+  debug: themeColors.muted,
+  info: themeColors.muted,
 };
 
 export function levelColor(level?: string): string | undefined {
   return level ? LEVEL_COLORS[level] : undefined;
+}
+
+// displayLevel answers the level a row renders with: the agent's own stamp
+// when it has one, else a guess from the content (old agents predate the
+// classifier; unstamped lines still deserve their color).
+export function displayLevel(e: LogEntry): string {
+  if (e.level) return e.level;
+  return guessLogLevel(e.line);
 }
 
 // toCsv renders the current result set for offline analysis.
@@ -157,7 +202,12 @@ export default function LogsPage() {
   const [instance, setInstance] = useState<string | undefined>(() => searchParams.get("instance") || undefined);
   const [node, setNode] = useState<string | undefined>();
   const [level, setLevel] = useState<string | undefined>();
-  const [source, setSource] = useState<string>("instance");
+  // Every source by default (source=). The API's unset default is still
+  // "instance" (see logs_search.go), but a console that opens on instance
+  // logs alone shows an empty page whenever nothing is running - while a
+  // VictoriaLogs tail shows the server's own rows - and reads as broken.
+  // The picker narrows it; the default matches what the store holds.
+  const [source, setSource] = useState<string>("");
   const [range, setRange] = useState<RangeKey>(() => (absoluteWindow ? "custom" : "24h"));
   const [auto, setAuto] = useState(false);
 
@@ -165,6 +215,12 @@ export default function LogsPage() {
   const [total, setTotal] = useState<number | undefined>();
   const [capped, setCapped] = useState(false);
   const [histogram, setHistogram] = useState<LogsBucket[]>([]);
+  // View switch (ADR 0086 decision 3a): list is the default; the grouped
+  // view reads server-side aggregation, never page-local counting.
+  const [view, setView] = useState<"list" | "group" | "table" | "json">("list");
+  const [groupBy, setGroupBy] = useState<"instance" | "level" | "node" | "source">("instance");
+  const [groups, setGroups] = useState<LogsGroup[]>([]);
+  const [groupsLoading, setGroupsLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -174,41 +230,56 @@ export default function LogsPage() {
 
   // Context window: anchored on one hit, grep -C style, N is user-adjustable.
   const [context, setContext] = useState<{ anchor: LogEntry; rows: LogEntry[]; matchIndex: number } | null>(null);
+  // A failed context request is surfaced inline where the window would have
+  // been: a swallowed error made the context button look dead (ADR 0086).
+  const [contextError, setContextError] = useState<string | null>(null);
   const [contextN, setContextN] = useState<number | undefined>(5);
   const [contextLoading, setContextLoading] = useState(false);
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(new Set());
 
   const cursorRef = useRef<{ ts: number; id: number } | null>(null);
   const fromRef = useRef<number | undefined>(undefined);
+  const appendInFlight = useRef(false);
 
   const effectiveQuery = useMemo(() => buildQuery(q, chips), [q, chips]);
   const tokens = useMemo(() => highlightTokens(effectiveQuery), [effectiveQuery]);
 
-  // Stable per range: a fresh Date.now() every render would change runSearch's
-  // identity each render and loop the effect forever. A custom window is
-  // fixed by definition (it came from a specific deep link), so it never
-  // recomputes off Date.now() the way a preset does.
-  const fromMS = useMemo(
-    () => (range === "custom" ? absoluteWindow?.from : range === "all" ? undefined : Date.now() - RANGE_MS[range]),
+  // A preset window ends "now", so it is computed per request rather than
+  // once per mount: a memoized Date.now() froze the start at page load and a
+  // "last 30m" view silently grew into "everything since the tab opened",
+  // which no longer lines up with a live tail. runSearch's identity stays
+  // stable because only `range`/`absoluteWindow` feed it - not the clock.
+  const windowFor = useCallback(
+    () => ({
+      from: range === "custom" ? absoluteWindow?.from : range === "all" ? undefined : Date.now() - RANGE_MS[range],
+      to: range === "custom" ? absoluteWindow?.to : undefined,
+    }),
     [range, absoluteWindow],
   );
-  const toMS = range === "custom" ? absoluteWindow?.to : undefined;
 
   const runSearch = useCallback(
     async (append: boolean) => {
+      // Two "load more" clicks (or a click landing while the previous page is
+      // still on the wire) would read the same cursor and append the same page
+      // twice - the duplicate rows repeat until the next refresh. The second
+      // append is a no-op; the head query always goes through so a refresh can
+      // never be starved by a slow page.
+      if (append && appendInFlight.current) return;
+      if (append) appendInFlight.current = true;
       setLoading(true);
       setError(null);
       try {
+        const win = windowFor();
         const f: LogsFilter = {
           q: effectiveQuery || undefined,
           instance: instance || undefined,
           node: node || undefined,
           level: level || undefined,
           source: source,
-          from: append ? fromRef.current : fromMS,
+          from: append ? fromRef.current : win.from,
           // Arrival-order cursors do not imply a timestamp bound: keep the
           // chosen window on every page, including out-of-order arrivals.
-          to: toMS,
+          to: win.to,
           cursor_ts: append ? cursorRef.current?.ts : undefined,
           cursor_id: append ? cursorRef.current?.id : undefined,
           limit: PAGE_SIZE,
@@ -222,19 +293,27 @@ export default function LogsPage() {
         if (!append) {
           setTotal(page.total);
           setCapped(!!page.total_capped);
+          const gf = { q: f.q, instance: f.instance, node: f.node, level: f.level, source: f.source, from: f.from, to: f.to };
           api
-            .logsHistogram({ q: f.q, instance: f.instance, node: f.node, level: f.level, source: f.source, from: f.from, to: f.to }, histogramBucketMS(range, absoluteWindow))
+            .logsHistogram(gf, histogramBucketMS(range, absoluteWindow))
             .then((list) => setHistogram(list.items))
             .catch(() => setHistogram([]));
+          setGroupsLoading(true);
+          api
+            .logsGroups(gf, groupBy)
+            .then((list) => setGroups(list.items))
+            .catch(() => setGroups([]))
+            .finally(() => setGroupsLoading(false));
         }
       } catch (e) {
         setError(e as Error);
         if (!append) setEntries([]);
       } finally {
+        if (append) appendInFlight.current = false;
         setLoading(false);
       }
     },
-    [effectiveQuery, instance, node, level, source, fromMS, toMS, range, absoluteWindow],
+    [effectiveQuery, instance, node, level, source, windowFor, range, absoluteWindow, groupBy],
   );
 
   // Instances are searched on the server, one page at a time, once typing
@@ -298,19 +377,26 @@ export default function LogsPage() {
   const loadContext = async (anchor: LogEntry, n: number | undefined) => {
     if (!n) return;
     setContextLoading(true);
+    setContextError(null);
     try {
-      // Agent/server rows carry no instance: scope the window by node instead.
-      const win = await api.logsContext(anchor.instance, anchor.node, anchor.time_ms, anchor.id, n, n);
+      // Scope tiers (ADR 0086): instance rows scope by instance, agent/server
+      // rows without one scope by node, and selflog rows carrying neither
+      // scope by their source.
+      const scope = anchor.instance || anchor.node ? "" : anchor.source;
+      const win = await api.logsContext(anchor.instance, anchor.node, scope, anchor.time_ms, anchor.id, n, n);
       setContext({ anchor, rows: win.items, matchIndex: win.match_index });
-    } catch {
+    } catch (err) {
       setContext(null);
+      setContextError(t("search.contextError", { detail: (err as Error).message }));
     } finally {
       setContextLoading(false);
     }
   };
 
   const toggleContext = (anchor: LogEntry) => {
-    if (context && context.anchor.id === anchor.id && context.anchor.time_ms === anchor.time_ms) {
+    // VictoriaLogs rows have no SQLite rowid (ID is always 0), so identity
+    // must come from the timestamp and text rather than the ID alone.
+    if (context && context.anchor.time_ms === anchor.time_ms && context.anchor.line === anchor.line) {
       setContext(null);
       return;
     }
@@ -453,6 +539,12 @@ export default function LogsPage() {
               {t("search.error")}: {error.message}
             </Typography.Text>
           )}
+          {contextError && (
+            <div role="alert" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ color: "var(--ant-color-error, #ff4d4f)" }}>{contextError}</span>
+              <button type="button" onClick={() => setContextError(null)}>{t("search.contextClose")}</button>
+            </div>
+          )}
           {context && (
             <Card size="small" title={t("search.contextTitle", { count: contextN })} extra={<Button size="small" onClick={() => setContext(null)}>{t("search.contextClose")}</Button>}>
               <Space wrap style={{ marginBottom: 8 }} align="center">
@@ -483,15 +575,15 @@ export default function LogsPage() {
               <div style={{ fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)" }}>
                 {context.rows.map((e, i) => (
                   <div
-                    key={`${e.time_ms}-${e.id}`}
+                    key={`${e.time_ms}-${e.id}-${e.line}`}
                     style={{
                       display: "flex", gap: 12, padding: "2px 8px", whiteSpace: "pre-wrap", wordBreak: "break-all",
                       background: i === context.matchIndex ? "#fffbe6" : undefined,
                       borderLeft: i === context.matchIndex ? "3px solid #faad14" : "3px solid transparent",
                     }}
                   >
-                    <span style={{ color: "rgba(0,0,0,0.45)", flex: "none" }}>{formatTimeSec(e.time_ms)}</span>
-                    <span style={{ color: levelColor(e.level) || undefined }}>
+                    <span title={new Date(e.time_ms).toISOString()} style={{ color: "rgba(0,0,0,0.45)", flex: "none", fontVariantNumeric: "tabular-nums" }}>{logTime(e.time_ms)}</span>
+                    <span style={{ color: levelColor(displayLevel(e)) || undefined }}>
                       <HighlightedLine line={e.line} tokens={i === context.matchIndex ? tokens : []} />
                     </span>
                   </div>
@@ -499,19 +591,101 @@ export default function LogsPage() {
               </div>
             </Card>
           )}
+          <Space wrap size={6} style={{ marginBottom: 4 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("view.label")}</Typography.Text>
+            {(["list", "group", "table", "json"] as const).map((v) => (
+              <Button key={v} size="small" type={view === v ? "primary" : "default"} data-testid={`log-view-${v}`} onClick={() => setView(v)}>
+                {t(`view.${v}`)}
+              </Button>
+            ))}
+            {view === "group" && (
+              <Select
+                size="small"
+                style={{ width: 120 }}
+                value={groupBy}
+                onChange={(next) => setGroupBy(next)}
+                options={[
+                  { value: "instance", label: t("view.byInstance") },
+                  { value: "level", label: t("view.byLevel") },
+                  { value: "node", label: t("view.byNode") },
+                  { value: "source", label: t("view.bySource") },
+                ]}
+              />
+            )}
+          </Space>
+          {view === "group" ? (
+            <div data-testid="log-groups" style={{ border: "1px solid #e4e8f0", borderRadius: 8, overflow: "auto", maxHeight: 560 }}>
+              {groupsLoading && <div style={{ padding: 24, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>…</div>}
+              {!groupsLoading && groups.length === 0 && (
+                <div style={{ padding: 32, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>{t("search.empty")}</div>
+              )}
+              {groups.map((g) => (
+                <div
+                  key={g.key}
+                  data-testid="log-group-row"
+                  style={{ display: "flex", gap: 12, padding: "6px 12px", borderBottom: "1px solid #f0f2f5", alignItems: "center" }}
+                >
+                  <span style={{ fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)", flex: 1, wordBreak: "break-all" }}>
+                    {g.key === "(none)" ? "—" : groupBy === "instance" && g.key !== "(none)" ? g.key.slice(0, 8) : g.key}
+                  </span>
+                  <Typography.Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>{g.count}</Typography.Text>
+                </div>
+              ))}
+            </div>
+          ) : view === "table" ? (
+            <div data-testid="log-table" style={{ border: "1px solid #e4e8f0", borderRadius: 8, overflow: "auto", maxHeight: 560 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "var(--font-size-body)" }}>
+                <thead>
+                  <tr style={{ background: "#fafafa", textAlign: "left" }}>
+                    <th style={{ padding: "6px 10px", fontWeight: 500 }}>{t("table.time")}</th>
+                    <th style={{ padding: "6px 10px", fontWeight: 500 }}>{t("table.level")}</th>
+                    <th style={{ padding: "6px 10px", fontWeight: 500 }}>{t("table.instance")}</th>
+                    <th style={{ padding: "6px 10px", fontWeight: 500 }}>{t("table.node")}</th>
+                    <th style={{ padding: "6px 10px", fontWeight: 500 }}>{t("table.source")}</th>
+                    <th style={{ padding: "6px 10px", fontWeight: 500 }}>{t("table.line")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {entries.map((e) => (
+                    <tr key={`${e.instance}-${e.time_ms}-${e.id}-${e.line}`} style={{ borderBottom: "1px solid #f0f2f5" }}>
+                      <td style={{ padding: "4px 10px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{logTime(e.time_ms)}</td>
+                      <td style={{ padding: "4px 10px", color: levelColor(displayLevel(e)), fontWeight: 600, fontSize: 12 }}>{displayLevel(e) || "—"}</td>
+                      <td style={{ padding: "4px 10px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12, color: "#2456f0", cursor: "pointer" }} onClick={() => pickInstance(e.instance)}>{shortId(e.instance)}</td>
+                      <td style={{ padding: "4px 10px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12 }}>{e.node || "—"}</td>
+                      <td style={{ padding: "4px 10px", fontSize: 12 }}>{e.source}</td>
+                      <td style={{ padding: "4px 10px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12, wordBreak: "break-all", maxWidth: 460 }}>
+                        <HighlightedLine line={e.line} tokens={tokens} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : view === "json" ? (
+            <div data-testid="log-json" style={{ border: "1px solid #e4e8f0", borderRadius: 8, overflow: "auto", maxHeight: 560, padding: "8px 12px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)" }}>
+              {entries.length === 0 && !loading && (
+                <div style={{ padding: 32, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>{t("search.empty")}</div>
+              )}
+              {entries.map((e) => (
+                <div key={`${e.instance}-${e.time_ms}-${e.id}-${e.line}`} style={{ padding: "2px 0", borderBottom: "1px solid #f0f2f5", color: "rgba(0,0,0,0.65)" }}>
+                  {JSON.stringify({ time_ms: e.time_ms, level: e.level || undefined, instance: e.instance || undefined, node: e.node || undefined, source: e.source, line: e.line })}
+                </div>
+              ))}
+            </div>
+          ) : (
           <div data-testid="log-rows" style={{ border: "1px solid #e4e8f0", borderRadius: 8, overflow: "auto", maxHeight: 560 }}>
             {entries.length === 0 && !loading && (
               <div style={{ padding: 32, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>{t("search.empty")}</div>
             )}
             {blocks.map(({ entry: e, block }) => {
-              const key = `${e.instance}-${e.time_ms}-${e.id}`;
+              const key = `${e.instance}-${e.time_ms}-${e.id}-${e.line}`;
               return (
                 <div key={key}>
                   <div
                     data-testid="log-row"
-                    style={{ display: "flex", gap: 12, padding: "3px 12px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)", borderBottom: "1px solid #f0f2f5", whiteSpace: "nowrap", alignItems: "baseline" }}
+                    style={{ display: "flex", gap: 12, padding: "3px 12px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)", borderBottom: "1px solid #f0f2f5", whiteSpace: "pre-wrap", wordBreak: "break-all", alignItems: "baseline" }}
                   >
-                    <span style={{ color: "rgba(0,0,0,0.45)", flex: "none" }}>{formatTimeSec(e.time_ms)}</span>
+                    <span title={new Date(e.time_ms).toISOString()} style={{ color: "rgba(0,0,0,0.45)", flex: "none", fontVariantNumeric: "tabular-nums" }}>{logTime(e.time_ms)}</span>
                     <span
                       role="button"
                       title={e.instance}
@@ -551,7 +725,7 @@ export default function LogsPage() {
                           type="link"
                           style={{ marginLeft: "auto", flex: "none" }}
                           data-testid="context-button"
-                          loading={contextLoading && context?.anchor.id === e.id}
+                          loading={contextLoading && context?.anchor.time_ms === e.time_ms && context?.anchor.line === e.line}
                           onClick={() => toggleContext(e)}
                         >
                           {t("search.context")}
@@ -562,7 +736,7 @@ export default function LogsPage() {
                   {block && expandedBlocks.has(key) && (
                     <div style={{ background: "#fff7f6", borderBottom: "1px solid #f0f2f5", padding: "4px 12px 6px 60px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)" }}>
                       {block.frames.map((f) => (
-                        <div key={`${f.time_ms}-${f.id}`} style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", color: levelColor("error") }}>
+                        <div key={`${f.time_ms}-${f.id}-${f.line}`} style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", color: levelColor("error") }}>
                           {f.line}
                         </div>
                       ))}
@@ -572,11 +746,12 @@ export default function LogsPage() {
               );
             })}
           </div>
+          )}
           <Space wrap>
             <Button size="small" onClick={() => runSearch(false)} loading={loading}>
               {t("search.refresh")}
             </Button>
-            {hasMore && (
+            {view === "list" && hasMore && (
               <Button size="small" onClick={() => runSearch(true)} loading={loading}>
                 {t("search.loadMore")}
               </Button>

@@ -6,7 +6,7 @@ import React from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { list } from "./helpers/listPage.ts";
-import { installCanvas, retentionView } from "./helpers/analyticsFixtures.ts";
+import { installCanvas } from "./helpers/analyticsFixtures.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
 for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
@@ -46,19 +46,17 @@ const userEvent = userEventModule.default ?? userEventModule;
 const { MemoryRouter } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { default: DeploymentMetricsPanel } = await import("../src/components/DeploymentMetricsPanel.tsx");
-const originalMetricsQuery = api.metricsQuery;
-const originalSignals = api.monitorDeploymentSignals;
-const originalDataRetention = api.dataRetention;
+const { originalMetricsQuery, originalSignals } = { originalMetricsQuery: api.metricsQuery, originalSignals: api.monitorDeploymentSignals };
 
 beforeEach(() => {
-  api.dataRetention = async () => retentionView();
+  // useMetricRange no longer polls dataRetention: the metric retention is a
+  // constant 30 days matching the server's monitorWindowMax (ADR 0085).
 });
 
 afterEach(() => {
   cleanup();
   api.metricsQuery = originalMetricsQuery;
   api.monitorDeploymentSignals = originalSignals;
-  api.dataRetention = originalDataRetention;
 });
 
 const runningInstance = { uuid: "inst-range-1", state: "running", node_uuid: "node-1" } as never;
@@ -155,7 +153,7 @@ test("picking a quick range widens the window and coarsens the step", async () =
   }
 });
 
-test("the default 72-hour retention warns for a week while still querying the selected window", async () => {
+test("a week is within the 30-day metric retention and queries without a warning", async () => {
   const calls = recordSignals();
   renderPanel();
   await waitFor(() => assert.ok(calls.length >= 1));
@@ -163,86 +161,30 @@ test("the default 72-hour retention warns for a week while still querying the se
 
   await chooseRange("1 week");
 
-  assert.ok(await screen.findByText(/exceeds the 72-hour retention/), "retention warning missing");
-  await waitFor(() => assert.ok(calls.length >= 1, "1 week must still query the selected window"));
+  assert.ok(!screen.queryByText(/exceeds the .* retention/), "1 week is within 30 days, no warning");
+  await waitFor(() => assert.ok(calls.length >= 1, "1 week must query the selected window"));
   for (const call of calls) {
     assert.equal(call.end - call.start, 604_800_000, "retention must not truncate the requested window");
   }
 });
 
-test("metric retention is independent of log retention and refreshes when the range changes", async () => {
+test("a year exceeds the 30-day metric retention but still queries the selected window", async () => {
+  const calls = recordSignals();
+  renderPanel();
+  await waitFor(() => assert.ok(calls.length >= 1));
+  calls.length = 0;
+
+  await chooseRange("1 year");
+
+  assert.ok(await screen.findByText(/exceeds the 30-day metric retention/), "retention warning missing");
+  await waitFor(() => assert.ok(calls.length >= 1, "1 year must still query the selected window"));
+});
+
+test("a month equals the 30-day retention ceiling and does not warn", async () => {
   recordSignals();
   renderPanel();
-  await chooseRange("1 week");
-  assert.ok(await screen.findByText(/exceeds the 72-hour retention/));
-
-  api.dataRetention = async () => retentionView({ metrics_hours: 240, logs_hours: 24 });
   await chooseRange("1 month");
-  assert.ok(await screen.findByText(/exceeds the 240-hour retention/));
-  await chooseRange("1 week");
-  await waitFor(() => assert.ok(!screen.queryByText(/exceeds the \d+-hour retention/), "the retained range must not carry an expiry warning"));
-});
-
-test("returning to an open panel picks up retention changes without changing the selected range", async () => {
-  let hours = 72;
-  api.dataRetention = async () => retentionView({ metrics_hours: hours });
-  recordSignals();
-  renderPanel();
-  await chooseRange("1 week");
-  assert.ok(await screen.findByText(/exceeds the 72-hour retention/));
-  hours = 240;
-  await act(async () => document.dispatchEvent(new dom.window.Event("visibilitychange")));
-  await waitFor(() => assert.ok(!screen.queryByText(/exceeds the \d+-hour retention/), "the retained range must not carry an expiry warning"));
-  assert.ok(screen.getByRole("combobox", { name: "Time range" }).textContent?.includes("1 week"));
-});
-
-test("pending retention does not block metric queries or invent a retention warning", async () => {
-  let release!: (value: Awaited<ReturnType<typeof api.dataRetention>>) => void;
-  const pending = new Promise<Awaited<ReturnType<typeof api.dataRetention>>>(resolve => { release = resolve; });
-  api.dataRetention = () => pending;
-  const calls = recordSignals();
-  renderPanel();
-  await waitFor(() => assert.ok(calls.length >= 1));
-  await chooseRange("1 week");
-  assert.ok(!screen.queryByText(/exceeds the .* retention/), "do not invent a retention warning");
-  assert.ok(!screen.queryByText(/Unable to confirm metric retention/), "do not show an unavailable warning after a successful read");
-  await act(async () => release(retentionView()));
-  assert.ok(await screen.findByText(/exceeds the 72-hour retention/));
-});
-
-test("an unusable retention response is reported instead of treated as unlimited history", async () => {
-  api.dataRetention = async () => retentionView({ metrics_hours: 0 });
-  recordSignals();
-  renderPanel();
-  assert.ok(await screen.findByText("Unable to confirm metric retention. The selected range may include expired data."));
-  await chooseRange("1 week");
-  assert.ok(!screen.queryByText(/exceeds the .* retention/), "do not invent a retention warning");
-});
-
-test("retention read failures are explicit and recover without blocking queries", async () => {
-  api.dataRetention = async () => { throw new Error("service unavailable"); };
-  const calls = recordSignals();
-  renderPanel();
-  assert.ok(await screen.findByText("Unable to confirm metric retention. The selected range may include expired data."));
-  await waitFor(() => assert.ok(calls.length >= 1));
-  assert.ok(!screen.queryByText(/exceeds the .* retention/), "do not invent a retention warning");
-  api.dataRetention = async () => retentionView();
-  await chooseRange("1 week");
-  assert.ok(await screen.findByText(/exceeds the 72-hour retention/));
-  assert.ok(!screen.queryByText(/Unable to confirm metric retention/), "do not show an unavailable warning after a successful read");
-});
-
-test("instance metrics use the configured hours, including a retention that is not whole days", async () => {
-  api.dataRetention = async () => retentionView({ metrics_hours: 36, logs_hours: 72 });
-  const { default: InstanceMetricsTab } = await import("../src/pages/InstanceMetricsTab.tsx");
-  recordMetricsQuery();
-  render(<I18nextProvider i18n={i18n}><InstanceMetricsTab inst={runningInstance} /></I18nextProvider>);
-  await chooseRange("1 day");
-  assert.ok(!screen.queryByText(/exceeds the .* retention/), "do not invent a retention warning");
-  await chooseRange("1 week");
-  assert.ok(await screen.findByText(/exceeds the 36-hour retention/));
-  fireEvent.click(screen.getByRole("tab", { name: "Cache & engine" }));
-  assert.ok(screen.getByText(/exceeds the 36-hour retention/));
+  assert.ok(!screen.queryByText(/exceeds the .* retention/), "1 month is exactly 30 days, no warning");
 });
 
 

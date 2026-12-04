@@ -41,6 +41,13 @@ export interface LogsBucket {
   counts: Record<string, number>;
 }
 
+// LogsGroup is one row of GET /logs/groups: a field value and its row
+// count over the filter — the grouped view's data, aggregated server-side.
+export interface LogsGroup {
+  key: string;
+  count: number;
+}
+
 export interface LogsWindow {
   items: LogEntry[];
   // Index of the anchor row in items, or -1 when the anchor is gone from

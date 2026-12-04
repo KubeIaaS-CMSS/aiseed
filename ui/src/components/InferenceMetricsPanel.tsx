@@ -122,7 +122,7 @@ export default function InferenceMetricsPanel({ instanceUuid, historical = false
       </div>
       <Tabs variant="segment" value={group} onValueChange={setGroup}>
         <RangeHeader selection={selection} onChange={setSelection} beyondRetention={eff.beyondRetention}
-          retentionHours={eff.retentionHours} retentionError={eff.retentionError}>
+          retentionDays={eff.retentionDays}>
           <TabsList aria-label={t("instanceMetrics.groupLabel")} className="max-w-full overflow-x-auto">
             <TabItem value="requests" label={t("instanceMetrics.requestsGroup")} />
             <TabItem value="cache" label={t("instanceMetrics.cacheGroup")} />

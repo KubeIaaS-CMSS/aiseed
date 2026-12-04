@@ -12,10 +12,14 @@ export const DATA_RETENTION_ANCHOR = "data-retention";
 
 type NumericField = Exclude<keyof DataRetention, "quality" | "gpu" | "gpu_time" | "time_zone">;
 
-/** The groups the page shows, each with the numeric values it edits and the stores it reports. */
+/** The groups the page shows, each with the numeric values it edits and the stores it reports.
+ * "metrics" and "logs" edit vm_retention_days / vl_retention_days (ADR 0087):
+ * these set the -retentionPeriod of the bundled VM/VL child processes.
+ * Changing them restarts the child process (not instant), and shortening
+ * is irreversible (old data is deleted on the next merge). */
 const GROUPS: { key: string; fields: NumericField[]; stores: DataRetentionStore["kind"][] }[] = [
-  { key: "metrics", fields: ["metrics_hours"], stores: ["metrics"] },
-  { key: "logs", fields: ["logs_hours"], stores: ["logs"] },
+  { key: "metrics", fields: ["vm_retention_days", "min_free_disk_space_mb"], stores: ["metrics"] },
+  { key: "logs", fields: ["vl_retention_days"], stores: ["logs"] },
   { key: "requests", fields: ["request_log_days", "request_log_max_mb"], stores: ["requests"] },
   { key: "usage", fields: ["usage_hourly_days", "usage_daily_days"], stores: ["usage"] },
   { key: "stats", fields: ["stats_hourly_days", "stats_daily_days"], stores: ["quality", "gpu", "gpu_time", "scheduling"] },
@@ -33,7 +37,9 @@ function unitOf(field: NumericField): "hours" | "days" | "mb" {
   return "days";
 }
 
-/** shortened lists the values a draft keeps for less time (or less space) than the saved setting. */
+/** shortened lists the values a draft keeps for less time (or less space) than the saved setting.
+ * VM/VL retention days are included: shortening them is irreversible (ADR 0087),
+ * so the confirmation dialog must fire when they decrease. */
 export function shortened(saved: DataRetention, draft: DataRetention): NumericField[] {
   return (Object.keys(saved) as (keyof DataRetention)[]).filter(
     (k): k is NumericField => typeof saved[k] === "number" && (draft[k] as number) < (saved[k] as number),
@@ -75,7 +81,8 @@ export default function DataRetentionCard() {
   const zones = useMemo(() => timeZones([view?.value.time_zone ?? "", view?.server_time_zone ?? ""]), [view]);
   const invalid = useMemo(() => {
     if (!draft || !view) return [] as NumericField[];
-    return GROUPS.flatMap((g) => g.fields).filter((f) => {
+    const editableFields = GROUPS.flatMap((g) => g.fields);
+    return editableFields.filter((f) => {
       const limit = view.limits[f];
       const value = draft[f];
       return limit == null || value == null || !Number.isInteger(value) || value < limit.min || value > limit.max;
@@ -177,6 +184,9 @@ export default function DataRetentionCard() {
                 </Space>
               }>
                 <Paragraph type="secondary" style={{ marginBottom: 8 }}>{t(`dataRetention.groups.${g.key}.description`)}</Paragraph>
+                {(g.key === "metrics" || g.key === "logs") && (
+                  <Alert type="info" showIcon message={t(`dataRetention.groups.${g.key}.restartNote`)} style={{ marginBottom: 4 }} />
+                )}
                 <Form layout="vertical">
                   <Space size={24} wrap align="start">{g.fields.map(field)}</Space>
                 </Form>

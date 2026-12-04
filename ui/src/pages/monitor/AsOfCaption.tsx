@@ -10,17 +10,15 @@ import { colors } from "../../theme/tokens";
 // sentence too (not just a color change), so its meaning survives grayscale
 // screenshots, colorblind users and plain-text assertions alike.
 //
-// metricsSource is the ADR 0085 read-source badge: "vm" says these series
-// came from the VictoriaMetrics mirror, "shadow" says the embedded store
-// answered while the mirror soaks in the background. "sqlite" is the
-// default and stays silent - a badge that always shows says nothing.
-export default function AsOfCaption({ asOf, stale, metricsSource = "sqlite" }: { asOf: number; stale: boolean; metricsSource?: "sqlite" | "vm" | "shadow" }) {
+// There is no data-source badge (ADR 0085): VictoriaMetrics is the only
+// metrics store, so a badge that always shows says nothing. The overview's
+// load-failure message is the one visible degraded state.
+export default function AsOfCaption({ asOf, stale }: { asOf: number; stale: boolean }) {
   const { t } = useTranslation("monitoring");
   return (
     <Typography.Text style={{ display: "block", marginBottom: 8, fontSize: 12, color: stale ? colors.warningText : colors.muted }}>
       {asOf > 0 ? t("overview.asOf", { time: formatTimeSec(asOf) }) : t("overview.noSamples")}
       {stale && ` ${t("overview.stale")}`}
-      {metricsSource !== "sqlite" && ` ${t(`overview.source.${metricsSource}`)}`}
     </Typography.Text>
   );
 }

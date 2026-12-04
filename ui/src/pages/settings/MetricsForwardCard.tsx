@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import dayjs from "dayjs";
 import { api } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { OutboundHostAccess, useOutboundHostAccess } from "../../components/OutboundHostAccess";
@@ -17,17 +16,14 @@ import type { MetricsForward } from "../../metricsForwardApi";
 /** METRICS_FORWARD_ANCHOR is the fragment links to this card use (/settings#metrics-forward). */
 export const METRICS_FORWARD_ANCHOR = "metrics-forward";
 
-type State = { key: "on" | "off" | "failing" | "broken"; badge: "success" | "neutral" | "warning" | "danger" };
-
-function when(ms: number | null): string {
-  return ms == null ? "—" : dayjs(ms).format("YYYY-MM-DD HH:mm:ss");
-}
+type State = { key: "healthy" | "degraded" | "broken"; badge: "success" | "warning" | "danger" };
 
 /**
- * MetricsForwardCard sets where a copy of the ingested metrics goes. Saving
- * the address enables forwarding at once; the local SQLite store stays the
- * primary copy. Stored header secrets are kept by sending their names with no
- * value, the same way the trace export setting is updated.
+ * MetricsForwardCard sets where the metrics live. VictoriaMetrics is the
+ * only metrics store (ADR 0085): saving the address retargets every write
+ * and read at once; there is no switch, because there is no second store.
+ * Stored header secrets are kept by sending their names with no value, the
+ * same way the trace export setting is updated.
  */
 export default function MetricsForwardCard() {
   const { t } = useTranslation("settings");
@@ -57,20 +53,19 @@ export default function MetricsForwardCard() {
     void load();
   }, [load]);
 
-  const save = async (enabled: boolean) => {
+  const save = async () => {
     if (!current) return;
     setSaving(true);
     try {
       await outboundAccess.authorize();
       const saved = await api.updateMetricsForward({
-        enabled,
         endpoint: endpoint.trim(),
         // A header without a value keeps the secret already stored on the server.
         headers: current.headers.map((header) => ({ name: header.name, value: null })),
       });
       setCurrent(saved);
       setEndpoint(saved.endpoint);
-      message.success(t(enabled ? "metricsForward.saved" : "metricsForward.stopped"));
+      message.success(t("metricsForward.saved"));
     } catch (error) {
       message.error(apiErrorText(tc, error));
     } finally {
@@ -79,10 +74,9 @@ export default function MetricsForwardCard() {
   };
 
   const status = current?.status;
-  let state: State = { key: "off", badge: "neutral" };
+  let state: State = { key: "healthy", badge: "success" };
   if (status?.setting_error) state = { key: "broken", badge: "danger" };
-  else if (status?.active && status.last_error && (status.last_error_at ?? 0) > (status.last_forward_at ?? 0)) state = { key: "failing", badge: "warning" };
-  else if (status?.active) state = { key: "on", badge: "success" };
+  else if (status?.degraded) state = { key: "degraded", badge: "warning" };
   const editable = isAdmin && !!current;
 
   return (
@@ -94,10 +88,7 @@ export default function MetricsForwardCard() {
         </span>
         <span className="inline-flex items-center gap-2">
           {current && <Badge status={state.badge}>{t(`metricsForward.state.${state.key}`)}</Badge>}
-          {editable && status?.active && (
-            <Button size="sm" variant="ghost" loading={saving} onClick={() => void save(false)}>{t("metricsForward.stop")}</Button>
-          )}
-          <Button size="sm" variant="primary" loading={saving} disabled={!editable || endpoint.trim() === ""} onClick={() => void save(true)}>
+          <Button size="sm" variant="primary" loading={saving} disabled={!editable} onClick={() => void save()}>
             {t("common.save")}
           </Button>
         </span>
@@ -109,6 +100,11 @@ export default function MetricsForwardCard() {
         )}
         {!isAdmin && <p className="mb-2 text-label text-fg-muted">{t("metricsForward.adminOnly")}</p>}
         {status?.setting_error && <Notice tone="danger" title={t("metricsForward.settingError")}>{status.setting_error}</Notice>}
+        {status?.degraded && (
+          <Notice tone="warning" title={t("metricsForward.degraded")}>
+            {t("metricsForward.degradedCounts", { spooled: status.spooled })}
+          </Notice>
+        )}
         <label className="flex flex-col gap-1">
           <span>{t("metricsForward.endpoint")}</span>
           <Input
@@ -123,17 +119,15 @@ export default function MetricsForwardCard() {
         {status && (
           <div className="mt-3 flex flex-col gap-1 rounded-lg border border-border p-3 text-label">
             <span className="font-medium">{t("metricsForward.status")}</span>
-            <span>{status.active ? t("metricsForward.sendingTo", { url: status.import_url }) : t("metricsForward.notSending")}</span>
+            <span>{status.import_url ? t("metricsForward.sendingTo", { url: status.import_url }) : t("metricsForward.notSending")}</span>
             <span>
               {t("metricsForward.counts", {
                 forwarded: status.forwarded,
+                spooled: status.spooled,
+                replayed: status.replayed,
                 dropped: status.dropped,
-                failed: status.failed,
-                queued: status.queued,
               })}
             </span>
-            <span>{t("metricsForward.lastForward")}: {when(status.last_forward_at)}</span>
-            {status.last_error && <span className="text-fg-danger">{t("metricsForward.lastError")}: {when(status.last_error_at)} {status.last_error}</span>}
           </div>
         )}
       </ContainerBody>

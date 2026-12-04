@@ -6,8 +6,12 @@
   "histogram": {
     "caption": "Log volume over the selected time range; click a bar to narrow to that period",
     "legend": {
-      "error": "error / fatal",
-      "other": "Other levels"
+      "error": "error",
+      "other": "other",
+      "fatal": "fatal",
+      "warn": "warn",
+      "info": "info",
+      "debug": "debug"
     }
   },
   "range": {
@@ -53,6 +57,7 @@
     "contextTitle": "Context ±{{count}} lines around the match",
     "contextClose": "Close",
     "contextCustom": "Custom",
+    "contextError": "Failed to load context: {{detail}}",
     "truncated": "over the cap; showing the newest {{limit}}",
     "sourceLabel": "Log source",
     "rangeLabel": "Time range"
@@ -66,5 +71,16 @@
   "traceback": {
     "expand": "Show {{count}} frame lines",
     "collapse": "Hide {{count}} frame lines"
+  },
+  "view": {
+    "label": "View",
+    "list": "List",
+    "group": "Grouped",
+    "table": "Table",
+    "json": "JSON",
+    "byInstance": "By instance",
+    "byLevel": "By level",
+    "byNode": "By node",
+    "bySource": "By source"
   }
 }

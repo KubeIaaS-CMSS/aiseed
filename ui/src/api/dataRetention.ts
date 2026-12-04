@@ -2,6 +2,9 @@
 export interface DataRetention {
   metrics_hours: number;
   logs_hours: number;
+  vm_retention_days: number;
+  vl_retention_days: number;
+  min_free_disk_space_mb: number;
   request_log_days: number;
   request_log_max_mb: number;
   usage_hourly_days: number;

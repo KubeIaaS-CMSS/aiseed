@@ -114,10 +114,6 @@ export interface MonitorOverview {
   vram_by_node: MonitorVramNode[];
   cluster_tokens: { prompt: MonitorSeries; generation: MonitorSeries };
   events: MonitorEvent[];
-  // Where this overview's series were read from (ADR 0085): "sqlite" is
-  // the embedded store, "vm" the VictoriaMetrics mirror, "shadow" embedded
-  // reads while the mirror soaks. Read-only badge display.
-  metrics_source: "sqlite" | "vm" | "shadow";
 }
 
 export interface MonitorDeploymentSummary {

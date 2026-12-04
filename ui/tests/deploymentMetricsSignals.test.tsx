@@ -158,14 +158,6 @@ test("an idle engine that reports nothing says so rather than waiting", async ()
   assert.equal(screen.getByRole("link", { name: "Open the service monitor" }).getAttribute("href"), "/monitor/d/62");
 });
 
-test("unknown retention does not mistake absent historical samples for an engine without metrics", async () => {
-  serve({});
-  api.dataRetention = async () => { throw new Error("service unavailable"); };
-  renderPanel();
-  assert.ok(await screen.findByText("Unable to confirm metric retention. The selected range may include expired data."));
-  assert.equal(screen.queryByText("No engine metrics, and no requests through the gateway in the selected range"), null);
-});
-
 test("an instance still starting keeps the panel waiting", async () => {
   serve({});
   renderPanel([{ uuid: "inst-starting", state: "starting", node_uuid: "node-1" }]);

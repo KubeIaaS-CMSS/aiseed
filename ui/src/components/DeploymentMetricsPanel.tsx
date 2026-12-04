@@ -46,7 +46,7 @@ export default function DeploymentMetricsPanel({ instances, deploymentId, onSele
 
   const rangeHeader = (
     <RangeHeader selection={selection} onChange={setSelection} beyondRetention={eff.beyondRetention}
-      retentionHours={eff.retentionHours} retentionError={eff.retentionError} />
+      retentionDays={eff.retentionDays} />
   );
 
   const running = byMetric(signals?.concurrency, "running");
