@@ -1,7 +1,7 @@
-# ADR 0084: 指标旁路转发到 VictoriaMetrics，主存储路径不变
+# ADR 0084: 指标旁路转发到 VictoriaMetrics，主存储路径不变（已退役，历史记录）
 
-日期：2026-12-01 · 状态：已接受（2026-12-02 随 `metricforward` 包、app 接线、settings/API 三件套与前端设置卡片落地；决策 1 的「主存储不动」边界由 [ADR 0085](0085-metrics-read-source-switch.md) 修订：`vm` 读形态下转发器升格为主存储写入器，本 ADR 的旁路定位在 `sqlite`/`shadow` 形态下不变）
-关联：前置认知 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md)（遥测流与入库链路）；与 [ADR 0083](0083-ha-via-external-store-and-leases.md) 阶段 1（观测外置）**互补不竞争**，边界见取舍第 3 条；消费 [ADR 0046](0046-gateway-request-traces.md) 建立的导出器骨架模式（有界队列、退避重试、SafeTransport、设置热切换）；观测语义沿用 [ADR 0043](0043-health-by-probe-not-rules.md)（健康由探测判定，转发器不做阈值告警）；读路径切 VM 的数据源开关与折叠后转发补全见 [ADR 0085](0085-metrics-read-source-switch.md)。
+日期：2026-12-01 · 状态：已被 [ADR 0085](0085-metrics-victoriametrics-only.md) 取代，旁路机制已退役（2026-12-03：VM 成为指标唯一存储，`tsdbvm` 同时是读与写的实现，旁路转发器删除；本 ADR 的 JSON line 编码、重试与 Retry-After、SafeTransport 等能力迁入 `tsdbvm`。**下文「主存储路径不变」「metrics.db 照写」「72h 保留」等均为当时的历史决策，已不成立，仅为历史与能力清单保留；现行架构以 0085 为准**）
+关联：前置认知 [ADR 0064](0064-telemetry-stream-on-the-data-lane.md)（遥测流与入库链路）；与 [ADR 0083](0083-ha-via-external-store-and-leases.md) 阶段 1（观测外置）**互补不竞争**，边界见取舍第 3 条；消费 [ADR 0046](0046-gateway-request-traces.md) 建立的导出器骨架模式（有界队列、退避重试、SafeTransport、设置热切换）；观测语义沿用 [ADR 0043](0043-health-by-probe-not-rules.md)（健康由探测判定，转发器不做阈值告警）；本 ADR 的旁路定位由 [ADR 0085](0085-metrics-victoriametrics-only.md) 取代——指标只有 VM 一个存储，写入器统一为 `tsdbvm`。
 
 ## 背景
 
@@ -51,7 +51,7 @@ agent 只有到 server 的一条出站连接（安全基点），让 N 个 agent
 1. **转发器内置 vs 外部 vmagent 抓取（选内置）。** vmagent 抓 `/metrics` 零改动，但那个端点只有网关自身计数，agent 的全量节点指标不在其上——抓了也白抓。等 ADR 0083 阶段 1 落地、`tsdb.Store` 有 VM 实现后，「主存储即 VM」时转发器自然退役，两条路线在阶段 1 汇合。
 2. **remote-write 协议 vs VM jsonline（选 jsonline）。** 见决策 3。留一条升级路径：若将来必须对接非 VM 后端，在同一叶子包内加一个编码器实现即可，不影响其余部分。
 3. **与 ADR 0083 阶段 1 的边界。** 本决策是**单机/近期**可用的旁路出口：`app.Config` 零值（SQLite 形态）下开一个开关就能把全量指标镜像进 VM，供长期保留、Grafana、容量分析。ADR 0083 阶段 1 是**替换主存储**的路线（`tsdb.Store` 接口换 VM 实现，UI 查询走 VM）。两者不冲突：本 ADR 先行落地能给阶段 1 验证数据形状与查询负载（VM 里已有全量数据，切主存储时直接对照），阶段 1 落地后本转发器可关闭或保留为双写过渡。
-4. **WAL / at-least-once（未采纳）。** 主存储在本地，转发是增益不是数据源。VM 挂一小时丢一小时转发可接受——只要计数器如实暴露 dropped。若未来有「转发不可丢」的场景（例如 VM 就是唯一长期库），那是 ADR 0083 阶段 1 主存储替换要解决的问题，不是本旁路的责任。（2026-12-02 修订：该场景已由 [ADR 0085](0085-metrics-read-source-switch.md) 承接，可靠性升级随 `vm` 读形态实施。）
+4. **WAL / at-least-once（未采纳）。** 主存储在本地，转发是增益不是数据源。VM 挂一小时丢一小时转发可接受——只要计数器如实暴露 dropped。若未来有「转发不可丢」的场景（例如 VM 就是唯一长期库），那是 ADR 0083 阶段 1 主存储替换要解决的问题，不是本旁路的责任。（2026-12-02 修订：该场景已由 [ADR 0085](0085-metrics-victoriametrics-only.md) 承接；2026-12-03 该 ADR 重写为单存储形态，本旁路整体退役，可靠性升级在 `tsdbvm` 内实现。）
 5. **agent 侧直发（未采纳）。** 见决策 2。1000 agent × 各一条 VM 连接的证书、限流、故障面不可取；且 agent 上送的原始样本缺 deployment 标签回填，数据质量低于汇聚点转发。
 6. **每行一样本 vs 同序列合并（第一版选前者）。** 合并能省行数，但引入「序列键排序+连续性判断」复杂度；官方建议批量数千行已足够。若实测带宽成为问题（10s 一轮 × 万级样本/秒，约 1 MB/s 级），加合并优化，编码器内部改动。
 7. **OTel Collector 中转（未采纳）。** VM 不支持 OTLP streaming；且 metrics 过 collector 中转增加一个组件与一跳延迟，收益仅剩「traces 已走 collector 的拓扑一致性」，不值一个常驻中间件。

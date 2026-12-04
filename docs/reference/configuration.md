@@ -36,9 +36,12 @@ log:
   file: /opt/aiseed/server/logs/aiseed-server.log
   max_size: 10MB
   keep: 20
-  level: info              # debug / info / warn / error
+  level: info              # debug / info / warn / error；日志文件与 stderr 的级别
+  store_level: info        # 写入 VL 的 server 自身日志级别：debug / info / warn / error / off；off 关闭
 trusted_proxies: [127.0.0.1/32, "::1/128"]
 metrics_retention: 72h
+metrics_victoriametrics_url: http://127.0.0.1:8428
+logs_victorialogs_url: http://127.0.0.1:9428
 session_idle_timeout: 24h  # 管理会话空闲期限
 session_max_lifetime: 168h # 从登录起计算的绝对期限
 udocker_bundle_source: ""
@@ -56,6 +59,7 @@ usage_report: false        # 不发日报，自动检查不带节点数/GPU型�
 | `data_dir` | `./data` | 数据库、master.key、指标与日志库、推理目录包等 | `--data`（数据库路径另可 `--db`） |
 | `log.file` / `max_size` / `keep` | `<data>/logs/aiseed-server.log`、10MB、20 | 服务自身日志的文件与轮转（`max_size` 用 KB/MB/GB，1024 进制）；留空的项取默认值 | `--log-file`、`--log-max-size`、`--log-keep` |
 | `log.level` | info | 日志级别：`debug` / `info` / `warn` / `error`，其他值按 info | `--log-level` |
+| `log.store_level` | info | server 自身日志写入 VL（`source=server`）的最低级别：`debug` / `info` / `warn` / `error` / `off`；与 `log.level` 独立，`off` 关闭写入。默认 info 便于调试，生产可设 warn 降低写入量 | `--log-store-level` |
 | `log.stall_report_after` | 3s | 一次日志写入或存储操作等待超过这个时长时，把全部 goroutine 的堆栈记为卡顿报告（`<data>/diagnostics/stalls/`）；`0` 关闭，见[排障](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈) | `--stall-report-after` |
 | `trusted_proxies` | 空（install 写入 `127.0.0.1/32, ::1/128`） | 允许提供 `X-Forwarded-For` / `-Host` / `-Proto` / `-Port` 的代理；公网入口（`aiseed expose`）启用期间另外信任来自本机的连接，不必列出（[ADR 0049](../adr/0049-expose-trusts-same-host-connector.md)） | `--trusted-proxies` |
 | `tls_cert_file` / `tls_key_file` | 空 | 原生 HTTPS 的 PEM 证书链和私钥路径，必须同时设置。非维护监听使用 TLS 1.2 以上；要求显式监听 IP，不支持通配地址。本机 `127.0.0.1` / `::1` 维护入口保留 HTTP，见[生产部署](../how-to/deploy-production.md#原生-https) | — |
@@ -63,7 +67,11 @@ usage_report: false        # 不发日报，自动检查不带节点数/GPU型�
 | `outbound_allow_private_hosts` | 空 | 严格模式下的私网例外：精确主机名、IP 或 CIDR；关闭严格模式时普通私网及本机回环不需要此列表。保存后下一次请求生效，无需重启。禁止通配域名；特殊地址始终拒绝。平台管理员可在设置页或管理 API 修改这两个字段，也可由主机管理员直接编辑文件 | — |
 | `storage_probe_roots` | `/opt/aiseed/models`、`/opt/aiseed/cache`、`/mnt/aiseed` | 不再限制存储路径：新建、修改存储与探测可使用这些目录根之外的路径。server 启动时仍按它检查已有存储，路径（含缓存目录与按节点路径）不在其中时记一条 warn。重启生效 | — |
 | `storage_denied_paths` | `/etc`、`/proc`、`/sys`、`/dev`、`/boot`、`/bin`、`/sbin`、`/lib`、`/lib64`、`/usr`、`/run`、`/var/run`、`/var/lib/docker`、`/var/lib/containerd` | 存储路径与缓存目录禁止使用的目录，按路径分段匹配并包含子目录；设置后整体替换内置清单，`[]` 表示不禁用任何目录，不写则用内置清单。每项须是绝对路径，不能是 `/` 或含 `.`、`..` 段。路径格式规则（绝对路径、无 `.`/`..`、非 `/`、节点上不经符号链接）不受此项影响。只能编辑文件，重启生效；只约束本次提交的路径，已保存的路径不会因清单变化被拒绝编辑，见[使用存储](../how-to/storages.md) | — |
-| `metrics_retention` | 72h | **只在首次启动时**作为指标原始样本与容器日志保留时长的初值（Go duration，非法或非正值按默认 72h，限定在 24 小时–30 天）；之后以设置页「数据保留」为准（`PUT /api/v1/data-retention`，[ADR 0055](../adr/0055-long-term-statistics.md)），两者不一致时启动日志打一条 warn。清理每小时一次、分批执行（样本每批 5 万行，日志边界日每批 5000 行） | `--metrics-retention` |
+| `metrics_retention` | 72h | **只在首次启动时**作为容器日志保留时长的初值（Go duration，非法或非正值按默认 72h，限定在 24 小时–30 天）；之后以设置页「数据保留」为准（`PUT /api/v1/data-retention`，[ADR 0055](../adr/0055-long-term-statistics.md)）。指标原始样本已改存 VictoriaMetrics，保留期归它的 `-retentionPeriod`，此项对指标不再生效（[ADR 0085](../adr/0085-metrics-victoriametrics-only.md)） | `--metrics-retention` |
+| `metrics_victoriametrics_url` | 空 | 指标存储 VictoriaMetrics 的基址（如 `http://127.0.0.1:8428`，部署步骤见[部署 VictoriaMetrics 指标存储](../how-to/deploy-victoriametrics.md)）。VictoriaMetrics 是唯一的指标存储，设置页保存过「指标存储」端点时以此优先；两者都为空 server 拒绝启动 | — |
+| `metrics_victoriametrics_headers` | 空 | 上面的 URL 每个请求附带的 HTTP 头（鉴权 token 等）；控制台保存的设置里的 header 优先 | — |
+| `logs_victorialogs_url` | 空 | 日志存储 VictoriaLogs 的基址（如 `http://127.0.0.1:9428`）。VictoriaLogs 是唯一的日志存储，设置页保存过「日志存储」端点时以此优先；两者都为空 server 拒绝启动 | — |
+| `logs_victorialogs_headers` | 空 | 上面的 URL 每个请求附带的 HTTP 头（鉴权 token 等）；控制台保存的设置里的 header 优先 | — |
 | `session_idle_timeout` | 24h | 管理会话无真实操作后的失效期限（Go duration，非法或非正值取默认值） | — |
 | `session_max_lifetime` | 168h（7 天） | 从登录起计算的绝对期限，操作不会延长（Go duration，非法或非正值取默认值） | — |
 | `udocker_bundle_source` | 空 | server 本机的 udocker 离线包（目录或压缩包）；SSH 安装请求带 `udocker_bundle`（节点上的解压目录）时，server 把它上传并解压到那里，节点服务的 `AISEED_UDOCKER_BUNDLE` 指向该目录 | — |

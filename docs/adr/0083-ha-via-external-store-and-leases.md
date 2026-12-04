@@ -1,7 +1,7 @@
 # ADR 0083: 高可用走外部数据库与租约，不复活集群运行时
 
 日期：2026-12-01 · 状态：提议中（设计稿，未实施）
-关联：退役 [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md)；修订 [ADR 0074](0074-node-connection-state-from-sessions.md) 的连接权威语义；落实 [ADR 0023](0023-inference-routing.md)「为未来 HA 保留」的快照一致性、[ADR 0071](0071-installable-extensions.md) 决策 18「高可用下只在 leader 上运行插件」、[ADR 0060](0060-card-health-from-hardware-facts.md) 留下的「故障实例处置属高可用策略，另行设计」缺口；阶段 1 的单机过渡路径另见 [ADR 0084](0084-metrics-sidecar-forward-to-victoriametrics.md)（旁路转发，与本决策汇合而非替代）。完整设计稿与图见 `aiseed-ha-design.md`（工作区快照）。
+关联：退役 [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md)；修订 [ADR 0074](0074-node-connection-state-from-sessions.md) 的连接权威语义；落实 [ADR 0023](0023-inference-routing.md)「为未来 HA 保留」的快照一致性、[ADR 0071](0071-installable-extensions.md) 决策 18「高可用下只在 leader 上运行插件」、[ADR 0060](0060-card-health-from-hardware-facts.md) 留下的「故障实例处置属高可用策略，另行设计」缺口；观测存储外置已由 [ADR 0085](0085-metrics-victoriametrics-only.md)（指标只有 VM）与 [ADR 0086](0086-logs-store-victorialogs-and-ui.md)（日志只有 VL）先行落地为唯一存储形态，不再是本决策阶段 1 的可选外置，原旁路转发过渡路径（ADR 0084）已退役。完整设计稿与图见 `aiseed-ha-design.md`（工作区快照）。
 
 ## 背景
 
@@ -27,7 +27,7 @@ ADR 0080 的教训有一条对本决策是硬约束：**能力按部署形态切
 **2. 接缝只取已存在的三处，不新造概念。**
 
 - 存储：`store` 的 `RuntimeBackend` 值（runtime_backend.go）扩展 MySQL 后端；默认零值仍是单机 SQLite，`make demo` 与社区版行为不变。SQLite 特化语法（`pragma_table_info`、`json_extract`、`ON CONFLICT`）的迁移面集中在 `migrations.go`、`migration_snapshot.go`、`schema_compat.go` 与 `statsdb/write.go`，逐处改为方言适配。
-- 时序与日志：`tsdb.Store` 接口（5 方法）新增 VictoriaMetrics 实现；`logstore` 的 FTS5 查询适配 VictoriaLogs 的 LogsQL 短语语义，不迁 MySQL FULLTEXT。`obsingest` 的写侧折叠（quantile、deployment label 回填）不动，新后端只收 gauge。
+- 时序与日志：`tsdb.Store` 接口（5 方法）新增 VictoriaMetrics 实现；`logstore` 的 FTS5 查询适配 VictoriaLogs 的 LogsQL 短语语义，不迁 MySQL FULLTEXT。`obsingest` 的写侧折叠（quantile、deployment label 回填）不动，新后端只收 gauge。（2026-12-03 修订：**指标与日志的存储侧已不是「阶段 1 的可选外置」，而是单机形态本身的既有外部依赖**——见 [ADR 0085](0085-metrics-victoriametrics-only.md)（指标只有 VM 一个存储）与 [ADR 0086](0086-logs-store-victorialogs-and-ui.md)（日志只有 VL 一个存储）。本条对 `tsdb`/`logstore` 后端替换的描述已由这两份 ADR 接管；**本条对 `store` 状态后端（runtime/lease）的零值承诺不受影响**。）
 - 网关：`proxy` 对控制面的依赖已收敛为 `plane.Source` 与 `Tunneler`（`proxy_store_handle_refs`/`proxy_bus_hub_imports`/`proxy_adapter_refs` 三条预算钉住），网关拆为独立部署时只换装配，不换业务代码；无服务网络节点的隧道经内部 RPC 找会话持有者，复用 `server_dial` 的 HMAC purpose-tag 模式。
 
 **3. 连接权威从进程内存改为数据库租约（落实 ADR 0074 留下的「更换事实提供者」）。**
@@ -45,7 +45,7 @@ ADR 0080 的教训有一条对本决策是硬约束：**能力按部署形态切
 **6. 分三阶段落地，每阶段独立可上线、独立可回滚。**
 
 - 阶段 0：网关拆 `cmd/aiseed-gateway` + 路由快照落盘 → 控制面完全宕机时 `/v1` 按快照继续服务已运行实例（推理不中断先达成）；
-- 阶段 1：观测外置（VM/VictoriaLogs 后端，配置切换，一行回滚）；
+- 阶段 1：观测外置（VM/VictoriaLogs 后端；**此项已由 ADR 0085/0086 先行落地为唯一存储形态，单机亦依赖外部 VM/VL，不再是「配置切换、一行回滚」的可选外置**；本阶段归入 0085/0086 的实施，不再是 HA 的可回滚步骤）；
 - 阶段 2：主库 MySQL + 双实例 + 租约/领导权/事件序列。验收复用 fleet 守门人（`AISEED_FLEET_NODES=200` churn 对比，HA 不得成为规模退化的借口），并加 kill-leader 场景：standby 10 秒内接管、agent 30 秒内重连完成对账。
 
 ## 取舍

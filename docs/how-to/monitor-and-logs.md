@@ -178,7 +178,7 @@ API 方式可使用 `GET /api/v1/monitor/deployments/{id}/requests`、`GET /api/
    |---|---|
    | **实例** | 前缀匹配，填 8 位短 ID 即可 |
    | **级别** | `level=warn` 表示 ≥warn，即 warn 及更高 |
-   | **来源** | `source=instance\|node\|agent\|server`；不指定时 API 默认 `instance` |
+   | **来源** | `source=instance\|node\|agent\|server`；控制台默认选**全部**（与 VictoriaLogs 里的实际内容对齐），接口不指定来源时仍默认 `instance` |
    | **时间范围** | 页面提供最近 30 分钟到 7 天、全部等预设；选**自定义**可精确到秒指定起止时间 |
    | **关键字** | 全文检索，例如 `CUDA out of memory` |
 
@@ -189,14 +189,14 @@ API 方式可使用 `GET /api/v1/monitor/deployments/{id}/requests`、`GET /api/
 6. **导出 CSV**。导出当前已加载的日志，文件采用带 BOM 的 UTF-8 编码，便于 Excel 识别中文；日志中的逗号、引号与换行按 CSV 规则保留。
 
 通过 API 检索时，使用 `GET /api/v1/logs/search`，加 `with_total=1` 取命中数，用 `cursor_ts` / `cursor_id` 翻页。
-上下文用 `GET /api/v1/logs/context?instance=..&ts=..&id=..&before=..&after=..`；agent、server 等没有实例 UUID 的日志改用 `node` 限定范围。
+上下文用 `GET /api/v1/logs/context?instance=..&node=..&source=..&ts=..&id=..&before=..&after=..`，圈定窗口的优先级是实例 → 节点 → 来源：实例日志用 `instance`，agent 日志没有实例 UUID 改用 `node`，server 自身日志两者皆无从属则用 `source=server`（ADR 0086）。读取失败时页面会在上下文位置内联提示，不再无声无息。
 直方图用 `GET /api/v1/logs/histogram`，过滤条件与检索一致；完整参数见 [API 参考](../reference/api.md)。
 
 节点与 server 断开期间（server 重启或升级、网络中断），agent 把实例、节点和 agent 自身的日志暂存在内存里，重连后按原顺序补发，期间的日志照常能检索到。暂存上限 16 MiB，断开太久写满时丢弃最早的日志，并在丢弃处补一条 warn 级说明（英文原文以 `aiseed: N log lines from … to … were dropped` 开头，可按 `were dropped` 检索）；agent 进程重启会丢失还没发出的部分。断开期间的指标不补发。
 
 ### server 与 agent 自身的日志
 
-- **哪些进日志页**：server 与 agent 只把 warn 及以上的记录送进日志中心；info 及以下只写各自的日志文件（server 的 `logs/aiseed-server.log`、agent 的 `<state>/agent.log`）。
+- **哪些进日志页**：server 自身日志（`source=server`）写入日志中心的级别由 `log.store_level`（`--log-store-level`）控制，默认 `info`，可取 `debug`/`info`/`warn`/`error`/`off`；它与写日志文件和 stderr 的 `log.level` 相互独立，生产想省写入量可设 `warn`，`off` 完全不入库。agent 自身日志仍只把 warn 及以上送进日志中心，info 及以下只写 `<state>/agent.log`。
 - **重复日志会被压缩**：同一类记录在 30 秒内最多写 10 条（debug 记录只压完全相同的行，30 秒最多 50 条），其余只计数；窗口结束后补一条
   `suppressed similar log messages`，带被压的原消息（`message`）、条数（`suppressed`）与时间窗（`since`、`window`）。
   「同一类」指级别、消息与记录者自带的字段都相同，server 另按错误码、原因、请求方法、路径与状态码区分，agent 另按错误码与原因区分；同时活跃的类别超过 4096 个时，新类别只按消息计数。

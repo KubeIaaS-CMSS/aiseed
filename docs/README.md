@@ -73,6 +73,7 @@
 
 - [排障指南](how-to/troubleshooting.md)
 - [查看指标与检索日志](how-to/monitor-and-logs.md)
+- [部署 VictoriaMetrics 指标存储](how-to/deploy-victoriametrics.md)
 - [查看用量分析](how-to/analyze-operations.md)
 - [导出请求 trace 到 OpenTelemetry](how-to/export-request-traces.md)
 - [为推理模板声明引擎指标](how-to/declare-engine-metrics.md)
