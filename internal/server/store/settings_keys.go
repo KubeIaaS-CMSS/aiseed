@@ -91,6 +91,12 @@ const (
 	// generic settings routes neither list nor accept it.
 	SettingMetricsForward SettingKey = "metrics_forward"
 
+	// SettingLogsStorage holds where the ingested log lines live as one
+	// JSON value (store.logsStorageValue: header values encrypted), ADR
+	// 0086. Only its own route reads and writes it; the generic settings
+	// routes neither list nor accept it.
+	SettingLogsStorage SettingKey = "logs_storage"
+
 	// SettingDataRetention holds how long every kind of observation and
 	// statistic is kept, and the statistics time zone, as one JSON value
 	// (store.DataRetention). Only its own route reads and writes it; the

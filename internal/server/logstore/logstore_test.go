@@ -264,7 +264,7 @@ func TestContextWindow(t *testing.T) {
 	}
 	anchor := res.Entries[0]
 
-	rows, idx, err := s.Context(anchor.Instance, "node-1", anchor.TimeMS, anchor.ID, 1, 1)
+	rows, idx, err := s.Context(anchor.Instance, "node-1", "", anchor.TimeMS, anchor.ID, 1, 1)
 	if err != nil {
 		t.Fatalf("Context: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestContextWindow(t *testing.T) {
 		t.Fatalf("window content wrong: %+v", rows)
 	}
 	// A wider window cannot leak the other instance's lines.
-	rows, _, err = s.Context(anchor.Instance, "node-1", anchor.TimeMS, anchor.ID, 5, 5)
+	rows, _, err = s.Context(anchor.Instance, "node-1", "", anchor.TimeMS, anchor.ID, 5, 5)
 	if err != nil {
 		t.Fatalf("Context wide: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestContextMissingAnchorMatchIndex(t *testing.T) {
 	// A nonexistent id between real neighbours: the case that returned a
 	// non-empty window with an out-of-range index.
 	const missingID = 1 << 40
-	rows, idx, err := s.Context(real.Instance, "node-1", real.TimeMS, missingID, 2, 2)
+	rows, idx, err := s.Context(real.Instance, "node-1", "", real.TimeMS, missingID, 2, 2)
 	if err != nil {
 		t.Fatalf("Context missing anchor: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestContextMissingAnchorMatchIndex(t *testing.T) {
 
 	// Empty window: an instance with no rows at all returns no neighbours
 	// either, and the old code reported matchIndex == len(rows) == 0.
-	rows, idx, err = s.Context("inst-absent", "", real.TimeMS, missingID, 2, 2)
+	rows, idx, err = s.Context("inst-absent", "", "", real.TimeMS, missingID, 2, 2)
 	if err != nil {
 		t.Fatalf("Context missing anchor, empty window: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestContextMissingAnchorMatchIndex(t *testing.T) {
 	}
 
 	// A present anchor still reports its own position in the same window.
-	rows, idx, err = s.Context(real.Instance, "node-1", real.TimeMS, real.ID, 2, 2)
+	rows, idx, err = s.Context(real.Instance, "node-1", "", real.TimeMS, real.ID, 2, 2)
 	if err != nil {
 		t.Fatalf("Context present anchor: %v", err)
 	}
@@ -340,6 +340,50 @@ func TestContextMissingAnchorMatchIndex(t *testing.T) {
 	}
 	if rows[idx].ID != real.ID {
 		t.Fatalf("rows[%d] = %+v, want the anchor id %d", idx, rows[idx], real.ID)
+	}
+}
+
+// TestContextSourceScope pins the third scoping tier (ADR 0086): server
+// selflog rows carry neither instance nor node, so their window is scoped by
+// source — never mixed with instance rows around the same timestamp.
+func TestContextSourceScope(t *testing.T) {
+	s := newStore(t)
+	t2, err := time.ParseInLocation("20060102-15:04", time.Now().UTC().Add(24*time.Hour).Format("20060102")+"-15:00", time.UTC)
+	if err != nil {
+		t.Fatalf("parse fixture day: %v", err)
+	}
+	at := func(m int) int64 { return t2.Add(time.Duration(m) * time.Minute).UnixMilli() }
+	entries := []Entry{
+		{Node: "node-1", Source: SourceAgent, TimeMS: at(0), Level: LevelWarn, Line: "agent heartbeat slow"},
+		{Source: SourceServer, TimeMS: at(1), Level: LevelInfo, Line: "log ingest pipeline taken=1"},
+		{Source: SourceServer, TimeMS: at(2), Level: LevelError, Line: "log ingest pipeline dropped=9"},
+		{Source: SourceServer, TimeMS: at(3), Level: LevelInfo, Line: "log ingest pipeline taken=2"},
+		{Instance: "inst-a", Source: SourceInstance, TimeMS: at(4), Level: LevelInfo, Line: "healthy and serving"},
+	}
+	if err := s.Append(entries); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+
+	res, err := s.Search(Filter{Query: `"log ingest pipeline dropped=9"`, Limit: 1})
+	if err != nil {
+		t.Fatalf("Search anchor: %v", err)
+	}
+	anchor := res.Entries[0]
+	rows, idx, err := s.Context("", "", SourceServer, anchor.TimeMS, anchor.ID, 1, 1)
+	if err != nil {
+		t.Fatalf("Context by source: %v", err)
+	}
+	if len(rows) != 3 || idx != 1 {
+		t.Fatalf("Context = %d rows, matchIndex %d; want 3 server rows around index 1", len(rows), idx)
+	}
+	for _, e := range rows {
+		if e.Source != SourceServer {
+			t.Fatalf("context leaked another source: %+v", e)
+		}
+	}
+	if rows[0].Line != "log ingest pipeline taken=1" ||
+		rows[2].Line != "log ingest pipeline taken=2" {
+		t.Fatalf("window content wrong: %+v", rows)
 	}
 }
 

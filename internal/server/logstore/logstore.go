@@ -136,11 +136,12 @@ type Store interface {
 	Tail(instance string, limit int) ([]Entry, error)
 	// Context returns the window of lines around a match, chronological, with
 	// matchIndex pointing at the matched row inside the returned slice, or -1
-	// when the anchor id is absent from the window's partition (pruned by
+	// when the anchor is absent from the window's partition (pruned by
 	// retention, or a ts from a different day than the id). The window is
 	// scoped to the same instance when the row has one, otherwise to the same
-	// node (infrastructure logs), and never crosses a day boundary.
-	Context(instance, node string, ts, id int64, before, after int) (rows []Entry, matchIndex int, err error)
+	// node, and for rows carrying neither (server selflog) to the same source
+	// (ADR 0086). SQLite never crosses a day boundary; VL has no partitions.
+	Context(instance, node, source string, ts, id int64, before, after int) (rows []Entry, matchIndex int, err error)
 	// Histogram counts rows per bucket (unix-ms aligned) and severity for the
 	// filter, over the partitions the filter's time range touches.
 	Histogram(filter Filter, bucketMS int64) ([]Bucket, error)
@@ -149,7 +150,18 @@ type Store interface {
 	Retain(ctx context.Context, olderThanMS int64) error
 	// Checkpoint advances the write-ahead log on the writer connection.
 	Checkpoint() (busy bool, logPages, checkpointed int64, err error)
+	// Groups counts rows per value of one field (instance, node, level or
+	// source) over the filter, newest-first by count, capped. The console's
+	// grouped view reads this: aggregation is the server's job, never the
+	// page's.
+	Groups(filter Filter, by string, limit int) ([]GroupCount, error)
 	Close() error
+}
+
+// GroupCount is one row of a Groups answer.
+type GroupCount struct {
+	Key   string `json:"key"`
+	Count int64  `json:"count"`
 }
 
 type sqliteStore struct {

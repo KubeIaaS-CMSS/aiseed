@@ -73,10 +73,13 @@ func (b *blockingStore) Search(logstore.Filter) (logstore.Result, error) {
 	return logstore.Result{}, nil
 }
 func (b *blockingStore) Tail(string, int) ([]logstore.Entry, error) { return nil, nil }
-func (b *blockingStore) Context(_, _ string, _, _ int64, _, _ int) ([]logstore.Entry, int, error) {
+func (b *blockingStore) Context(_, _, _ string, _, _ int64, _, _ int) ([]logstore.Entry, int, error) {
 	return nil, 0, nil
 }
 func (b *blockingStore) Histogram(logstore.Filter, int64) ([]logstore.Bucket, error) {
+	return nil, nil
+}
+func (b *blockingStore) Groups(logstore.Filter, string, int) ([]logstore.GroupCount, error) {
 	return nil, nil
 }
 func (b *blockingStore) Retain(context.Context, int64) error     { return nil }
@@ -146,10 +149,13 @@ func (c *captureStore) Search(logstore.Filter) (logstore.Result, error) {
 	return logstore.Result{}, nil
 }
 func (c *captureStore) Tail(string, int) ([]logstore.Entry, error) { return nil, nil }
-func (c *captureStore) Context(_, _ string, _, _ int64, _, _ int) ([]logstore.Entry, int, error) {
+func (c *captureStore) Context(_, _, _ string, _, _ int64, _, _ int) ([]logstore.Entry, int, error) {
 	return nil, 0, nil
 }
 func (c *captureStore) Histogram(logstore.Filter, int64) ([]logstore.Bucket, error) {
+	return nil, nil
+}
+func (c *captureStore) Groups(logstore.Filter, string, int) ([]logstore.GroupCount, error) {
 	return nil, nil
 }
 func (c *captureStore) Retain(context.Context, int64) error     { return nil }

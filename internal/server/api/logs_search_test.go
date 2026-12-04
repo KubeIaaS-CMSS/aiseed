@@ -23,7 +23,7 @@ type logsHarness struct {
 	signer *auth.TokenSigner
 
 	searchF    *LogsFilter
-	contextReq [6]any
+	contextReq [7]any
 	window     LogsWindow
 	page       LogsPage
 	buckets    []LogsBucket
@@ -53,8 +53,8 @@ func newLogsHarness(t *testing.T) *logsHarness {
 			h.searchF = &captured
 			return h.page, nil
 		},
-		LogsContext: func(instance, node string, ts, id int64, before, after int) (LogsWindow, error) {
-			h.contextReq = [6]any{instance, node, ts, id, before, after}
+		LogsContext: func(instance, node, source string, ts, id int64, before, after int) (LogsWindow, error) {
+			h.contextReq = [7]any{instance, node, source, ts, id, before, after}
 			return h.window, nil
 		},
 		LogsHistogram: func(f LogsFilter, bucketMS int64) ([]LogsBucket, error) {
@@ -300,8 +300,9 @@ func TestLogsContextContract(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", code, raw)
 	}
-	if h.contextReq[0] != "i" || h.contextReq[1] != "" || h.contextReq[2] != int64(11) || h.contextReq[3] != int64(76) ||
-		h.contextReq[4] != 1 || h.contextReq[5] != 1 {
+	if h.contextReq[0] != "i" || h.contextReq[1] != "" || h.contextReq[2] != "" ||
+		h.contextReq[3] != int64(11) || h.contextReq[4] != int64(76) ||
+		h.contextReq[5] != 1 || h.contextReq[6] != 1 {
 		t.Fatalf("context args wrong: %+v", h.contextReq)
 	}
 	want := `{"items":[` +
@@ -313,8 +314,30 @@ func TestLogsContextContract(t *testing.T) {
 		t.Fatalf("context wire JSON\n got %s\nwant %s", raw, want)
 	}
 
+	// VictoriaLogs rows carry no SQLite rowid: the frontend sends id=0 for
+	// every row, and the window locates its anchor by timestamp instead.
+	// Rejecting that made the context button return 400 for every VL row.
+	code, raw = h.getRaw(t, "/api/v1/logs/context?instance=i&ts=11&id=0&before=1&after=1")
+	if code != http.StatusOK {
+		t.Fatalf("id=0 (VictoriaLogs row) status = %d body=%s", code, raw)
+	}
+	if h.contextReq[4] != int64(0) {
+		t.Fatalf("id=0 not forwarded: %+v", h.contextReq)
+	}
+
+	// Server selflog rows carry neither instance nor node (ADR 0086): their
+	// context click scopes the window by source instead, and a source-only
+	// reference is a valid one.
+	code, raw = h.getRaw(t, "/api/v1/logs/context?source=server&ts=11&id=0&before=1&after=1")
+	if code != http.StatusOK {
+		t.Fatalf("source=server status = %d body=%s", code, raw)
+	}
+	if h.contextReq[0] != "" || h.contextReq[1] != "" || h.contextReq[2] != "server" {
+		t.Fatalf("source not forwarded: %+v", h.contextReq)
+	}
+
 	// Window bounds are validated server-side.
-	for _, bad := range []string{"before=1001", "after=-1", "ts=0"} {
+	for _, bad := range []string{"before=1001", "after=-1", "ts=0", "id=-1"} {
 		code, _ = h.get(t, "/api/v1/logs/context?instance=i&"+bad)
 		if code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d, want 400", bad, code)

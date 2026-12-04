@@ -115,28 +115,26 @@ const (
 	logIngestCheckpointRows  = 50_000
 )
 
-// Open opens the metrics.db, logs.db and ux.db under the data dir, with the
-// queues that keep ingest off its callers: RunLogs and RunMetrics write them.
-func Open(dataDir string) (*Pipeline, error) {
-	td, err := tsdb.OpenSQLite(filepath.Join(dataDir, "metrics.db"))
-	if err != nil {
-		return nil, err
-	}
-	ls, err := logstore.OpenSQLite(filepath.Join(dataDir, "logs.db"))
-	if err != nil {
-		td.Close()
-		return nil, err
-	}
+// OpenWithStores is the only production entry point: the tsdbvm store
+// (ADR 0085) and the logsvl store (ADR 0086) are both injected by the
+// caller. Only ux.db opens locally. Either injected store may be nil when
+// the caller writes none of its kind (the offline diagnostics collection,
+// which reads logs and requests only).
+func OpenWithStores(dataDir string, td tsdb.Store, logs logstore.Store) (*Pipeline, error) {
 	ux, err := uxstore.Open(filepath.Join(dataDir, "ux.db"), uxstore.Options{})
 	if err != nil {
-		ls.Close()
-		td.Close()
 		return nil, err
 	}
-	p := New(Stores{TSDB: td, Logs: ls, UX: ux})
+	p := New(Stores{TSDB: td, Logs: logs, UX: ux})
+	p.startQueues()
+	return p, nil
+}
+
+// startQueues is the batcher plumbing every Open* variant shares: the
+// synchronous constructions (New, tests) leave both channels nil.
+func (p *Pipeline) startQueues() {
 	p.logQueue = make(chan []logstore.Entry, logIngestQueueChunks)
 	p.metricsQueue = make(chan []tsdb.Sample, metricsIngestQueueBatches)
-	return p, nil
 }
 
 // Stores are the stores a Pipeline writes; any may be nil when the caller

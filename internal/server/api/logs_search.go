@@ -59,6 +59,13 @@ type LogsWindow struct {
 	MatchIndex int        `json:"match_index"`
 }
 
+// LogGroup is one row of a groups answer: a field value and how many rows
+// carry it over the filter.
+type LogGroup struct {
+	Key   string `json:"key"`
+	Count int64  `json:"count"`
+}
+
 // LogsBucket is one histogram time bucket keyed by severity.
 type LogsBucket struct {
 	StartMS int64            `json:"start_ms"`
@@ -259,8 +266,9 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 // logsContext serves a grep-style window of lines around one match, within
-// the match's own instance. before/after are capped at logsContextMaxLines each.
-// GET /api/v1/logs/context?instance=..&ts=..&id=..&before=5&after=5
+// the match's own instance (or node, or — for selflog rows carrying neither
+// — its source). before/after are capped at logsContextMaxLines each.
+// GET /api/v1/logs/context?instance=..&node=..&source=..&ts=..&id=..&before=5&after=5
 func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
 	if a.d.LogsContext == nil {
 		writeJSON(w, http.StatusOK, LogsWindow{Items: []LogEntry{}})
@@ -269,19 +277,23 @@ func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	instance := q.Get("instance")
 	node := q.Get("node")
+	source := q.Get("source")
 	ts, _ := strconv.ParseInt(q.Get("ts"), 10, 64)
 	id, _ := strconv.ParseInt(q.Get("id"), 10, 64)
 	before, _ := strconv.Atoi(q.Get("before"))
 	after, _ := strconv.Atoi(q.Get("after"))
-	// Infrastructure rows (agent/server sources) carry no instance UUID: the
-	// window is then scoped to the node instead. Each side is one indexed
-	// range scan with a LIMIT, run only on an explicit click, so the cap is
-	// about response size, not query cost.
-	if (instance == "" && node == "") || ts <= 0 || id <= 0 || before < 0 || after < 0 || before > logsContextMaxLines || after > logsContextMaxLines {
-		writeProductError(w, http.StatusBadRequest, ErrorLogsContextInvalid, "context needs a row reference (instance or node), ts, id and a 0-1000 before/after window", nil)
+	// The window is scoped to the anchor's own neighborhood: instance first,
+	// then node (infrastructure rows carry no instance), then source (server
+	// selflog rows carry neither). ID is the SQLite partition rowid;
+	// VictoriaLogs rows have no such id and arrive as 0. The logsvl window
+	// locates its anchor by timestamp, so a zero id is legitimate — requiring
+	// id > 0 here made every VL-backed context click return 400 (ADR 0086).
+	// Negative ids are still invalid.
+	if (instance == "" && node == "" && source == "") || ts <= 0 || id < 0 || before < 0 || after < 0 || before > logsContextMaxLines || after > logsContextMaxLines {
+		writeProductError(w, http.StatusBadRequest, ErrorLogsContextInvalid, "context needs a row reference (instance, node or source), ts and a 0-1000 before/after window", nil)
 		return
 	}
-	window, err := a.d.LogsContext(instance, node, ts, id, before, after)
+	window, err := a.d.LogsContext(instance, node, source, ts, id, before, after)
 	if err != nil {
 		a.writeLogQueryError(w, err)
 		return
@@ -295,6 +307,37 @@ func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
 // logsHistogram counts lines per time bucket and severity for the same
 // filters as search. Bucket size is in ms and clamped to 1s..24h.
 // GET /api/v1/logs/histogram?q=..&level=..&from=..&to=..&bucket=60000
+// logsGroups answers the grouped view's per-field counts: by names the
+// aggregation column (instance, node, level, source), limit caps the rows.
+func (a *apiHandlers) logsGroups(w http.ResponseWriter, r *http.Request) {
+	if !validateTextField(w, "q", r.URL.Query().Get("q"), 4096) {
+		return
+	}
+	if a.d.LogsGroups == nil {
+		writeJSON(w, http.StatusOK, dto.NewList[LogGroup](nil))
+		return
+	}
+	f, _ := parseLogsFilter(r.URL.Query())
+	if !f.SourceSet {
+		f.Source = logSourceInstance
+	}
+	if bad, ok := validateLogsFilter(f); !ok {
+		writeProductError(w, http.StatusBadRequest, ErrorLogsFilterInvalid, "invalid log filter value", map[string]any{"value": bad})
+		return
+	}
+	by := r.URL.Query().Get("by")
+	limit, _ := strconv.ParseInt(r.URL.Query().Get("limit"), 10, 64)
+	groups, err := a.d.LogsGroups(f, by, int(limit))
+	if err != nil {
+		a.writeLogQueryError(w, err)
+		return
+	}
+	if groups == nil {
+		groups = []LogGroup{}
+	}
+	writeJSON(w, http.StatusOK, dto.NewList(groups))
+}
+
 func (a *apiHandlers) logsHistogram(w http.ResponseWriter, r *http.Request) {
 	if !validateTextField(w, "q", r.URL.Query().Get("q"), 4096) {
 		return

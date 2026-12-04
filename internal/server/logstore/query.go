@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -281,6 +282,94 @@ func (s *sqliteStore) searchOnce(filter Filter) (_ Result, err error) {
 	return res, nil
 }
 
+// validGroupBy names the columns Groups may aggregate on. The wire accepts
+// exactly these, so a caller cannot turn the aggregation into a leak probe
+// over arbitrary column names.
+func validGroupBy(by string) (string, bool) {
+	switch by {
+	case "instance":
+		return "m.instance", true
+	case "node":
+		return "m.node", true
+	case "level":
+		return "m.level", true
+	case "source":
+		return "m.source", true
+	}
+	return "", false
+}
+
+// Groups counts rows per value of one field over the filter's partitions,
+// newest counts first, capped at limit (zero means 20, the grouped view's
+// own page). Counts of at most MaxLimit groups keep the answer bounded the
+// way every other query is.
+func (s *sqliteStore) Groups(filter Filter, by string, limit int) ([]GroupCount, error) {
+	if err := filter.validate(); err != nil {
+		return nil, err
+	}
+	column, ok := validGroupBy(by)
+	if !ok {
+		return nil, fmt.Errorf("group by %q is not one of instance, node, level, source", by)
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > MaxLimit {
+		limit = MaxLimit
+	}
+	days, err := listPartitions(s.reader)
+	if err != nil {
+		return nil, err
+	}
+	days = restrictPartitions(days, filter)
+	merged := map[string]int64{}
+	for _, day := range days {
+		pq := compile(day, filter)
+		if pq.ftsName != "" {
+			// The FTS join's outer loop is the match; the group column comes
+			// from the meta table beside it.
+		}
+		sqlStr := fmt.Sprintf(
+			`SELECT COALESCE(NULLIF(%s, ''), '(none)'), count(*) FROM %s`, column, pq.matchedFrom())
+		if len(pq.where) > 0 {
+			sqlStr += " WHERE " + strings.Join(pq.where, " AND ")
+		}
+		sqlStr += fmt.Sprintf(" GROUP BY COALESCE(NULLIF(%s, ''), '(none)')", column)
+		rows, err := s.reader.Query(sqlStr, pq.args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var k string
+			var n int64
+			if err := rows.Scan(&k, &n); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			merged[k] += n
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	out := make([]GroupCount, 0, len(merged))
+	for k, n := range merged {
+		out = append(out, GroupCount{Key: k, Count: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Key < out[j].Key
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 // Tail returns the most recent entries of an instance, oldest-first.
 func (s *sqliteStore) Tail(instance string, limit int) ([]Entry, error) {
 	if limit <= 0 {
@@ -310,18 +399,21 @@ func (s *sqliteStore) Tail(instance string, limit int) ([]Entry, error) {
 // over len(rows): every bounds-checked read (0 <= i && i < len(rows)) rejects
 // it, whereas len(rows) is a valid index once after rows exist and silently
 // pointed callers at a neighbour before this contract existed.
-func (s *sqliteStore) Context(instance, node string, ts, id int64, before, after int) ([]Entry, int, error) {
+func (s *sqliteStore) Context(instance, node, source string, ts, id int64, before, after int) ([]Entry, int, error) {
 	if before < 0 || after < 0 {
 		return nil, 0, fmt.Errorf("negative context window")
 	}
 	day := partitionDay(ts)
 	name := partitionPrefix + day
-	// Scope: same instance when the row has one (agent/server rows have
-	// none), otherwise the same node, so an infrastructure warning still gets
-	// a meaningful neighborhood.
+	// Scope: same instance when the row has one, otherwise the same node,
+	// otherwise the same source (server selflog rows carry neither instance
+	// nor node), so an infrastructure warning still gets a meaningful
+	// neighborhood.
 	scope, sargs := "m.instance = ?", []any{instance}
 	if instance == "" && node != "" {
 		scope, sargs = "m.node = ?", []any{node}
+	} else if instance == "" && node == "" && source != "" {
+		scope, sargs = "m.source = ?", []any{source}
 	}
 	beforeRows, err := scanEntries(s.reader.Query(
 		fmt.Sprintf(`SELECT %s FROM %s m WHERE %s AND (m.ts < ? OR (m.ts = ? AND m.id < ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?`,

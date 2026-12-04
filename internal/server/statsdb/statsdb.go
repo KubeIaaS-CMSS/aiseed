@@ -1,6 +1,6 @@
 // Package statsdb keeps the long-term service quality, GPU utilization and
 // card time of usage analytics in stats.db, a SQLite file of its own
-// beside metrics.db and ux.db (ADR 0055): an hour table and a day table per
+// beside ux.db (ADR 0055): an hour table and a day table per
 // statistic, one row per object, typed columns. Hours are added to as
 // rollup's deltas arrive; days are rolled up from hours in the statistics
 // time zone; both are retained by age.
@@ -232,7 +232,7 @@ var schemaV1 = []string{
 	// rolled_days are the days whose day rows are rolled up; a day missing
 	// here (the server was down at its end) is rolled on start.
 	`CREATE TABLE rolled_days (day INTEGER PRIMARY KEY)`,
-	// backfill is how far the one-off fill from ux.db and metrics.db got,
+	// backfill is how far the one-off fill from ux.db got,
 	// per kind: it fills hours before through_ms until done.
 	`CREATE TABLE backfill (kind TEXT PRIMARY KEY, through_ms INTEGER NOT NULL, done INTEGER NOT NULL)`,
 }
