@@ -1,0 +1,21 @@
+# Bundled VictoriaMetrics / VictoriaLogs binaries (ADR 0087).
+#
+# The binaries themselves stay out of git (~99 MB for all four); this file is
+# the source of truth for where they come from. `make fetch-victoria` reads it,
+# downloads the archive, verifies the SHA256 of the *member* (not of the
+# archive, which upstream may repack), and installs it under victoria/.
+#
+# Columns, whitespace separated:
+#   kind   vm | vl — the subdirectory the file lands in
+#   file   the name under victoria/<kind>/
+#   sha256 of the extracted member
+#   url    the upstream release archive
+#   member the file name inside that archive
+#
+# Versions are pinned: VictoriaMetrics v1.157.0, VictoriaLogs v1.55.0.
+# Changing a line means changing the version in the comment above and the
+# checksum together — never one without the other.
+vm victoria-metrics-prod-amd64 0be4700258c74bbc4a9260b43ab1174d9f1ca89ad9e4817c255dd530761c0c4e https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.157.0/victoria-metrics-linux-amd64-v1.157.0.tar.gz victoria-metrics-prod
+vm victoria-metrics-prod-arm64 fcd9e30510034c0cb396f5f60cff4cd48f0268b622dcc8032b466034b5fb2b2d https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.157.0/victoria-metrics-linux-arm64-v1.157.0.tar.gz victoria-metrics-prod
+vl victoria-logs-prod-amd64 e7eedf479c1c3bc31a015989961e2d8ac10cc8716dfa0f31e67c2406195244a9 https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/v1.55.0/victoria-logs-linux-amd64-v1.55.0.tar.gz victoria-logs-prod
+vl victoria-logs-prod-arm64 df71eca2bafc8ceb25532316ff3a3b944f386b0d157c337469c984acf42718f9 https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/v1.55.0/victoria-logs-linux-arm64-v1.55.0.tar.gz victoria-logs-prod

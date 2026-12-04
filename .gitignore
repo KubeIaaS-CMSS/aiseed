@@ -27,6 +27,13 @@ coverage*.out
 /output/online-e2e/aiseed-agent-*
 /output/partition-probe-live-bin/aiseed-*
 
+# Bundled VictoriaMetrics / VictoriaLogs binaries (~99 MB for all four
+# platforms). Brought in by `make fetch-victoria` from the checksums and
+# upstream URLs in victoria/manifest.txt (ADR 0087) — the manifest is tracked,
+# the binaries are not.
+/victoria/*
+!/victoria/manifest.txt
+
 # cross-compiled agents embedded at build time (make cross)
 internal/server/agentbin/dl/*
 !internal/server/agentbin/dl/.gitkeep

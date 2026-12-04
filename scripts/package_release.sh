@@ -137,6 +137,32 @@ for os in $release_oses; do
     else
       echo "warning: LICENSES/ is absent; third-party license texts are omitted from this package" >&2
     fi
+    # Bundled VictoriaMetrics / VictoriaLogs binaries (ADR 0087): the release
+    # archive carries the platform-matching binary so an install can start a
+    # local VM/VL without a separate download. The manifest pins versions and
+    # checksums; fetch-victoria --check is the gate. darwin does not have
+    # Victoria binaries — the local mode is Linux-only at this time.
+    victoria_dir="$repo_dir/victoria"
+    if [ "$os" = "linux" ]; then
+      vm_bin="$victoria_dir/vm/victoria-metrics-prod-${arch}"
+      vl_bin="$victoria_dir/vl/victoria-logs-prod-${arch}"
+      if [ ! -f "$vm_bin" ] || [ ! -f "$vl_bin" ]; then
+        echo "release package for linux/${arch} is missing victoria binaries:" >&2
+        echo "  $vm_bin or $vl_bin not found — run 'make fetch-victoria' first" >&2
+        exit 1
+      fi
+      mkdir -p "$package_dir/victoria/vm" "$package_dir/victoria/vl"
+      cp "$vm_bin" "$package_dir/victoria/vm/"
+      chmod 0755 "$package_dir/victoria/vm/victoria-metrics-prod-${arch}"
+      cp "$vl_bin" "$package_dir/victoria/vl/"
+      chmod 0755 "$package_dir/victoria/vl/victoria-logs-prod-${arch}"
+      # The manifest travels with the package so install/upgrade can verify.
+      cp "$victoria_dir/manifest.txt" "$package_dir/victoria/manifest.txt"
+      # Upstream Apache-2.0 license.
+      if [ -f "$victoria_dir/LICENSE" ]; then
+        cp "$victoria_dir/LICENSE" "$package_dir/victoria/LICENSE"
+      fi
+    fi
     # The install defaults differ per OS (docs/reference/cli.md#aiseed-install).
     case "$os" in
       linux)

@@ -123,11 +123,26 @@ server-darwin-arm64-prebuilt-ui: cross-agents
 	@test -f internal/server/webui/dist/index.html || (echo "prebuilt UI artifact is required" >&2; exit 2)
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o $(BIN)/aiseed-darwin-arm64 $(SERVER_PKG)
 
+.PHONY: fetch-victoria
+## fetch-victoria: download the VictoriaMetrics / VictoriaLogs binaries this host
+## runs as child processes into victoria/, verified against victoria/manifest.txt
+## (ADR 0087). Idempotent; VICTORIA_MIRROR points it at an internal mirror.
+fetch-victoria:
+	./scripts/fetch-victoria.sh
+
 .PHONY: release-packages
-## release-packages: build versioned Linux and macOS server archives with checksums
+## release-packages: build versioned Linux and macOS server archives with checksums.
+## Run `make fetch-victoria-all` first when packaging for the first time: the
+## packaging script verifies victoria/ against the manifest but never downloads.
 release-packages:
 	./scripts/ui_overlay_guard.sh
+	./scripts/fetch-victoria.sh --check
 	AISEED_RELEASE_CHANNEL="$${AISEED_RELEASE_CHANNEL:-$(CHANNEL)}" AISEED_SERVER_PKG="$(SERVER_PKG)" AISEED_PACKAGE_PREFIX="$(PACKAGE_PREFIX)" ./scripts/package_release.sh
+
+.PHONY: fetch-victoria-all
+## fetch-victoria-all: every platform's binaries, which a release archive needs
+fetch-victoria-all:
+	./scripts/fetch-victoria.sh --all
 
 DIST_DIR ?= dist
 
@@ -941,9 +956,9 @@ tidy:
 	$(GO) mod tidy
 
 .PHONY: run-server
-## run-server: build and run the server locally
+## run-server: build and run the server locally (uses server.yaml when present)
 run-server: server
-	$(BIN)/aiseed serve
+	$(BIN)/aiseed serve $(if $(wildcard server.yaml),--config server.yaml)
 
 .PHONY: demo
 ## demo: run the scripted M0 acceptance demo
