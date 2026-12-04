@@ -49,7 +49,7 @@ func TestRealVMContract(t *testing.T) {
 type realContractStore struct {
 	t      *testing.T
 	vmURL  string // the VictoriaMetrics base address
-	r      *Reader
+	r      *Store
 	suffix string
 	// origin is the contract's time base, needed to window the visibility
 	// poll over the samples this case just wrote.
@@ -96,9 +96,12 @@ func (s *realContractStore) WriteBatch(samples []tsdb.Sample) error {
 		importLine(s.t, s.vmURL, string(body))
 	}
 	// VM makes fresh samples visible after a short delay; wait for this
-	// case's data before the assertions run.
+	// case's data before the assertions run. The window starts well before
+	// origin: RunContractCases aligns base DOWN to the step alignment, so a
+	// case's first samples can sit up to 10s before origin and a window
+	// starting at origin would miss them on most phases of the clock.
 	waitForExportVisible(s.t, func() (int, error) {
-		got, err := s.r.QueryRange(s.suffixMetric("aiseed_contract_metric"), nil, s.origin, s.origin+200_000, 1000)
+		got, err := s.r.QueryRange(s.suffixMetric("aiseed_contract_metric"), nil, s.origin-60_000, s.origin+200_000, 1000)
 		if err != nil {
 			return 0, err
 		}
@@ -124,4 +127,4 @@ func (s *realContractStore) QueryLatest(metric string, matchers map[string]strin
 }
 
 func (s *realContractStore) Retain(context.Context, int64) error { return nil }
-func (s *realContractStore) Close() error                       { return nil }
+func (s *realContractStore) Close() error                        { return nil }

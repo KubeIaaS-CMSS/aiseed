@@ -1,27 +1,31 @@
 package tsdbvm
 
 import (
-	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"aiseed.ai/aiseed/internal/server/tsdb"
 )
 
-// fakeVM answers /api/v1/query_range like VictoriaMetrics: parses the
+// fakeVM answers /api/v1/export like VictoriaMetrics: parses the
 // selector loosely (metric name + label matchers), returns the scripted
-// series, and records requests for assertion.
+// series, and records requests for assertion. /api/v1/import merges
+// batches in (write_test.go); failNext/failCode script import failures.
 type fakeVM struct {
-	server  *httptest.Server
-	present map[string][]vmSeries // keyed by metric name
-	mu      sync.Mutex
-	queries []url.Values
+	server   *httptest.Server
+	present  map[string][]vmSeries // keyed by metric name
+	failNext atomic.Int64          // the next N imports answer 503
+	failCode atomic.Int64          // when non-zero, every import answers this code
+	mu       sync.Mutex
+	queries  []url.Values
 }
 
 func newFakeVM(t *testing.T) *fakeVM {
@@ -33,6 +37,15 @@ func newFakeVM(t *testing.T) *fakeVM {
 }
 
 func (v *fakeVM) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == importPath && r.Method == http.MethodPost {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		v.serveImport(w, body)
+		return
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.queries = append(v.queries, r.URL.Query())
@@ -100,7 +113,7 @@ func (v *fakeVM) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func newTestReader(t *testing.T, v *fakeVM) *Reader {
+func newTestStore(t *testing.T, v *fakeVM) *Store {
 	t.Helper()
 	r := New(Options{ReadPrivateHosts: func() []string { return []string{"127.0.0.1"} }})
 	if err := r.Configure(v.server.URL, nil); err != nil {
@@ -133,7 +146,7 @@ func TestQueryRangeBucketsLastValuePerStep(t *testing.T) {
 		[2]float64{2900, 25},
 		[2]float64{3100, 30},
 	)}
-	r := newTestReader(t, v)
+	r := newTestStore(t, v)
 	got, err := r.QueryRange("m", map[string]string{"node": "n1"}, 0, 4000, 1000)
 	if err != nil {
 		t.Fatalf("query: %v", err)
@@ -157,7 +170,7 @@ func TestQueryRangeBucketsLastValuePerStep(t *testing.T) {
 // marshals to [] not null.
 func TestQueryRangeEmptyIsNonNil(t *testing.T) {
 	v := newFakeVM(t)
-	r := newTestReader(t, v)
+	r := newTestStore(t, v)
 	got, err := r.QueryRange("nope", nil, 0, 1000, 1000)
 	if err != nil {
 		t.Fatalf("query: %v", err)
@@ -175,7 +188,7 @@ func TestQueryLatestReturnsNewestPerSeries(t *testing.T) {
 		seriesOf(map[string]string{"__name__": "m", "node": "n1"}, [2]float64{10_000, 1}, [2]float64{60_000, 6}),
 		seriesOf(map[string]string{"__name__": "m", "node": "n2"}, [2]float64{20_000, 2}),
 	}
-	r := newTestReader(t, v)
+	r := newTestStore(t, v)
 	got, err := r.QueryLatest("m", nil, 0)
 	if err != nil {
 		t.Fatalf("query: %v", err)
@@ -205,7 +218,7 @@ func TestQueryLatestAsOfBoundsTheRead(t *testing.T) {
 		[2]float64{60_000, 6},
 		[2]float64{120_000, 12},
 	)}
-	r := newTestReader(t, v)
+	r := newTestStore(t, v)
 	got, err := r.QueryLatest("m", nil, 0, 61_000)
 	if err != nil {
 		t.Fatalf("query: %v", err)
@@ -229,34 +242,18 @@ func TestNotConfiguredRefuses(t *testing.T) {
 
 // TestStepMustBePositive mirrors the SQLite validation.
 func TestStepMustBePositive(t *testing.T) {
-	r := newTestReader(t, newFakeVM(t))
+	r := newTestStore(t, newFakeVM(t))
 	if _, err := r.QueryRange("m", nil, 0, 100, 0); err == nil {
 		t.Fatal("stepMS 0 accepted")
 	}
 }
 
-// TestCombinedDelegates pins the vm-form store: writes to SQLite, reads
-// from VM, Retain a no-op that never touches the writer's data.
-func TestCombinedDelegates(t *testing.T) {
-	v := newFakeVM(t)
-	v.present["m"] = []vmSeries{seriesOf(map[string]string{"__name__": "m"}, [2]float64{1000, 5})}
-	mem := &memStore{}
-	c := NewCombined(mem, newTestReader(t, v))
-	if err := c.WriteBatch([]tsdb.Sample{{Metric: "m", Value: 1, TimeMS: 1000}}); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if len(mem.written) != 1 {
-		t.Fatalf("combined wrote to VM reader instead of the store: %d", len(mem.written))
-	}
-	got, err := c.QueryRange("m", nil, 0, 2000, 1000)
-	if err != nil || len(got) != 1 || len(got[0].Points) != 1 {
-		t.Fatalf("combined read = %+v, %v", got, err)
-	}
-	if err := c.Retain(nil, 0); err != nil {
+// TestRetainIsNoOp pins ADR 0085 decision 3: retention belongs to the VM
+// deployment, so the store's Retain never deletes anything.
+func TestRetainIsNoOp(t *testing.T) {
+	s := newTestStore(t, newFakeVM(t))
+	if err := s.Retain(t.Context(), 0); err != nil {
 		t.Fatalf("retain: %v", err)
-	}
-	if mem.retained {
-		t.Fatal("combined Retain touched the SQLite store's data")
 	}
 }
 
@@ -280,7 +277,7 @@ func TestMatcherMismatchesAreFiltered(t *testing.T) {
 		seriesOf(map[string]string{"__name__": "m", "node": "n1"}, [2]float64{1000, 1}),
 		seriesOf(map[string]string{"__name__": "m", "node": "n2"}, [2]float64{1000, 2}),
 	}
-	r := newTestReader(t, v)
+	r := newTestStore(t, v)
 	got, err := r.QueryRange("m", map[string]string{"node": "n2"}, 0, 2000, 1000)
 	if err != nil {
 		t.Fatalf("query: %v", err)
@@ -289,25 +286,3 @@ func TestMatcherMismatchesAreFiltered(t *testing.T) {
 		t.Fatalf("filtered = %+v, want only n2", got)
 	}
 }
-
-type memStore struct {
-	written   []tsdb.Sample
-	retained  bool
-	queryFail error
-}
-
-func (m *memStore) WriteBatch(samples []tsdb.Sample) error {
-	m.written = append(m.written, samples...)
-	return nil
-}
-func (m *memStore) QueryRange(string, map[string]string, int64, int64, int64) ([]tsdb.Series, error) {
-	return nil, nil
-}
-func (m *memStore) QueryLatest(string, map[string]string, int64, ...int64) ([]tsdb.LatestPoint, error) {
-	return nil, nil
-}
-func (m *memStore) Retain(context.Context, int64) error {
-	m.retained = true
-	return nil
-}
-func (m *memStore) Close() error { return nil }

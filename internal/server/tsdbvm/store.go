@@ -1,25 +1,28 @@
-// Package tsdbvm reads metrics from a VictoriaMetrics instance through the
-// tsdb.Store interface (ADR 0085): the monitor read path takes its Store as
-// an injected value, so a deployment form whose observation lives in VM
-// points the readers at this implementation while writes keep flowing to
-// SQLite through the combined store.
+// Package tsdbvm is the metrics store: VictoriaMetrics is the one place
+// observations live (ADR 0085), read and written through the tsdb.Store
+// interface so no caller knows the backend.
 //
-// Read semantics mirror the SQLite implementation exactly, because the
-// shadow form compares the two answers on live traffic:
+// VictoriaMetrics is the only store — there is no SQLite fallback, no shadow
+// comparison and no combined store. Write failures are retried, then spooled
+// to disk and replayed, because a lost batch is lost data rather than a lost
+// copy (write.go).
+//
+// Read semantics match the SQLite implementation the contract tests pin
+// (internal/server/tsdb/contract.go):
 //
 //   - QueryRange buckets to stepMS and keeps the LAST value per bucket;
-//   - QueryRange returns a series (with empty Points) for a matching series
-//     that has no samples in the window — callers marshal []Series and read
-//     null as missing;
 //   - QueryLatest returns the newest sample at or after sinceMS (optionally
-//     bounded by one asOfMS) per matching series, newest-first ties resolved
-//     by max timestamp;
+//     bounded by one asOfMS) per matching series;
 //   - an empty result is a non-nil empty slice where the shape says so.
 //
-// The endpoint, auth headers and private-host approval come from the
-// metrics-forward setting (ADR 0084's encrypted store), never from this
-// package's callers: the mirror writes what the reader reads, so one
-// setting configures both halves.
+// Reads go through /api/v1/export, not the query APIs: query_range applies
+// step rollups with ephemeral gap-filling and honours -search.latencyOffset
+// (its maturity window), neither of which matches "the raw samples in the
+// window". export answers raw samples with millisecond timestamps, the exact
+// semantics the local store had, and the same format WriteBatch imports.
+//
+// The endpoint and auth headers come from the metrics store setting (the
+// encrypted store ADR 0084 introduced), never from this package's callers.
 package tsdbvm
 
 import (
@@ -43,37 +46,54 @@ import (
 )
 
 // Options are the construction-time values; Endpoint is supplied through
-// Configure so a settings change can retarget the reader without a restart
-// of the app (the value is read per query, like the forwarder reads it).
+// Configure so a settings change can retarget the store without a restart.
 type Options struct {
-	// HTTP client timeout per query. Zero means 10s.
+	// Timeout bounds one HTTP request (query or import). Zero means 10s.
 	Timeout time.Duration
-	// ReadPrivateHosts feeds the SSRF allow list the same way the
-	// forwarder's Options does; nil means no allow-list reader (loopback
-	// and private hosts are refused by the shared transport policy).
+	// ReadPrivateHosts feeds the SSRF allow list; nil means no allow-list
+	// reader (loopback and private hosts are refused by the shared
+	// transport policy).
 	ReadPrivateHosts func() []string
+	// SpoolDir is where batches that could not be delivered are parked for
+	// replay. Empty disables the spool (a failed batch is then dropped and
+	// counted) — only tests should need that.
+	SpoolDir string
+	// SpoolMaxBytes bounds the spool's on-disk size. Zero means
+	// DefaultSpoolMaxBytes.
+	SpoolMaxBytes int64
 }
 
-// Reader answers tsdb.Store read queries from VictoriaMetrics. The zero
-// value is not usable; call New.
-type Reader struct {
-	mu        sync.RWMutex
-	endpoint  string // base, e.g. http://vm:8428 — resolved import URL stripped
-	headers   map[string]string
-	transport *outbound.SafeTransport
-	client    *http.Client
+// Store is the VictoriaMetrics tsdb.Store: reads over export, writes over
+// import, with retry and a bounded disk spool (ADR 0085 decisions 2, 3, 5).
+type Store struct {
+	opts   Options
+	client *http.Client
+
+	mu       sync.RWMutex
+	endpoint string // base, e.g. http://vm:8428
+	headers  map[string]string
+
+	// spool serializes park/replay and owns the on-disk accounting.
+	spool *spool
+
+	// stop is closed by Close: an in-flight deliver drops its remaining
+	// backoff at once so shutdown never waits on VM's availability.
+	stop     chan struct{}
+	stopOnce sync.Once
+
+	forwarded, retried, dropped, spooled, replayed, spoolDropped atomicCounter
 }
 
-// New constructs a Reader. Configure it before the first query; until then
-// every query returns ErrNotConfigured.
-func New(opts Options) *Reader {
-	timeout := opts.Timeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
+// New constructs the store. Configure it before the first write; until then
+// every call returns ErrNotConfigured.
+func New(opts Options) *Store {
+	if opts.Timeout <= 0 {
+		opts.Timeout = 10 * time.Second
 	}
+	timeout := opts.Timeout
 	tr := outbound.Transport(func() (proto.NetworkConfig, error) {
 		// None means the server process's own proxy environment, the same
-		// empty answer metricforward's wiring gives its transport.
+		// empty answer the forwarder's wiring gave its transport.
 		return proto.NetworkConfig{}, nil
 	})
 	if opts.ReadPrivateHosts != nil {
@@ -81,34 +101,67 @@ func New(opts Options) *Reader {
 			return proto.NetworkConfig{}, nil
 		}, opts.ReadPrivateHosts)
 	}
-	return &Reader{
-		transport: tr,
-		client:    &http.Client{Transport: tr, Timeout: timeout},
+	s := &Store{
+		opts:   opts,
+		client: &http.Client{Transport: tr, Timeout: timeout},
+		stop:   make(chan struct{}),
 	}
+	if opts.SpoolDir != "" {
+		s.spool = newSpool(opts.SpoolDir, opts.SpoolMaxBytes)
+		// Replay parked batches through the same delivery path a live write
+		// takes, so a replay and a fresh write cannot diverge in semantics.
+		s.spool.startReplay(
+			func(payload []byte) error {
+				endpoint, headers := s.configured()
+				if endpoint == "" {
+					return ErrNotConfigured
+				}
+				return s.post(context.Background(), endpoint+importPath, headers, payload)
+			},
+			func(n uint64) { s.replayed.Add(n) },
+			spoolReplayEvery,
+		)
+	}
+	return s
 }
 
-// ErrNotConfigured is returned by queries when no endpoint is configured.
+// spoolReplayEvery is how often parked batches are retried while nothing new
+// wakes the loop; a new parked batch wakes it sooner.
+const spoolReplayEvery = 30 * time.Second
+
+// ErrNotConfigured is returned when no endpoint is configured.
 var ErrNotConfigured = fmt.Errorf("tsdbvm: no VictoriaMetrics endpoint configured")
 
-// Configure retargets the reader: endpoint is the VM base address (the same
-// value the metrics-forward setting stores, e.g. http://vm:8428) and headers
-// are the same auth headers the forwarder sends. Passing an empty endpoint
-// disables the reader (queries return ErrNotConfigured).
-func (r *Reader) Configure(endpoint string, headers map[string]string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
+// Configure retargets the store: endpoint is the VM base address (e.g.
+// http://vm:8428) and headers are the auth headers every request carries.
+// An empty endpoint disables it (calls return ErrNotConfigured). A change
+// wakes the spool's replay loop, so a repaired endpoint drains the parked
+// batches at once instead of on the next park or tick.
+func (s *Store) Configure(endpoint string, headers map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	hdrs := make(map[string]string, len(headers))
 	for k, v := range headers {
 		hdrs[k] = v
 	}
-	r.headers = hdrs
+	s.headers = hdrs
+	if s.spool != nil {
+		s.spool.wakeNow()
+	}
 	return nil
+}
+
+// configured is the endpoint and headers of the moment.
+func (s *Store) configured() (string, map[string]string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.endpoint, s.headers
 }
 
 // QueryRange implements tsdb.Store: one Series per matching label-set with
 // points bucketed to stepMS, last value per bucket, over [startMS, endMS].
-func (r *Reader) QueryRange(metric string, matchers map[string]string, startMS, endMS, stepMS int64) ([]tsdb.Series, error) {
+func (r *Store) QueryRange(metric string, matchers map[string]string, startMS, endMS, stepMS int64) ([]tsdb.Series, error) {
 	if stepMS <= 0 {
 		return nil, fmt.Errorf("stepMS must be positive, got %d", stepMS)
 	}
@@ -159,7 +212,7 @@ func (r *Reader) QueryRange(metric string, matchers map[string]string, startMS, 
 // latencyOffset maturity — not SQLite's "the newest sample in the window".
 // The default upper bound reaches 60s past the present so a just-imported
 // sample (the 10s agent tick) is already visible.
-func (r *Reader) QueryLatest(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]tsdb.LatestPoint, error) {
+func (r *Store) QueryLatest(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]tsdb.LatestPoint, error) {
 	if len(asOfMS) > 1 {
 		return nil, fmt.Errorf("QueryLatest accepts at most one as-of timestamp")
 	}
@@ -228,11 +281,8 @@ type exportLine struct {
 
 // rawSeries fetches the raw samples of every series matching metric and all
 // matchers over [startMS, endMS] (inclusive), via /api/v1/export.
-func (r *Reader) rawSeries(metric string, matchers map[string]string, startMS, endMS int64) ([]vmSeries, error) {
-	r.mu.RLock()
-	endpoint := r.endpoint
-	headers := r.headers
-	r.mu.RUnlock()
+func (r *Store) rawSeries(metric string, matchers map[string]string, startMS, endMS int64) ([]vmSeries, error) {
+	endpoint, headers := r.configured()
 	if endpoint == "" {
 		return nil, ErrNotConfigured
 	}

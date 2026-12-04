@@ -31,7 +31,7 @@ func TestTSDBVMContract(t *testing.T) {
 // contractStore is the tsdb.Store a contract case writes to: WriteBatch
 // lands in the fake VM's table, and reads go through the real adapter.
 type contractStore struct {
-	r  *Reader
+	r  *Store
 	vm *contractVM
 }
 
@@ -46,7 +46,7 @@ func (c contractStore) QueryLatest(metric string, matchers map[string]string, si
 	return c.r.QueryLatest(metric, matchers, sinceMS, asOfMS...)
 }
 func (c contractStore) Retain(context.Context, int64) error { return nil }
-func (c contractStore) Close() error                       { return nil }
+func (c contractStore) Close() error                        { return nil }
 
 // contractVM is an in-memory series table speaking export's JSON-line
 // format: it stores samples as written, groups them by label set, and
