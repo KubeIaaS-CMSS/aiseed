@@ -8,20 +8,19 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/api"
 	"aiseed.ai/aiseed/internal/server/api/dto"
-	"aiseed.ai/aiseed/internal/server/metricforward"
 	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/tsdbvm"
 )
 
-// metricsForwardService is api.MetricsForwardService: the metrics forward
-// setting is the one source of the forwarder's configuration (ADR 0084). It
-// is applied when the server starts and whenever the API saves it; nothing
-// else writes it (the generic settings route refuses the key).
+// metricsForwardService is api.MetricsForwardService: the metrics storage
+// setting is the one source of the tsdbvm store's configuration (ADR 0085).
+// There is no enabled switch — VictoriaMetrics is the only metrics store, so
+// the setting is the endpoint and auth headers alone. It is applied when the
+// server starts and whenever the API saves it; nothing else writes it (the
+// generic settings route refuses the key).
 type metricsForwardService struct {
-	store     *store.Store
-	forwarder *metricforward.Forwarder
-	// onSettingChanged re-points the read form's VM adapter after a save
-	// (ADR 0085); nil in tests that assemble the service bare.
-	onSettingChanged func()
+	store *store.Store
+	vm    *tsdbvm.Store
 
 	mu sync.Mutex // serializes updates
 	// settingErr is why the stored setting could not be applied; "" when
@@ -29,16 +28,15 @@ type metricsForwardService struct {
 	settingErr string
 }
 
-// newMetricsForward starts the forwarder for this control plane and applies
-// the stored setting. A setting that does not decrypt or validate leaves
-// forwarding off and is reported in the status rather than failing the
-// server.
-func newMetricsForward(st *store.Store, readPrivateHosts func() []string) *metricsForwardService {
-	forwarder := metricforward.New(metricforward.Options{ReadPrivateHosts: readPrivateHosts})
-	m := &metricsForwardService{store: st, forwarder: forwarder}
+// newMetricsForward applies the stored metrics storage setting to the
+// tsdbvm store. A setting that does not decrypt or validate leaves the store
+// on its startup configuration and is reported in the status rather than
+// failing the server.
+func newMetricsForward(st *store.Store, vm *tsdbvm.Store) *metricsForwardService {
+	m := &metricsForwardService{store: st, vm: vm}
 	stored, err := st.MetricsForward()
-	if err == nil {
-		err = forwarder.Configure(forwardConfig(stored))
+	if err == nil && stored.Endpoint != "" {
+		err = vm.Configure(stored.Endpoint, forwardHeaders(stored.Headers))
 	}
 	if err != nil {
 		m.settingErr = err.Error()
@@ -46,27 +44,78 @@ func newMetricsForward(st *store.Store, readPrivateHosts func() []string) *metri
 	return m
 }
 
-func forwardConfig(m store.MetricsForward) metricforward.Config {
-	cfg := metricforward.Config{Enabled: m.Enabled, Endpoint: m.Endpoint}
-	if len(m.Headers) > 0 {
-		cfg.Headers = make(map[string]string, len(m.Headers))
-		for _, h := range m.Headers {
-			cfg.Headers[h.Name] = h.Value
-		}
+// endpointMode is how a store endpoint was resolved (ADR 0087).
+type endpointMode string
+
+const (
+	endpointModeStored endpointMode = "stored" // saved setting (external)
+	endpointModeConfig endpointMode = "config" // server.yaml (external)
+	endpointModeLocal  endpointMode = "local"  // no external endpoint → start a child process
+	endpointModeUnset  endpointMode = "unset"  // neither external nor a binary found
+)
+
+// resolveMetricsEndpointMode is the two-phase resolver (ADR 0087 decision 1).
+// Phase A (this function) is pure: it reads config and returns the endpoint,
+// headers and mode without side effects. Phase B (startVictoriaProcesses)
+// runs only when mode is local/unset.
+func resolveMetricsEndpointMode(cfg *Config, st *store.Store) (string, map[string]string, endpointMode) {
+	stored, err := st.MetricsForward()
+	if err == nil && stored.Endpoint != "" {
+		return stored.Endpoint, forwardHeaders(stored.Headers), endpointModeStored
 	}
-	return cfg
+	if cfg.MetricsVictoriaMetricsURL != "" {
+		return cfg.MetricsVictoriaMetricsURL, cfg.MetricsVictoriaMetricsHeaders, endpointModeConfig
+	}
+	return "", nil, endpointModeLocal
+}
+
+// resolveMetricsEndpoint picks the metrics store's startup configuration
+// (ADR 0085): the stored metrics storage setting wins when it carries an
+// endpoint, server.yaml's metrics_victoriametrics_url is the deployment
+// default. Both unset falls back to a local child process (ADR 0087); if
+// no binary is available either, the start fails.
+func resolveMetricsEndpoint(cfg *Config, st *store.Store) (string, map[string]string, error) {
+	ep, headers, mode := resolveMetricsEndpointMode(cfg, st)
+	if mode == endpointModeLocal {
+		// Phase B runs in startVictoriaProcesses before this is called for
+		// the local case. If we reach here with mode local and no endpoint,
+		// the binary was missing.
+		bin := binaryPath(cfg.DataDir, "victoria-metrics")
+		if bin == "" {
+			return "", nil, errors.New("metrics_victoriametrics_url: the metrics store endpoint is not configured — VictoriaMetrics is the only metrics store (ADR 0085); set metrics_victoriametrics_url in server.yaml (e.g. http://127.0.0.1:8428) or save the Metrics storage setting, or install the bundled binary in <data_dir>/bin/")
+		}
+		// The caller (assembleBusiness) handles local startup before this
+		// resolver is reached; reaching here means the manager already ran.
+		return "", nil, nil
+	}
+	if ep == "" {
+		return "", nil, errors.New("metrics_victoriametrics_url: the metrics store endpoint is not configured — VictoriaMetrics is the only metrics store (ADR 0085); set metrics_victoriametrics_url in server.yaml (e.g. http://127.0.0.1:8428) or save the Metrics storage setting")
+	}
+	return ep, headers, nil
+}
+
+func forwardHeaders(headers []store.TelemetryHeader) map[string]string {
+	out := make(map[string]string, len(headers))
+	for _, h := range headers {
+		out[h.Name] = h.Value
+	}
+	return out
 }
 
 func (m *metricsForwardService) Forward() dto.MetricsForward {
 	stored, err := m.store.MetricsForward()
-	out := dto.MetricsForward{Endpoint: stored.Endpoint, Enabled: stored.Enabled, Headers: []dto.TelemetryHeaderName{}}
+	out := dto.MetricsForward{Endpoint: stored.Endpoint, Headers: []dto.TelemetryHeaderName{}}
 	for _, h := range stored.Headers {
 		out.Headers = append(out.Headers, dto.TelemetryHeaderName{Name: h.Name})
 	}
-	st := m.forwarder.Status()
+	st := m.vm.WriteStats()
 	out.Status = dto.MetricsForwardStatus{
-		Active: st.Enabled, ImportURL: st.Endpoint, Forwarded: st.Forwarded, Dropped: st.Dropped, Failed: st.Failed,
-		Queued: st.Queued, LastError: st.LastError, LastErrorAt: unixMS(st.LastErrorAt), LastForwardAt: unixMS(st.LastForwardAt),
+		Forwarded: st.Forwarded, Spooled: st.Spooled, Replayed: st.Replayed,
+		SpoolDropped: st.SpoolDropped, Dropped: st.Dropped,
+		Degraded: st.Degraded,
+	}
+	if u, err := tsdbvm.ImportURL(stored.Endpoint); err == nil {
+		out.Status.ImportURL = u
 	}
 	m.mu.Lock()
 	out.Status.SettingError = m.settingErr
@@ -79,45 +128,43 @@ func (m *metricsForwardService) Forward() dto.MetricsForward {
 
 func (m *metricsForwardService) UpdateForward(update dto.MetricsForwardUpdate) (dto.MetricsForward, error) {
 	m.mu.Lock()
-	next, cfg, err := m.resolve(update)
+	next, err := m.resolve(update)
 	if err == nil {
 		err = m.store.SetMetricsForward(next)
 	}
 	if err == nil {
 		// Validated above, so Configure takes it.
-		err = m.forwarder.Configure(cfg)
+		err = m.vm.Configure(next.Endpoint, forwardHeaders(next.Headers))
 		m.settingErr = ""
 	}
 	m.mu.Unlock()
 	if err != nil {
 		return dto.MetricsForward{}, err
 	}
-	// The read form's VM adapter follows the same endpoint (ADR 0085): the
-	// mirror writes what vm/shadow read, so both halves move together.
-	m.onSettingChanged()
 	return m.Forward(), nil
 }
 
 func (m *metricsForwardService) TestForward(ctx context.Context, update dto.MetricsForwardUpdate) (dto.MetricsForwardTest, error) {
 	m.mu.Lock()
-	_, cfg, err := m.resolve(update)
+	next, err := m.resolve(update)
 	m.mu.Unlock()
 	if err != nil {
 		return dto.MetricsForwardTest{}, err
 	}
-	res, err := m.forwarder.Test(ctx, cfg)
-	out := dto.MetricsForwardTest{OK: err == nil, ImportURL: res.URL}
-	if err != nil {
-		out.Error = err.Error()
+	res := m.vm.Test(ctx, next.Endpoint, forwardHeaders(next.Headers))
+	u, _ := tsdbvm.ImportURL(next.Endpoint)
+	out := dto.MetricsForwardTest{OK: res == nil, ImportURL: u}
+	if res != nil {
+		out.Error = res.Error()
 	}
 	return out, nil
 }
 
-// resolve turns an update into the setting to store and the forwarder
-// configuration it means, or a *api.MetricsForwardError. A header without a
-// value takes the stored one of that name. The caller holds m.mu.
-func (m *metricsForwardService) resolve(update dto.MetricsForwardUpdate) (store.MetricsForward, metricforward.Config, error) {
-	next := store.MetricsForward{Enabled: update.Enabled, Endpoint: strings.TrimSpace(update.Endpoint)}
+// resolve turns an update into the setting to store, or a
+// *api.MetricsForwardError. A header without a value takes the stored one of
+// that name. The caller holds m.mu.
+func (m *metricsForwardService) resolve(update dto.MetricsForwardUpdate) (store.MetricsForward, error) {
+	next := store.MetricsForward{Endpoint: strings.TrimSpace(update.Endpoint)}
 	var stored []store.TelemetryHeader
 	if current, err := m.store.MetricsForward(); err == nil {
 		stored = current.Headers
@@ -126,7 +173,7 @@ func (m *metricsForwardService) resolve(update dto.MetricsForwardUpdate) (store.
 	for _, h := range update.Headers {
 		name := strings.TrimSpace(h.Name)
 		if seen[strings.ToLower(name)] {
-			return next, metricforward.Config{}, &api.MetricsForwardError{Code: api.ErrorMetricsForwardHeaderInvalid, Fallback: "header " + name + " is given twice", Params: map[string]any{"name": name}}
+			return next, &api.MetricsForwardError{Code: api.ErrorMetricsForwardHeaderInvalid, Fallback: "header " + name + " is given twice", Params: map[string]any{"name": name}}
 		}
 		seen[strings.ToLower(name)] = true
 		value, found := "", false
@@ -140,68 +187,31 @@ func (m *metricsForwardService) resolve(update dto.MetricsForwardUpdate) (store.
 			}
 		}
 		if !found {
-			return next, metricforward.Config{}, &api.MetricsForwardError{Code: api.ErrorTelemetryHeaderValueRequired, Fallback: "header " + name + " needs a value", Params: map[string]any{"name": name}}
+			return next, &api.MetricsForwardError{Code: api.ErrorTelemetryHeaderValueRequired, Fallback: "header " + name + " needs a value", Params: map[string]any{"name": name}}
 		}
 		next.Headers = append(next.Headers, store.TelemetryHeader{Name: name, Value: value})
 	}
-	cfg := forwardConfig(next)
-	if err := cfg.Validate(); err != nil {
-		return next, metricforward.Config{}, metricsForwardConfigError(err)
+	if err := tsdbvm.ValidateEndpoint(next.Endpoint); err != nil {
+		var ce *tsdbvm.ConfigError
+		if errors.As(err, &ce) {
+			return next, &api.MetricsForwardError{Code: api.ErrorMetricsForwardEndpointInvalid, Fallback: ce.Msg}
+		}
+		return next, err
 	}
-	return next, cfg, nil
+	if err := tsdbvm.ValidateHeaders(forwardHeaders(next.Headers)); err != nil {
+		var ce *tsdbvm.ConfigError
+		if !errors.As(err, &ce) {
+			return next, err
+		}
+		return next, &api.MetricsForwardError{Code: api.ErrorMetricsForwardHeaderInvalid, Fallback: ce.Msg, Params: map[string]any{"name": ce.Header}}
+	}
+	return next, nil
 }
 
-func metricsForwardConfigError(err error) error {
-	var ce *metricforward.ConfigError
-	if !errors.As(err, &ce) {
-		return err
-	}
-	switch ce.Field {
-	case "endpoint":
-		return &api.MetricsForwardError{Code: api.ErrorMetricsForwardEndpointInvalid, Fallback: ce.Msg}
-	default:
-		return &api.MetricsForwardError{Code: api.ErrorMetricsForwardHeaderInvalid, Fallback: ce.Msg, Params: map[string]any{"name": ce.Header}}
-	}
-}
-
-// startMetricsForward mirrors every ingested metrics batch to the
-// configured VictoriaMetrics (ADR 0084): the second onSamples consumer
-// after the long-term statistics. Observe never blocks, so a stalled VM
-// costs only the remote copy, never the local ingest.
-//
-// The folded batch (quantile gauges, ADR 0085) rides the same forwarder:
-// the mirror must answer the series the monitor pages read, which is the
-// folded shape, not the raw _bucket samples.
-//
-// The same setting also configures the read form's VM adapter (ADR 0085):
-// vm/shadow read what the mirror writes, so one endpoint setting drives
-// both halves. The shadow sampler itself starts with the other background
-// workers (business_workers.go).
-func (a *App) startMetricsForward(readPrivateHosts func() []string) {
-	a.metricsForward = newMetricsForward(a.store, readPrivateHosts)
-	a.metricsForward.onSettingChanged = a.applyMetricsReadTarget
-	a.obs.OnSamples(a.metricsForward.forwarder.Observe)
-	a.obs.OnQuantileSamples(a.metricsForward.forwarder.Observe)
-	a.applyMetricsReadTarget()
-}
-
-// applyMetricsReadTarget points the read form's VM adapter at the endpoint
-// the metrics-forward setting stores, with the same auth headers the
-// forwarder sends. Called at startup and whenever the setting changes.
-func (a *App) applyMetricsReadTarget() {
-	if a.metricsReadForm == nil || a.metricsReadForm.reader == nil {
-		return
-	}
-	stored, err := a.store.MetricsForward()
-	if err != nil {
-		a.log.Warn("metrics read form: cannot read the forward endpoint", "err", err)
-		return
-	}
-	headers := map[string]string{}
-	for _, h := range stored.Headers {
-		headers[h.Name] = h.Value
-	}
-	if err := a.metricsReadForm.reader.Configure(stored.Endpoint, headers); err != nil {
-		a.log.Warn("metrics read form: invalid endpoint", "err", err)
-	}
+// startMetricsForward wires the metrics storage setting service to the one
+// metrics store (ADR 0085): the ingest pipeline already writes the store
+// directly, so the service only carries the setting and the write-side
+// status.
+func (a *App) startMetricsForward() {
+	a.metricsForward = newMetricsForward(a.store, a.metricsVM)
 }

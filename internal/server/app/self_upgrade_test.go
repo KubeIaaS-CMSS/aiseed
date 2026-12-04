@@ -30,7 +30,7 @@ func installedTree(t *testing.T) (*serverSettings, string, *int) {
 		t.Fatal(err)
 	}
 	for path, content := range map[string]string{
-		filepath.Join(dir, "aiseed"):       "#!/bin/sh\necho 'aiseed v1.0.0 (old, 2026-01-01)'\n",
+		filepath.Join(dir, "aiseed"):         "#!/bin/sh\necho 'aiseed v1.0.0 (old, 2026-01-01)'\n",
 		filepath.Join(dataDir, "master.key"): "key",
 		serverconfig.Path(dir):               "listen:\n  console: [\"127.0.0.1:8800\"]\n",
 	} {

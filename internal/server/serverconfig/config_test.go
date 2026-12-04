@@ -326,3 +326,35 @@ func TestUsageReportRoundTrip(t *testing.T) {
 		t.Fatalf("hand-written key = %+v, %v", f, err)
 	}
 }
+
+func TestLogStoreLevelParsesAndRejectsTypos(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	if err := os.WriteFile(path, []byte("log:\n  level: warn\n  store_level: info\n"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Load(path)
+	if err != nil || f.Log.StoreLevel != "info" || f.Log.Level != "warn" {
+		t.Fatalf("Load = %+v, %v", f, err)
+	}
+	// store_level is independent of level: a debug console log does not
+	// silently turn on full info-level store capture.
+	if err := os.WriteFile(path, []byte("log:\n  level: debug\n"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := Load(path); err != nil || f.Log.StoreLevel != "" {
+		t.Fatalf("unset store_level = %+v, %v", f, err)
+	}
+	for _, level := range []string{"", "debug", "info", "warn", "error", "off", "INFO "} {
+		if err := ValidateLogStoreLevel(level); err != nil {
+			t.Fatalf("ValidateLogStoreLevel(%q) = %v", level, err)
+		}
+	}
+	for _, level := range []string{"verbose", "trace", "on"} {
+		if err := os.WriteFile(path, []byte("log:\n  store_level: "+level+"\n"), 0o664); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "store_level") {
+			t.Fatalf("Load(%q) = %v, want store_level error", level, err)
+		}
+	}
+}

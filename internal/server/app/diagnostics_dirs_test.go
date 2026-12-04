@@ -11,7 +11,7 @@ import (
 func TestDiagnosticsReportsTheServersDirectoriesOnce(t *testing.T) {
 	install := t.TempDir()
 	data := filepath.Join(install, "data")
-	cfg := Config{DataDir: data, ConfigPath: filepath.Join(install, "server.yaml")}
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), DataDir: data, ConfigPath: filepath.Join(install, "server.yaml")}
 	if got := installBackupsDir(cfg); got != "" {
 		t.Fatalf("backups before any upgrade = %q, want none", got)
 	}

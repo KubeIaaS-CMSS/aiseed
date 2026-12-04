@@ -19,7 +19,7 @@ func newTestApp(t *testing.T, adminPassword string) (*App, string) {
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 
 	dir := t.TempDir()
-	cfg := Config{
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr:          "127.0.0.1:0",
 		DataDir:       dir,
 		DBPath:        filepath.Join(dir, "aiseed.db"),
@@ -92,7 +92,7 @@ func TestAdminBootstrapLogDistinguishesConfiguredPassword(t *testing.T) {
 // database must not repeat it.
 func TestAdminBootstrapLogSilentOnSecondStart(t *testing.T) {
 	dir := t.TempDir()
-	cfg := Config{
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr:          "127.0.0.1:0",
 		DataDir:       dir,
 		DBPath:        filepath.Join(dir, "aiseed.db"),

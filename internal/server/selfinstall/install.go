@@ -193,6 +193,11 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (InstallRep
 	if err := i.copyInstalled(ctx, self, i.layout.Binary(), binaryMode); err != nil {
 		return InstallReport{}, fmt.Errorf("install %s: %w", i.layout.Binary(), err)
 	}
+	// Install bundled VM/VL binaries from the release archive (ADR 0087).
+	// No-op when no victoria/ directory is present (e.g. a dev build).
+	if err := i.installVictoriaBinaries(ctx); err != nil {
+		return InstallReport{}, fmt.Errorf("install victoria binaries: %w", err)
+	}
 	if pf.Mode == ModeSystemd && pf.ServiceUser != "" {
 		if err := i.ensureServiceUser(ctx, pf.ServiceUser); err != nil {
 			return InstallReport{}, err

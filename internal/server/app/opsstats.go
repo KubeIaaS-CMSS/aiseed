@@ -30,6 +30,10 @@ type opsStats struct {
 	stats *statsdb.Store
 	obs   *observability
 	now   func() time.Time
+	// victoria is the local VM/VL process manager (ADR 0087). Nil when the
+	// stores run on external endpoints. SetRetention uses it to restart
+	// the child processes when vm_retention_days / vl_retention_days change.
+	victoria *victoriaManager
 
 	requests *rollup.Requests
 	gpus     *rollup.GPUs
@@ -80,14 +84,16 @@ const (
 
 // newOpsStats opens stats.db, seeds the data retention setting from the
 // configuration on a first start, records when live accumulation began and
-// hooks the GPU samples of every metrics ingest batch.
-func newOpsStats(dataDir string, metricsRetention time.Duration, st *store.Store, obs *observability, log *slog.Logger) (*opsStats, error) {
+// hooks the GPU samples of every metrics ingest batch. The victoria manager
+// is nil when the stores run on external endpoints (ADR 0087).
+func newOpsStats(dataDir string, metricsRetention time.Duration, st *store.Store, obs *observability, mgr *victoriaManager, log *slog.Logger) (*opsStats, error) {
 	stats, err := statsdb.Open(filepath.Join(dataDir, "stats.db"))
 	if err != nil {
 		return nil, err
 	}
 	o := &opsStats{
 		log: log, store: st, stats: stats, obs: obs, now: time.Now,
+		victoria: mgr,
 		requests: rollup.NewRequests(), gpus: rollup.NewGPUs(), gpuTimes: rollup.NewGPUTimes(),
 		fallback: store.DefaultDataRetention(metricsRetention, serverTimeZone()),
 		kick:     make(chan struct{}, 1),
@@ -98,7 +104,7 @@ func newOpsStats(dataDir string, metricsRetention time.Duration, st *store.Store
 		return nil, err
 	}
 	if !created && current.MetricsHours != o.fallback.MetricsHours {
-		log.Warn("metrics_retention is only the first start's default; the data retention setting decides",
+		log.Warn("metrics_retention is only the first start's default; the data retention setting decides (note: MetricsHours is a no-op under ADR 0085 — VM retention is set by -retentionPeriod)",
 			"setting_hours", current.MetricsHours, "configured_hours", o.fallback.MetricsHours)
 	}
 	o.retention.Store(&current)
@@ -142,12 +148,33 @@ func serverTimeZone() string {
 func (o *opsStats) Retention() store.DataRetention { return *o.retention.Load() }
 
 // SetRetention validates, stores and applies a new setting at once.
+// VMRetentionDays / VLRetentionDays changes restart the local child
+// processes (ADR 0087); other values take effect immediately.
 func (o *opsStats) SetRetention(r store.DataRetention) error {
+	prev := o.Retention()
 	if err := o.store.SetDataRetention(r); err != nil {
 		return err
 	}
 	o.retention.Store(&r)
 	o.applyRequestLogLimits(r)
+	// Restart the local VM/VL child processes when their retention or disk
+	// space floor changed. This is a no-op when running on external endpoints.
+	vmChanged := r.VMRetentionDays != prev.VMRetentionDays || r.MinFreeDiskSpaceMB != prev.MinFreeDiskSpaceMB
+	vlChanged := r.VLRetentionDays != prev.VLRetentionDays || r.MinFreeDiskSpaceMB != prev.MinFreeDiskSpaceMB
+	if vmChanged && o.victoria != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if err := o.victoria.restartMetrics(ctx, r.VMRetentionDays, r.MinFreeDiskSpaceMB); err != nil {
+			o.log.Warn("victoria-metrics restart failed", "err", err, "days", r.VMRetentionDays, "min_free_mb", r.MinFreeDiskSpaceMB)
+		}
+		cancel()
+	}
+	if vlChanged && o.victoria != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if err := o.victoria.restartLogs(ctx, r.VLRetentionDays, r.MinFreeDiskSpaceMB); err != nil {
+			o.log.Warn("victoria-logs restart failed", "err", err, "days", r.VLRetentionDays, "min_free_mb", r.MinFreeDiskSpaceMB)
+		}
+		cancel()
+	}
 	select {
 	case o.kick <- struct{}{}:
 	default:
@@ -493,12 +520,11 @@ func (o *opsStats) retain(ctx context.Context) {
 	_, err = o.stats.Retain(ctx, now.Add(-time.Duration(r.StatsHourlyDays)*24*time.Hour).UnixMilli(),
 		rollup.DayOf(now.AddDate(0, 0, -r.StatsDailyDays), loc))
 	note("statistics", err)
-	if o.obs != nil {
-		// Both honour ctx between batches; what a stop cuts short resumes on
-		// the next pass.
-		note("metrics", o.obs.TSDB().Retain(ctx, now.Add(-time.Duration(r.MetricsHours)*time.Hour).UnixMilli()))
-		note("logs", o.obs.Logs().Retain(ctx, now.Add(-time.Duration(r.LogsHours)*time.Hour).UnixMilli()))
-	}
+	// VM/VL retention is governed by the child process's -retentionPeriod
+	// (ADR 0087), not by a server-side Retain call. The tsdbvm and logsvl
+	// Retain methods are no-ops; calling them would mislead operators into
+	// thinking the server manages metric/log retention. The hot restart
+	// path (SetRetention) handles changing -retentionPeriod.
 	o.mu.Lock()
 	o.last.retainAt, o.last.retainErr = now, strings.Join(errs, "; ")
 	o.mu.Unlock()

@@ -82,10 +82,6 @@ func (s *Service) buildOverview(ctx context.Context, rng time.Duration) (dto.Mon
 	}
 
 	asOfMS := timeMillis(snap.AsOf)
-	source := s.deps.MetricsSource
-	if source == "" {
-		source = "sqlite"
-	}
 	return dto.MonitorOverview{
 		AsOf:        asOfMS,
 		Stale:       snap.Stale,
@@ -97,8 +93,7 @@ func (s *Service) buildOverview(ctx context.Context, rng time.Duration) (dto.Mon
 			Prompt:     seriesFromPoints(promptPoints),
 			Generation: seriesFromPoints(snap.ClusterTokenRate),
 		},
-		Events:        events,
-		MetricsSource: source,
+		Events: events,
 	}, nil
 }
 

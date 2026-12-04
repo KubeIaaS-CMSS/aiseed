@@ -11,9 +11,27 @@ import (
 // (SettingDataRetention), read whole by every component that retains; the
 // settings page edits it, and every value takes effect without a restart.
 type DataRetention struct {
-	// MetricsHours keeps metrics.db's raw samples, LogsHours logs.db's lines.
+	// MetricsHours and LogsHours are legacy fields from the SQLite era
+	// (metrics.db / logs.db). ADR 0085/0086 made VM/VL the only stores;
+	// tsdbvm.Retain and logsvl.Retain are no-ops, so these fields have no
+	// effect on metric/log retention — that is governed by VM/VL's own
+	// -retentionPeriod. The fields remain for settings-row compatibility
+	// (ADR 0032: opaque JSON snapshot) and the UI no longer edits them.
 	MetricsHours int `json:"metrics_hours"`
 	LogsHours    int `json:"logs_hours"`
+	// VMRetentionDays and VLRetentionDays set the -retentionPeriod of the
+	// bundled VictoriaMetrics and VictoriaLogs child processes (ADR 0087).
+	// Unlike the other values here, these take effect by restarting the
+	// child process — not instantly — and shortening them is irreversible
+	// (old data is deleted on the next merge). Range 1–365, default 30.
+	VMRetentionDays int `json:"vm_retention_days"`
+	VLRetentionDays int `json:"vl_retention_days"`
+	// MinFreeDiskSpaceMB is -storage.minFreeDiskSpaceBytes for both VM and VL
+	// child processes (ADR 0087), expressed in megabytes for the UI. When the
+	// free disk space drops below this, the child stops accepting new data.
+	// Default 10240 (10 GB), range 1024–1048576 (1 GB–1 TB). Like the retention
+	// days, changing it restarts the child processes.
+	MinFreeDiskSpaceMB int `json:"min_free_disk_space_mb"`
 	// RequestLogDays and RequestLogMaxMB bound ux.db: whole days are dropped
 	// past the age and, oldest first, past the size (never today).
 	RequestLogDays  int `json:"request_log_days"`
@@ -39,25 +57,34 @@ type DataRetentionLimit struct{ Min, Max int }
 // DataRetentionLimits are the bounds of every numeric value, by JSON name;
 // the settings page reads them from the API rather than knowing them.
 var DataRetentionLimits = map[string]DataRetentionLimit{
-	"metrics_hours":      {24, 30 * 24},
-	"logs_hours":         {24, 30 * 24},
-	"request_log_days":   {1, 90},
-	"request_log_max_mb": {512, 50 * 1024},
-	"usage_hourly_days":  {7, 93},
-	"usage_daily_days":   {31, 1825},
-	"stats_hourly_days":  {7, 93},
-	"stats_daily_days":   {31, 1825},
+	"metrics_hours":         {24, 30 * 24},
+	"logs_hours":            {24, 30 * 24},
+	"vm_retention_days":     {1, 365},
+	"vl_retention_days":     {1, 365},
+	"min_free_disk_space_mb": {1024, 1024 * 1024},
+	"request_log_days":      {1, 90},
+	"request_log_max_mb":    {512, 50 * 1024},
+	"usage_hourly_days":     {7, 93},
+	"usage_daily_days":      {31, 1825},
+	"stats_hourly_days":     {7, 93},
+	"stats_daily_days":      {31, 1825},
 }
 
-// DefaultDataRetention is what a new installation keeps: metricsRetention for
-// samples and lines (the metrics_retention option, 72h unless configured),
-// 7 days or 2 GiB of requests, 31 days of hours and 400 of days.
+// DefaultDataRetention is what a new installation keeps: metricsRetention
+// populates the legacy MetricsHours/LogsHours fields (no-ops under ADR
+// 0085/0086 — VM/VL retention is set by -retentionPeriod), 7 days or 2 GiB
+// of requests, 31 days of hours and 400 of days. VMRetentionDays and
+// VLRetentionDays default to 30, matching the monitor API's
+// monitorWindowMax (api/monitor.go) so the monitor's 30-day window is
+// always backed by live data (ADR 0087).
 func DefaultDataRetention(metricsRetention time.Duration, zone string) DataRetention {
 	hours := int(metricsRetention / time.Hour)
 	limit := DataRetentionLimits["metrics_hours"]
 	hours = min(max(hours, limit.Min), limit.Max)
 	return DataRetention{
 		MetricsHours: hours, LogsHours: hours,
+		VMRetentionDays: 30, VLRetentionDays: 30,
+		MinFreeDiskSpaceMB: 10240,
 		RequestLogDays: 7, RequestLogMaxMB: 2048,
 		UsageHourlyDays: 31, UsageDailyDays: 400,
 		StatsHourlyDays: 31, StatsDailyDays: 400,
@@ -82,6 +109,8 @@ func (r DataRetention) Validate() error {
 		value int
 	}{
 		{"metrics_hours", r.MetricsHours}, {"logs_hours", r.LogsHours},
+		{"vm_retention_days", r.VMRetentionDays}, {"vl_retention_days", r.VLRetentionDays},
+		{"min_free_disk_space_mb", r.MinFreeDiskSpaceMB},
 		{"request_log_days", r.RequestLogDays}, {"request_log_max_mb", r.RequestLogMaxMB},
 		{"usage_hourly_days", r.UsageHourlyDays}, {"usage_daily_days", r.UsageDailyDays},
 		{"stats_hourly_days", r.StatsHourlyDays}, {"stats_daily_days", r.StatsDailyDays},

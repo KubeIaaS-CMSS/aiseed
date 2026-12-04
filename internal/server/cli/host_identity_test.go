@@ -125,8 +125,8 @@ func TestHostIdentityDropInRefusesUnsafePaths(t *testing.T) {
 	}
 	for bin, want := range map[string]string{
 		"/opt/my aiseed/aiseed": `ExecStartPre=-+"/opt/my aiseed/aiseed" host-identity --write /run/aiseed/host-identity.json --group aiseed`,
-		"/opt/%h/aiseed":          `ExecStartPre=-+"/opt/%%h/aiseed" host-identity --write /run/aiseed/host-identity.json --group aiseed`,
-		`/opt/q"t/aiseed`:         `ExecStartPre=-+"/opt/q\"t/aiseed" host-identity --write /run/aiseed/host-identity.json --group aiseed`,
+		"/opt/%h/aiseed":        `ExecStartPre=-+"/opt/%%h/aiseed" host-identity --write /run/aiseed/host-identity.json --group aiseed`,
+		`/opt/q"t/aiseed`:       `ExecStartPre=-+"/opt/q\"t/aiseed" host-identity --write /run/aiseed/host-identity.json --group aiseed`,
 	} {
 		got, err := hostIdentityDropInContent(bin, "aiseed")
 		if err != nil || !strings.Contains(got, "\n"+want+"\n") {

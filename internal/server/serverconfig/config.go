@@ -68,13 +68,25 @@ type File struct {
 	// LogsVictoriaLogsHeaders are extra HTTP headers (auth) for the URL
 	// above.
 	LogsVictoriaLogsHeaders map[string]string `yaml:"logs_victorialogs_headers,omitempty"`
-	// MetricsReadSource is where the console's monitor pages read metrics
-	// from (ADR 0085): empty or "sqlite" is the embedded metrics.db (the
-	// zero value every single-node form keeps); "vm" reads VictoriaMetrics
-	// through the tsdbvm adapter while writes keep flowing to SQLite;
-	// "shadow" reads SQLite but also queries VM and logs divergences, the
-	// soak form before switching a deployment to "vm".
-	MetricsReadSource string `yaml:"metrics_read_source,omitempty"`
+	// MetricsVictoriaMetricsURL points the metrics store at VictoriaMetrics
+	// (ADR 0085): metrics have exactly one home, so an empty value is not a
+	// silent fallback — an assembly with neither this nor the Metrics
+	// storage setting refuses to start; headers below carry its auth. The
+	// saved Metrics storage setting overrides this default.
+	MetricsVictoriaMetricsURL string `yaml:"metrics_victoriametrics_url,omitempty"`
+	// MetricsVictoriaMetricsHeaders are extra HTTP headers (auth) for the
+	// URL above.
+	MetricsVictoriaMetricsHeaders map[string]string `yaml:"metrics_victoriametrics_headers,omitempty"`
+	// VictoriaMetricsPort is the loopback port the server's bundled
+	// VictoriaMetrics child process listens on (ADR 0087). Used only when
+	// neither the Metrics storage setting nor metrics_victoriametrics_url
+	// points at an external endpoint — the server starts a local VM instead.
+	// Zero means the default, 19428.
+	VictoriaMetricsPort int `yaml:"victoriametrics_port,omitempty"`
+	// VictoriaLogsPort is the loopback port the server's bundled
+	// VictoriaLogs child process listens on (ADR 0087). Same rule as above,
+	// for the log store. Zero means the default, 19429.
+	VictoriaLogsPort int `yaml:"victorialogs_port,omitempty"`
 	// PeerRelay bounds archive forwarding on this server process.
 	PeerRelay PeerRelay `yaml:"peer_relay,omitempty"`
 	// Management session deadlines (Go durations).
@@ -118,6 +130,12 @@ type Log struct {
 	MaxSize string `yaml:"max_size,omitempty"`
 	Keep    int    `yaml:"keep,omitempty"`
 	Level   string `yaml:"level,omitempty"`
+	// StoreLevel is the floor for the server's own slog records copied into
+	// the log store under source=server (debug/info/warn/error/off). It is
+	// independent of Level: the rotated file and the searchable store have
+	// different retention and cost. Empty takes the default (info); "off"
+	// disables the store copy entirely.
+	StoreLevel string `yaml:"store_level,omitempty"`
 	// StallReportAfter is how long a log write or a store operation may wait
 	// before the server records a stall report ("3s"); "0" turns the
 	// reports off. Empty takes the default.
@@ -173,7 +191,20 @@ func decodeFile(path string, raw []byte) (File, error) {
 			}
 		}
 	}
+	if err := ValidateLogStoreLevel(f.Log.StoreLevel); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
 	return f, nil
+}
+
+// ValidateLogStoreLevel accepts the published store-log floors and empty
+// (the default). "off" disables copying the server's own logs to the store.
+func ValidateLogStoreLevel(level string) error {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "", "debug", "info", "warn", "error", "off":
+		return nil
+	}
+	return fmt.Errorf("log.store_level %q is not one of debug, info, warn, error, off", level)
 }
 
 // ValidateUpdateChannel accepts the published channels and empty.

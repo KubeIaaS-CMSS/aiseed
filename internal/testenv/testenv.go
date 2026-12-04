@@ -7,16 +7,20 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -266,7 +270,14 @@ func newEnvConfigured(t testing.TB, configure func(*serverapp.Config), modelEndp
 			allowedPrivateHosts = append(append([]string(nil), allowedPrivateHosts...), endpoint.Hostname())
 		}
 	}
+	// VictoriaMetrics is the only metrics store (ADR 0085): the harness
+	// server gets a throwaway in-memory VM so tests can read back what they
+	// write through the real import/export round trip.
+	metricsVM := newTestVM(t)
+	logsVL := newTestVL(t)
 	cfg := serverapp.Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: dsn, AdminUser: "admin", AdminPassword: AdminPassword, ModelEndpoint: modelEndpoint, OutboundAllowPrivateHosts: allowedPrivateHosts,
+		MetricsVictoriaMetricsURL: metricsVM,
+		LogsVictoriaLogsURL:       logsVL,
 		// CI routes SSH to cloud nodes through a SOCKS proxy (.gitlab-ci.yml).
 		SSHProxy: os.Getenv("AISEED_SSH_PROXY"), RecoveryEnabled: recovery}
 	if configure != nil {
@@ -1056,4 +1067,152 @@ func ModelDir(t testing.TB, name string) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// vmTestLine is one VictoriaMetrics import/export JSON line: labels with
+// __name__ among them, equal-length values and timestamps in unix
+// milliseconds.
+type vmTestLine struct {
+	Labels     map[string]string `json:"metric"`
+	Values     []float64         `json:"values"`
+	Timestamps []int64           `json:"timestamps"`
+}
+
+// newTestVM runs a minimal in-memory VictoriaMetrics (ADR 0085): JSON lines
+// in over /api/v1/import, JSON lines out over /api/v1/export, last write
+// wins per timestamp. The harness server writes here; tests read back
+// through the same round trip production takes.
+// newTestVL is a minimal VictoriaLogs stand-in (ADR 0086): the one log
+// store every assembly needs. Inserts are accepted; queries answer with
+// an empty stream. Tests that assert log read-back start their own store.
+func newTestVL(t testing.TB) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/insert/jsonline" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/stream+json")
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func newTestVM(t testing.TB) string {
+	t.Helper()
+	var mu sync.Mutex
+	stored := map[string]vmTestLine{} // series key -> merged samples
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/import" && r.Method == http.MethodPost:
+			body := io.Reader(r.Body)
+			if r.Header.Get("Content-Encoding") == "gzip" {
+				zr, err := gzip.NewReader(r.Body)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				body = zr
+			}
+			dec := json.NewDecoder(body)
+			for {
+				var line vmTestLine
+				if err := dec.Decode(&line); err != nil {
+					break
+				}
+				mu.Lock()
+				key := line.Labels["__name__"] + "\x00" + vmLabelKey(line.Labels)
+				stored[key] = vmMerge(stored[key], line)
+				mu.Unlock()
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/api/v1/export" && r.Method == http.MethodGet:
+			expr := r.URL.Query().Get("match[]")
+			start, _ := strconv.ParseInt(r.URL.Query().Get("start"), 10, 64)
+			end, _ := strconv.ParseInt(r.URL.Query().Get("end"), 10, 64)
+			metric := expr
+			matchers := map[string]string{}
+			if i := strings.Index(expr, "{"); i >= 0 {
+				metric = expr[:i]
+				for _, p := range strings.Split(strings.TrimSuffix(expr[i+1:], "}"), ",") {
+					if kv := strings.SplitN(p, "=", 2); len(kv) == 2 {
+						matchers[kv[0]] = strings.Trim(kv[1], `"`)
+					}
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, line := range stored {
+				if line.Labels["__name__"] != metric {
+					continue
+				}
+				skip := false
+				for k, v := range matchers {
+					if line.Labels[k] != v {
+						skip = true
+					}
+				}
+				if skip {
+					continue
+				}
+				out := vmTestLine{Labels: line.Labels}
+				for i, ts := range line.Timestamps {
+					if ts >= start && ts <= end {
+						out.Values = append(out.Values, line.Values[i])
+						out.Timestamps = append(out.Timestamps, ts)
+					}
+				}
+				if len(out.Values) == 0 {
+					continue
+				}
+				b, _ := json.Marshal(out)
+				w.Write(append(b, '\n'))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// vmMerge merges one imported batch into a series, last write wins per
+// timestamp (the VM import semantics).
+func vmMerge(into, line vmTestLine) vmTestLine {
+	byTS := map[int64]float64{}
+	var order []int64
+	for i, ts := range into.Timestamps {
+		if _, seen := byTS[ts]; !seen {
+			order = append(order, ts)
+		}
+		byTS[ts] = into.Values[i]
+	}
+	for i, ts := range line.Timestamps {
+		if _, seen := byTS[ts]; !seen {
+			order = append(order, ts)
+		}
+		byTS[ts] = line.Values[i]
+	}
+	sort.Slice(order, func(i, j int) bool { return order[i] < order[j] })
+	out := vmTestLine{Labels: line.Labels}
+	for _, ts := range order {
+		out.Timestamps = append(out.Timestamps, ts)
+		out.Values = append(out.Values, byTS[ts])
+	}
+	return out
+}
+
+func vmLabelKey(labels map[string]string) string {
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k)
+		b.WriteByte(0)
+		b.WriteString(labels[k])
+	}
+	return b.String()
 }

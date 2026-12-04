@@ -24,7 +24,7 @@ func TestNewRefusesNewerPluginState(t *testing.T) {
 	}
 	st.Close()
 
-	cfg := Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: db, AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Addr: "127.0.0.1:0", DataDir: dir, DBPath: db, AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}
 	_, err = New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var xe *extapi.Error
 	if extapi.CodeOf(err) != extapi.ErrorStateTooNew {

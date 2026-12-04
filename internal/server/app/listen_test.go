@@ -42,7 +42,7 @@ func listenApp(t *testing.T, listen serverconfig.Listen, configPath string, self
 			net.ParseIP("127.0.0.1"), net.ParseIP("127.0.0.2"), net.ParseIP("127.0.0.3"), net.ParseIP("10.0.0.9"),
 		}}}, nil
 	}}
-	a, err := New(Config{
+	a, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Listen: listen, ConfigPath: configPath, Host: host, SelfRestart: selfRestart,
 		DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))

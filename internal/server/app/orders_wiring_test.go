@@ -49,7 +49,7 @@ func TestTheAPIsOrdersAreTheControllers(t *testing.T) {
 func wiredApp(t *testing.T) (*App, http.Handler, string) {
 	t.Helper()
 	dir := t.TempDir()
-	application, err := New(Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: dir + "/aiseed.db", AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	application, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Addr: "127.0.0.1:0", DataDir: dir, DBPath: dir + "/aiseed.db", AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

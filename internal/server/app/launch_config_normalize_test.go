@@ -48,7 +48,7 @@ func openStoreWithLegacyRow(t *testing.T, dbPath string) (*store.Store, uint) {
 
 func newTestServer(t *testing.T, dir string) (*App, error) {
 	t.Helper()
-	server, err := New(Config{
+	server, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr: "127.0.0.1:0", DataDir: dir,
 		DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))

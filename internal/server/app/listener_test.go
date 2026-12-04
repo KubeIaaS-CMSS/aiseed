@@ -13,7 +13,7 @@ import (
 
 func TestRunBindsEphemeralAddressAndStops(t *testing.T) {
 	dir := t.TempDir()
-	a, err := New(Config{
+	a, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr: "127.0.0.1:0", DataDir: dir,
 		DBPath:    filepath.Join(dir, "aiseed.db"),
 		AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",

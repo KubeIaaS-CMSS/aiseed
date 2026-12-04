@@ -189,10 +189,13 @@ GET /api/v1/kube/clusters
 GET /api/v1/kube/clusters/{uuid}/manifest
 GET /api/v1/kube/clusters/{uuid}/rollout
 GET /api/v1/kube/defaults
+GET /api/v1/logs-storage
 GET /api/v1/logs/context
+GET /api/v1/logs/groups
 GET /api/v1/logs/histogram
 GET /api/v1/logs/search
 GET /api/v1/mcp/status
+GET /api/v1/metrics-forward
 GET /api/v1/metrics/plugins
 GET /api/v1/metrics/query
 GET /api/v1/models
@@ -366,7 +369,9 @@ POST /api/v1/kube/clusters/{uuid}/remove
 POST /api/v1/kube/clusters/{uuid}/revoke
 POST /api/v1/kube/enroll
 POST /api/v1/kube/precheck
+POST /api/v1/logs-storage/test
 POST /api/v1/mcp
+POST /api/v1/metrics-forward/test
 POST /api/v1/models
 POST /api/v1/models/local
 POST /api/v1/models/local/preview
@@ -463,7 +468,9 @@ PUT /api/v1/deployments/{id}/yield-policy
 PUT /api/v1/experience/enabled
 PUT /api/v1/kube/clusters/{uuid}
 PUT /api/v1/kube/clusters/{uuid}/pools
+PUT /api/v1/logs-storage
 PUT /api/v1/mcp/settings
+PUT /api/v1/metrics-forward
 PUT /api/v1/networks/{id}
 PUT /api/v1/networks/{id}/attachments/{attachmentID}
 PUT /api/v1/networks/{id}/attachments/{attachmentID}/label

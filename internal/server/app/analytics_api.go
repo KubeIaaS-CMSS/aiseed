@@ -73,6 +73,8 @@ func (a *analyticsAPI) KeyQuality(ctx context.Context) (dto.KeyQualityList, erro
 func retentionDTO(r store.DataRetention) dto.DataRetention {
 	return dto.DataRetention{
 		MetricsHours: r.MetricsHours, LogsHours: r.LogsHours,
+		VMRetentionDays: r.VMRetentionDays, VLRetentionDays: r.VLRetentionDays,
+		MinFreeDiskSpaceMB: r.MinFreeDiskSpaceMB,
 		RequestLogDays: r.RequestLogDays, RequestLogMaxMB: r.RequestLogMaxMB,
 		UsageHourlyDays: r.UsageHourlyDays, UsageDailyDays: r.UsageDailyDays,
 		StatsHourlyDays: r.StatsHourlyDays, StatsDailyDays: r.StatsDailyDays,
@@ -91,6 +93,8 @@ func (a *analyticsAPI) Retention() dto.DataRetentionView {
 func (a *analyticsAPI) SetRetention(in dto.DataRetention) (dto.DataRetentionView, error) {
 	err := a.ops.SetRetention(store.DataRetention{
 		MetricsHours: in.MetricsHours, LogsHours: in.LogsHours,
+		VMRetentionDays: in.VMRetentionDays, VLRetentionDays: in.VLRetentionDays,
+		MinFreeDiskSpaceMB: in.MinFreeDiskSpaceMB,
 		RequestLogDays: in.RequestLogDays, RequestLogMaxMB: in.RequestLogMaxMB,
 		UsageHourlyDays: in.UsageHourlyDays, UsageDailyDays: in.UsageDailyDays,
 		StatsHourlyDays: in.StatsHourlyDays, StatsDailyDays: in.StatsDailyDays,
@@ -123,11 +127,24 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	r := a.ops.Retention()
 	now := a.ops.now()
 	out := dto.DataRetentionStatus{LiveSinceMS: a.ops.liveSinceMS}
+	// Metrics and logs are no longer local SQLite files (ADR 0085/0086):
+	// VM and VL are the only stores. Retention is governed by their own
+	// -retentionPeriod (ADR 0087), set by VMRetentionDays / VLRetentionDays.
+	// MetricsHours / LogsHours are legacy no-ops. Report the VM/VL days as
+	// the earliest bound for display.
+	vmDays := r.VMRetentionDays
+	if vmDays <= 0 {
+		vmDays = 30
+	}
+	vlDays := r.VLRetentionDays
+	if vlDays <= 0 {
+		vlDays = 30
+	}
 	out.Stores = append(out.Stores,
-		dto.DataRetentionStore{Kind: "metrics", File: "metrics.db", FileBytes: fileSize(filepath.Join(a.dataDir, "metrics.db")),
-			EarliestMS: ptrTo(now.Add(-time.Duration(r.MetricsHours) * time.Hour).UnixMilli())},
-		dto.DataRetentionStore{Kind: "logs", File: "logs.db", FileBytes: fileSize(filepath.Join(a.dataDir, "logs.db")),
-			EarliestMS: ptrTo(now.Add(-time.Duration(r.LogsHours) * time.Hour).UnixMilli())},
+		dto.DataRetentionStore{Kind: "metrics", File: "VictoriaMetrics", FileBytes: nil,
+			EarliestMS: ptrTo(now.Add(-time.Duration(vmDays)*24*time.Hour).UnixMilli())},
+		dto.DataRetentionStore{Kind: "logs", File: "VictoriaLogs", FileBytes: nil,
+			EarliestMS: ptrTo(now.Add(-time.Duration(vlDays)*24*time.Hour).UnixMilli())},
 	)
 	requests := dto.DataRetentionStore{Kind: "requests", File: "ux.db", FileBytes: fileSize(filepath.Join(a.dataDir, "ux.db"))}
 	if a.obs != nil && a.obs.UX() != nil {

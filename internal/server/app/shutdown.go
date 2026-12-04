@@ -72,7 +72,13 @@ func (a *App) stopProxyAccounting(done <-chan struct{}) {
 // stopProxyAccounting returns, never before or concurrently with it - see
 // Run's metricsCtx comment for why the ordering itself is the fix. The wait
 // is diagnostic: stores stay open until their ingest loop has returned.
+// The metrics store's retry backoff is cancelled first (ADR 0085): VictoriaMetrics
+// being unreachable must not hold the shutdown — the final drain's batches
+// go to the spool instead of retrying.
 func (a *App) stopMetricsIngest(cancel context.CancelFunc, done <-chan struct{}) {
+	if a.metricsVM != nil {
+		a.metricsVM.StopRetries()
+	}
 	cancel()
 	if awaitWithTimeout(done, 2*time.Second) {
 		a.log.Warn("metrics ingest did not stop within the shutdown grace period")

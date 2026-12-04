@@ -3,18 +3,21 @@ package dto
 // DataRetention is how long each kind of observation and statistic is kept,
 // and the time zone statistics count days in (store.DataRetention).
 type DataRetention struct {
-	MetricsHours    int    `json:"metrics_hours"`
-	LogsHours       int    `json:"logs_hours"`
-	RequestLogDays  int    `json:"request_log_days"`
-	RequestLogMaxMB int    `json:"request_log_max_mb"`
-	UsageHourlyDays int    `json:"usage_hourly_days"`
-	UsageDailyDays  int    `json:"usage_daily_days"`
-	StatsHourlyDays int    `json:"stats_hourly_days"`
-	StatsDailyDays  int    `json:"stats_daily_days"`
-	Quality         bool   `json:"quality"`
-	GPU             bool   `json:"gpu"`
-	GPUTime         bool   `json:"gpu_time"`
-	TimeZone        string `json:"time_zone"`
+	MetricsHours       int    `json:"metrics_hours"`
+	LogsHours          int    `json:"logs_hours"`
+	VMRetentionDays    int    `json:"vm_retention_days"`
+	VLRetentionDays    int    `json:"vl_retention_days"`
+	MinFreeDiskSpaceMB int    `json:"min_free_disk_space_mb"`
+	RequestLogDays     int    `json:"request_log_days"`
+	RequestLogMaxMB    int    `json:"request_log_max_mb"`
+	UsageHourlyDays    int    `json:"usage_hourly_days"`
+	UsageDailyDays     int    `json:"usage_daily_days"`
+	StatsHourlyDays    int    `json:"stats_hourly_days"`
+	StatsDailyDays     int    `json:"stats_daily_days"`
+	Quality            bool   `json:"quality"`
+	GPU                bool   `json:"gpu"`
+	GPUTime            bool   `json:"gpu_time"`
+	TimeZone           string `json:"time_zone"`
 }
 
 // DataRetentionLimit is the range a numeric value may take.

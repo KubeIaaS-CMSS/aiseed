@@ -63,7 +63,7 @@ func Main(args []string, opt Options) int {
 var builtinCommands = []string{
 	"serve", "version", "-v", "--version", "database-migration", selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
-	"reset-password", "migrate", "plugin", "expose", hostIdentityCommand, experiencelaunch.Command, pluginexec.Command,
+	"reset-password", "migrate", "migrate-logs", "plugin", "expose", hostIdentityCommand, experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
 }
 
@@ -131,6 +131,11 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 		if err := opt.resetPassword(log, rest); err != nil && !errors.Is(err, flag.ErrHelp) {
 			log.Error("reset password failed", "err", err)
 			return 1
+		}
+	case "migrate-logs":
+		if err := opt.migrateLogs(log, rest); err != nil && !errors.Is(err, flag.ErrHelp) {
+			log.Error("migrate-logs failed", "err", err)
+			os.Exit(1)
 		}
 	case "migrate":
 		if err := opt.migrate(log, rest); err != nil && !errors.Is(err, flag.ErrHelp) {
@@ -206,7 +211,7 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	fs.DurationVar(&cfg.StaleCheckInterval, "stale-check-interval", cfg.StaleCheckInterval, "interval for stale online-node checks")
 	fs.DurationVar(&cfg.StaleAfter, "stale-after", cfg.StaleAfter, "heartbeat age after which a node is marked offline")
 	fs.DurationVar(&cfg.ServerDialReconnectInterval, "server-dial-reconnect-interval", cfg.ServerDialReconnectInterval, "scan interval for server_dial reconnects")
-	fs.DurationVar(&cfg.MetricsRetention, "metrics-retention", cfg.MetricsRetention, "how long raw metrics/log samples are kept before pruning")
+	fs.DurationVar(&cfg.MetricsRetention, "metrics-retention", cfg.MetricsRetention, "first-start default for the data retention setting (metric/log hours are no-ops under ADR 0085/0086)")
 	logFile := ""
 	fs.StringVar(&logFile, "log-file", logFile, "log file path (default <data>/logs/aiseed-server.log)")
 	logMaxSize := "10MB"
@@ -215,6 +220,8 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	fs.IntVar(&logKeep, "log-keep", logKeep, "rotated log files to keep")
 	level := "info"
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
+	storeLevel := "info"
+	fs.StringVar(&storeLevel, "log-store-level", storeLevel, "minimum level of the server's own logs copied into the log store: debug, info, warn, error or off")
 	stallAfter := stallwatch.DefaultThreshold
 	fs.DurationVar(&stallAfter, "stall-report-after", stallAfter, "record a stall report when a log write or a store operation waits this long (0 turns the reports off)")
 	supervise := fs.Bool(selfinstall.SuperviseFlag, false, "stay in front of the server and start it again whenever it exits, as systemd does for the unit install writes")
@@ -244,6 +251,9 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 		}
 		if !given["log-level"] && loaded.Log.Level != "" {
 			level = loaded.Log.Level
+		}
+		if !given["log-store-level"] && loaded.Log.StoreLevel != "" {
+			storeLevel = loaded.Log.StoreLevel
 		}
 		if !given["stall-report-after"] && loaded.Log.StallReportAfter != "" {
 			after, err := stallReportAfter(loaded.Log.StallReportAfter)
@@ -278,15 +288,26 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 			err = fmt.Errorf("%w: %w", errServeLogged, err)
 		}
 	}()
-	// The server's own warn+ records land in the logstore under source=server
-	// (warn, not error: a single process emits few warnings and they are the
-	// ones worth searching — retries, reconcile lag, handshake trouble; the
-	// per-request access log is info-level and stays out).
-	self := selflog.NewCollector(log.Handler(), slog.LevelWarn, 512)
+	// The server's own records at or above log.store_level land in the log
+	// store under source=server. Default info makes them searchable while
+	// debugging; "off" skips the collector entirely. The floor is independent
+	// of log.level (the rotated file) so operators can keep the two costs
+	// separate — see ADR 0086.
+	storeFloor, err := parseLogStoreLevel(storeLevel)
+	if err != nil {
+		return err
+	}
+	var self *selflog.Collector
+	throttleInner := slog.Handler(log.Handler())
+	if storeFloor != nil {
+		self = selflog.NewCollector(log.Handler(), *storeFloor, 512)
+		throttleInner = self
+	}
 	// Debug sessions capture original records first. Ordinary logs throttle
 	// repeating records (an unauthenticated client retrying, a path polled
-	// without end) to a few lines and a count.
-	log, tee, throttle := debuglog.NewLogger(self, logthrottle.Options{Identity: serverLogIdentity})
+	// without end) to a few lines and a count. With store logging off the
+	// throttle still needs a real handler, so it keeps the file handler.
+	log, tee, throttle := debuglog.NewLogger(throttleInner, logthrottle.Options{Identity: serverLogIdentity})
 	throttleCtx, stopThrottle := context.WithCancel(context.Background())
 	defer stopThrottle()
 	go throttle.Run(throttleCtx)
@@ -537,7 +558,7 @@ func usageTo(w io.Writer, extra []Command) {
 usage:
   aiseed serve [--config server.yaml] [--addr :8800] [--data ./data]
                  [--trusted-proxies CIDRS] [--log-file PATH] [--log-max-size 10MB] [--log-keep 20]
-                 [--log-level info] [--stall-report-after 3s] [--supervise]
+                 [--log-level info] [--log-store-level info] [--stall-report-after 3s] [--supervise]
   aiseed reset-password [--user admin] [--password NEW_PASSWORD] [--data DIR] [--db PATH]
   aiseed migrate [--data ./data] [--db PATH]
   aiseed support-bundle [--data DIR] [--since 1h | --from T --to T]
@@ -561,18 +582,9 @@ read is AISEED_ADMIN_PASSWORD (the initial admin password, used once on first
 start). AISEED_ADDR, AISEED_DATA_DIR and AISEED_TRUSTED_PROXIES are still
 honored, only when neither a flag nor server.yaml gives the value, so units
 written before server.yaml existed keep working. The log goes to
-<data>/logs/aiseed-server.log (rotated, 10MB x 20) and to stderr.`)
+<data>/logs/aiseed-server.log (rotated, 10MB x 20) and to stderr.
+--log-store-level (server.yaml log.store_level) picks the minimum level of the
+server's own records copied into the log store under source=server; default
+info, "off" disables the copy.`)
 }
 
-func parseLogLevel(level string) slog.Level {
-	switch strings.ToLower(strings.TrimSpace(level)) {
-	case "debug":
-		return slog.LevelDebug
-	case "warn":
-		return slog.LevelWarn
-	case "error":
-		return slog.LevelError
-	default:
-		return slog.LevelInfo
-	}
-}

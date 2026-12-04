@@ -73,6 +73,7 @@ var monitorRanges = map[string]time.Duration{
 	"6h":   6 * time.Hour,
 	"24h":  24 * time.Hour,
 	"168h": 168 * time.Hour,
+	"720h": 30 * 24 * time.Hour,
 }
 
 // Bounds of a picked range (from/to): raw samples are kept at most 30 days.
@@ -143,6 +144,9 @@ func defaultMonitorStep(rng time.Duration) time.Duration {
 		return 5 * time.Minute
 	case 168 * time.Hour:
 		return 30 * time.Minute
+	case 720 * time.Hour:
+		// The full retention window: 30 days at about 240 points is 3h.
+		return 3 * time.Hour
 	default:
 		// A picked range: about 240 points, in whole 10 s steps.
 		step := (rng/240 + 10*time.Second - 1) / (10 * time.Second) * (10 * time.Second)

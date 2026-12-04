@@ -28,6 +28,12 @@ func serveStopTestChild() {
 // the next server starts on the same data directory.
 func TestServeStopsCleanlyOnASignalAndReleasesItsDataDirectory(t *testing.T) {
 	data := t.TempDir()
+	// The metrics store endpoint is a required setting (ADR 0085): give the
+	// server one so it starts (nothing here depends on samples reaching VM).
+	cfgFile := filepath.Join(data, "server.yaml")
+	if err := os.WriteFile(cfgFile, []byte("metrics_victoriametrics_url: http://127.0.0.1:1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, stop := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -37,7 +43,7 @@ func TestServeStopsCleanlyOnASignalAndReleasesItsDataDirectory(t *testing.T) {
 		if err := listener.Close(); err != nil {
 			t.Fatal(err)
 		}
-		server := exec.Command(os.Args[0], "serve", "--data", data, "--addr", address)
+		server := exec.Command(os.Args[0], "serve", "--config", cfgFile, "--data", data, "--addr", address)
 		server.Env = append(os.Environ(), serveStopChildEnv+"=1", "AISEED_ADMIN_PASSWORD=aiseed-test-password-2026")
 		output := filepath.Join(t.TempDir(), "server.out")
 		sink, err := os.Create(output)

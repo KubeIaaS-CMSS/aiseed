@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 )
 
 // ErrClosed means the assembled App has been finally released, rather than
@@ -121,11 +122,19 @@ func (a *App) release() error {
 	if a.telemetry != nil {
 		a.telemetry.exporter.Close()
 	}
-	if a.metricsForward != nil {
-		a.metricsForward.forwarder.Close()
-	}
 	if a.obs != nil {
+		// Closes the tsdbvm store too (the pipeline's TSDB, ADR 0085): the
+		// spool replay loop stops and an in-flight delivery finishes, which
+		// drains the write queue before the child process is stopped.
 		a.obs.Close()
+	}
+	// Stop the local VM/VL child processes after the ingest pipeline has
+	// drained (ADR 0087 decision 5): stopping the children first would push
+	// pending writes into the spool for no reason.
+	if a.victoria != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		a.victoria.stop(ctx)
+		cancel()
 	}
 	if a.proxy != nil {
 		a.proxy.Close()

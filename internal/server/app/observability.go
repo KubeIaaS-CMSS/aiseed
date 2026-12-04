@@ -18,10 +18,13 @@ import (
 // assistant make of them in the shapes they take.
 type observability struct{ *obsingest.Pipeline }
 
-// openObservability opens the metrics.db, logs.db and ux.db under the data
-// dir.
-func openObservability(dataDir string) (*observability, error) {
-	p, err := obsingest.Open(dataDir)
+// openObservability opens the observation pipeline over the stores the
+// assembly injected: the one metrics store (tsdbvm, ADR 0085) and the one
+// log store (logsvl/VictoriaLogs, ADR 0086). There is no local metrics.db
+// and no logs.db here — both were removed from the assembly, and a caller
+// that writes neither kind passes nil. Only ux.db opens locally.
+func openObservability(dataDir string, metrics tsdb.Store, logs logstore.Store) (*observability, error) {
+	p, err := obsingest.OpenWithStores(dataDir, metrics, logs)
 	if err != nil {
 		return nil, err
 	}
@@ -114,8 +117,8 @@ func (o *observability) searchLogs(f api.LogsFilter) (api.LogsPage, error) {
 	return page, nil
 }
 
-func (o *observability) contextLogs(instance, node string, ts, id int64, before, after int) (api.LogsWindow, error) {
-	rows, idx, err := o.Logs().Context(instance, node, ts, id, before, after)
+func (o *observability) contextLogs(instance, node, source string, ts, id int64, before, after int) (api.LogsWindow, error) {
+	rows, idx, err := o.Logs().Context(instance, node, source, ts, id, before, after)
 	if err != nil {
 		return api.LogsWindow{}, err
 	}
@@ -124,6 +127,21 @@ func (o *observability) contextLogs(instance, node string, ts, id int64, before,
 		window.Items = append(window.Items, logEntryDTO(e))
 	}
 	return window, nil
+}
+
+func (o *observability) groupsLogs(f api.LogsFilter, by string, limit int) ([]api.LogGroup, error) {
+	groups, err := o.Logs().Groups(logstore.Filter{
+		Query: f.Query, Instance: f.Instance, Instances: f.Instances, Node: f.Node, Level: f.Level,
+		Source: f.Source, FromMS: f.FromMS, ToMS: f.ToMS,
+	}, by, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.LogGroup, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, api.LogGroup{Key: g.Key, Count: g.Count})
+	}
+	return out, nil
 }
 
 func (o *observability) histogramLogs(f api.LogsFilter, bucketMS int64) ([]api.LogsBucket, error) {

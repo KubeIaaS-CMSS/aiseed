@@ -69,7 +69,7 @@ func TestNewRefusesModulesThatCannotCompose(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			cfg := Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin",
+			cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin",
 				AdminPassword: "aiseed-test-password-2026", Extensions: Extensions{Modules: c.mods}}
 			a, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			if c.want == "" {
@@ -116,7 +116,7 @@ func TestServicesAreTheCoreLoopsThenTheModules(t *testing.T) {
 		t.Fatalf("community services = %d, want 6", n)
 	}
 	dir := t.TempDir()
-	cfg := Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",
 		Extensions: Extensions{Modules: []Module{serviceModule{"one"}, namedModule("none"), serviceModule{"two"}}}}
 	b, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

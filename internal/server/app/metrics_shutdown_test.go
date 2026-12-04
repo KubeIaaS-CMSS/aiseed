@@ -23,7 +23,9 @@ import (
 // actually reached tsdb.
 func TestRunFlushesFinalProxyAccountingBeforeReturning(t *testing.T) {
 	dir := t.TempDir()
-	a, err := New(Config{
+	// The read-back at the end needs a VM that actually answers (ADR 0085:
+	// the metrics store is VictoriaMetrics).
+	a, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr: "127.0.0.1:0", DataDir: dir,
 		DBPath:    filepath.Join(dir, "aiseed.db"),
 		AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",

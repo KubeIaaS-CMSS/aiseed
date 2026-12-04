@@ -216,8 +216,9 @@ type Deps struct {
 	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
 	MetricsIngest func(node string, samples []proto.MetricSample)
 	LogsSearch    func(filter LogsFilter) (LogsPage, error)
-	LogsContext   func(instance, node string, ts, id int64, before, after int) (LogsWindow, error)
+	LogsContext   func(instance, node, source string, ts, id int64, before, after int) (LogsWindow, error)
 	LogsHistogram func(filter LogsFilter, bucketMS int64) ([]LogsBucket, error)
+	LogsGroups    func(filter LogsFilter, by string, limit int) ([]LogGroup, error)
 	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
 	// /monitor/series. One field of a small interface (rather than three
 	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see
@@ -227,10 +228,14 @@ type Deps struct {
 	// Telemetry is the export of the gateway's request traces to an
 	// OpenTelemetry collector (telemetry_export.go); nil answers 404.
 	Telemetry TelemetryService
-	// MetricsForward is the mirroring of every ingested metrics batch to a
-	// VictoriaMetrics instance (metric_forward.go, ADR 0084); nil answers
-	// 404.
+	// MetricsForward is the metrics storage setting (metric_forward.go,
+	// ADR 0085): the VictoriaMetrics endpoint every ingested sample is
+	// written to and every monitor read is answered from; nil answers 404.
 	MetricsForward MetricsForwardService
+	// LogsStorage is the log storage setting (logs_storage.go, ADR 0086):
+	// the VictoriaLogs endpoint every log line is written to and every log
+	// read is answered from; nil answers 404.
+	LogsStorage LogsStorageService
 
 	// UsageReport is the user experience improvement program's daily report
 	// (usage_report.go); Notices the console's notice bell. Nil serves an

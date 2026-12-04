@@ -57,7 +57,7 @@ func tlsTestFiles(t *testing.T) (string, string, *x509.CertPool) {
 func TestNativeTLSProtectsPublicListenersAndPreservesLocalMaintenance(t *testing.T) {
 	cert, key, roots := tlsTestFiles(t)
 	port := freePortFor(t, "127.0.0.2")
-	app, err := New(Config{Listen: serverconfig.Listen{Console: []string{"127.0.0.2:" + port}, Gateway: []string{"127.0.0.3:" + port}}, DataDir: t.TempDir(), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026", TLSCertFile: cert, TLSKeyFile: key}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	app, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Listen: serverconfig.Listen{Console: []string{"127.0.0.2:" + port}, Gateway: []string{"127.0.0.3:" + port}}, DataDir: t.TempDir(), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026", TLSCertFile: cert, TLSKeyFile: key}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestNativeTLSProtectsPublicListenersAndPreservesLocalMaintenance(t *testing
 
 func TestNativeTLSRejectsLegacyAddrWithoutMaintenanceBinding(t *testing.T) {
 	cert, key, _ := tlsTestFiles(t)
-	cfg := Config{Addr: "127.0.0.2:8800", TLSCertFile: cert, TLSKeyFile: key}
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Addr: "127.0.0.2:8800", TLSCertFile: cert, TLSKeyFile: key}
 	if _, err := cfg.listenerTLS(); err == nil || !strings.Contains(err.Error(), "listen.console") {
 		t.Fatalf("native TLS accepted a legacy address without a maintenance socket: %v", err)
 	}

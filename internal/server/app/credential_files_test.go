@@ -46,7 +46,7 @@ func TestStartupOnlyHardensBackupsBelongingToThisInstalledBinary(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "standalone config", true: "installed binary"}[installed], func(t *testing.T) {
 			dir := t.TempDir()
-			cfg := Config{DataDir: filepath.Join(dir, "data"), ConfigPath: filepath.Join(dir, "aiseed.yaml")}
+			cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), DataDir: filepath.Join(dir, "data"), ConfigPath: filepath.Join(dir, "aiseed.yaml")}
 			layout := selfinstall.NewLayout(dir, cfg.DataDir, "")
 			if err := os.MkdirAll(layout.BackupsDir, 0o755); err != nil {
 				t.Fatal(err)
@@ -93,7 +93,7 @@ func TestStartupOnlyHardensBackupsBelongingToThisInstalledBinary(t *testing.T) {
 func TestNewRefusesWeakBootstrapBeforeCreatingUsersOrAPIKeys(t *testing.T) {
 	dir := t.TempDir()
 	db := filepath.Join(dir, "aiseed.db")
-	application, err := New(Config{DataDir: dir, DBPath: db, AdminUser: "admin", AdminPassword: "123"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	application, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), DataDir: dir, DBPath: db, AdminUser: "admin", AdminPassword: "123"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err == nil || application != nil || !strings.Contains(err.Error(), "password") {
 		t.Fatalf("weak bootstrap result: app=%v err=%v", application, err)
 	}

@@ -37,6 +37,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/healthcheck"
 	"aiseed.ai/aiseed/internal/server/hub"
 	"aiseed.ai/aiseed/internal/server/inferencecatalog/packages"
+	"aiseed.ai/aiseed/internal/server/logsvl"
 	"aiseed.ai/aiseed/internal/server/modelmeta"
 	"aiseed.ai/aiseed/internal/server/network"
 	"aiseed.ai/aiseed/internal/server/outbound"
@@ -47,6 +48,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/recovery"
 	"aiseed.ai/aiseed/internal/server/slurmsweep"
 	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/tsdbvm"
 	"aiseed.ai/aiseed/internal/server/webterm"
 	"aiseed.ai/aiseed/internal/server/webui"
 )
@@ -72,10 +74,18 @@ type App struct {
 	cards          *cardHealth            // each card's checks and their failure records
 	batches        *batch.Service         // the Batch API's executor and files
 	telemetry      *telemetryService      // the request trace export
-	metricsForward *metricsForwardService // the metrics mirror to VictoriaMetrics (ADR 0084)
-	// metricsReadForm is the ADR 0085 read-source switch, assembled in New.
-	metricsReadForm *metricsReadForm
-	http            *http.Server
+	metricsForward *metricsForwardService // the metrics storage setting (ADR 0085)
+	logsStorage    *logsStorageService    // the log storage setting (ADR 0086)
+	// metricsVM is the one metrics store: VictoriaMetrics (ADR 0085), the
+	// store every monitor read and every ingested sample goes through.
+	metricsVM *tsdbvm.Store
+	// logsVL is the one log store: VictoriaLogs (ADR 0086), with a disk
+	// spool so an unreachable endpoint does not lose log lines.
+	logsVL *logsvl.Reader
+	// victoria owns the local VM/VL child processes when the server started
+	// them (ADR 0087). Nil when both stores run on external endpoints.
+	victoria *victoriaManager
+	http      *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
 	// trackingListener also lets shutdown close hijacked agent websocket
@@ -204,20 +214,70 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	}
 
 	ctrl.SetInferenceNodeLifecycleHandler(provSvc)
-	// Metrics + logs stores, wired to the hub ingest sinks.
-	obs, err := openObservability(&cfg, cfg.DataDir)
+	// The one metrics store (ADR 0085): VictoriaMetrics, injected into the
+	// ingest pipeline so obsingest writes it and every monitor read answers
+	// from it — there is no local metrics.db and no read-source switch.
+	vms := tsdbvm.New(tsdbvm.Options{
+		ReadPrivateHosts: readPrivateHosts,
+		SpoolDir:         filepath.Join(cfg.DataDir, "metric-spool"),
+	})
+	a.metricsVM = vms
+	// Start local VM/VL child processes when no external endpoint is
+	// configured (ADR 0087). This must happen before resolveMetricsEndpoint
+	// / resolveLogsEndpoint return, so the endpoints they hand to tsdbvm
+	// and logsvl point at the local children.
+	mgr, err := startVictoriaProcesses(context.Background(), cfg, st, log)
 	if err != nil {
+		return nil, err
+	}
+	a.victoria = mgr
+	// When local processes were started, the manager holds their endpoints;
+	// resolve them now so tsdbvm/logsvl write to the right address. When
+	// they were not (stored/config mode), the resolver returns the external
+	// URL directly.
+	var endpoint string
+	var headers map[string]string
+	if mgr != nil && mgr.metricsEndpoint() != "" {
+		endpoint, headers = mgr.metricsEndpoint(), nil
+	} else {
+		endpoint, headers, err = resolveMetricsEndpoint(&cfg, st)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := vms.Configure(endpoint, headers); err != nil {
+		return nil, err
+	}
+	// The one log store (ADR 0086): VictoriaLogs, injected into the ingest
+	// pipeline so obsingest writes it and every log read answers from it —
+	// there is no logs.db, no shadow and no combined store. The disk spool
+	// keeps lines that VL could not accept until it answers again.
+	vlReader := logsvl.NewWithSpool(logsvl.Options{
+		Timeout:          10 * time.Second,
+		ReadPrivateHosts: readPrivateHosts,
+	}, filepath.Join(cfg.DataDir, "log-spool"), 0)
+	a.logsVL = vlReader
+	var vlEndpoint string
+	var vlHeaders map[string]string
+	if mgr != nil && mgr.logsEndpoint() != "" {
+		vlEndpoint, vlHeaders = mgr.logsEndpoint(), nil
+	} else {
+		vlEndpoint, vlHeaders, err = resolveLogsEndpoint(&cfg, st)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := vlReader.Configure(vlEndpoint, vlHeaders); err != nil {
+		vlReader.Close()
+		return nil, err
+	}
+	// Metrics + logs stores, wired to the hub ingest sinks.
+	obs, err := openObservability(cfg.DataDir, vms, vlReader)
+	if err != nil {
+		vlReader.Close()
 		return nil, err
 	}
 	a.obs = obs
-	// The deployment form's read path (ADR 0085): zero value keeps every
-	// monitor read on the embedded metrics.db; vm/shadow attach the VM
-	// adapter. Assembled before any reader is handed out.
-	readForm, err := assembleMetricsReadForm(cfg, obs, readPrivateHosts)
-	if err != nil {
-		return nil, err
-	}
-	a.metricsReadForm = readForm
 	diag := newDiagnostics(cfg, st, h, obs, px, log)
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {
 		inst, err := st.InstanceByUUID(instanceUUID)
@@ -242,7 +302,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	ops, telemetry := a.ops, a.telemetry
-	metricsForward := a.metricsForward
+	metricsForward, logsStorage := a.metricsForward, a.logsStorage
 
 	ai := newAIService(st, obs, box, h.Online)
 	ai.log = log
@@ -252,7 +312,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	// batches' model list share one snapshot of every deployment and instance.
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)
 	batches := batch.New(batchRepo{st}, batchSender{px}, batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), Models: batchModels{st, modelPreparation{h, ctrl}, lists}, PriorityClasses: priorityClassExists(st), Log: log})
-	monSvc := newMonitorAPIServiceOn(lists, st, a.metricsReadStore(), string(a.metricsReadSourceValue()), nil, newRequestSource(st, px.LiveRequests, obs.UX()), health.Health, modelPreparation{h, ctrl}, h.Online)
+	monSvc := newMonitorAPIServiceOn(lists, st, obs.TSDB(), nil, newRequestSource(st, px.LiveRequests, obs.UX()), health.Health, modelPreparation{h, ctrl}, h.Online)
 
 	a.hub, a.ctrl, a.proxyAcct, a.health, a.batches = h, ctrl, acct, health, batches
 	a.slurmSweep = newSlurmSweep(log, st, provSvc, h.Kick)
@@ -308,7 +368,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		GatewayStatus: api.GatewayStatus{
 			SessionCount: h.SessionCount,
 			RoutingReady: px.RoutingReady,
-			Metrics:      gatewayMetrics(px, obs.UX(), a.metricsForward, a.metricsReadForm),
+			Metrics:      gatewayMetrics(px, obs.UX(), a.metricsForward, a.metricsVM),
 		},
 		AgentConnect:   h.ServeWS,
 		InstallSh:      a.installHandler(),
@@ -368,6 +428,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Monitor:              monitorService{Service: monSvc},
 		Telemetry:            telemetry,
 		MetricsForward:       metricsForward,
+		LogsStorage:          logsStorage,
 		Analytics:            newAnalyticsAPI(ops, st, obs, cfg.DataDir),
 		SchedulingActivity:   ops.sched,
 		CardHealth:           a.cards,

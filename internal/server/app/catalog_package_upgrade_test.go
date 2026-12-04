@@ -14,7 +14,7 @@ import (
 
 func TestNewMaterializesEmbeddedCatalogForFutureUpgradeRecovery(t *testing.T) {
 	dir := t.TempDir()
-	server, err := New(Config{
+	server, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr: "127.0.0.1:0", DataDir: dir,
 		DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))

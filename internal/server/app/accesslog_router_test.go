@@ -15,7 +15,7 @@ func TestAccessLogCarriesTheProductErrorThroughTheRouter(t *testing.T) {
 	var logs strings.Builder
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	dir := t.TempDir()
-	application, err := New(Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: dir + "/aiseed.db", AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}, log)
+	application, err := New(Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Addr: "127.0.0.1:0", DataDir: dir, DBPath: dir + "/aiseed.db", AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}, log)
 	if err != nil {
 		t.Fatal(err)
 	}

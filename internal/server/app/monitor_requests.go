@@ -139,13 +139,14 @@ func (a *App) openRequestSinks(readPrivateHosts func() []string) error {
 	a.telemetry = newTelemetryWithPrivateHosts(a.store, readPrivateHosts)
 	a.proxy.SetTraceSampler(a.telemetry.exporter.Sample)
 	var err error
-	a.ops, err = newOpsStats(a.cfg.DataDir, a.cfg.MetricsRetention, a.store, a.obs, a.log)
+	a.ops, err = newOpsStats(a.cfg.DataDir, a.cfg.MetricsRetention, a.store, a.obs, a.victoria, a.log)
 	if err != nil {
 		return err
 	}
 	a.proxy.SetRequestSink(requestSink(a.obs.UX().Observe, a.ops.observeRequest, a.telemetry.exporter))
 	// The metrics mirror opens after ops so the onSamples chain lists the
 	// long-term statistics first; both are non-blocking consumers.
-	a.startMetricsForward(readPrivateHosts)
+	a.startMetricsForward()
+	a.startLogsStorage()
 	return nil
 }

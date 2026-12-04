@@ -9,10 +9,10 @@ import (
 	"aiseed.ai/aiseed/internal/server/api/dto"
 )
 
-// MetricsForwardService is the mirroring of every ingested metrics batch to
-// a VictoriaMetrics instance (ADR 0084): its stored setting and the running
-// forwarder. The app implements it over the store and
-// internal/server/metricforward.
+// MetricsForwardService is the metrics-storage configuration service
+// (ADR 0085): its stored setting (VictoriaMetrics endpoint and headers)
+// and the running write path. The app implements it over the store and
+// internal/server/tsdbvm.
 type MetricsForwardService interface {
 	// Forward is the setting, header values withheld, with the
 	// forwarding's status.

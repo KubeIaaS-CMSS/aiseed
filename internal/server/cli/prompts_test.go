@@ -239,9 +239,9 @@ func TestTildePath(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		filepath.Join(home, "aiseed", "server"): "~/aiseed/server",
-		home:                     "~",
-		"/opt/aiseed/server":   "/opt/aiseed/server",
-		home + "-other/aiseed": home + "-other/aiseed",
+		home:                                    "~",
+		"/opt/aiseed/server":                    "/opt/aiseed/server",
+		home + "-other/aiseed":                  home + "-other/aiseed",
 	} {
 		if got := tildePath(in); got != want {
 			t.Errorf("tildePath(%q) = %q, want %q", in, got, want)

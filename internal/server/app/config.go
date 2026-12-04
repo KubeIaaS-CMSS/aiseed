@@ -121,18 +121,21 @@ type Config struct {
 	StaleCheckInterval          time.Duration
 	StaleAfter                  time.Duration
 	ServerDialReconnectInterval time.Duration
-	// MetricsRetention bounds how long raw tsdb samples (and logstore rows) are
-	// kept on a first start, the data retention setting's initial value for
-	// both (opsStats); the setting decides from then on.
+	// MetricsRetention populates the initial MetricsHours/LogsHours in the
+	// data retention setting on a first start. Under ADR 0085/0086 these
+	// fields are no-ops (VM/VL retention is set by -retentionPeriod); the
+	// value is kept for settings-row compatibility and the warning in
+	// opsstats when the setting diverges from the configured default.
 	MetricsRetention time.Duration
-	// MetricsReadSource is where the console's monitor pages read metrics
-	// from (ADR 0085): "" or "sqlite" reads the embedded metrics.db (the
-	// zero value every single-node deployment keeps); "vm" reads
-	// VictoriaMetrics through the tsdbvm adapter while writes keep flowing
-	// to SQLite; "shadow" reads SQLite but also queries VM and logs the
-	// divergences — the soak form before switching a deployment to "vm".
-	// Deployment-form decision, set at assembly; never switched per request.
-	MetricsReadSource string
+	// MetricsVictoriaMetricsURL is server.yaml's metrics_victoriametrics_url
+	// (ADR 0085): VictoriaMetrics is the only metrics store, so this is the
+	// deployment's required default endpoint; the Metrics storage setting
+	// (the encrypted store) overrides it once saved. An assembly with
+	// neither fails to start with a clear message — metrics have no silent
+	// local-fallback form.
+	MetricsVictoriaMetricsURL string
+	// MetricsVictoriaMetricsHeaders carry the URL's auth headers.
+	MetricsVictoriaMetricsHeaders map[string]string
 	// LogsVictoriaLogsURL is server.yaml's logs_victorialogs_url (ADR
 	// 0086): the log store's one home. An assembly that expects it and
 	// finds it empty fails to start with a clear message — logs have no
@@ -140,6 +143,13 @@ type Config struct {
 	LogsVictoriaLogsURL string
 	// LogsVictoriaLogsHeaders carry the URL's auth headers.
 	LogsVictoriaLogsHeaders map[string]string
+	// VictoriaMetricsPort is server.yaml's victoriametrics_port (ADR 0087):
+	// the loopback port for the bundled VM child process. Zero means 19428.
+	// Used only when no external endpoint is configured.
+	VictoriaMetricsPort int
+	// VictoriaLogsPort is server.yaml's victorialogs_port (ADR 0087):
+	// the loopback port for the bundled VL child process. Zero means 19429.
+	VictoriaLogsPort int
 }
 
 // DefaultConfig is the configuration before server.yaml and the command line

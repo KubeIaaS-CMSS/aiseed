@@ -44,13 +44,7 @@ func (a *App) startBusinessWorkers(ctx context.Context) *businessWorkers {
 	goBG(func() { a.ctrl.Run(ctx) })
 	goBG(func() { a.agentUpgrades.Run(ctx) })
 	// Background: verify each PD prefill instance's KV handoff once.
-	goBG(func() { runPDVerifier(ctx, a.store, a.proxy, a.metricsReadStore()) })
-	// Background: the shadow read form's sampler (ADR 0085) — compares
-	// SQLite's answers against the VM mirror on live data; runs only in the
-	// shadow form.
-	if a.metricsReadForm != nil && a.metricsReadForm.shadow != nil {
-		goBG(func() { a.metricsReadForm.shadow.run(ctx, a.log) })
-	}
+	goBG(func() { runPDVerifier(ctx, a.store, a.proxy, a.obs.TSDB()) })
 	// Background: schedules, waiting wakes, residency.
 	waits, orders := a.ctrl.PlacementWaits(), a.ctrl.Orders()
 	goBG(func() {

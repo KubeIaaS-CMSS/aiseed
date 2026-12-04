@@ -6,11 +6,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"aiseed.ai/aiseed/internal/accelerator"
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/logstore"
 	"aiseed.ai/aiseed/internal/server/rollup"
 	"aiseed.ai/aiseed/internal/server/statsdb"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -22,12 +24,19 @@ func newTestOpsStats(t *testing.T, now *time.Time) (*opsStats, *store.Store, *ob
 	t.Helper()
 	dir := t.TempDir()
 	st := telemetryTestStore(t)
-	obs, err := openObservability(&Config{}, dir)
+	// The test-only SQLite log store keeps obs.Logs() non-nil; the server
+	// assembly always injects logsvl instead (ADR 0086).
+	ls, err := logstore.OpenSQLite(filepath.Join(dir, "logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ls.Close() })
+	obs, err := openObservability(dir, &memTSDB{}, ls)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(obs.Close)
-	ops, err := newOpsStats(dir, 72*time.Hour, st, obs, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ops, err := newOpsStats(dir, 72*time.Hour, st, obs, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +258,14 @@ func TestOpsStatsBackfillsFromTheRequestLogOnce(t *testing.T) {
 	now := time.Date(2026, 10, 22, 6, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	st := telemetryTestStore(t)
-	obs, err := openObservability(&Config{}, dir)
+	// The test-only SQLite log store keeps obs.Logs() non-nil; the server
+	// assembly always injects logsvl instead (ADR 0086).
+	ls, err := logstore.OpenSQLite(filepath.Join(dir, "logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ls.Close() })
+	obs, err := openObservability(dir, &memTSDB{}, ls)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +279,7 @@ func TestOpsStatsBackfillsFromTheRequestLogOnce(t *testing.T) {
 	if err := obs.UX().Sync(); err != nil {
 		t.Fatal(err)
 	}
-	ops, err := newOpsStats(dir, 72*time.Hour, st, obs, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ops, err := newOpsStats(dir, 72*time.Hour, st, obs, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

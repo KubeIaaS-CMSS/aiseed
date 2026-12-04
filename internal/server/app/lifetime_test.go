@@ -171,7 +171,7 @@ func TestFailedAssemblyReleasesEveryOpenedResource(t *testing.T) {
 	failure := errors.New("controlled extension initialization failure")
 	module := &failedLifetimeInit{t: t, baselines: markers, failure: failure}
 	dir := t.TempDir()
-	cfg := Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026", Extensions: Extensions{Modules: []Module{module}}}
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026", Extensions: Extensions{Modules: []Module{module}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if _, err := New(cfg, log); !errors.Is(err, failure) {
 		t.Fatalf("New failure=%v", err)

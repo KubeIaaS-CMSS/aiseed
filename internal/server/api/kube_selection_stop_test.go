@@ -141,9 +141,9 @@ func TestConfirmedSelectionChangeStopsOnlyInstancesOnLeavingNodes(t *testing.T) 
 func TestConfirmingWithoutLeavingInstancesStopsNothing(t *testing.T) {
 	r := newStoppingRig(t)
 	for _, body := range []string{
-		`{"priority":5,"confirm_drop_instances":true}`,                          // no selection change
+		`{"priority":5,"confirm_drop_instances":true}`,                        // no selection change
 		`{"node_selector":"aiseed.ai/pool=a,","confirm_drop_instances":true}`, // same selector spelled differently
-		`{"node_selector":"","confirm_drop_instances":true}`,                    // widened to every node
+		`{"node_selector":"","confirm_drop_instances":true}`,                  // widened to every node
 	} {
 		rec := r.do(r.session, http.MethodPut, r.base, body)
 		if rec.Code != http.StatusOK {

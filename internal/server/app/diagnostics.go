@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"aiseed.ai/aiseed/internal/debuglog"
 	"aiseed.ai/aiseed/internal/securefile"
@@ -15,6 +17,8 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/diagnostics"
 	"aiseed.ai/aiseed/internal/server/hub"
+	"aiseed.ai/aiseed/internal/server/logstore"
+	"aiseed.ai/aiseed/internal/server/logsvl"
 	"aiseed.ai/aiseed/internal/server/proxy"
 	"aiseed.ai/aiseed/internal/server/selfinstall"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -100,6 +104,12 @@ type OfflineDiagnosticsRequest struct {
 	DataDir string
 	DBPath  string
 	LogFile string
+	// LogsVictoriaLogsURL/Headers mirror server.yaml (ADR 0086): an offline
+	// collection on a VL deployment reads logs from there, the same as the
+	// running server would.
+	LogsVictoriaLogsURL       string
+	LogsVictoriaLogsHeaders   map[string]string
+	OutboundAllowPrivateHosts []string
 	// WorkDir is where the collection is staged and packed; empty means the
 	// data directory's diagnostics/bundles, which a full disk refuses.
 	WorkDir string
@@ -116,7 +126,38 @@ func CollectDiagnosticsOffline(ctx context.Context, in OfflineDiagnosticsRequest
 		return diagnostics.Bundle{}, "", err
 	}
 	defer st.Close()
-	obs, err := openObservability(in.DataDir)
+	// The offline collection reads logs and request records only: the
+	// metrics store stays nil (ADR 0085 — there is no local metrics.db to
+	// open, and the bundle does not read VM). Logs come from VictoriaLogs
+	// when the deployment configured it (ADR 0086); there is no logs.db to
+	// fall back to.
+	var logs logstore.Store
+	vlURL, vlHeaders := in.LogsVictoriaLogsURL, in.LogsVictoriaLogsHeaders
+	if vlURL == "" {
+		// The running server's setting wins over server.yaml (ADR 0086);
+		// an offline collection must find the same endpoint.
+		if stored, e := st.LogsStorage(); e == nil && stored.Endpoint != "" {
+			vlURL = stored.Endpoint
+			vlHeaders = make(map[string]string, len(stored.Headers))
+			for _, h := range stored.Headers {
+				vlHeaders[h.Name] = h.Value
+			}
+		}
+	}
+	if vlURL != "" {
+		r := logsvl.New(logsvl.Options{
+			Timeout: 10 * time.Second,
+			ReadPrivateHosts: func() []string {
+				return in.OutboundAllowPrivateHosts
+			},
+		})
+		if err := r.Configure(vlURL, vlHeaders); err != nil {
+			return diagnostics.Bundle{}, "", fmt.Errorf("logs_victorialogs_url: %w", err)
+		}
+		defer r.Close()
+		logs = r
+	}
+	obs, err := openObservability(in.DataDir, nil, logs)
 	if err != nil {
 		return diagnostics.Bundle{}, "", err
 	}

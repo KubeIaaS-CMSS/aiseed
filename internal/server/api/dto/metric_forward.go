@@ -1,34 +1,34 @@
 package dto
 
-// MetricsForward is GET /metrics-forward: where the ingested metrics
-// batches are mirrored (store.MetricsForward, ADR 0084) and what the
-// forwarding did since the server started. Header values are secrets and
-// never come back; a header is listed by name only.
+// MetricsForward is GET /metrics-forward: the metrics storage setting
+// (store.MetricsForward, ADR 0085) and what the metrics store's write side
+// did since the server started. VictoriaMetrics is the only metrics store,
+// so there is no enabled switch — endpoint and auth headers are the whole
+// setting. Header values are secrets and never come back; a header is
+// listed by name only.
 type MetricsForward struct {
-	Enabled  bool                  `json:"enabled"`
 	// Endpoint is the VictoriaMetrics address as entered.
 	Endpoint string                `json:"endpoint"`
 	Headers  []TelemetryHeaderName `json:"headers"`
 	Status   MetricsForwardStatus  `json:"status"`
 }
 
-// MetricsForwardStatus is the running forwarding.
+// MetricsForwardStatus is the metrics store's write side since start.
 type MetricsForwardStatus struct {
-	// Active says batches are being sent; ImportURL is where.
-	Active    bool   `json:"active"`
+	// ImportURL is where batches are posted.
 	ImportURL string `json:"import_url"`
-	// Forwarded counts samples VM accepted since the server started;
-	// Dropped those lost before sending (the queue was full); Failed
-	// those VM refused or that could not be delivered.
-	Forwarded uint64 `json:"forwarded"`
-	Dropped   uint64 `json:"dropped"`
-	Failed    uint64 `json:"failed"`
-	Queued    int    `json:"queued"`
-	// LastError is the latest failure, with its time (Unix milliseconds);
-	// LastForwardAt the latest accepted batch. Null when none yet.
-	LastError     string `json:"last_error"`
-	LastErrorAt   *int64 `json:"last_error_at"`
-	LastForwardAt *int64 `json:"last_forward_at"`
+	// Forwarded counts samples VM accepted directly; Spooled those parked
+	// on disk after retries ran out; Replayed those the spool delivered
+	// later; SpoolDropped those lost because the spool was full; Dropped
+	// those lost outright (permanent refusal, or no spool).
+	Forwarded    uint64 `json:"forwarded"`
+	Spooled      uint64 `json:"spooled"`
+	Replayed     uint64 `json:"replayed"`
+	SpoolDropped uint64 `json:"spool_dropped"`
+	Dropped      uint64 `json:"dropped"`
+	// Degraded says unwritten data is waiting in the spool: writes are
+	// reaching VM later than the monitor pages expect.
+	Degraded bool `json:"degraded"`
 	// SettingError says why a stored setting could not be applied (it does
 	// not decrypt); empty when it applies.
 	SettingError string `json:"setting_error"`
@@ -39,7 +39,6 @@ type MetricsForwardStatus struct {
 // keeps the value stored under its name; a stored header left out is
 // removed.
 type MetricsForwardUpdate struct {
-	Enabled  bool                    `json:"enabled"`
 	Endpoint string                  `json:"endpoint"`
 	Headers  []TelemetryHeaderUpdate `json:"headers"`
 }

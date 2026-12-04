@@ -138,6 +138,14 @@ func RunningDir() string {
 // here and upgrade replaces it atomically).
 func (l Layout) Binary() string { return filepath.Join(l.Dir, binaryName) }
 
+// VictoriaBinDir is where the bundled VictoriaMetrics / VictoriaLogs
+// binaries live (ADR 0087). It is under the data directory so the server
+// finds them at <DataDir>/victoria-bin/ at startup. The install/upgrade
+// flow copies them here from the release archive with a temp+rename to
+// avoid ETXTBSY on a running ELF. The binaries are renamed to strip the
+// platform suffix: "victoria-metrics" and "victoria-logs".
+func (l Layout) VictoriaBinDir() string { return filepath.Join(l.DataDir, "victoria-bin") }
+
 // ConfigPath is server.yaml, the installed server's configuration.
 func (l Layout) ConfigPath() string {
 	if migrated, err := l.sharedConfig(); err == nil && migrated {

@@ -32,7 +32,7 @@ func TestBootstrapPreservesExplicitTrustedServiceGroupMode(t *testing.T) {
 	if _, _, _, err := st.EnsureAdmin("admin", password); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{AdminUser: "admin", DataDir: t.TempDir()}
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), AdminUser: "admin", DataDir: t.TempDir()}
 	policy, err := securefile.TrustedGroup(os.Getgid())
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestBootstrapRejectsWeakPasswordBeforeCreatingDefaultKey(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			t.Setenv(adminPasswordEnvVar, "")
 			st := bootstrapPolicyStore(t)
-			cfg := Config{AdminUser: "admin", DataDir: t.TempDir()}
+			cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), AdminUser: "admin", DataDir: t.TempDir()}
 			switch source {
 			case "config":
 				cfg.AdminPassword = "123"
@@ -90,7 +90,7 @@ func TestBootstrapCredentialsWriteFailureFailsClosedAndKeepsExistingAccountOnRet
 		t.Fatal(err)
 	}
 	const password = "seven teal otters cross the meadow"
-	cfg := Config{AdminUser: "admin", AdminPassword: password, DataDir: data}
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t), AdminUser: "admin", AdminPassword: password, DataDir: data}
 	var out strings.Builder
 	logger := slog.New(slog.NewTextHandler(&out, nil))
 	err := bootstrapAdminAccount(cfg, st, logger)

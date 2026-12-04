@@ -14,8 +14,21 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/app"
 	"aiseed.ai/aiseed/internal/server/diagnostics"
+	"aiseed.ai/aiseed/internal/server/serverconfig"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+// logsVictoriaLogsFromDataDir reads the log store's VictoriaLogs endpoint
+// from server.yaml beside the data dir, the same resolution the server
+// startup uses; absent values leave the offline collection reading a local
+// logs.db from a pre-0086 deployment (the file may still exist from before
+// the VL migration).
+func logsVictoriaLogsFromDataDir(dataDir string) (string, map[string]string) {
+	if f, err := serverconfig.Load(serverconfig.Path(dataDir)); err == nil {
+		return strings.TrimSpace(f.LogsVictoriaLogsURL), f.LogsVictoriaLogsHeaders
+	}
+	return "", nil
+}
 
 // supportBundle collects diagnostics without the server: for a server that
 // does not start, or whose console cannot be reached. The data directory's
@@ -96,7 +109,11 @@ func (o Options) supportBundle(ctx context.Context, log *slog.Logger, args []str
 		return fmt.Errorf("stage the collection in %s: %w", outDir, err)
 	}
 	defer os.RemoveAll(work)
-	bundle, archive, err := app.CollectDiagnosticsOffline(ctx, app.OfflineDiagnosticsRequest{DataDir: dataDir, DBPath: db, LogFile: logFile, WorkDir: work, Request: req, Extensions: o.Extensions}, log, policy)
+	// An offline collection on a VictoriaLogs deployment (ADR 0086) reads
+	// logs from the same place the running server would: server.yaml's
+	// logs_victorialogs_url next to the resolved database.
+	vlURL, vlHeaders := logsVictoriaLogsFromDataDir(dataDir)
+	bundle, archive, err := app.CollectDiagnosticsOffline(ctx, app.OfflineDiagnosticsRequest{DataDir: dataDir, DBPath: db, LogFile: logFile, WorkDir: work, Request: req, Extensions: o.Extensions, LogsVictoriaLogsURL: vlURL, LogsVictoriaLogsHeaders: vlHeaders}, log, policy)
 	if err != nil {
 		return err
 	}

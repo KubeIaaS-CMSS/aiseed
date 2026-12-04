@@ -101,7 +101,8 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		// and model metadata comes from the offline hub.
 		ManualUpdateChecks: true, UsageReportOff: true,
 		// A day of raw metrics is what the monitoring center shows; the
-		// environment keeps no more.
+		// environment keeps no more. (Under ADR 0085 this populates the
+		// legacy MetricsHours field — VM retention is set separately.)
 		MetricsRetention: 26 * time.Hour,
 		ModelEndpoint:    hubURL, OutboundAllowPrivateHosts: []string{"127.0.0.1"},
 		Experience: &serverapp.ExperienceConsole{Guard: g.wrap},

@@ -10,7 +10,7 @@ import (
 
 func TestNewRecoversOnlyServerOriginBenchmarkRuns(t *testing.T) {
 	dir := t.TempDir()
-	cfg := Config{
+	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr:          "127.0.0.1:0",
 		DataDir:       dir,
 		DBPath:        filepath.Join(dir, "aiseed.db"),

@@ -88,6 +88,8 @@ func startShutdownTestApp(t *testing.T) (a *App, ctx context.Context, cancel con
 	// real collector too.
 	cfg := DefaultConfig()
 	cfg.Addr = "127.0.0.1:0"
+	cfg.MetricsVictoriaMetricsURL = startTestVM(t)
+	cfg.LogsVictoriaLogsURL = startTestVL(t)
 	cfg.DataDir = dir
 	cfg.DBPath = filepath.Join(dir, "aiseed.db")
 	cfg.AdminUser = "admin"

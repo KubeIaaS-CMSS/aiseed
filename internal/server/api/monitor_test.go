@@ -346,6 +346,7 @@ func TestMonitorSeriesStepDefaultsPerRange(t *testing.T) {
 		{"6h", 6 * time.Hour, time.Minute},
 		{"24h", 24 * time.Hour, 5 * time.Minute},
 		{"168h", 168 * time.Hour, 30 * time.Minute},
+		{"720h", 720 * time.Hour, 3 * time.Hour},
 	} {
 		t.Run(tc.rng, func(t *testing.T) {
 			st, signer, token := monitorTestToken(t)
