@@ -91,6 +91,7 @@ DELETE /api/v1/models/{id}/nodes/{uuid}
 DELETE /api/v1/models/{id}/storages/{storage_id}
 DELETE /api/v1/networks/{id}
 DELETE /api/v1/networks/{id}/attachments/{attachmentID}
+DELETE /api/v1/node-enrollment
 DELETE /api/v1/nodes/{uuid}
 DELETE /api/v1/nodes/{uuid}/ssh
 DELETE /api/v1/platform-tokens/{id}
@@ -215,6 +216,7 @@ GET /api/v1/monitor/series
 GET /api/v1/networks
 GET /api/v1/networks/{id}
 GET /api/v1/networks/{id}/search
+GET /api/v1/node-enrollment
 GET /api/v1/nodes
 GET /api/v1/nodes/facets
 GET /api/v1/nodes/{uuid}
@@ -393,7 +395,9 @@ POST /api/v1/networks/{id}/attachments/batch
 POST /api/v1/networks/{id}/hcas
 POST /api/v1/networks/{id}/tests
 POST /api/v1/networks/{id}/tests/estimate
+POST /api/v1/node-enrollment
 POST /api/v1/nodes
+POST /api/v1/nodes/enroll
 POST /api/v1/nodes/install
 POST /api/v1/nodes/precheck
 POST /api/v1/nodes/{uuid}/connection-diagnostics

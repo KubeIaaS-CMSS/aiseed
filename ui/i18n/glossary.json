@@ -1957,6 +1957,12 @@
       }
     },
     {
+      "term_en": "Shared Node Enrollment Token",
+      "translations": {
+        "zh": "节点共享注册令牌"
+      }
+    },
+    {
       "term_en": "Kube Runtime",
       "translations": {
         "zh": "kube 运行时"

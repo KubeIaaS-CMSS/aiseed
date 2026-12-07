@@ -28,6 +28,10 @@ import (
 // injected into a public script. When the server dials the agent
 // (--connect-mode server_dial) there is no server address at all.
 //
+// A whole fleet installs from one shared token (--enroll-token,
+// AISEED_NODE_ENROLL_TOKEN in place of --token): the agent trades it for its
+// own node token on the first start and creates its node record itself.
+//
 // A Slurm cluster's health check installs an agent with the cluster entry's
 // enrollment token instead of a node token (AISEED_SLURM_ENROLL_TOKEN, or
 // --token, with --slurm-node or AISEED_SLURM_NODE naming the node in Slurm):
@@ -55,6 +59,7 @@ var Script = strings.NewReplacer(
 // must not stay in the environment of the agent (or of what it starts) either.
 const clearLaunchEnv = `unset AISEED_SERVER AISEED_TOKEN AISEED_CONNECT_MODE AISEED_SERVER_DIAL_LISTEN
 unset AISEED_RUNTIME_DRIVER AISEED_RUNTIME_MOUNT_ROOT AISEED_UDOCKER_BUNDLE
+unset AISEED_NODE_ENROLL_TOKEN
 unset AISEED_SLURM_ENROLL_TOKEN AISEED_SLURM_NODE`
 
 // MacInstallDirFuncs defines gw_mac_install_dir HOME [SYSTEM_DIR], which
@@ -82,6 +87,8 @@ set -eu
 
 SERVER_URL=""
 TOKEN=""
+ENROLL_TOKEN="${AISEED_NODE_ENROLL_TOKEN:-}"
+ENROLL=0
 INSTALL_DIR="${AISEED_INSTALL_DIR:-/opt/aiseed}"
 INSTALL_DIR_GIVEN="${AISEED_INSTALL_DIR:+1}"
 CONNECT_MODE="${AISEED_CONNECT_MODE:-agent_dial}"
@@ -109,6 +116,7 @@ NO_SUDO=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --token) TOKEN="$2"; shift 2 ;;
+    --enroll-token) ENROLL_TOKEN="$2"; ENROLL=1; shift 2 ;;
     --server) SERVER_URL="$2"; shift 2 ;;
     --connect-mode) CONNECT_MODE="$2"; shift 2 ;;
     --listen) LISTEN_ADDR="$2"; shift 2 ;;
@@ -127,10 +135,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 SERVER_URL="${SERVER_URL%/}"
-# The enrollment token of a Slurm node's agent travels in the environment, not
-# in an argument list ps shows, and stands where the node token does.
+# A shared token in the environment is the same enrollment as --enroll-token:
+# it is traded for a node token of this host's own, never recorded as one.
+if [ -n "$ENROLL_TOKEN" ]; then ENROLL=1; fi
+# Shared enrollment tokens travel in the environment where possible, not in
+# an argument list ps shows, and stand where a node token does.
+if [ -n "$ENROLL_TOKEN" ]; then TOKEN="$ENROLL_TOKEN"; fi
 if [ -n "$SLURM_NODE" ] && [ -n "${AISEED_SLURM_ENROLL_TOKEN:-}" ]; then TOKEN="$AISEED_SLURM_ENROLL_TOKEN"; fi
 TOKEN_KEY=TOKEN
+if [ "$ENROLL" = 1 ]; then TOKEN_KEY=ENROLL_TOKEN; fi
 if [ -n "$SLURM_NODE" ]; then TOKEN_KEY=SLURM_ENROLL_TOKEN; fi
 if [ "$RUN_AS" = root ]; then RUN_AS=""; fi
 case "$RUN_AS" in
@@ -163,6 +176,14 @@ if [ -z "$STATE_DIR" ]; then STATE_DIR="$INSTALL_DIR"; STATE_FOLLOWS_INSTALL=1; 
 
 if [ -z "$TOKEN" ]; then
   echo "aiseed: --token is required; create a node in the UI to obtain an install command" >&2
+  exit 2
+fi
+if [ "$ENROLL" = 1 ] && [ -n "$SLURM_NODE" ]; then
+  echo "aiseed: --enroll-token and --slurm-node cannot be used together" >&2
+  exit 2
+fi
+if [ "$ENROLL" = 1 ] && [ "$CONNECT_MODE" = "server_dial" ]; then
+  echo "aiseed: --enroll-token requires an agent that dials the server" >&2
   exit 2
 fi
 case "$CONNECT_MODE" in
@@ -308,6 +329,7 @@ fi
 # "run --state". The token goes on stdin, not into an argument list ps shows.
 set -- --state "$STATE_DIR" --connect-mode "$CONNECT_MODE" --listen "$LISTEN_ADDR" --driver "$RUNTIME_DRIVER" --mount-root "$RUNTIME_MOUNT_ROOT" --udocker-bundle "$UDOCKER_BUNDLE"
 if [ -n "$SERVER_URL" ]; then set -- "$@" --server "$SERVER_URL"; fi
+if [ "$ENROLL" = 1 ]; then set -- "$@" --enroll; fi
 if [ -n "$SLURM_NODE" ]; then set -- "$@" --slurm-node "$SLURM_NODE"; fi
 printf '%s\n' "$TOKEN" | "$BIN" configure "$@"
 if [ -n "$RUN_AS" ]; then

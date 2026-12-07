@@ -450,13 +450,7 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		out[k] = json.RawMessage(v)
 	}
-	// The telemetry export setting holds encrypted header values; it is read
-	// through its own route only.
-	delete(out, store.SettingTelemetryExport.String())
-	// Branding carries an inline logo; it is read through /branding only.
-	delete(out, store.SettingBranding.String())
-	// Data retention has its bounds and status beside it on its own route.
-	delete(out, store.SettingDataRetention.String())
+	hideOwnRouteSettings(out)
 	out[store.SettingDeploymentPolicy.String()] = deploymentPolicyJSON(m[store.SettingDeploymentPolicy.String()])
 	writeJSON(w, http.StatusOK, out)
 }
@@ -492,6 +486,9 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	if key == store.SettingDataRetention.String() {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "data_retention is set through PUT /api/v1/data-retention", map[string]any{"setting": key, "route": "/api/v1/data-retention"})
+		return
+	}
+	if writeOwnRouteSettingRefusal(w, key) {
 		return
 	}
 	if key == store.SettingSecurityPolicy.String() {

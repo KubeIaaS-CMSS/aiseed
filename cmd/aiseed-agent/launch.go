@@ -26,6 +26,7 @@ func newLaunchFlags(fs *flag.FlagSet) *launchFlags {
 	fs.StringVar(&l.state, "state", "", "state directory; its "+agentconf.FileName+" holds the configuration below")
 	fs.StringVar(&l.conf.Server, "server", "", "server base URL (https://host:port); not used when the server dials the agent")
 	fs.StringVar(&l.conf.Token, "token", "", "per-node connection token")
+	fs.StringVar(&l.conf.EnrollToken, "enroll-token", "", "shared installation token, exchanged for a node token on start")
 	fs.StringVar(&l.conf.ConnectMode, "connect-mode", "", "connect mode: agent_dial | server_dial")
 	fs.StringVar(&l.conf.Listen, "listen", "", "server_dial listen address (default "+agentconf.DefaultListen+")")
 	fs.StringVar(&l.conf.RuntimeDriver, "driver", "", "force runtime driver: docker | udocker | nerdctl | host | kube | none")
@@ -40,6 +41,7 @@ var launchEnv = []struct {
 }{
 	{"AISEED_SERVER", func(c *agentconf.Config) *string { return &c.Server }},
 	{"AISEED_TOKEN", func(c *agentconf.Config) *string { return &c.Token }},
+	{"AISEED_NODE_ENROLL_TOKEN", func(c *agentconf.Config) *string { return &c.EnrollToken }},
 	{"AISEED_CONNECT_MODE", func(c *agentconf.Config) *string { return &c.ConnectMode }},
 	{"AISEED_SERVER_DIAL_LISTEN", func(c *agentconf.Config) *string { return &c.Listen }},
 	{"AISEED_RUNTIME_DRIVER", func(c *agentconf.Config) *string { return &c.RuntimeDriver }},
@@ -79,6 +81,8 @@ func (l *launchFlags) resolve(getenv func(string) string) (conf agentconf.Config
 			conf.Server = l.conf.Server
 		case "token":
 			conf.Token = l.conf.Token
+		case "enroll-token":
+			conf.EnrollToken = l.conf.EnrollToken
 		case "connect-mode":
 			conf.ConnectMode = l.conf.ConnectMode
 		case "listen":
@@ -98,7 +102,7 @@ func (l *launchFlags) resumeArgs(conf agentconf.Config, stateDir string, fromFil
 		args := []string{"--state", stateDir}
 		l.fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "server", "token", "connect-mode", "listen", "driver":
+			case "server", "token", "enroll-token", "connect-mode", "listen", "driver":
 				args = append(args, "--"+f.Name, f.Value.String())
 			}
 		})
@@ -122,6 +126,7 @@ func configure(args []string, stdin io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("configure", flag.ContinueOnError)
 	var c agentconf.Config
 	state := fs.String("state", "", "state directory (required)")
+	enroll := fs.Bool("enroll", false, "read a shared enrollment token from stdin instead of a node token")
 	fs.StringVar(&c.Server, "server", "", "server base URL; required unless the server dials the agent")
 	fs.StringVar(&c.ConnectMode, "connect-mode", agentconf.AgentDial, "connect mode: agent_dial | server_dial")
 	fs.StringVar(&c.Listen, "listen", "", "server_dial listen address (default "+agentconf.DefaultListen+")")
@@ -140,11 +145,14 @@ func configure(args []string, stdin io.Reader, out io.Writer) error {
 	}
 	token, err := bufio.NewReader(stdin).ReadString('\n')
 	if token = strings.TrimSpace(token); token == "" {
-		return fmt.Errorf("the node token is read from stdin and none was given: %v", err)
+		return fmt.Errorf("the node or enrollment token is read from stdin and none was given: %v", err)
 	}
-	if strings.TrimSpace(c.SlurmNode) != "" {
+	switch {
+	case *enroll:
+		c.EnrollToken = token
+	case strings.TrimSpace(c.SlurmNode) != "":
 		c.SlurmEnrollToken = token
-	} else {
+	default:
 		c.Token = token
 	}
 	if err := agentconf.Write(*state, c); err != nil {

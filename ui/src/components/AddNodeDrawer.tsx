@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { api, type CheckResult, type SSHInstallReport, type SSHPrecheckReport } from "../api";
 import { APIError, apiErrorText } from "../apiError";
-import { buildInstallCommand } from "../nodeInstallCommand";
+import { appendInstallOptions } from "../nodeInstallCommand";
 import { DEFAULT_AGENT_LISTEN } from "../agentListen";
 import SSHCredentialFields, { type SSHAuthMode, type SSHSecretValues } from "./SSHCredentialFields";
 import TemporaryAddressHint from "./TemporaryAddressHint";
@@ -72,7 +72,12 @@ export default function AddNodeDrawer({
   const precheckSummary = countOnboardingChecks(report?.checks ?? []);
   const installSummary = countOnboardingChecks(installReport?.checks ?? []);
 
-  const cmd = pendingCommand || t("add.commandPlaceholder");
+  // Without SSH, an agent-initiated node takes the one reusable enrollment
+  // command: running it once adds one node, running it on many adds many.
+  // Only server_dial keeps a per-node command, since its agent cannot reach
+  // the server to register itself.
+  const reuseCommand = sshSupported === "no" && connectMode === "agent_dial";
+  const cmd = pendingCommand || t(reuseCommand ? "add.enrollCommandPlaceholder" : "add.commandPlaceholder");
 
   const resetResults = () => {
     requestVersion.current++;
@@ -140,8 +145,10 @@ export default function AddNodeDrawer({
     return () => { active = false; clearTimeout(timer); };
   }, [open, pendingNodeUUID]);
 
+  // Reached only for server_dial: the agent cannot reach the server to
+  // register itself, so the server pre-creates the node and embeds its token.
   const createPendingNode = async () => {
-    if (connectMode === "server_dial" && !hostAddress.trim()) {
+    if (!hostAddress.trim()) {
       message.error(t("add.message.hostAddressRequired"));
       return
     }
@@ -150,24 +157,35 @@ export default function AddNodeDrawer({
     try {
       const created = await api.createNode({
         name: nodeName.trim() || undefined,
-        connect_mode: connectMode,
-        server_dial_listen: connectMode === "server_dial" ? serverDialListen.trim() || DEFAULT_AGENT_LISTEN : undefined,
-        host_address: connectMode === "server_dial" ? hostAddress || undefined : undefined,
-        server_url: effectiveServerURL,
+        connect_mode: "server_dial",
+        server_dial_listen: serverDialListen.trim() || DEFAULT_AGENT_LISTEN,
+        host_address: hostAddress || undefined,
       });
       if (version !== requestVersion.current) return;
       setPendingNodeUUID(created.node.uuid);
-      setPendingCommand(buildInstallCommand({
-        baseCommand: created.install_command,
-        token: created.token,
-        connectMode,
-        serverURL: effectiveServerURL ?? "",
-        origin,
-        installDir,
-        noSystemd: !useSystemd,
-      }));
+      setPendingCommand(appendInstallOptions(created.install_command, installDir, !useSystemd));
       message.success(t("add.message.created"));
       onInstalled();
+    } catch (e) {
+      if (version !== requestVersion.current) return;
+      message.error(t("add.message.createFailed", { detail: (e as Error).message }));
+    } finally {
+      if (version === requestVersion.current) setCreatingPending(false);
+    }
+  };
+
+  // The shared enrollment token yields one reusable command: running it on a
+  // single host adds one node, running it on many adds many. Each agent
+  // exchanges the token for its own node token on first start. There is no
+  // pending node to watch, so the command is handed straight to the user.
+  const createEnrollmentCommand = async () => {
+    setCreatingPending(true);
+    const version = requestVersion.current;
+    try {
+      const issued = await api.rotateNodeEnrollment(effectiveServerURL ?? origin);
+      if (version !== requestVersion.current) return;
+      setPendingCommand(appendInstallOptions(issued.install_command, installDir, !useSystemd));
+      message.success(t("add.message.enrollCreated"));
     } catch (e) {
       if (version !== requestVersion.current) return;
       message.error(t("add.message.createFailed", { detail: (e as Error).message }));
@@ -316,10 +334,10 @@ export default function AddNodeDrawer({
           onChange={(value) => { resetResults(); setSshSupported(value as "yes" | "no"); }}
           options={[{ value: "yes", label: t("add.sshSupported") }, { value: "no", label: t("add.sshUnsupported") }]} />
 
-        <Field>
+        {!reuseCommand && <Field>
           <FieldLabel>{t("add.nodeNameOptional")}</FieldLabel>
           <Input value={nodeName} onChange={(e) => { resetResults(); setNodeName(e.target.value); }} placeholder={t("add.nodeNamePlaceholder")} />
-        </Field>
+        </Field>}
 
         <Choice label={t("add.connectionDirection")} value={connectMode}
           onChange={(value) => { resetResults(); setConnectMode(value as "agent_dial" | "server_dial"); }}
@@ -407,15 +425,15 @@ export default function AddNodeDrawer({
           <>
             {advanced}
             <div className="flex flex-col gap-3">
-              <p className="m-0">{t(connectMode === "server_dial" ? "add.offlineInstructions" : "add.manualInstructions")}</p>
+              <p className="m-0">{t(reuseCommand ? "add.enrollInstructions" : "add.offlineInstructions")}</p>
               {connectMode === "server_dial" && (
                 <p className="m-0">
                   <a href={OFFLINE_PACKAGE} download>{t("add.offlineDownload")}</a>
                   {offlineChecksum && <span className="block text-fg-muted">{t("add.offlineChecksum", { sum: offlineChecksum })}</span>}
                 </p>
               )}
-              {!pendingCommand && <div><Button variant="primary" loading={creatingPending} onClick={() => void createPendingNode()}>{t("add.createCommand")}</Button></div>}
-              {pendingCommand && <span className="text-fg-muted">{t("add.tokenSaved")}</span>}
+              {!pendingCommand && <div><Button variant="primary" loading={creatingPending} onClick={() => void (reuseCommand ? createEnrollmentCommand() : createPendingNode())}>{t(reuseCommand ? "add.createEnrollCommand" : "add.createCommand")}</Button></div>}
+              {pendingCommand && <span className="text-fg-muted">{t(reuseCommand ? "add.enrollCommandSaved" : "add.tokenSaved")}</span>}
               <pre className="m-0 overflow-x-auto rounded-lg bg-inverse-background p-4 text-fg-on-inverse">
                 {cmd}
               </pre>

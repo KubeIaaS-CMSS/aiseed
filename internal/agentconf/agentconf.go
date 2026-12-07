@@ -47,6 +47,11 @@ type Config struct {
 	Server string
 	// Token is the per-node token, the agent's only credential.
 	Token string
+	// EnrollToken is the installation's shared token. With no Token, the
+	// agent trades it for its own node token on every start, creating the
+	// node the first time. A server_dial agent cannot enroll: it never
+	// contacts the server.
+	EnrollToken string
 	// ConnectMode is AgentDial or ServerDial; empty means AgentDial.
 	ConnectMode string
 	// Listen is the server_dial listen address, host:port or :port.
@@ -75,9 +80,17 @@ var (
 	// ErrSlurmEnrollIncomplete: a Slurm enrollment token needs the node's
 	// Slurm name, and an agent the server dials cannot enroll.
 	ErrSlurmEnrollIncomplete = errors.New("a Slurm enrollment token needs the Slurm node name and an agent that dials the server")
-	ErrModeInvalid           = errors.New("the connection direction must be agent_dial or server_dial")
-	ErrListenInvalid         = errors.New("the listen address must be host:port or :port with a port from 1 to 65535")
-	ErrValueInvalid          = errors.New("a value contains a line break or control character")
+	// ErrEnrollIncomplete: the shared enrollment token needs an agent that
+	// dials the server; it cannot exchange credentials for a server_dial one.
+	ErrEnrollIncomplete = errors.New("a shared enrollment token needs an agent that dials the server")
+	// ErrEnrollmentConflict: the shared token cannot be combined with the
+	// other two ways of getting a node identity. A Slurm agent keeps its
+	// enrollment token in the file after trading it for a node token, so
+	// Token + SlurmEnrollToken remains valid.
+	ErrEnrollmentConflict = errors.New("a shared enrollment token cannot be combined with a node token or a Slurm enrollment token")
+	ErrModeInvalid        = errors.New("the connection direction must be agent_dial or server_dial")
+	ErrListenInvalid      = errors.New("the listen address must be host:port or :port with a port from 1 to 65535")
+	ErrValueInvalid       = errors.New("a value contains a line break or control character")
 )
 
 // Mode is the connection direction with the default applied.
@@ -97,6 +110,7 @@ func (c Config) ServerDials() bool { return c.Mode() == ServerDial }
 func (c Config) Normalized() Config {
 	c.Server = strings.TrimRight(strings.TrimSpace(c.Server), "/")
 	c.Token = strings.TrimSpace(c.Token)
+	c.EnrollToken = strings.TrimSpace(c.EnrollToken)
 	mode := strings.TrimSpace(c.ConnectMode)
 	if mode == "" {
 		mode = AgentDial
@@ -138,13 +152,21 @@ func (c Config) Validate() error {
 	if c.ConnectMode != AgentDial && c.ConnectMode != ServerDial {
 		return fmt.Errorf("%w (got %q)", ErrModeInvalid, c.ConnectMode)
 	}
-	if c.Token == "" {
-		if c.SlurmEnrollToken == "" {
-			return ErrTokenRequired
+	if c.EnrollToken != "" && (c.Token != "" || c.SlurmEnrollToken != "") {
+		return ErrEnrollmentConflict
+	}
+	switch {
+	case c.Token != "":
+	case c.EnrollToken != "":
+		if c.ConnectMode != AgentDial {
+			return ErrEnrollIncomplete
 		}
+	case c.SlurmEnrollToken != "":
 		if c.SlurmNode == "" || c.ConnectMode != AgentDial {
 			return ErrSlurmEnrollIncomplete
 		}
+	default:
+		return ErrTokenRequired
 	}
 	if c.Server == "" {
 		if c.ConnectMode == AgentDial {
@@ -202,6 +224,7 @@ type field struct {
 var fields = []field{
 	{"SERVER", func(c *Config) *string { return &c.Server }, false},
 	{"TOKEN", func(c *Config) *string { return &c.Token }, false},
+	{"ENROLL_TOKEN", func(c *Config) *string { return &c.EnrollToken }, true},
 	{"CONNECT_MODE", func(c *Config) *string { return &c.ConnectMode }, false},
 	{"LISTEN", func(c *Config) *string { return &c.Listen }, false},
 	{"RUNTIME_DRIVER", func(c *Config) *string { return &c.RuntimeDriver }, false},

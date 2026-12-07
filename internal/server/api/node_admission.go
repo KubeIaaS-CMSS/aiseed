@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -18,6 +19,68 @@ func writeNodeEnrollmentRefused(w http.ResponseWriter, err error) bool {
 	}
 	writeErr(w, http.StatusForbidden, err)
 	return true
+}
+
+// hideOwnRouteSettings removes settings whose credentials or bounds are only
+// visible through a dedicated route. Keeping this here avoids another API
+// file importing the concrete store package.
+func hideOwnRouteSettings(out map[string]json.RawMessage) {
+	for _, key := range []store.SettingKey{
+		store.SettingTelemetryExport,
+		store.SettingBranding,
+		store.SettingDataRetention,
+		store.SettingNodeEnrollment,
+	} {
+		delete(out, key.String())
+	}
+}
+
+// writeOwnRouteSettingRefusal handles the shared node enrollment token: it is
+// a credential managed by /node-enrollment, never by the generic settings row.
+func writeOwnRouteSettingRefusal(w http.ResponseWriter, key string) bool {
+	if key != store.SettingNodeEnrollment.String() {
+		return false
+	}
+	writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "node_enrollment is set through POST /api/v1/node-enrollment", map[string]any{"setting": key, "route": "/api/v1/node-enrollment"})
+	return true
+}
+
+// writeNodeEnrollError maps the self-registration errors without making the
+// enrollment handler import the store package. An unknown or revoked shared
+// token is 403; a UUID that already has a node is 409 and carries no
+// credential, because a shared token must not be able to mint one.
+func writeNodeEnrollError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, store.ErrNodeEnrollTokenInvalid):
+		writeProductError(w, http.StatusForbidden, ErrorNodeEnrollRefused, err.Error(), map[string]any{"reason": "unknown_token"})
+	case errors.Is(err, store.ErrNodeAlreadyEnrolled):
+		writeProductError(w, http.StatusConflict, ErrorNodeEnrollRefused, err.Error(), map[string]any{"reason": "already_enrolled"})
+	case errors.Is(err, store.ErrNodeEnrollmentRefused):
+		writeProductError(w, http.StatusForbidden, ErrorNodeEnrollRefused, err.Error(), enrollRefusalParams(err))
+	case errors.Is(err, store.ErrNodeEnrollInvalid):
+		writeErr(w, http.StatusBadRequest, err)
+	default:
+		return false
+	}
+	return true
+}
+
+// nodeEnrollRefusalReason names why EnrollNode refused, for the audit log. It
+// lives beside writeNodeEnrollError so the enrollment handler needs no import
+// of the concrete store package.
+func nodeEnrollRefusalReason(err error) string {
+	switch {
+	case errors.Is(err, store.ErrNodeEnrollTokenInvalid):
+		return "unknown_token"
+	case errors.Is(err, store.ErrNodeAlreadyEnrolled):
+		return "already_enrolled"
+	case errors.Is(err, store.ErrNodeEnrollmentRefused):
+		return "enrollment_refused"
+	case errors.Is(err, store.ErrNodeEnrollInvalid):
+		return "invalid_request"
+	default:
+		return "error"
+	}
 }
 
 // nodeEnrollmentOpen asks the enrollment guards whether a node could join

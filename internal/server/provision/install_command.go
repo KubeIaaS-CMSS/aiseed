@@ -146,6 +146,19 @@ func ScriptInstallCommand(serverURL, token, connectMode, listen string) string {
 	return "curl -fsSL " + shellQuote(serverURL+"/install.sh") + " | sh -s -- " + scriptInstallArgs(serverURL, token, connectMode, listen)
 }
 
+// EnrollmentInstallCommand is the one-line install every node of a fleet can
+// run: the shared enrollment token is exchanged by the agent for its own node
+// token on the first start, so one command serves any number of nodes. The
+// token travels in the environment of sh, not in its argument list: ps shows
+// the arguments of every process on the host, and the script clears the
+// variable as soon as it has recorded the enrollment.
+func EnrollmentInstallCommand(serverURL, token string) string {
+	serverURL = strings.TrimRight(strings.TrimSpace(serverURL), "/")
+	return "curl -fsSL " + shellQuote(serverURL+"/install.sh") +
+		" | AISEED_NODE_ENROLL_TOKEN=" + shellQuote(token) +
+		" sh -s -- --server " + shellQuote(serverURL)
+}
+
 // OfflineInstallCommand runs the offline package (offlinepkg) the operator
 // copied to a node that cannot download from the server: a node the server
 // dials, without SSH to upload through. It names no server.

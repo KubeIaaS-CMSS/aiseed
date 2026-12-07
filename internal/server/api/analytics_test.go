@@ -71,7 +71,8 @@ func (f *fakeAnalytics) KeyQuality(context.Context) (dto.KeyQualityList, error) 
 	return dto.KeyQualityList{Items: []dto.KeyQuality{{Prefix: "gw-1", Requests: 2, Error: 1}}, TimeZone: "UTC"}, f.queryErr
 }
 
-const retentionBody = `{"metrics_hours":72,"logs_hours":48,"request_log_days":7,"request_log_max_mb":2048,` +
+const retentionBody = `{"metrics_hours":72,"logs_hours":48,"vm_retention_days":30,"vl_retention_days":30,` +
+	`"min_free_disk_space_mb":10240,"request_log_days":7,"request_log_max_mb":2048,` +
 	`"usage_hourly_days":31,"usage_daily_days":400,"stats_hourly_days":31,"stats_daily_days":400,` +
 	`"quality":true,"gpu":false,"gpu_time":true,"time_zone":"Asia/Shanghai"}`
 

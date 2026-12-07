@@ -115,10 +115,16 @@ func TestEveryNodeInsertPathAsksTheGuard(t *testing.T) {
 	slurm := newSlurmCluster(t, st, "hpc")
 	_, _, err = st.EnrollSlurmNode(slurm.Token, "demo", "gpu-1")
 	assertRefused(t, err, "SITE_NODE_CAP")
+	enrollToken, _, err := st.RotateNodeEnrollment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.EnrollNode(enrollToken, strings.Repeat("a", 32), "gpu-1", "https://gw.example")
+	assertRefused(t, err, "SITE_NODE_CAP")
 	assertRefused(t, st.CheckNodeEnrollment(), "SITE_NODE_CAP")
 
 	if got := countNodes(t, st); got != 1 {
-		t.Fatalf("nodes = %d after four refusals, want 1", got)
+		t.Fatalf("nodes = %d after five refusals, want 1", got)
 	}
 	// The refused Slurm enrollment did not bind the token to the cluster.
 	if again, err := st.SlurmClusterByUUID(slurm.UUID); err != nil || again.SlurmClusterName != "" {

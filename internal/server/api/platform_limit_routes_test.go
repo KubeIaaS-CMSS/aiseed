@@ -89,10 +89,13 @@ read GET /api/v1/instances/{uuid}/logs
 read GET /api/v1/kube/clusters
 read GET /api/v1/kube/clusters/{uuid}/rollout
 read GET /api/v1/kube/defaults
+read GET /api/v1/logs-storage
 read GET /api/v1/logs/context
+read GET /api/v1/logs/groups
 read GET /api/v1/logs/histogram
 read GET /api/v1/logs/search
 read GET /api/v1/mcp/status
+read GET /api/v1/metrics-forward
 read GET /api/v1/metrics/plugins
 read GET /api/v1/metrics/query
 read GET /api/v1/models
@@ -112,6 +115,7 @@ read GET /api/v1/monitor/series
 read GET /api/v1/networks
 read GET /api/v1/networks/{id}
 read GET /api/v1/networks/{id}/search
+read GET /api/v1/node-enrollment
 read GET /api/v1/nodes
 read GET /api/v1/nodes/facets
 read GET /api/v1/nodes/{uuid}
@@ -218,6 +222,7 @@ recovery POST /api/v1/auth/password
 recovery POST /api/v1/diagnostics/bundles
 recovery POST /api/v1/diagnostics/debug-session
 recovery POST /api/v1/kube/enroll
+recovery POST /api/v1/nodes/enroll
 recovery POST /api/v1/plugins/overrides
 recovery POST /api/v1/plugins/{id}/disable
 recovery POST /api/v1/plugins/{id}/enable

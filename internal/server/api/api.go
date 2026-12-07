@@ -68,6 +68,9 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 		// later reports its cluster's GPU nodes with its own node token.
 		r.Post("/slurm/enroll", a.slurmEnroll)
 		r.Post("/slurm/gpu-nodes", a.slurmReportGPUNodes)
+		// An ordinary agent trades the installation's shared enrollment token
+		// for its own node token and creates its node record on first start.
+		r.Post("/nodes/enroll", a.nodeEnroll)
 		r.Post("/auth/logout", a.logout)
 		// Open to the sign-in page; it reveals nothing (see prefetchUpdates).
 		r.Post("/updates/prefetch", a.prefetchUpdates)
@@ -85,6 +88,10 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Post("/platform-tokens", a.createPlatformToken)
 			r.Delete("/platform-tokens/{id}", a.deletePlatformToken)
 		})
+		// One shared enrollment token installs any number of ordinary nodes.
+		r.With(a.managementAuth, readTokensRead).Get("/node-enrollment", a.getNodeEnrollment)
+		r.With(a.managementAdmin).Post("/node-enrollment", a.rotateNodeEnrollment)
+		r.With(a.managementAdmin).Delete("/node-enrollment", a.revokeNodeEnrollment)
 		// MCP serves read-only tools, so a read token may POST to it.
 		r.With(a.managementAuth).Post("/mcp", a.mcp)
 		r.Group(func(r chi.Router) {

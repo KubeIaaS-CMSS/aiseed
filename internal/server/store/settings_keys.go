@@ -102,6 +102,12 @@ const (
 	// (store.DataRetention). Only its own route reads and writes it; the
 	// generic settings routes neither list nor accept it.
 	SettingDataRetention SettingKey = "data_retention"
+
+	// SettingNodeEnrollment holds the shared token that lets agents create
+	// their own node records, as one JSON value (store.nodeEnrollmentValue:
+	// token hash, prefix and creation time). Only its own route reads and
+	// writes it; the generic settings routes neither list nor accept it.
+	SettingNodeEnrollment SettingKey = "node_enrollment"
 )
 
 // String makes a SettingKey usable where a plain string is required (the

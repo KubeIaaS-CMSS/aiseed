@@ -190,6 +190,9 @@ func run(log *slog.Logger, args []string) error {
 	if err != nil {
 		return safeAgentConfigurationError(err)
 	}
+	if conf.EnrollToken != "" && strings.EqualFold(conf.RuntimeDriver, kube.DriverName) {
+		return safeAgentConfigurationError(errors.New("a shared enrollment token cannot be used with the kube driver; use the cluster's DaemonSet"))
+	}
 	if strings.EqualFold(conf.RuntimeDriver, kube.DriverName) {
 		stoodBy, err := kubeAcquireTokenOrStandBy(log, &conf, &cfg, stateDir)
 		if stoodBy || err != nil {
@@ -200,6 +203,9 @@ func run(log *slog.Logger, args []string) error {
 		return err
 	} else if err != nil {
 		log.Warn("state directory lock unavailable; running without the single-agent guard", "err", err)
+	}
+	if err := nodeEnrollAcquireToken(log, &conf, &cfg, stateDir); err != nil {
+		return err
 	}
 	if err := slurmAcquireToken(log, &conf, &cfg, stateDir); err != nil {
 		return err

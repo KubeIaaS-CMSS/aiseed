@@ -2,7 +2,7 @@ import type { NetworkRole, NodeNetworks } from "../../networkTypes";
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
 import type { CardCheckDetail, CardHealthChecks, CardHealthRecords, CardRef } from "../cardHealth";
 import type { CardScheduling } from "../gpus";
-import { nodeFilterString, type FSListResponse, type Node, type NodeFacets, type NodeFilter, type NodePage, type NodeReplicas, type NodeScheduling } from "../nodes";
+import { nodeFilterString, type FSListResponse, type Node, type NodeEnrollmentStatus, type NodeEnrollmentToken, type NodeFacets, type NodeFilter, type NodePage, type NodeReplicas, type NodeScheduling } from "../nodes";
 import type { RecoveryOutcome, SSHAuthMode, SSHCredentialInfo, SSHInstallReport, SSHInstallRequest, SSHPrecheckReport, SSHPrecheckRequest } from "../ssh";
 import type { NodeDoctorReport } from "../doctor";
 import type { NodeRuntime } from "../network";
@@ -14,6 +14,11 @@ export const nodesApi = {
   nodes: () => getJSON<List<Node>>("/api/v1/nodes"),
   nodesPage: (query: ListQuery) => getJSON<NodePage>(`/api/v1/nodes?${listQueryString(query)}`),
   nodeFacets: (filter: NodeFilter = {}) => getJSON<NodeFacets>(`/api/v1/nodes/facets?${nodeFilterString(filter)}`),
+  nodeEnrollment: () => getJSON<NodeEnrollmentStatus>("/api/v1/node-enrollment"),
+  rotateNodeEnrollment: (serverURL: string) =>
+    sendJSON<NodeEnrollmentToken>("POST", "/api/v1/node-enrollment", { server_url: serverURL }),
+  revokeNodeEnrollment: () =>
+    sendJSON<NodeEnrollmentStatus>("DELETE", "/api/v1/node-enrollment"),
   createNode: (
     input?:
       | string

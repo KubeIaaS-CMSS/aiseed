@@ -178,11 +178,11 @@ const (
 	ErrorTelemetrySampleRatioInvalid  = "TELEMETRY_SAMPLE_RATIO_INVALID"
 	ErrorTelemetryTraceLinkInvalid    = "TELEMETRY_TRACE_LINK_INVALID"
 	// Metrics forward setting (metric_forward.go, ADR 0084).
-	ErrorMetricsForwardEndpointInvalid    = "METRICS_FORWARD_ENDPOINT_INVALID"
-	ErrorMetricsForwardHeaderInvalid      = "METRICS_FORWARD_HEADER_INVALID"
+	ErrorMetricsForwardEndpointInvalid = "METRICS_FORWARD_ENDPOINT_INVALID"
+	ErrorMetricsForwardHeaderInvalid   = "METRICS_FORWARD_HEADER_INVALID"
 	// Logs storage setting (logs_storage.go, ADR 0086).
-	ErrorLogsStorageEndpointInvalid = "LOGS_STORAGE_ENDPOINT_INVALID"
-	ErrorLogsStorageHeaderInvalid   = "LOGS_STORAGE_HEADER_INVALID"
+	ErrorLogsStorageEndpointInvalid       = "LOGS_STORAGE_ENDPOINT_INVALID"
+	ErrorLogsStorageHeaderInvalid         = "LOGS_STORAGE_HEADER_INVALID"
 	ErrorNetworkNotFound                  = "NETWORK_NOT_FOUND"
 	ErrorNetworkDedicatedUnavailable      = "NETWORK_DEDICATED_UNAVAILABLE"
 	ErrorNetworkNameRequired              = "NETWORK_NAME_REQUIRED"
@@ -529,6 +529,10 @@ const WarningBatchModelWaits = "BATCH_MODEL_WAITS"
 // ErrorServerStorageFull answers any request whose write failed because the
 // server's disk is full (store.IsStorageFull), whichever handler it reached.
 const ErrorServerStorageFull = "SERVER_STORAGE_FULL"
+
+// ErrorNodeEnrollRefused answers a self-registering agent whose shared
+// enrollment token is unknown or revoked ({reason}: unknown_token).
+const ErrorNodeEnrollRefused = "NODE_ENROLL_REFUSED"
 
 // Kubernetes cluster codes (/kube/clusters, /kube/enroll).
 const (

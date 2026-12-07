@@ -463,16 +463,16 @@ AISeed OpenAI 兼容网关签发的访问凭证，用于调用 `/v1` 下的推�
 _Avoid_: API Key（当指 AISeed 网关自身签发的凭证时）、节点 token（agent 身份凭证）
 
 **节点 token — Node Token**:
-每节点唯一的长期凭证，token 即身份——server 凭它识别连接属于哪个节点。无 TTL，踢机器靠删节点。
-_Avoid_: bootstrap token（已退役的全局共享凭证）、api key（网关侧概念）
+每节点唯一的长期凭证，token 即身份——server 凭它识别连接属于哪个节点。无 TTL，踢机器靠删节点。经[[节点共享注册令牌]]接入时由 agent 在启动时换取，写进 `<state>/aiseed-agent.conf` 与身份文件；连接阶段不再使用共享令牌。
+_Avoid_: bootstrap token（已退役的全局共享凭证）、节点共享注册令牌（只用于换取，不用于连接）、api key（网关侧概念）
 
 **pending 节点 — Pending Node**:
 在 UI 铸出 token 时创建、尚未有 agent 成功连上的节点记录。使“脚本跑了但没连上”从无声失败变成一行可见记录。状态值现在是 `connecting`（连接中），不再有单独的 `pending` 状态；agent 连上后变 `online`。
 _Avoid_: 未注册节点、临时节点
 
 **注册确认消息 — Registered**:
-每次连接建立时 server 下发给 agent 的身份告知消息（含节点 uuid）。agent 仅在内存持有 uuid，磁盘上不存任何身份状态。
-_Avoid_: identity.json（已删除的旧机制）
+每次连接建立时 server 下发给 agent 的身份告知消息（含节点 uuid）。逐节点 token 安装时 agent 仅在内存持有 uuid；经[[节点共享注册令牌]]接入时，uuid 与换到的节点 token 另存于 `<state>/node-enroll.json`，供重启与重装复用。
+_Avoid_: identity.json（已删除的旧机制）、把 node-enroll.json 当成另一类节点身份（它只是已注册主机的本地记录）
 
 **拒绝消息 — Reject**:
 server 在关闭连接之前主动发出的拒绝消息，带原因码（如 bad_token）。agent 收到后打 ERROR 并转入 5 分钟长退避重试，不退出进程。
@@ -491,8 +491,12 @@ _Avoid_: 重启升级、滚动升级
 _Avoid_: 集群分组（标签的事）、k8s 节点池、本地 Kubernetes 集群（“本地”容易被理解为集群所在的位置）、其他 Kubernetes 集群、自建集群（云上的托管集群也可能独立接入）
 
 **接入令牌 — Enrollment Token**:
-集群级凭证，只用来让 DaemonSet 的 agent 换取各自的节点 token（`POST /kube/enroll`），首次使用时绑定集群。吊销后新节点不能再加入，已加入的节点照常。
-_Avoid_: bootstrap token、节点 token
+Kubernetes 集群级凭证，只用来让 DaemonSet 的 agent 换取各自的节点 token（`POST /kube/enroll`），首次使用时绑定集群。吊销后新节点不能再加入，已加入的节点照常。普通节点的同类凭证见[[节点共享注册令牌]]。
+_Avoid_: bootstrap token、节点 token、节点共享注册令牌（那是普通节点的一条通用安装命令）
+
+**节点共享注册令牌 — Shared Node Enrollment Token**:
+管理员在控制台生成一次、供一批普通 `agent_dial` 主机执行同一条安装命令的准入凭证。agent 首次启动把它与 state 目录里的 UUID 交给 `POST /api/v1/nodes/enroll`，换取该主机自己的[[节点 token]]；server 只存 hash 与 prefix，完整令牌只在生成或轮换时回显一次，安装命令把它放在 `sh` 的环境变量里而不进参数列表。**它只为 server 从未见过的 UUID 铸造凭据**：已存在 UUID 回 409 且不带凭据，因此它不是能铸造任意节点长期凭据的总钥匙。轮换/吊销影响所有未持有效节点凭据的 agent，不只是新主机。
+_Avoid_: bootstrap token（已退役的全局连接凭证）、节点 token、接入令牌（这里特指 Kubernetes DaemonSet 的集群凭证）
 
 **kube 运行时 — Kube Runtime**:
 agent 的运行时之一（`--driver=kube`），把实例落成钉在本节点的裸 Pod；镜像在节点 containerd 的 `k8s.io` 命名空间。

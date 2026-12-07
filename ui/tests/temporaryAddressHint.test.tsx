@@ -142,11 +142,11 @@ test("the agent's own address is not mistaken for the server's", async () => {
 // one: what the operator typed, or this page's own origin when the field is
 // left empty.
 test("creating an install command always sends the address the node dials", async () => {
-  const original = apiModule.api.createNode;
-  const bodies: unknown[] = [];
-  (apiModule.api as Record<string, unknown>).createNode = async (body: unknown) => {
-    bodies.push(body);
-    return { node: { uuid: "n1" }, token: "tok", install_command: "curl -fsSL http://localhost/install.sh | sh -s --" };
+  const original = apiModule.api.rotateNodeEnrollment;
+  const urls: unknown[] = [];
+  (apiModule.api as Record<string, unknown>).rotateNodeEnrollment = async (url: unknown) => {
+    urls.push(url);
+    return { enabled: true, token_prefix: "tok", created_at: "", install_command: "curl -fsSL http://localhost/install.sh | sh -s --" };
   };
   try {
     render(
@@ -156,10 +156,10 @@ test("creating an install command always sends the address the node dials", asyn
     );
     fireEvent.click(screen.getByRole("radio", { name: nodes.add.sshUnsupported }));
     fireEvent.change(screen.getByDisplayValue(window.location.origin), { target: { value: "  " } });
-    fireEvent.click(screen.getByRole("button", { name: nodes.add.createCommand }));
-    await waitFor(() => assert.equal(bodies.length, 1));
-    assert.equal((bodies[0] as { server_url?: string }).server_url, "http://localhost");
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.createEnrollCommand }));
+    await waitFor(() => assert.equal(urls.length, 1));
+    assert.equal(urls[0], "http://localhost");
   } finally {
-    (apiModule.api as Record<string, unknown>).createNode = original;
+    (apiModule.api as Record<string, unknown>).rotateNodeEnrollment = original;
   }
 });

@@ -300,6 +300,7 @@
     "NODE_RPC_UNAVAILABLE": "Node RPC is not configured.",
     "NODE_OFFLINE": "The node is offline.",
     "NODE_ENROLLMENT_REFUSED": "A new node cannot join the fleet now; nothing was created.",
+    "NODE_ENROLL_REFUSED": "The shared node enrollment token was refused ({{reason}}).",
     "NODE_SCHEDULING_HELD": "An extension holds this node out of scheduling, so it cannot be made schedulable now. What already runs there keeps running.",
     "NODE_SCHEDULABLE": "Cordon or drain the node before evicting its replicas.",
     "NODE_RUNTIME_INVALID": "Runtime must be auto, Docker, nerdctl, or runveil (API value udocker).",

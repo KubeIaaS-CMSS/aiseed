@@ -366,7 +366,8 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 |---|---|---|
 | `--state DIR` | `$AISEED_STATE_DIR` | state、日志和模型目录，也是读配置文件的位置，默认见下 |
 | `--server URL` | `$AISEED_SERVER` | server 基址，必须以 `http://` 或 `https://` 开头；`agent_dial` 必需，`server_dial` 不需要 |
-| `--token TOKEN` | `$AISEED_TOKEN` | per-node 连接 token（在界面创建待接入节点获得），必需 |
+| `--token TOKEN` | `$AISEED_TOKEN` | per-node 连接 token（在界面创建待接入节点获得）；与 `--enroll-token` 二选一 |
+| `--enroll-token TOKEN` | `$AISEED_NODE_ENROLL_TOKEN` | 共享注册令牌，仅 `agent_dial`：启动时换取该主机自己的节点 token，换到后从运行配置中清空；与 `--token`、Slurm 接入令牌互斥 |
 | `--driver NAME` | `$AISEED_RUNTIME_DRIVER`，空则自动探测 | 强制运行时：`docker` / `udocker` / `nerdctl` / `host` / `none` |
 | `--connect-mode MODE` | `$AISEED_CONNECT_MODE`，默认 `agent_dial` | `agent_dial`（agent 外连）或 `server_dial`（server 直连 agent 的 `--listen` 端口） |
 | `--listen ADDR` | `$AISEED_SERVER_DIAL_LISTEN`，`server_dial` 时默认 `0.0.0.0:18800` | `server_dial` 模式的监听地址 |
@@ -383,7 +384,8 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 - 不指定 driver 时，macOS 上直接选 host（即使 Docker Desktop 可用）；其他系统按 docker（daemon 可用）> nerdctl > runveil 的顺序探测；都不可用则该节点禁用部署。`--driver` 给了未知值，或给了当前系统用不了的运行时（Linux 上的 `host`、macOS 上的 `udocker`），会记录错误并且不启用任何运行时。
 - 日志同时写 stderr 和 `<state>/agent.log`（10 MiB 轮转，保留上一代 `agent.log.1`）；告警及以上的记录会上送 server 的日志中心。日志级别只由环境变量 `AISEED_LOG_LEVEL` 控制，文件与 stderr 都按它过滤；重复的记录会被压缩，见[server 与 agent 自身的日志](../how-to/monitor-and-logs.md#server-与-agent-自身的日志)。
 - 同一个 state 目录同时只运行一个 agent：`run` 启动时对 `<state>/agent.lock` 加独占锁并写入自己的 PID。锁已被占用时最多等 15 秒（覆盖服务重启时旧进程尚未退出的交接），仍被占用就报错退出，错误里给出占用者的 PID。两个进程共用 state 目录就共用节点身份，会互相顶掉对方的连接。原地升级、回滚经 exec 换映像时锁自动释放，由新映像重新获取。Kubernetes DaemonSet 中的 agent 不等待，由 kubelet 重启。因锁竞争以外的原因加不上锁时（如部分 NFS 不支持加锁、锁文件属于其他用户），只记一条告警、照常运行。拒绝启动的原因同时写入 `<state>/agent.log`。
-- 合并后的配置按同一条规则校验，不通过时立即报错退出，并提示配置文件的路径：缺 token；`agent_dial` 缺 server；server URL 缺少协议头、带账号、查询串或片段；`server_dial` 的监听地址不是有效端口。`server_dial` 的 agent 只需要 token 和监听地址，从不连接 server，不需要也不使用 server 地址。
+- 合并后的配置按同一条规则校验，不通过时立即报错退出，并提示配置文件的路径：既没有节点 token 也没有共享注册令牌；`agent_dial` 缺 server；server URL 缺少协议头、带账号、查询串或片段；`server_dial` 的监听地址不是有效端口。`server_dial` 的 agent 只需要节点 token 和监听地址，从不连接 server，不需要也不使用 server 地址。
+- 使用共享注册令牌时，`run` 先经 `POST /api/v1/nodes/enroll` 换取节点 token，再按正常流程连接；UUID 与换到的 token 存在 `<state>/node-enroll.json`（`0600`），重装沿用同一身份。server 暂时不可达且本地已有身份文件时沿用该文件；新主机注册失败则退出。server 回答该 UUID 已有节点（409 `already_enrolled`）时沿用保存的身份，不再安装重新注册钩子：共享令牌不会为已存在的节点重新发放凭据，恢复丢失的节点 token 需要管理员删除该节点或重新生成 token。收到 `bad_token` 且 server 从未见过这个 UUID 时，会用共享令牌再换一次。
 
 ## aiseed-agent smoke
 
@@ -546,11 +548,12 @@ aiseed-agent doctor --connectivity --state /opt/aiseed --json
 
 ## 节点安装脚本 install.sh
 
-server 在 `/install.sh` 提供的引导脚本，添加节点时界面生成 `curl … | sh -s -- --server … --token …` 形式的安装命令；接入方式对比见[接入、升级和卸载节点](../how-to/connect-nodes.md)。同一份脚本也由 SSH 向导（Linux 与 Mac）和[离线包](../how-to/connect-nodes.md#离线包)运行：SSH 向导把它和 agent 二进制一起上传，用 `AISEED_AGENT_BINARY` 指向上传的二进制执行，不再有单独的 SSH 启动命令。
+server 在 `/install.sh` 提供的引导脚本。添加节点抽屉选**不支持 SSH → Agent 发起连接**时生成的是共享注册命令（`curl … | AISEED_NODE_ENROLL_TOKEN=… sh -s -- --server …`），令牌放在 `sh` 的环境变量里、不出现在 `ps` 能读到的参数列表里，在一台或多台节点上执行同一条命令即可。`server_dial` 与 SSH 向导仍生成带 `--token` 的逐节点命令。接入方式对比见[接入、升级和卸载节点](../how-to/connect-nodes.md)。同一份脚本也由 SSH 向导（Linux 与 Mac）和[离线包](../how-to/connect-nodes.md#离线包)运行：SSH 向导把它和 agent 二进制一起上传，用 `AISEED_AGENT_BINARY` 指向上传的二进制执行，不再有单独的 SSH 启动命令。
 
 | 参数 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
-| `--token TOKEN` | 无 | 无（必填） | per-node token，脚本不内置集群级秘密 |
+| `--token TOKEN` | 无 | 无（与 `--enroll-token` 二选一） | per-node token，脚本不内置集群级秘密 |
+| `--enroll-token TOKEN` | `AISEED_NODE_ENROLL_TOKEN` | 空 | 共享注册令牌，仅 `agent_dial`，所有节点用同一条命令；agent 首次启动换取自己的节点 token。环境变量形式与参数形式等价 |
 | `--server URL` | 无 | 无 | server 基址，脚本不内置任何地址。只有 `agent_dial` 必填；`server_dial` 不需要，也不会记录。没有 `AISEED_AGENT_BINARY` 又没有 `--server` 时，没有可下载的二进制，直接报错 |
 | `--connect-mode MODE` | `AISEED_CONNECT_MODE` | `agent_dial` | 同 `run` |
 | `--listen ADDR` | `AISEED_SERVER_DIAL_LISTEN` | `server_dial` 时 `0.0.0.0:18800` | 同 `run` |
@@ -565,7 +568,7 @@ server 在 `/install.sh` 提供的引导脚本，添加节点时界面生成 `cu
 | `--no-sudo` | 无 | 关 | 即使 `sudo` 可用也以调用者自己的权限安装。SSH 向导在 `sudo` 无法占用所选安装目录、回退到用户可写的目录时传它 |
 
 - 按 `uname -m` 从 `<server>/dl/aiseed-agent-linux-<amd64|arm64>` 下载，先写临时文件再原子替换，下载失败时旧二进制保持可用；`AISEED_AGENT_BINARY` 指向一个已有文件时改为复制它（SSH 向导与离线包用这个方式，节点不必能访问 server）。不认识的参数被忽略。
-- 放好二进制后，脚本用 [`aiseed-agent configure`](#aiseed-agent-configure) 把 server、token、连接方向、监听地址、driver、mount-root 和 udocker-bundle 记进 `<state>/aiseed-agent.conf`（token 经标准输入），之后所有启动方式都是 `aiseed-agent run --state <state>`。
+- 放好二进制后，脚本用 [`aiseed-agent configure`](#aiseed-agent-configure) 把 server、token、连接方向、监听地址、driver、mount-root 和 udocker-bundle 记进 `<state>/aiseed-agent.conf`（token 经标准输入），之后所有启动方式都是 `aiseed-agent run --state <state>`。传 `--enroll-token` 时改用 `configure --enroll`，写入的是共享注册令牌；agent 启动时才换取节点 token，安装与启动环境里的 `AISEED_NODE_ENROLL_TOKEN` 都会被清掉。
 - 非 root 时只在 `sudo -n` 免密可用的情况下提权；有 root 权限且 systemd 在运行则写 `aiseed-agent.service`（`ExecStart=<二进制> run --state <state>`，`Restart=always`、`KillMode=process`，重装不杀推理容器）并启动，否则 nohup 后台运行并把 PID 写到 `<state>/aiseed-agent.pid`。
 - 写 systemd 服务时会停掉 PID 文件里由先前 nohup 安装启动的 agent，并删除 PID 文件与 `agent-restart.sh`。
 - nohup 分支同时写 `<state>/agent-restart.sh`（`0700`，每次安装重写）：无 systemd 的主机上没有任何进程监督 agent，崩溃后靠这份脚本按 `nohup <二进制> run --state <state>` 拉起；配置在文件里，脚本不含 token，也不依赖安装时的环境变量。

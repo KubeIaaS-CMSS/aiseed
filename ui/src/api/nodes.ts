@@ -21,6 +21,20 @@ export interface RequirementLabel extends SystemLabel {
 
 export type NodeScheduling = "schedulable" | "cordoned" | "draining";
 
+// The shared enrollment token lets any number of agents create their own node
+// records. Only its prefix is readable after creation; the token and command
+// are returned once, when the token is created or rotated.
+export interface NodeEnrollmentStatus {
+  enabled: boolean;
+  token_prefix?: string;
+  created_at?: string;
+}
+
+export interface NodeEnrollmentToken extends NodeEnrollmentStatus {
+  token: string;
+  install_command: string;
+}
+
 // NodeReplica is one instance on a node and whether a drain moves it: a
 // "pool" replica is replaced on another node, a "pinned" one waits (its
 // deployment names only this node), a "named" multi-node or PD rank moves

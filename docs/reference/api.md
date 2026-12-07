@@ -223,6 +223,10 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | GET | `/api/v1/nodes/facets` | 筛选项及节点数量分布；查询参数 `q`、`state`、`label` 同节点列表，返回用户标签、系统标签与卡型号分布（含已报告的 `arch_id`），见[节点列表](#节点列表的筛选与返回字段) | JWT |
 | GET | `/api/v1/dashboard/summary` | 仪表盘汇总：节点按状态计数与硬件合计、部署按状态计数、按厂商与按标签（`label_key`，缺省或无节点带该 key 时取最常用的 key）分组的容量；另含当前 GPU 指标、卡占用、在途任务，字段见[仪表盘汇总](#仪表盘汇总的返回字段) | JWT |
 | POST | `/api/v1/nodes` | 创建待接入节点，返回安装命令与 token；完整字段与条件见[创建节点的连接参数](#创建节点的连接参数) | JWT(admin) |
+| GET | `/api/v1/node-enrollment` | 共享注册令牌状态：`enabled`、`token_prefix`、`created_at`；不回显完整令牌，见[共享注册令牌](#共享注册令牌) | JWT |
+| POST | `/api/v1/node-enrollment` | 创建或轮换共享注册令牌：`{"server_url":"https://server:8800"}`；一次性返回 `token` 与通用 `install_command` | JWT(admin) |
+| DELETE | `/api/v1/node-enrollment` | 吊销共享注册令牌；影响所有未持有效节点凭据的 agent，见[共享注册令牌](#共享注册令牌) | JWT(admin) |
+| POST | `/api/v1/nodes/enroll` | agent 自注册：共享令牌换本节点的 node token；无 JWT，凭请求体里的共享令牌准入，见[共享注册令牌](#共享注册令牌) | 注册令牌 |
 | GET | `/api/v1/agent/rejects` | 最近被拒绝的连接尝试 | JWT |
 | GET | `/api/v1/agent/upgrade-errors` | 最近 agent 升级失败记录 | JWT |
 | POST | `/api/v1/agent-upgrades/preview` | 预览全平台或指定节点的升级资格与目标版本 | JWT(admin) |
@@ -364,7 +368,31 @@ SSH 的 `vantage=control_plane` 描述控制面登录节点；HTTP 的 `vantage=
   `install_command` 返回[离线包](../how-to/connect-nodes.md#离线包)的命令：`sh aiseed-agent.run --token '…' --connect-mode server_dial --listen '…'`。
 - **监听地址**：`server_dial_listen` 缺省为 `0.0.0.0:18800`；必须是有效的 `host:port` / `:port`，端口在 1–65535 之间，否则返回 400 `SERVER_DIAL_LISTEN_INVALID`（`address`）。
 
-**接入限制**：server 上可以注册节点接入守卫（供扩展模块使用，例如站点的节点上限）。守卫拒绝新节点时，`POST /api/v1/nodes`、`POST /api/v1/nodes/install`、`POST /api/v1/providers/{id}/install` 与 `POST /api/v1/providers/{id}/instances` 回 403，`code` 与 `params` 由守卫给出（守卫没有给 code 时为 `NODE_ENROLLMENT_REFUSED`），不创建节点；SSH 安装、云实例安装与租用实例在动手之前就先检查。Kubernetes agent 被拒时 `/api/v1/kube/enroll` 回 403 `KUBE_ENROLL_REFUSED`（`params.reason: enrollment_refused`，`params.refusal_code` 是守卫的 code，守卫的其余参数一并带上），agent 视为最终结果；Slurm agent 被拒时 `/api/v1/slurm/enroll` 回 403 `SLURM_ENROLL_REFUSED`，`params` 相同。接入过的节点重新注册从不被拒。集群条目尚无节点接入时的 `apply` 同样先检查。没有注册守卫时，上述接口的行为不受影响。
+**接入限制**：server 上可以注册节点接入守卫（供扩展模块使用，例如站点的节点上限）。守卫拒绝新节点时，`POST /api/v1/nodes`、`POST /api/v1/nodes/install`、`POST /api/v1/providers/{id}/install`、`POST /api/v1/providers/{id}/instances` 与 `POST /api/v1/nodes/enroll` 回 403，`code` 与 `params` 由守卫给出（守卫没有给 code 时为 `NODE_ENROLLMENT_REFUSED`），不创建节点；SSH 安装、云实例安装与租用实例在动手之前就先检查。Kubernetes agent 被拒时 `/api/v1/kube/enroll` 回 403 `KUBE_ENROLL_REFUSED`（`params.reason: enrollment_refused`，`params.refusal_code` 是守卫的 code，守卫的其余参数一并带上），agent 视为最终结果；Slurm agent 被拒时 `/api/v1/slurm/enroll` 回 403 `SLURM_ENROLL_REFUSED`，`params` 相同；共享注册被拒时 `/api/v1/nodes/enroll` 回 403 `NODE_ENROLL_REFUSED`（守卫拒绝时 `params.reason: enrollment_refused` 并带 `refusal_code`，令牌无效或已吊销时 `params.reason: unknown_token`）；UUID 已有节点时回 409 同码（`params.reason: already_enrolled`，不带凭据）。接入过的节点重新注册从不被拒。集群条目尚无节点接入时的 `apply` 同样先检查。没有注册守卫时，上述接口的行为不受影响。
+
+### 共享注册令牌
+
+管理员用 `POST /api/v1/node-enrollment` 生成或轮换令牌，请求体只需 `server_url`（agent 后续拨号的 server 基址，规则同 `agent_dial`）：
+
+```json
+{"server_url":"https://server.example.com:8800"}
+```
+
+200 响应里的 `token` 与 `install_command` 只在本次返回，之后 `GET /api/v1/node-enrollment` 只给 `enabled`、`token_prefix`、`created_at`。`install_command` 把共享令牌放在 `sh` 的环境变量里（`AISEED_NODE_ENROLL_TOKEN=<token> sh -s -- …`），不作为参数出现，同机其他用户无法从 `ps` 读到。`DELETE /api/v1/node-enrollment` 吊销令牌。通用 `PUT /api/v1/settings` 不能读写 `node_enrollment` 这一行，必须从这三个接口走。
+
+轮换与吊销影响**所有未持有效节点凭据的 agent**，不只是新主机：旧令牌对任何注册请求都失效，包括已注册节点因节点 token 丢失或被重置而发起的重新注册。已持有有效节点 token 的节点不受影响。轮换前应确认没有节点处于“凭据已失效、等待重新注册”的状态；这类节点需要用新命令重新安装。
+
+agent 首次启动调用 `POST /api/v1/nodes/enroll`：
+
+```json
+{"token":"<共享注册令牌>","node_uuid":"<32 位十六进制 UUID>","name":"node-01","server_url":"https://server.example.com:8800"}
+```
+
+`node_uuid` 是 agent 在 state 目录生成的稳定身份；`name` 由 agent 用主机名填入，直接调用 API 时必填，**允许与其他节点重名**——节点身份由 UUID 决定，名字只是显示名；`server_url` 必填，且是 agent 自报事实，server 不把它当作可信来源。server 先校验共享令牌，再按 UUID 查节点：不存在则创建 connecting 节点并铸造节点 token。200 响应为 `{"node_uuid":"…","node_token":"…"}`，agent 把它存为 `node-enroll.json` 并将 `node_token` 写进 agent 配置。
+
+**已存在的 UUID 不再发放凭据**：命中已有节点时回 409 `NODE_ENROLL_REFUSED`（`params.reason: already_enrolled`），响应里没有任何凭据，agent 沿用 `node-enroll.json` 里保存的身份。共享令牌因此不能为任意已存在节点铸造节点 token（节点 UUID 对所有登录用户可见，不能当作持有证明）。恢复丢失的节点凭据需要管理员参与：删除该节点后由 agent 用保留的 UUID 重新注册，或 `POST /api/v1/nodes/{uuid}/token/regenerate` 重新生成 token（会踢掉当前连接）。
+
+字段非法回 400；令牌不存在、已吊销或守卫拒绝回 403 `NODE_ENROLL_REFUSED`（见上文接入限制）。所有失败都会记日志并带来源地址（按可信代理规则取，不直接信任 `X-Forwarded-For` 的首个值），便于发现令牌泄露。此接口只创建 `agent_dial` 节点，Kubernetes DaemonSet、Slurm 与 `server_dial` 不走这里。完整操作流程见[手工命令接入（共享注册令牌）](../how-to/connect-nodes.md#手工命令接入共享注册令牌)。
 
 ### SSH 检查与安装
 
@@ -2076,10 +2104,13 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
+| GET | `/api/v1/metrics-forward` | 指标转发设置状态：当前 VictoriaMetrics 端点与启用情况，不回显加密 header；与 `/api/v1/metrics/query` 的唯一存储口径一致 | JWT |
 | GET | `/api/v1/metrics/query` | 时序指标查询（`metric`、`range`、`step`、`node`/`gpu`/`gpu_uuid`/`instance`/`benchmark`/`point`/`iface`/`hca`/`role` matcher）。返回 `{"items": [{"labels": {…}, "points": [[unix_ms, value], …]}], "total"}`，每个 label 组合一条序列。没有数据且指标名不在指标目录（`GET /api/v1/monitor/metrics`）里时回 400 `METRIC_UNKNOWN`，`params.similar` 给出最接近的已登记名；目录里有但窗口内没有数据时正常返回空 | JWT |
+| GET | `/api/v1/logs-storage` | 日志存储设置状态：当前 VictoriaLogs 端点、headers 是否已配置与连接测试信息，不回显加密 header；VL 是唯一日志存储 | JWT |
 | GET | `/api/v1/logs/search` | 日志检索/tail（`q`、`instance` 前缀、`instances`（逗号分隔 uuid 精确匹配集合，最多 64 个，与 `instance` 互斥）、`node`、`level`、`source`、`from`/`to`、`cursor_ts`/`cursor_id`、`limit`、`with_total`；按到达序倒序分页；未指定时间边界表示该方向不限制，均未指定时查询所有尚未清理的日志；列表与总数使用同一范围，页面默认显式传最近 24h）。返回 `{"items": [{"id", "instance", "node", "level", "source", "time_ms", "line"}], "total", "total_capped", "truncated"}`（后三项按需出现） | JWT |
 | GET | `/api/v1/logs/context` | 单条命中的上下文窗口（`instance`、`ts`、`id`、`before`/`after` 取值 0–1000），等价 grep -C。返回 `{"items": [日志行], "match_index"}`；`match_index` 是锚点行在 `items` 中的下标，锚点行不在该分区时（已被保留策略清理，或 `ts` 与 `id` 不同天）为 `-1`，此时 `items` 仍是该位置附近真实存在的行，接口仍返回 200。调用方必须判 `match_index >= 0` 再取值，或只用它做比较 | JWT |
 | GET | `/api/v1/logs/histogram` | 时间桶 × 级别计数（同 search 过滤参数，含 `instances`，+ `bucket` 毫秒，1s–24h）。返回 `{"items": [{"start_ms", "counts": {"error": N, …}}], "total"}`；桶按 UTC 对齐 | JWT |
+| GET | `/api/v1/logs/groups` | 按 `field` 对日志做服务端分组统计（`q`、`instance`、`node`、`level`、`source`、`from`/`to` 与 search 同语义，`limit` 限制返回组数）。返回 `{"groups": [{"value", "count"}], "total"}`；用于日志页的分组视图 | JWT |
 | GET | `/api/v1/monitor/overview` | 监控中枢集群层快照（`range` ∈ `15m\|1h\|6h\|24h\|168h\|720h`，默认 `1h`，或自选时间段 `from`+`to`（见下文）；信号行（只报事实：数值、明细与近期走势，不带严重程度）、服务表（每行带 `placement`（见[服务监控返回值](#服务监控返回值)）与该部署的 `health` 健康检查，按健康状况排序：失败、超时、无可用副本、检查中、正常、未开启，同档按名称）、`state_counts`（按服务状态计数：每种状态各一项、含 0，顺序即状态摘要的顺序）、显存条、集群 tok/s、容量事件） | JWT |
 | GET | `/api/v1/monitor/deployments/{id}` | 服务监控快照；`range` 为 `15m/1h/6h/24h/168h/720h`（默认 `1h`），也可使用 `from`+`to`。含请求、延迟、副本、`health`、供日志查询的 `log_instances`、指标来源 `sources`（engine/gateway）；PD 另有 `pd` 的降级、Prefill 统计与 `kv_transfer`。未知部署 404；已删除的部署 404 `MONITOR_DEPLOYMENT_DELETED`，`params` 含 `deployment_id`、`name`、`served_name`。见[服务监控返回值](#服务监控返回值) | JWT |
 | GET | `/api/v1/monitor/deployments/{id}/requests` | 逐请求视图：`view=live`（默认）或 `history`；`limit` 1–500（实时默认 50），可按 `key`、`instance` 筛选，历史还可按 `priority_class` 筛选。历史另支持 `range` 或成对 `from`+`to`（Unix 毫秒）、`cursor`、`min_ms/max_ms`；`results` 为 `completed/length/client_closed/interrupted/error`，多个值用逗号分隔。记录含 `result/segments/pd/trace_id`，以及 `priority_class`（网关给请求的优先级，启用前的记录和进行中的请求为空）；用 `next_cursor` 翻页。见[逐请求查询](#逐请求查询) | JWT |

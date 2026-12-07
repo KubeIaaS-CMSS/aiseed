@@ -1,0 +1,171 @@
+// Package nodeenroll is the agent side of the shared node enrollment token:
+// it keeps the identity a host got from the server and trades the installation
+// token for one on every start.
+package nodeenroll
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// IdentityFile is where an enrolled agent keeps its node identity, under the
+// state directory so a reinstall of the binary keeps the same node.
+const IdentityFile = "node-enroll.json"
+
+const enrollRefusedCode = "NODE_ENROLL_REFUSED"
+
+// ReasonAlreadyEnrolled is the server's reason when this host's UUID already
+// has a node: the shared token never hands out an existing node's credential
+// again, so the agent keeps the identity it saved and does not ask again.
+const ReasonAlreadyEnrolled = "already_enrolled"
+
+// Identity is what the server gave this host.
+type Identity struct {
+	NodeUUID  string `json:"node_uuid"`
+	NodeToken string `json:"node_token"`
+}
+
+// NewUUID returns the identifier a fresh host sends to enroll. The server
+// uses it to give the host the same node after a reinstall.
+func NewUUID() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b)
+}
+
+// ReadIdentity reads the saved identity; a missing or corrupt file returns a
+// zero Identity and an error.
+func ReadIdentity(stateDir string) (Identity, error) {
+	raw, err := os.ReadFile(filepath.Join(stateDir, IdentityFile))
+	if err != nil {
+		return Identity{}, err
+	}
+	var id Identity
+	if err := json.Unmarshal(raw, &id); err != nil || id.NodeUUID == "" || id.NodeToken == "" {
+		return Identity{}, fmt.Errorf("%s is not a node identity", IdentityFile)
+	}
+	return id, nil
+}
+
+func writeIdentity(stateDir string, id Identity) error {
+	raw, err := json.Marshal(id)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(stateDir, IdentityFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Refusal is the server's answer to an enrollment token it will not accept.
+type Refusal struct {
+	Reason  string
+	Message string
+}
+
+func (e *Refusal) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "the server refused this node's enrollment: " + e.Reason
+}
+
+// AlreadyEnrolled reports whether err is the server refusing because this
+// host's UUID already has a node. The saved identity stays the agent's
+// credential; asking again would only ever be refused the same way.
+func AlreadyEnrolled(err error) bool {
+	var refusal *Refusal
+	return errors.As(err, &refusal) && refusal.Reason == ReasonAlreadyEnrolled
+}
+
+func parseRefusal(raw []byte) error {
+	var body struct {
+		Error  string `json:"error"`
+		Code   string `json:"code"`
+		Params struct {
+			Reason string `json:"reason"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil || body.Code != enrollRefusedCode {
+		return errors.New("the server refused this node's enrollment: " + strings.TrimSpace(string(raw)))
+	}
+	return &Refusal{Reason: body.Params.Reason, Message: body.Error}
+}
+
+// Enroll trades the shared token for this host's node token, using the UUID
+// in stateDir when it has one. A host the server has never seen gets a node
+// token and keeps it in stateDir, so a reinstall of the binary comes back as
+// the same node. A UUID the server already knows is refused without a
+// credential (see AlreadyEnrolled): the shared token is an admission
+// credential, not a way to mint a node token for a node that exists.
+func Enroll(ctx context.Context, httpc *http.Client, serverURL, enrollToken, name, stateDir string) (Identity, error) {
+	saved, savedErr := ReadIdentity(stateDir)
+	nodeUUID := saved.NodeUUID
+	if nodeUUID == "" {
+		nodeUUID = NewUUID()
+		if nodeUUID == "" {
+			return Identity{}, errors.New("generate a node UUID")
+		}
+	}
+	if strings.TrimSpace(name) == "" {
+		name, _ = os.Hostname()
+	}
+	body, err := json.Marshal(map[string]string{
+		"token":      enrollToken,
+		"node_uuid":  nodeUUID,
+		"name":       name,
+		"server_url": serverURL,
+	})
+	if err != nil {
+		return Identity{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(strings.TrimSpace(serverURL), "/")+"/api/v1/nodes/enroll", bytes.NewReader(body))
+	if err != nil {
+		return Identity{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if httpc == nil {
+		httpc = &http.Client{Timeout: 30 * time.Second}
+	}
+	resp, err := httpc.Do(req)
+	if err != nil {
+		return Identity{}, fmt.Errorf("enroll with %s: %w", serverURL, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusConflict {
+		return Identity{}, parseRefusal(raw)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Identity{}, fmt.Errorf("enroll with %s: HTTP %d: %s", serverURL, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var id Identity
+	if err := json.Unmarshal(raw, &id); err != nil || id.NodeUUID == "" || id.NodeToken == "" {
+		return Identity{}, fmt.Errorf("enroll with %s: unexpected answer %q", serverURL, raw)
+	}
+	if id != saved || savedErr != nil {
+		if err := writeIdentity(stateDir, id); err != nil {
+			return Identity{}, fmt.Errorf("save node identity: %w", err)
+		}
+	}
+	return id, nil
+}

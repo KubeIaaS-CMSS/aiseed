@@ -80,7 +80,7 @@ function renderDrawer(onClose = () => {}) {
   );
 }
 
-function stubAPI(name: "installNode" | "precheckNode" | "createNode" | "platformSSHKey" | "node", reply: unknown) {
+function stubAPI(name: "installNode" | "precheckNode" | "createNode" | "platformSSHKey" | "node" | "rotateNodeEnrollment", reply: unknown) {
   const api = apiModule.api as Record<string, unknown>;
   const original = api[name];
   const bodies: Record<string, unknown>[] = [];
@@ -304,8 +304,12 @@ function plainHTTPClipboard(execResult: boolean) {
   };
 }
 
+// agent_dial without SSH now hands out a reusable enrollment command and does
+// not create a node to watch. The create-then-wait path lives in server_dial.
 async function generateManualCommand() {
   fireEvent.click(screen.getByRole("radio", { name: nodes.add.sshUnsupported }));
+  fireEvent.click(screen.getByRole("radio", { name: nodes.connection.serverDial }));
+  fireEvent.change(screen.getByRole("textbox", { name: nodes.add.hostAddress }), { target: { value: "203.0.113.7" } });
   fireEvent.click(screen.getByRole("button", { name: nodes.add.createCommand }));
   await screen.findByText(nodes.add.tokenSaved);
   return document.querySelector("pre")?.textContent ?? "";
@@ -313,18 +317,20 @@ async function generateManualCommand() {
 
 for (const language of ["en", "zh"] as const) {
   for (const direction of ["agent_dial", "server_dial"] as const) {
-    test(`manual node creation directs the user to run the command without promising Token management (${language}, ${direction})`, async () => {
+    test(`manual command directs the user to run it without promising Token management (${language}, ${direction})`, async () => {
       await i18n.changeLanguage(language);
       const t = i18n.getFixedT(language, "nodes");
       const token = "test-node-token";
-      const command = direction === "agent_dial"
-        ? `curl -fsSL 'http://localhost/install.sh' | sh -s -- --server 'http://localhost' --token '${token}'`
-        : `sh aiseed-agent.run --token '${token}' --connect-mode server_dial --listen '0.0.0.0:6006'`;
-      const create = stubAPI("createNode", { node: { uuid: "manual-hint-node" }, token, install_command: command });
+      const sharedCommand = `curl -fsSL 'http://localhost/install.sh' | AISEED_NODE_ENROLL_TOKEN='${token}' sh -s -- --server 'http://localhost'`;
+      const offlineCommand = `sh aiseed-agent.run --token '${token}' --connect-mode server_dial --listen '0.0.0.0:6006'`;
+      const command = direction === "agent_dial" ? sharedCommand : offlineCommand;
+      const rotate = stubAPI("rotateNodeEnrollment", { enabled: true, token, install_command: sharedCommand });
+      const create = stubAPI("createNode", { node: { uuid: "manual-hint-node" }, token, install_command: offlineCommand });
       const clipboard = plainHTTPClipboard(true);
       const originalFetch = globalThis.fetch;
+      const fetched: string[] = [];
       globalThis.fetch = (async (url: string) => {
-        assert.equal(url, "/dl/aiseed-agent.run.sha256", "manual enrollment only fetches the offline package checksum");
+        fetched.push(url);
         return new Response(`${"a".repeat(64)}  aiseed-agent.run\n`, { status: 200 });
       }) as typeof fetch;
       try {
@@ -335,23 +341,71 @@ for (const language of ["en", "zh"] as const) {
           fireEvent.change(screen.getByRole("textbox", { name: t("add.agentListenAddress") }), { target: { value: "0.0.0.0:6006" } });
           fireEvent.change(screen.getByRole("textbox", { name: t("add.hostAddress") }), { target: { value: "connect.westd.example:37145" } });
         }
-        fireEvent.click(screen.getByRole("button", { name: t("add.createCommand") }));
-        const hint = await screen.findByText(language === "zh" ? /Token.*保存/ : /Token.*saved/);
+        fireEvent.click(screen.getByRole("button", { name: t(direction === "agent_dial" ? "add.createEnrollCommand" : "add.createCommand") }));
+        const hint = await screen.findByText(t(direction === "agent_dial" ? "add.enrollCommandSaved" : "add.tokenSaved"));
         assert.doesNotMatch(hint.textContent ?? "", /regenerat|node details|重新生成|节点详情|回看/i, "do not promise Token actions the console does not offer");
-        assert.match(hint.textContent ?? "", language === "zh" ? /复制.*命令.*目标主机.*执行/ : /Copy.*command.*run.*target host/i);
-        assert.equal(create.bodies.length, 1, "one node is created for the displayed command");
-        assert.equal(create.bodies[0].connect_mode, direction);
+        if (direction === "agent_dial") {
+          assert.equal(rotate.bodies.length, 1, "one shared command is generated");
+          assert.equal(rotate.bodies[0], window.location.origin);
+          assert.equal(create.bodies.length, 0, "no pending node is created for the reusable command");
+          assert.deepEqual(fetched, [], "an agent-dialed command needs no offline package");
+        } else {
+          assert.equal(create.bodies.length, 1, "one node is created for the displayed command");
+          assert.equal(create.bodies[0].connect_mode, direction);
+          assert.deepEqual(fetched, ["/dl/aiseed-agent.run.sha256"], "the offline checksum is fetched");
+        }
         assert.equal(document.querySelector("pre")?.textContent, command, "keep the server's runnable command intact");
         fireEvent.click(screen.getByRole("button", { name: new RegExp(t("add.copyCommand")) }));
         await waitFor(() => assert.deepEqual(clipboard.copied, [command]));
       } finally {
         clipboard.restore();
+        rotate.restore();
         create.restore();
         globalThis.fetch = originalFetch;
       }
     });
   }
 }
+
+// Without SSH, agent_dial hands out one reusable enrollment command: there is
+// no registration-mode choice and no pending node to watch. The returned
+// command still carries the same install-dir / systemd options.
+test("agent-dialed manual command is one reusable enrollment command with no pending node", async () => {
+  const sharedCommand = "curl -fsSL 'http://localhost/install.sh' | AISEED_NODE_ENROLL_TOKEN='shared-token' sh -s -- --server 'http://localhost'";
+  const rotate = stubAPI("rotateNodeEnrollment", { enabled: true, token: "shared-token", install_command: sharedCommand });
+  const create = stubAPI("createNode", { node: { uuid: "never-created" }, token: "per-node", install_command: "unused" });
+  try {
+    renderDrawer();
+    fireEvent.click(screen.getByRole("radio", { name: nodes.add.sshUnsupported }));
+    assert.equal(screen.queryByPlaceholderText(nodes.add.nodeNamePlaceholder), null, "a reusable command has no single node name");
+    assert.equal(screen.queryByText(/Registration mode|注册方式/), null, "there is no registration-mode choice");
+    fireEvent.click(screen.getByText(nodes.add.advanced));
+    fireEvent.click(screen.getByRole("switch", { name: nodes.add.useSystemd }));
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.createEnrollCommand }));
+    await screen.findByText(nodes.add.enrollCommandSaved);
+    assert.equal(rotate.bodies.length, 1);
+    assert.equal(rotate.bodies[0], window.location.origin);
+    assert.equal(create.bodies.length, 0, "no pending node is created for the reusable command");
+    assert.equal(document.querySelector("pre")?.textContent, sharedCommand + " --no-systemd");
+    assert.ok(screen.queryByText(nodes.add.waitingForConnection) === null, "no single node is watched");
+  } finally {
+    rotate.restore();
+    create.restore();
+  }
+});
+
+test("the reusable enrollment command is only used when the agent dials the server", () => {
+  renderDrawer();
+  fireEvent.click(screen.getByRole("radio", { name: nodes.add.sshUnsupported }));
+  assert.ok(screen.getByRole("button", { name: nodes.add.createEnrollCommand }));
+  assert.equal(screen.queryByRole("button", { name: nodes.add.createCommand }), null);
+  fireEvent.click(screen.getByRole("radio", { name: nodes.connection.serverDial }));
+  assert.equal(screen.queryByRole("button", { name: nodes.add.createEnrollCommand }), null, "shared enrollment is agent-initiated only");
+  assert.ok(screen.getByRole("button", { name: nodes.add.createCommand }));
+  fireEvent.click(screen.getByRole("radio", { name: nodes.add.sshSupported }));
+  fireEvent.click(screen.getByRole("radio", { name: nodes.add.sshUnsupported }));
+  assert.equal(screen.queryByRole("button", { name: nodes.add.createEnrollCommand }), null, "server_dial keeps its per-node command");
+});
 
 test("server-initiated installs refuse an empty compute node address before calling the server", async () => {
   const install = stubAPI("installNode", installReport);
@@ -807,27 +861,25 @@ test("starting via systemd is on by default and can be switched off", async () =
 });
 
 test("the manual install command carries --no-systemd only when systemd is off", async () => {
-  const create = stubAPI("createNode", { node: { uuid: "manual-node" }, install_command: "curl -fsSL http://localhost/install.sh | sh -s --", token: "tok-789" });
-  const original = apiModule.api.node;
-  apiModule.api.node = () => new Promise(() => {});
+  const base = "curl -fsSL http://localhost/install.sh | AISEED_NODE_ENROLL_TOKEN='tok-789' sh -s -- --server http://localhost";
+  const rotate = stubAPI("rotateNodeEnrollment", { enabled: true, token: "tok-789", install_command: base });
   try {
     renderDrawer();
     fireEvent.click(screen.getByRole("radio", { name: nodes.add.sshUnsupported }));
     fireEvent.click(screen.getByText(nodes.add.advanced));
     fireEvent.click(screen.getByRole("switch", { name: nodes.add.useSystemd }));
-    fireEvent.click(screen.getByRole("button", { name: nodes.add.createCommand }));
-    await screen.findByText(nodes.add.tokenSaved);
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.createEnrollCommand }));
+    await screen.findByText(nodes.add.enrollCommandSaved);
     assert.match(document.querySelector("pre")?.textContent ?? "", / --no-systemd$/);
 
     // Switching back discards the command minted for the other choice.
     fireEvent.click(screen.getByRole("switch", { name: nodes.add.useSystemd }));
-    assert.ok(screen.queryByText(nodes.add.tokenSaved) === null, "Expected the element to be absent");
-    fireEvent.click(screen.getByRole("button", { name: nodes.add.createCommand }));
-    await screen.findByText(nodes.add.tokenSaved);
+    assert.ok(screen.queryByText(nodes.add.enrollCommandSaved) === null, "Expected the element to be absent");
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.createEnrollCommand }));
+    await screen.findByText(nodes.add.enrollCommandSaved);
     assert.doesNotMatch(document.querySelector("pre")?.textContent ?? "", /--no-systemd/);
   } finally {
-    apiModule.api.node = original;
-    create.restore();
+    rotate.restore();
   }
 });
 
