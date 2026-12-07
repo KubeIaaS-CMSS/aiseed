@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshots/readme/tour.zh.gif" alt="AISeed 演示：阿里云 1003 台机器实测、生产监控、用量分析、调度分析、PD 分离、网络测试、GPU 健康检查与 AI 助手、日志" width="900">
+  <img src="docs/assets/screenshots/readme/tour.zh.gif" alt="AISeed 实际界面：概览、调度分析、服务监控、Token 用量、推理服务、GPU 健康检查、模型仓库、评测、推理模板与试验场" width="900">
 </p>
 
 AISeed 是一个超轻量的 GPU 管理和模型即服务（MaaS）平台，整个控制面连同 Web 界面下载只有 40 MB 左右。一条命令接入自有 GPU 服务器、
@@ -137,11 +137,11 @@ GPU 通过厂商命令行工具（`nvidia-smi`、`npu-smi`、`ppu-smi`、`hy-smi
 
 | | |
 |---|---|
-| ![概览](docs/assets/screenshots/readme/overview.zh.webp) **概览**：NVIDIA、PPU、昇腾、海光混合的集群 | ![调度分析](docs/assets/screenshots/readme/scheduling.zh.webp) **调度分析**：多个模型轮流共用 GPU，逐卡可查 |
-| ![监控](docs/assets/screenshots/readme/monitor.zh.webp) **监控**（生产环境 7 天）：延迟、请求分布、并发与 KV Cache | ![用量分析](docs/assets/screenshots/readme/usage.zh.webp) **用量分析**：按小时、API 令牌与模型统计 token |
-| ![PD 分离](docs/assets/screenshots/readme/pd.zh.webp) **PD 分离**（昇腾 910C）：KV 交接、延迟拆解、在途请求 | ![健康检查](docs/assets/screenshots/readme/health-ai.zh.webp) **GPU 健康检查**，AI 助手给出诊断 |
-| ![网络测试](docs/assets/screenshots/readme/network.zh.webp) **网络测试**：HCCS 全卡互通矩阵 | ![压测](docs/assets/screenshots/readme/benchmark.zh.webp) **压测报告**：吞吐、TTFT、延迟 |
-| ![推理模板](docs/assets/screenshots/readme/templates.zh.webp) **模型目录**：按厂商与引擎给出启动规格 | ![Playground](docs/assets/screenshots/readme/playground.zh.webp) **Playground** 直接对话任意部署 |
+| ![概览](docs/assets/screenshots/readme/overview.zh.webp)<br>**概览**：昇腾集群的资源与服务状态 | ![调度分析](docs/assets/screenshots/readme/scheduling.zh.webp)<br>**调度分析**：GPU 占用与空闲状态，逐卡可查 |
+| ![监控](docs/assets/screenshots/readme/monitor.zh.webp)<br>**监控**：延迟、请求分布、并发与 KV Cache | ![用量分析](docs/assets/screenshots/readme/usage.zh.webp)<br>**用量分析**：按小时、API 令牌与模型统计 token |
+| ![推理服务](docs/assets/screenshots/readme/deployments.zh.webp)<br>**推理服务**：副本、健康检查与调度信息 | ![健康检查](docs/assets/screenshots/readme/health.zh.webp)<br>**GPU 健康检查**：逐卡检查矩阵与失败记录 |
+| ![模型仓库](docs/assets/screenshots/readme/models.zh.webp)<br>**模型仓库**：模型来源与权重大小 | ![压测](docs/assets/screenshots/readme/benchmark.zh.webp)<br>**压测报告**：吞吐、TTFT、延迟 |
+| ![推理模板](docs/assets/screenshots/readme/templates.zh.webp)<br>**推理模板**：按芯片与引擎筛选启动规格 | ![Playground](docs/assets/screenshots/readme/playground.zh.webp)<br>**Playground**：选择已部署模型进行对话 |
 
 ## 架构
 
