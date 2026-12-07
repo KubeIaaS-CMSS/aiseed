@@ -121,6 +121,7 @@
       "framework": "Framework",
       "count": "Images",
       "coverage": "Node Coverage",
+      "noNodes": "No nodes connected. Coverage appears once nodes join.",
       "status": "Status"
     },
     "deleteTitle": "Delete image series “{{name}}”?",

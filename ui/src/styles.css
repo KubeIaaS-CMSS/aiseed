@@ -380,16 +380,17 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .resource-stat-success .resource-stat-value { color: var(--fg-success); }
 .resource-stat-danger .resource-stat-value { color: var(--fg-danger); }
 .provider-kind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
-/* The logo sits beside the name, what the platform connects and the homepage, which stack in one block. */
+/* The logo sits beside the name; the resources it connects wrap on the line below. */
 .provider-kind-card {
   position: relative;
   display: flex;
   min-width: 0;
   flex-direction: column;
-  justify-content: center;
-  gap: 4px;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
   min-height: 56px;
-  padding: 8px 12px 8px 52px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface-floating);
@@ -399,6 +400,7 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .provider-kind-add {
   display: flex;
   align-items: center;
+  gap: 6px;
   padding: 0;
   border: 0;
   background: none;
@@ -410,10 +412,12 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .provider-kind-add::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .provider-kind-add:focus-visible { outline: none; }
 .provider-kind-add:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.provider-kind-logo { position: absolute; top: 50%; left: 12px; width: 32px; height: 32px; border-radius: var(--radius-md); object-fit: contain; transform: translateY(-50%); }
+.provider-kind-logo { flex: none; width: 28px; height: 28px; border-radius: var(--radius-md); object-fit: contain; }
 .provider-kind-logo-fallback { display: grid; place-items: center; background: var(--info-surface); color: var(--brand); font-weight: 600; }
 /* Above the card-wide add target, so the link keeps its own click. */
-.provider-kind-name { display: flex; min-width: 0; align-items: center; gap: 4px; }
+.provider-kind-name { display: flex; min-width: 0; align-items: center; gap: 12px; }
+/* A card never wraps its resources: it is one line under the name, so cards in a row stay the same height. */
+.provider-kind-card .platform-resource-badges { flex-wrap: nowrap; }
 .provider-kind-homepage { position: relative; z-index: 1; display: inline-flex; flex: none; padding: 2px; border-radius: var(--radius-sm); color: var(--fg-subtle); }
 .provider-kind-homepage:hover { color: var(--brand); }
 .provider-kind-homepage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -1036,6 +1040,13 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .resource-table-toolbar-left { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .resource-table-toolbar-right { flex: 0 0 auto; margin-left: auto; min-height: 32px; }
 .resource-table { container: resource-table / inline-size; }
+/* A guide-only empty list is one call to action: hide the table frame and keep the empty
+   state compact. The surrounding panel already draws the border. */
+.resource-table-guided [data-slot="table-container"] { border: 0; background: transparent; }
+.resource-table-guided [data-slot="table-row"] { border-bottom: 0; }
+.resource-table-guided [data-slot="table-cell"] { padding: 0; }
+.resource-table-guided-empty { min-height: 0; padding: 36px 24px 40px; gap: 12px; }
+.resource-table-guided-empty [data-slot="empty-media"] { width: 128px; }
 /* Active filters share the toolbar with refresh and column settings. */
 .resource-table-filters { min-width: 0; }
 @container resource-table (max-width: 640px) { .resource-table-toolbar { flex-wrap: wrap; } }

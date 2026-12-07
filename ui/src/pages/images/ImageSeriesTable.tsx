@@ -12,6 +12,9 @@ type Props = {
   loading: boolean;
   updatedAt?: Date | null;
   onRefresh?: () => void;
+  /** Column-settings drawer state, owned by the page that draws the settings trigger in the card header. */
+  settingsOpen?: boolean;
+  onSettingsOpenChange?: (open: boolean) => void;
   onOpen: (row: ImageSeries) => void;
   onToggle: (row: ImageSeries, enabled: boolean) => void;
   onDelete: (row: ImageSeries) => void;
@@ -19,7 +22,7 @@ type Props = {
 
 const distinct = (values: Array<string | undefined>) => [...new Set(values.filter((value): value is string => !!value))].sort();
 
-export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, onOpen, onToggle, onDelete }: Props) {
+export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, settingsOpen, onSettingsOpenChange, onOpen, onToggle, onDelete }: Props) {
   const { t } = useTranslation("images");
   const columns: ResourceColumn<ImageSeries>[] = [
     {
@@ -54,14 +57,16 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       onFilter: (value, row) => row.framework === value,
       render: (_value, row) => row.framework || "—",
     },
-    { key: "version_count", title: t("seriesTable.column.count"), width: 100, align: "right", sortValue: (row) => row.version_count, render: (_value, row) => row.version_count },
+    { key: "version_count", title: t("seriesTable.column.count"), width: 100, align: "center", sortValue: (row) => row.version_count, render: (_value, row) => row.version_count },
     {
       key: "coverage",
       title: t("seriesTable.column.coverage"),
       width: 120,
-      align: "right",
+      align: "center",
       sortValue: (row) => row.present_nodes,
-      render: (_value, row) => `${row.present_nodes} / ${row.total_nodes}`,
+      render: (_value, row) => row.total_nodes === 0
+        ? <span title={t("seriesTable.column.noNodes")}>—</span>
+        : `${row.present_nodes} / ${row.total_nodes}`,
     },
     {
       key: "enabled",
@@ -117,8 +122,11 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       loading={loading}
       data={rows}
       columns={columns}
+      toolsInHeader
       updatedAt={updatedAt}
       onRefresh={onRefresh}
+      settingsOpen={settingsOpen}
+      onSettingsOpenChange={onSettingsOpenChange}
     />
   );
 }

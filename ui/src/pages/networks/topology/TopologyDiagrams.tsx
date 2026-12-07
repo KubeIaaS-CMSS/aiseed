@@ -9,24 +9,45 @@ export interface Highlight {
 
 interface DiagramProps extends Highlight {
   t: TFunction;
+  /** Configuration refs playing in demo mode; a group may cover several rows. */
+  flow?: string[];
+  /** Refs that stay bright. A demo group spans several rows, hover only one. */
+  litRefs?: string[];
 }
+
+// The refs currently in focus: a demo group wins over a single hovered row.
+const activeRefs = (props: DiagramProps): string[] =>
+  props.litRefs && props.litRefs.length > 0 ? props.litRefs : props.lit ? [props.lit] : [];
 
 // Wraps the lines and boxes one configuration row explains; everything else
 // fades while another row is highlighted.
-function Part({ refKey, lit, children }: { refKey: string; lit: string | null; children: ReactNode }) {
-  return <g data-ref={refKey} className={lit && lit !== refKey ? "dimmed" : undefined}>{children}</g>;
+function Part({ refKey, litRefs, children }: { refKey: string; litRefs: string[]; children: ReactNode }) {
+  return <g data-ref={refKey} className={litRefs.length > 0 && !litRefs.includes(refKey) ? "dimmed" : undefined}>{children}</g>;
+}
+
+// A packet travelling along an existing link. The path id keeps the motion on
+// the exact same geometry the reader sees in normal mode.
+function FlowDot({ pathId, lane, delay = 0 }: { pathId: string; lane: string; delay?: number }) {
+  return (
+    <circle className={`flow-dot flow-${lane}`} r={4}>
+      <animateMotion dur="1.8s" begin={`${delay}s`} repeatCount="indefinite" rotate="auto">
+        <mpath href={`#${pathId}`} />
+      </animateMotion>
+    </circle>
+  );
 }
 
 // A numbered marker on the diagram, matching the table row of the same number.
 // While another row is highlighted it fades with that row's lines.
-function Marker({ refKey, n, x, y, t, lit, light }: { refKey: string; n: number; x: number; y: number } & DiagramProps) {
+function Marker({ refKey, n, x, y, t, light, ...rest }: { refKey: string; n: number; x: number; y: number } & DiagramProps) {
+  const focused = activeRefs(rest as DiagramProps);
   return (
     <g
-      className={`net-topo-marker${lit === refKey ? " on" : lit ? " dimmed" : ""}`}
+      className={`net-topo-marker${focused.includes(refKey) ? " on" : focused.length > 0 ? " dimmed" : ""}`}
       role="button"
       tabIndex={0}
       aria-label={t("topology.diagram.marker", { n })}
-      aria-pressed={lit === refKey}
+      aria-pressed={focused.includes(refKey)}
       onMouseEnter={() => light(refKey)}
       onMouseLeave={() => light(null)}
       onFocus={() => light(refKey)}
@@ -93,28 +114,33 @@ function Listen({ x, y, w, lane, title, addr }: { x: number; y: number; w: numbe
  * storage sync, and only multi-node inference has a network of its own.
  */
 export function SimpleDiagram(props: DiagramProps) {
-  const { t, lit } = props;
+  const { t, flow } = props;
+  const litRefs = activeRefs(props);
   const d = (key: string, opts?: Record<string, unknown>) => t(`topology.diagram.${key}`, opts);
   const node = (name: string, y: number, ip: string) => (
     <g>
       <rect className="box" x={800} y={y} width={270} height={170} rx={4} />
       <Label x={935} y={y + 28} size={14} bold>{d("node", { name })}</Label>
-      <Part refKey="s2" lit={lit}><Nic x={820} y={y + 44} w={230} lane="mgmt" title={d("mgmtNic", { nic: "eth0" })} detail={ip} /></Part>
-      <Part refKey="s3" lit={lit}><Nic x={820} y={y + 106} w={230} lane="compute" title="mlx5_0..7 · IB" detail={d("computeNetwork")} /></Part>
+      <Part refKey="s2" litRefs={litRefs}><Nic x={820} y={y + 44} w={230} lane="mgmt" title={d("mgmtNic", { nic: "eth0" })} detail={ip} /></Part>
+      <Part refKey="s3" litRefs={litRefs}><Nic x={820} y={y + 106} w={230} lane="compute" title="mlx5_0..7 · IB" detail={d("computeNetwork")} /></Part>
     </g>
   );
   return (
     <svg viewBox="0 0 1120 520" role="group" aria-label={d("simpleLabel")}>
       <Arrows prefix="topo-s" lanes={["edge", "mgmt"]} />
-      <Part refKey="s1" lit={lit}>
+      <Part refKey="s1" litRefs={litRefs}>
         <Actor x={30} y={90} w={170} title={d("browser")} sub={d("browserSimple")} />
         <Actor x={30} y={190} w={170} title={d("client")} sub={d("clientSimple")} />
-        <path className="link edge" d="M200 120 L360 150" markerEnd="url(#topo-s-edge)" />
-        <path className="link edge" d="M200 220 L360 180" markerEnd="url(#topo-s-edge)" />
+        <path id="topo-s1-browser" className="link edge" d="M200 120 L360 150" markerEnd="url(#topo-s-edge)" />
+        <path id="topo-s1-client" className="link edge" d="M200 220 L360 180" markerEnd="url(#topo-s-edge)" />
+        {flow?.includes("s1") && <>
+          <FlowDot pathId="topo-s1-browser" lane="edge" />
+          <FlowDot pathId="topo-s1-client" lane="edge" delay={0.7} />
+        </>}
       </Part>
       <rect className="server" x={360} y={90} width={260} height={190} rx={4} />
       <Label x={490} y={122} size={14} bold>{d("server")}</Label>
-      <Part refKey="s1" lit={lit}>
+      <Part refKey="s1" litRefs={litRefs}>
         <Listen x={385} y={142} w={210} lane="edge" title={d("consoleShared")} addr="10.1.0.10:8800" />
       </Part>
       <Label x={490} y={214} muted>{d("tunnelRoute")}</Label>
@@ -122,16 +148,25 @@ export function SimpleDiagram(props: DiagramProps) {
       <Label x={490} y={258} muted mono>{d("loopback")}</Label>
       {node("A", 40, "10.1.0.21")}
       {node("B", 310, "10.1.0.22")}
-      <Part refKey="s2" lit={lit}>
-        <path className="link mgmt" d="M820 104 C 720 104, 700 170, 620 175" markerEnd="url(#topo-s-mgmt)" />
-        <path className="link mgmt" d="M820 374 C 720 374, 700 210, 620 205" markerEnd="url(#topo-s-mgmt)" />
-        <path className="link mgmt" d="M800 125 C 760 200, 760 290, 800 355" />
+      <Part refKey="s2" litRefs={litRefs}>
+        <path id="topo-s2-a" className="link mgmt" d="M820 104 C 720 104, 700 170, 620 175" markerEnd="url(#topo-s-mgmt)" />
+        <path id="topo-s2-b" className="link mgmt" d="M820 374 C 720 374, 700 210, 620 205" markerEnd="url(#topo-s-mgmt)" />
+        <path id="topo-s2-store" className="link mgmt" d="M800 125 C 760 200, 760 290, 800 355" />
         <Label x={742} y={252} muted halo>{d("storageSync")}</Label>
         <Label x={742} y={268} muted halo>{d("nodeToNode")}</Label>
+        {flow?.includes("s2") && <>
+          <FlowDot pathId="topo-s2-a" lane="mgmt" />
+          <FlowDot pathId="topo-s2-b" lane="mgmt" delay={0.6} />
+          <FlowDot pathId="topo-s2-store" lane="mgmt" delay={1.2} />
+        </>}
       </Part>
-      <Part refKey="s3" lit={lit}>
-        <path className="link compute" d="M1060 186 C 1090 260, 1090 360, 1060 416" />
+      <Part refKey="s3" litRefs={litRefs}>
+        <path id="topo-s3-compute" className="link compute" d="M1060 186 C 1090 260, 1090 360, 1060 416" />
         <text x={1090} y={300} textAnchor="middle" fontSize={12} className="muted halo" transform="rotate(90 1090 300)">NCCL / RDMA</text>
+        {flow?.includes("s3") && <>
+          <FlowDot pathId="topo-s3-compute" lane="compute" />
+          <FlowDot pathId="topo-s3-compute" lane="compute" delay={0.9} />
+        </>}
       </Part>
       <Marker refKey="s1" n={1} x={280} y={126} {...props} />
       <Marker refKey="s2" n={2} x={700} y={118} {...props} />
@@ -147,64 +182,85 @@ export function SimpleDiagram(props: DiagramProps) {
  * networks of their own.
  */
 export function ComplexDiagram(props: DiagramProps) {
-  const { t, lit } = props;
+  const { t, flow } = props;
+  const litRefs = activeRefs(props);
   const d = (key: string, opts?: Record<string, unknown>) => t(`topology.diagram.${key}`, opts);
   const node = (name: string, y: number, suffix: string) => (
     <g>
       <rect className="box" x={790} y={y} width={290} height={300} rx={4} />
       <Label x={935} y={y + 28} size={14} bold>{d("node", { name })}</Label>
-      <Part refKey="f4" lit={lit}><Nic x={810} y={y + 44} w={250} lane="mgmt" title={d("mgmtNic", { nic: "eth0" })} detail={`10.1.0.${suffix}`} /></Part>
-      <Part refKey="f5" lit={lit}><Nic x={810} y={y + 100} w={250} lane="serve" title={d("servingNic", { nic: "eth1" })} detail={`10.2.0.${suffix}:19443`} /></Part>
-      <Part refKey="f6" lit={lit}><Nic x={810} y={y + 156} w={250} lane="store" title={d("storageNic", { nic: "eth2" })} detail={`10.3.0.${suffix}`} /></Part>
-      <Part refKey="f7" lit={lit}><Nic x={810} y={y + 212} w={250} lane="compute" title={d("computeNic", { nic: "mlx5_0..7" })} detail={d("ibBootstrap", { nic: "eth0" })} /></Part>
+      <Part refKey="f4" litRefs={litRefs}><Nic x={810} y={y + 44} w={250} lane="mgmt" title={d("mgmtNic", { nic: "eth0" })} detail={`10.1.0.${suffix}`} /></Part>
+      <Part refKey="f5" litRefs={litRefs}><Nic x={810} y={y + 100} w={250} lane="serve" title={d("servingNic", { nic: "eth1" })} detail={`10.2.0.${suffix}:19443`} /></Part>
+      <Part refKey="f6" litRefs={litRefs}><Nic x={810} y={y + 156} w={250} lane="store" title={d("storageNic", { nic: "eth2" })} detail={`10.3.0.${suffix}`} /></Part>
+      <Part refKey="f7" litRefs={litRefs}><Nic x={810} y={y + 212} w={250} lane="compute" title={d("computeNic", { nic: "mlx5_0..7" })} detail={d("ibBootstrap", { nic: "eth0" })} /></Part>
     </g>
   );
   return (
     <svg viewBox="0 0 1120 700" role="group" aria-label={d("complexLabel")}>
       <Arrows prefix="topo-f" lanes={["edge", "mgmt", "serve", "host"]} />
-      <Part refKey="f1" lit={lit}>
+      <Part refKey="f1" litRefs={litRefs}>
         <Actor x={20} y={80} w={170} title={d("browser")} sub={d("browserOffice")} />
-        <path className="link edge" d="M190 112 L340 128" markerEnd="url(#topo-f-edge)" />
+        <path id="topo-f1-edge" className="link edge" d="M190 112 L340 128" markerEnd="url(#topo-f-edge)" />
       </Part>
-      <Part refKey="f2" lit={lit}>
+      <Part refKey="f2" litRefs={litRefs}>
         <Actor x={20} y={250} w={170} title={d("client")} sub={d("clientBusiness")} />
-        <path className="link edge" d="M190 282 L340 222" markerEnd="url(#topo-f-edge)" />
+        <path id="topo-f2-edge" className="link edge" d="M190 282 L340 222" markerEnd="url(#topo-f-edge)" />
       </Part>
       <rect className="server" x={340} y={60} width={280} height={440} rx={4} />
       <Label x={480} y={90} size={14} bold>{d("server")}</Label>
-      <Part refKey="f1" lit={lit}>
+      <Part refKey="f1" litRefs={litRefs}>
         <Listen x={360} y={106} w={240} lane="edge" title={d("consoleListen")} addr="172.16.0.10:8800" />
       </Part>
-      <Part refKey="f2" lit={lit}>
+      <Part refKey="f2" litRefs={litRefs}>
         <Listen x={360} y={200} w={240} lane="edge" title={d("gatewayListen")} addr="192.168.5.10:8800" />
       </Part>
-      <Part refKey="f3" lit={lit}>
+      <Part refKey="f3" litRefs={litRefs}>
         <Listen x={360} y={294} w={240} lane="mgmt" title={d("agentListen")} addr="10.1.0.10:8800" />
       </Part>
-      <Part refKey="f5" lit={lit}>
+      <Part refKey="f5" litRefs={litRefs}>
         <Listen x={360} y={388} w={240} lane="serve" title={d("servingDirect")} addr={d("servingTarget")} />
       </Part>
       <Label x={480} y={476} muted mono>{d("loopbackAlways")}</Label>
       {node("A", 30, "21")}
       {node("B", 370, "22")}
-      <Part refKey="f3" lit={lit}>
-        <path className="link mgmt" d="M810 94 C 700 94, 690 300, 600 310" markerEnd="url(#topo-f-mgmt)" />
-        <path className="link mgmt" d="M810 434 C 700 434, 690 330, 600 324" markerEnd="url(#topo-f-mgmt)" />
+      <Part refKey="f3" litRefs={litRefs}>
+        <path id="topo-f3-mgmt-a" className="link mgmt" d="M810 94 C 700 94, 690 300, 600 310" markerEnd="url(#topo-f-mgmt)" />
+        <path id="topo-f3-mgmt-b" className="link mgmt" d="M810 434 C 700 434, 690 330, 600 324" markerEnd="url(#topo-f-mgmt)" />
       </Part>
-      <Part refKey="f5" lit={lit}>
-        <path className="link serve" d="M600 404 C 700 404, 700 150, 810 150" markerEnd="url(#topo-f-serve)" />
-        <path className="link serve" d="M600 416 C 700 416, 700 490, 810 490" markerEnd="url(#topo-f-serve)" />
+      <Part refKey="f5" litRefs={litRefs}>
+        <path id="topo-f5-serve-a" className="link serve" d="M600 404 C 700 404, 700 150, 810 150" markerEnd="url(#topo-f-serve)" />
+        <path id="topo-f5-serve-b" className="link serve" d="M600 416 C 700 416, 700 490, 810 490" markerEnd="url(#topo-f-serve)" />
+        {flow?.includes("f5") && <>
+          <FlowDot pathId="topo-f5-serve-a" lane="serve" />
+          <FlowDot pathId="topo-f5-serve-b" lane="serve" delay={0.9} />
+        </>}
       </Part>
-      <Part refKey="f6" lit={lit}>
-        <path className="link store" d="M1060 206 C 1086 206, 1086 546, 1060 546" />
+      <Part refKey="f6" litRefs={litRefs}>
+        <path id="topo-f6-store" className="link store" d="M1060 206 C 1086 206, 1086 546, 1060 546" />
+        {flow?.includes("f6") && <>
+          <FlowDot pathId="topo-f6-store" lane="store" />
+          <FlowDot pathId="topo-f6-store" lane="store" delay={0.9} />
+        </>}
       </Part>
-      <Part refKey="f7" lit={lit}>
-        <path className="link compute" d="M810 262 C 770 262, 770 602, 810 602" />
+      <Part refKey="f7" litRefs={litRefs}>
+        <path id="topo-f7-compute" className="link compute" d="M810 262 C 770 262, 770 602, 810 602" />
+        {flow?.includes("f7") && <>
+          <FlowDot pathId="topo-f7-compute" lane="compute" />
+          <FlowDot pathId="topo-f7-compute" lane="compute" delay={0.9} />
+        </>}
       </Part>
-      <Part refKey="f8" lit={lit}>
-        <path className="link host dash" d="M540 500 C 560 620, 700 650, 790 640" markerEnd="url(#topo-f-host)" />
+      <Part refKey="f8" litRefs={litRefs}>
+        <path id="topo-f8-host" className="link host dash" d="M540 500 C 560 620, 700 650, 790 640" markerEnd="url(#topo-f-host)" />
         <text x={610} y={640} fontSize={12} className="muted halo">{d("hostAccess")}</text>
+        {flow?.includes("f8") && <FlowDot pathId="topo-f8-host" lane="host" />}
       </Part>
+      {/* Groups ①② and ③④ span two refs; their packets ride the links drawn by f1/f2 and f3. */}
+      {flow?.includes("f1") && <FlowDot pathId="topo-f1-edge" lane="edge" />}
+      {flow?.includes("f2") && <FlowDot pathId="topo-f2-edge" lane="edge" delay={0.6} />}
+      {flow?.includes("f3") && <>
+        <FlowDot pathId="topo-f3-mgmt-a" lane="mgmt" />
+        <FlowDot pathId="topo-f3-mgmt-b" lane="mgmt" delay={0.7} />
+      </>}
       {[
         [1, 265, 120], [2, 265, 252], [3, 668, 232], [4, 760, 94],
         [5, 720, 470], [6, 1080, 376], [7, 770, 352], [8, 560, 585],

@@ -14,7 +14,7 @@ import { formatLatencyText } from "./monitor/signalFormat";
 import PageHeader from "../components/PageHeader";
 import { Badge } from "../components/ui/badge";
 import { storageDetailPath } from "./storage/storageLinks";
-import { AttentionBanner, Block, CardOccupancy, EmptyState, Figure, Metric, ModelComposition, ModuleArrow, Panel, StatusCount, StorageCapacityRow, fmt, vendorGroups, type StorageRow } from "./dashboard/OverviewParts";
+import { AttentionBanner, Block, CardOccupancy, EmptyState, Figure, FocusStrip, Metric, ModelComposition, ModuleArrow, Panel, StatusCount, StorageCapacityRow, fmt, vendorGroups, type StorageRow } from "./dashboard/OverviewParts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const ATTENTION_DETAIL_LIMIT = 5;
@@ -196,7 +196,7 @@ export default function DashboardPage() {
       </div>
       <div className="dashboard-subsection">
         <div className="dashboard-subsection-head"><span>{t("overview.modelComposition")}</span>{groups.length > 0 && <span className="dashboard-subsection-tag">{groups.length > 1 ? t("overview.vendorsAndModels", { vendors: groups.length, models: modelCount }) : t("overview.modelCount", { count: modelCount })}</span>}<ModuleArrow to="/gpus" label={t("overview.viewGpu")} /></div>
-        {groups.length ? <ModelComposition groups={groups} /> : <EmptyState title={gpus.error ? t("overview.unavailable") : t("overview.noGpu")} detail="" />}
+        {groups.length ? <ModelComposition groups={groups} /> : <EmptyState title={gpus.error ? t("overview.unavailable") : t("overview.noGpu")} detail={gpus.error ? "" : t("overview.noGpuHint")} />}
       </div>
     </Panel>
     <Panel title={t("overview.usagePanel")} tag={t("overview.usageTag")} to="/scheduling" label={t("overview.viewScheduling")} className="dashboard-usage">
@@ -206,7 +206,7 @@ export default function DashboardPage() {
         <Metric className="is-kpi" label={t("overview.vramUtilization")} tip={t("overview.vramUtilizationTip")} value={pct(ratio(currentGpu?.vram_used_bytes, currentGpu?.vram_total_bytes))} hint={currentGpu?.vram_used_bytes != null && currentGpu?.vram_total_bytes ? `${fmt(Math.round(currentGpu.vram_used_bytes / 1024 ** 3))} / ${fmt(Math.round(currentGpu.vram_total_bytes / 1024 ** 3))} GiB` : undefined} />
       </div>
       <div className="dashboard-subsection">
-        {cards ? cards.cards > 0 ? <CardOccupancy cards={cards} /> : <EmptyState title={t("overview.noGpu")} detail="" /> : <EmptyState title={summary.data || summary.error ? t("overview.unavailable") : t("overview.loading")} detail="" />}
+        {cards ? cards.cards > 0 ? <CardOccupancy cards={cards} /> : <EmptyState title={t("overview.noGpu")} detail={t("overview.noGpuHint")} /> : <EmptyState title={summary.data || summary.error ? t("overview.unavailable") : t("overview.loading")} detail="" />}
       </div>
       <div className="dashboard-usage-foot">
         <Figure label={t("overview.maxTemperature")} value={fmtCelsius(currentGpu?.temperature_c)} to={(currentGpu?.temperature_c ?? 0) > 0 ? "/analytics/gpus?metric=temp" : undefined} />
@@ -232,7 +232,7 @@ export default function DashboardPage() {
           <Figure label={t("overview.waitingWakesLabel")} value={cards?.contention.waiting_wakes} to="/scheduling" />
         </div>
       </Panel>
-      <Panel title={t("overview.usageTitle")} tag={t("overview.usageRange")} to={usageLink} label={t("overview.viewUsage")}>
+      <Panel title={t("overview.usageTitle")} tag={t("overview.usageRange")} tagTip={t("overview.usageRangeTip")} to={usageLink} label={t("overview.viewUsage")}>
         <div className="dashboard-big" title={fmtInt(totalTokens)}>{(totalTokens ?? 0) > 0 ? <Link to={usageLink}>{fmtCompact(totalTokens, language)}</Link> : fmtCompact(totalTokens, language)}<small>tokens</small></div>
         <div className="dashboard-facts"><span>{t("overview.inputTokens")} {fmtCompact(totals?.prompt_tokens, language)}</span><span>{t("overview.outputTokens")} {fmtCompact(totals?.completion_tokens, language)}</span></div>
         <Figure label={t("overview.requests")} value={totals?.requests} to={usageLink} />
@@ -280,6 +280,14 @@ export default function DashboardPage() {
         loading={refreshing} disabled={refreshing} aria-busy={refreshing}
         onClick={() => void refreshDashboard()}>{t("common:actions.refresh")}</Button>
     </div>} />
+    <FocusStrip
+      state={health.error ? "unavailable" : attentionCount > 0 ? "attention" : "normal"}
+      nodeCount={nodes?.total}
+      gpuCount={gpus.data?.overview.allocation ? nodes?.gpus : undefined}
+      serviceCount={deployments?.total}
+      issueCount={attentionCount}
+      disabled={!!health.error}
+    />
     {attentionEntries.length > 0 && <AttentionBanner entries={attentionEntries} grouped={groupedAttention} count={groupedAttention ? attentionGroups.length : attentionCount} />}
     {(refreshFailed || modelIssuesIncomplete) && <Notice tone="warning" title={t(refreshState === "incomplete" ? "overview.refreshIncomplete" : "overview.unavailable")} />}
     {blocks}

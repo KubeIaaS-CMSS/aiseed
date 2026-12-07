@@ -44,7 +44,8 @@
     "managementService": "Management service",
     "normal": "Normal",
     "sleepableCount": "Sleepable {{count}}",
-    "usageRange": "Last 24 hours · same source as Usage Analytics",
+    "usageRange": "Last 24 hours",
+    "usageRangeTip": "Last 24 hours · same source as Usage Analytics",
     "viewUsage": "View usage analytics →",
     "totalTokens": "Total tokens",
     "totalTokensTip": "Reported input plus output tokens; requests without usage are excluded.",
@@ -106,6 +107,7 @@
     "invalidPublicCloudsGroup": "Public cloud issues {{count}}",
     "invalidPrivateCloudsGroup": "Private cloud issues {{count}}",
     "noGpu": "No GPU data",
+    "noGpuHint": "Model composition appears once nodes connect and report their GPUs",
     "noLabels": "GPU nodes have no labels",
     "storageCount": "{{count}} shared storages",
     "noStorage": "No shared storage",
@@ -189,7 +191,14 @@
     "hardwarePanel": "Hardware",
     "usagePanel": "Usage",
     "usageTag": "Now",
-    "requests": "Requests"
+    "requests": "Requests",
+    "focusAllNormal": "All systems normal",
+    "focusAttention": "Needs attention",
+    "focusUnavailable": "Status unavailable",
+    "focusNodes": "nodes",
+    "focusGpus": "GPUs",
+    "focusServices": "services",
+    "focusIssueCount": "open issues"
   },
   "health": {
     "attention": "The platform has {{count}} item requiring attention",

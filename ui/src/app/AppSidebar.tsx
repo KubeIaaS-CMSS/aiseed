@@ -42,7 +42,7 @@ export default function AppSidebar() {
           const label = group.labelKey ? t(group.labelKey) : t("navigation.dashboard");
           return (
             <SidebarGroup key={group.id} aria-label={label}>
-              {group.labelKey && <SidebarGroupLabel className="text-fg-subtle">{label}</SidebarGroupLabel>}
+              {group.labelKey && <SidebarGroupLabel className="text-fg-muted font-semibold text-[13px]">{label}</SidebarGroupLabel>}
               <SidebarGroupContent>
                 <NavMenu activeValue={selected} aria-label={label} keyboardNavigation="roving">
                   {group.items.map((item) => {

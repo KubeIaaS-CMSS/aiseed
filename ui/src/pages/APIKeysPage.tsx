@@ -20,7 +20,9 @@ import { api, usePolling, type ApiKey, type List } from "../api";
 import { analyticsApi, type KeyQualityList, type KeyUsageList, type UsageCounts } from "../analyticsApi";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
 import PageHeader from "../components/PageHeader";
-import { formatTime } from "../i18n/datetime";
+import { Button as ZButton } from "../components/ui/button";
+import { formatClock, formatTime } from "../i18n/datetime";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { useTranslation } from "react-i18next";
 import { fmtCompact, fmtInt, fmtSeconds } from "./analytics/format";
 import PlatformTokensCard from "./apikeys/PlatformTokensCard";
@@ -30,14 +32,18 @@ import { KeyPriorityCell, usePriorityClasses } from "./apikeys/KeyPriority";
 import { HelpTip } from "../ui-kit/HelpTip";
 
 const { Paragraph, Text } = Typography;
+const RefreshIcon = ConsoleIcon.refresh;
+const ColumnsIcon = ConsoleIcon.settings;
 
 export default function APIKeysPage() {
   const { t, i18n } = useTranslation("apikeys");
+  const { t: tc } = useTranslation("common");
   const language = i18n.resolvedLanguage ?? "en";
   const { data, refetch, loading, error, updatedAt } = usePolling<List<ApiKey>>(api.apiKeys, 15000);
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<ApiKey | null>(null);
   // Token usage is a convenience beside the keys: while it loads, or if it
   // fails, its columns read as a dash and the table is unaffected.
@@ -175,15 +181,14 @@ export default function APIKeysPage() {
         title={t("gateway.title")}
         style={{ marginBottom: 16 }}
         extra={
-          <Space size={16}>
-            {revokedCount > 0 && (
-              <Space size={6}>
-                <Switch size="small" checked={showRevoked} onChange={setShowRevoked} aria-label={t("showRevoked", { count: revokedCount })} />
-                <Text type="secondary">{t("showRevoked", { count: revokedCount })}</Text>
-              </Space>
-            )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-nowrap items-center gap-2">
+              {updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={tc("dataTable.updatedAt", { time: formatTime(updatedAt) })}>{tc("dataTable.updatedAt", { time: formatClock(updatedAt) })}</span>}
+              <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={refetch}><RefreshIcon /></ZButton>
+              <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></ZButton>
+            </div>
             <Button type="primary" onClick={() => setCreateOpen(true)}>{t("create.button")}</Button>
-          </Space>
+          </div>
         }
       >
       <Paragraph type="secondary">{t("gateway.description")}</Paragraph>
@@ -196,6 +201,15 @@ export default function APIKeysPage() {
         error={error}
         onRefresh={refetch}
         updatedAt={updatedAt}
+        toolsInHeader
+        settingsOpen={settingsOpen}
+        onSettingsOpenChange={setSettingsOpen}
+        toolbar={revokedCount > 0 ? (
+          <Space size={6}>
+            <Switch size="small" checked={showRevoked} onChange={setShowRevoked} aria-label={t("showRevoked", { count: revokedCount })} />
+            <Text type="secondary">{t("showRevoked", { count: revokedCount })}</Text>
+          </Space>
+        ) : undefined}
         emptyKind="data"
         emptyDescription={t("empty")}
       />

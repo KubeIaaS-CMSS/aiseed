@@ -4,11 +4,15 @@ import { DeleteOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type List, type PlatformToken } from "../../api";
 import { apiErrorText } from "../../apiError";
+import { Button as ZButton } from "../../components/ui/button";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
-import { formatTime } from "../../i18n/datetime";
+import { formatClock, formatTime } from "../../i18n/datetime";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import SecretModal from "./SecretModal";
 
 const { Paragraph, Text } = Typography;
+const RefreshIcon = ConsoleIcon.refresh;
+const ColumnsIcon = ConsoleIcon.settings;
 
 /** Lifetimes offered when a token is created; 0 is "never expires". */
 const EXPIRY_DAYS = [0, 30, 90, 365];
@@ -24,6 +28,7 @@ export default function PlatformTokensCard() {
   const { data, refetch, loading, error, updatedAt } = usePolling<List<PlatformToken>>(api.platformTokens, 15000);
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const columns: ResourceColumn<PlatformToken>[] = [
     { key: "name", role: "name", title: t("table.name"), width: 200, sortValue: (k) => k.name, render: (_: unknown, k: PlatformToken) => <Text strong>{k.name}</Text> },
@@ -66,7 +71,16 @@ export default function PlatformTokensCard() {
   return (
     <Card
       title={t("platform.title")}
-      extra={<Button type="primary" onClick={() => setCreateOpen(true)}>{t("platform.create")}</Button>}
+      extra={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-nowrap items-center gap-2">
+            {updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={tCommon("dataTable.updatedAt", { time: formatTime(updatedAt) })}>{tCommon("dataTable.updatedAt", { time: formatClock(updatedAt) })}</span>}
+            <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tCommon("dataTable.refresh")} onClick={refetch}><RefreshIcon /></ZButton>
+            <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tCommon("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></ZButton>
+          </div>
+          <Button type="primary" onClick={() => setCreateOpen(true)}>{t("platform.create")}</Button>
+        </div>
+      }
     >
       <Paragraph type="secondary">{t("platform.description")}</Paragraph>
       <ResourceTable<PlatformToken>
@@ -78,6 +92,9 @@ export default function PlatformTokensCard() {
         error={error}
         onRefresh={refetch}
         updatedAt={updatedAt}
+        toolsInHeader
+        settingsOpen={settingsOpen}
+        onSettingsOpenChange={setSettingsOpen}
         emptyKind="data"
         emptyDescription={t("platform.empty")}
       />

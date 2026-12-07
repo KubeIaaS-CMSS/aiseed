@@ -1,6 +1,6 @@
 {
   "kind": {"aliyun": "阿里云", "autodl": "AutoDL", "compshare": "优云智算", "runpod": "RunPod", "vast": "Vast.ai", "digitalocean": "DigitalOcean", "zstack": "ZStack Cloud", "kubernetes": "Kubernetes"},
-  "platforms": {"title": "外部平台", "description": "接入公有云、专有云、Kubernetes 和 Slurm 集群的 GPU 机器。", "empty": "暂无外部平台，请在上方选择要接入的外部平台", "filteredEmpty": "没有符合筛选的外部平台", "label": "外部平台"},
+  "platforms": {"title": "外部平台", "description": "接入公有云、专有云、Kubernetes 和 Slurm 集群的 GPU 机器。", "empty": "暂无外部平台，请在上方选择要接入的外部平台", "emptyGuideTitle": "还没有接入外部平台", "emptyGuideHint": "从上方快速接入选择一个，或点击按钮添加", "emptyGuideAction": "添加第一个外部平台", "filteredEmpty": "没有符合筛选的外部平台", "label": "外部平台"},
   "category": {"public_cloud": "公有云", "private_cloud": "专有云", "kubernetes": "Kubernetes", "slurm": "Slurm"},
   "resource": {"vm": "虚拟机", "container": "容器实例", "host": "物理机", "kubernetes": "Kubernetes", "slurm": "Slurm"},
   "standalone": {"connectedBy": "接入方式", "byKubectl": "kubectl apply（自行执行）", "allNodes": "全部节点", "waiting": "还没有节点接入。在集群里执行下面的命令，选中的 GPU 节点约半分钟后出现在「计算节点」页。", "revoked": "接入令牌已吊销，新节点不能再用接入命令加入。"},

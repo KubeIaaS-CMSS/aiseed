@@ -120,8 +120,9 @@ NavItemTrigger.displayName = "NavItemTrigger";
 export type NavItemLeadingProps = ComponentPropsWithoutRef<"span">;
 const NavItemLeading = forwardRef<HTMLSpanElement, NavItemLeadingProps>(({ className, ...props }, ref) => {
     const navMenu = useNavMenuOptional();
-    return (<span ref={ref} data-slot="nav-item-leading" className={cn("flex size-4 shrink-0 items-center justify-center text-fg-default transition-[width,height,color] duration-fast group-data-[mobile=false]/sidebar:duration-slow group-data-[state=collapsed]/sidebar:size-5 group-data-[state=collapsed]/sidebar:[&_svg]:size-5 [&_svg]:transition-[width,height] [&_svg]:duration-slow", navMenu?.variant === "segment" &&
-            "group-data-[active=true]/nav-item:text-fg-on-brand", className)} {...props}/>);
+    return (<span ref={ref} data-slot="nav-item-leading" className={cn("flex size-4 shrink-0 items-center justify-center text-fg-muted transition-[width,height,color] duration-fast group-data-[mobile=false]/sidebar:duration-slow group-data-[state=collapsed]/sidebar:text-fg-default group-data-[state=collapsed]/sidebar:size-5 group-data-[state=collapsed]/sidebar:[&_svg]:size-5 [&_svg]:transition-[width,height] [&_svg]:duration-slow", navMenu?.variant === "segment"
+            ? "group-data-[active=true]/nav-item:text-fg-on-brand"
+            : "group-data-[active=true]/nav-item:text-fg-default", className)} {...props}/>);
 });
 NavItemLeading.displayName = "NavItemLeading";
 export type NavItemContentProps = ComponentPropsWithoutRef<"span">;

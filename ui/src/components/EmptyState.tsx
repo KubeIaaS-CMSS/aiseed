@@ -18,14 +18,16 @@ export default function EmptyState({
   description,
   action,
   compact = false,
+  className,
 }: {
   kind?: EmptyStateKind;
   description: ReactNode;
   action?: ReactNode;
   compact?: boolean;
+  className?: string;
 }) {
   return (
-    <Empty reason="no-data" scope={compact ? "inline" : "section"} density={compact ? "compact" : "default"}>
+    <Empty reason="no-data" scope={compact ? "inline" : "section"} density={compact ? "compact" : "default"} className={className}>
       <EmptyMedia variant="illustration"><EmptyIllustration variant={illustrations[kind]} /></EmptyMedia>
       <EmptyDescription>{description}</EmptyDescription>
       {action && <EmptyActions>{action}</EmptyActions>}

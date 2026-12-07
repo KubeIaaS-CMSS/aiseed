@@ -71,7 +71,7 @@ const toasts = () => [...screen.getByRole("list", { name: "Notices" }).children]
 /** The names of the listed platforms, top to bottom. */
 const listed = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[1].textContent);
 
-const emptyText = "No external platform yet. Pick one above to connect it.";
+const emptyText = "No external platform connected yet";
 
 const wording = {
   en: { title: "External Platforms", count: "External platforms: 2", quick: "Quick Connect", connected: "Connected external platforms", add: "Add External Platform", remove: "Delete", cancel: "Cancel", confirm: "Delete external platform \"Pods\"?" },
@@ -105,7 +105,7 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
-test("a loading list does not claim to be empty; an empty one says so and points to the platforms above", async () => {
+test("a loading list does not claim to be empty; an empty one guides to connect the first platform", async () => {
   let answer!: (list: { items: CloudProvider[]; total: number }) => void;
   serve([]);
   Object.assign(api, { providers: () => new Promise((resolve) => { answer = resolve; }) });
@@ -116,8 +116,10 @@ test("a loading list does not claim to be empty; an empty one says so and points
 
   answer({ items: [], total: 0 });
   assert.ok(await screen.findByText(emptyText));
+  assert.ok(screen.getByText("Pick one above to quick connect, or add one with the button below"));
+  assert.ok(screen.getByRole("button", { name: "Add your first external platform" }));
   assert.ok(screen.getByText("External platforms: 0"));
-  assert.equal((screen.getByRole("button", { name: "Sync All" }) as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryAllByRole("button", { name: "Sync All" }).length, 0, "no rows to sync, so the toolbar is folded away");
   assert.equal(screen.queryAllByText(/Compute nodes: /).length, 0, "nothing to sum up");
 });
 

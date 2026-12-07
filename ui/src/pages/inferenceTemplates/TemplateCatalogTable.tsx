@@ -49,34 +49,40 @@ export function templateDetailPath(modelID: string, catalogQuery: string) {
   return `/inference-templates/${modelID}${search.size ? `?${search}` : ""}`;
 }
 
-export function TemplateCatalogTable({ models, catalogQuery, onRefresh }: {
+export function TemplateCatalogTable({ models, catalogQuery, onRefresh, settingsOpen, onSettingsOpenChange, toolsInHeader }: {
   models: InferenceTemplate[]; catalogQuery: string; onRefresh: () => void;
+  settingsOpen?: boolean; onSettingsOpenChange?: (open: boolean) => void; toolsInHeader?: boolean;
 }) {
   const { t } = useTranslation("inferenceTemplates");
   useVendorDictionary();
   const vendors = [...new Set(models.flatMap(modelVendors))].sort(compareVendors);
   const quantizations = [...new Set(models.flatMap(model => model.specs.map(specQuantization)))];
   const columns: ResourceColumn<InferenceTemplate>[] = [
-    { key: "model", role: "name", title: t("columns.model"), width: 260, render: (_, model) => <>
+    // The weights column carries long repository IDs, so it takes a larger share
+    // than the other columns; the total still fits a narrow main column, and the
+    // table stretches to its container on wide screens.
+    { key: "model", role: "name", title: t("columns.model"), width: 145, render: (_, model) => <>
       <Link className="text-fg-brand font-normal" to={templateDetailPath(model.model_id, catalogQuery)} title={model.display_title || model.model_id}>{model.display_title || model.model_id.split("/").pop()}</Link>
       <span className="resource-table-sub" title={model.model_id}>{compactModelMetadata(model) || model.model_id}</span>
     </> },
-    { key: "vendor", title: t("columns.vendor"), width: 230,
+    { key: "vendor", title: t("columns.vendor"), width: 100,
       filters: vendors.map(value => ({ value, text: t(`vendor.${value}`, { defaultValue: vendorFallbackName(value) }) })),
       onFilter: (value, model) => model.specs.some(spec => specVendor(spec) === value),
       render: (_, model) => <div className="template-table-vendors">{modelVendors(model).map(vendor => <VendorLogo key={vendor} vendor={vendor} size={18} />)}</div> },
-    { key: "input", title: t("columns.inputModalities"), width: 150, render: (_, model) => <div className="template-table-tags">{inputModalitiesOf(model.input_modalities).map(value => <Badge key={value} size="sm">{t(inputModalityLabelKey[value])}</Badge>)}</div> },
-    { key: "weights", title: t("columns.weightVariants"), width: 300,
+    { key: "input", title: t("columns.inputModalities"), width: 85, render: (_, model) => <div className="template-table-tags">{inputModalitiesOf(model.input_modalities).map(value => <Badge key={value} size="sm">{t(inputModalityLabelKey[value])}</Badge>)}</div> },
+    { key: "weights", title: t("columns.weightVariants"), width: 190,
       filters: quantizations.map(value => ({ value, text: value.toUpperCase() })),
       onFilter: (value, model) => model.specs.some(spec => specQuantization(spec) === value),
       render: (_, model) => <div className="template-table-tags">{weightArtifacts(model.specs).map(artifact => {
-        if (!artifact.sources.length) return <Badge key={artifact.key} size="sm" className="max-w-full truncate">{artifact.label}</Badge>;
-        return <Tooltip key={artifact.key} content={<span className="whitespace-pre-line">{artifact.sources.join("\n")}</span>}>
-          <Badge size="sm" tabIndex={0} className="max-w-full truncate">{artifact.label}</Badge>
+        const badgeClass = "max-w-full h-auto whitespace-normal break-all leading-tight py-0.5";
+        if (!artifact.sources.length) return <Badge key={artifact.key} size="sm" className={badgeClass} title={artifact.label}>{artifact.label}</Badge>;
+        return <Tooltip key={artifact.key} content={<span className="whitespace-pre-line">{artifact.label}{"\n"}{artifact.sources.join("\n")}</span>}>
+          <Badge size="sm" tabIndex={0} className={badgeClass}>{artifact.label}</Badge>
         </Tooltip>;
       })}</div> },
-    { key: "engine", title: t("columns.engine"), width: 150, render: (_, model) => <div className="template-table-tags">{[...new Set(model.specs.map(spec => spec.engine))].map(engine => <Badge key={engine} size="sm">{engineDisplayName(engine)}</Badge>)}</div> },
+    { key: "engine", title: t("columns.engine"), width: 65, render: (_, model) => <div className="template-table-tags">{[...new Set(model.specs.map(spec => spec.engine))].map(engine => <Badge key={engine} size="sm">{engineDisplayName(engine)}</Badge>)}</div> },
   ];
   return <ResourceTable tableId="inference-template-catalog" rowKey="model_id" columns={columns} data={models}
-    onRefresh={onRefresh} pagination={false} emptyDescription={t("flat.empty")} filteredEmptyDescription={t("flat.empty")} />;
+    onRefresh={onRefresh} pagination={false} emptyDescription={t("flat.empty")} filteredEmptyDescription={t("flat.empty")}
+    settingsOpen={settingsOpen} onSettingsOpenChange={onSettingsOpenChange} toolsInHeader={toolsInHeader} />;
 }

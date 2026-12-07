@@ -30,6 +30,9 @@ import Cancel01 from "@hugeicons/core-free-icons/Cancel01Icon";
 import Refresh01 from "@hugeicons/core-free-icons/Refresh01Icon";
 import ArrowDown01 from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01 from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import ArrowLeft01 from "@hugeicons/core-free-icons/ArrowLeft01Icon";
+import Play from "@hugeicons/core-free-icons/PlayIcon";
+import Pause from "@hugeicons/core-free-icons/PauseIcon";
 import User from "@hugeicons/core-free-icons/UserIcon";
 import View from "@hugeicons/core-free-icons/ViewIcon";
 import ViewOff from "@hugeicons/core-free-icons/ViewOffIcon";
@@ -87,6 +90,9 @@ export const ConsoleIcon = {
   refresh: createHugeIcon(Refresh01),
   chevronDown: createHugeIcon(ArrowDown01),
   chevronRight: createHugeIcon(ArrowRight01),
+  chevronLeft: createHugeIcon(ArrowLeft01),
+  play: createHugeIcon(Play),
+  pause: createHugeIcon(Pause),
   account: createHugeIcon(User),
   show: createHugeIcon(View),
   hide: createHugeIcon(ViewOff),

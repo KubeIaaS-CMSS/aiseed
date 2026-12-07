@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Card, Statistic, Tooltip, Typography } from "antd";
+import { Tooltip } from "antd";
 import { InfoCircleOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
+import { MetricCard } from "../../components/ui/metric-card";
 import { bytes } from "./ImagePageHelpers";
 
 type Props = {
@@ -105,22 +106,21 @@ export default function ImageSummaryCards({
         {summaries.map(({ key, value, unit, help, status, unknownLabel }) => {
           const title = t(`page.summary.${key}`);
           return (
-            <Card key={key} className="image-summary-card" data-testid={`image-summary-${key}`}>
-              <Statistic
-                title={<div className="image-summary-title">
-                  <span data-summary-text title={title}>{title}</span>
-                  {help && <SummaryHelp title={title} description={help} />}
-                </div>}
-                value={value}
-                valueRender={(node) => <span className="image-summary-value" data-testid="image-summary-value" data-summary-text>
-                  {unit ? <>{value}<small> {unit}</small></> : node}
-                </span>}
-              />
-              <div className="image-summary-info" data-testid="image-summary-info">
-                {status && <Typography.Text type="secondary" data-summary-text title={status}>{status}</Typography.Text>}
-                {unknownLabel && <Typography.Text type="warning" data-summary-text title={unknownLabel}>{unknownLabel}</Typography.Text>}
-              </div>
-            </Card>
+            <MetricCard
+              key={key}
+              data-testid={`image-summary-${key}`}
+              className="image-summary-card h-full"
+              label={title}
+              labelClassName="text-label text-fg-muted"
+              leading={help ? <SummaryHelp title={title} description={help} /> : undefined}
+              value={<span data-testid="image-summary-value" data-summary-text>
+                {unit ? <>{value}<small> {unit}</small></> : value}
+              </span>}
+              footer={<div className="image-summary-info" data-testid="image-summary-info">
+                {status && <span data-summary-text title={status}>{status}</span>}
+                {unknownLabel && <span className="text-fg-warning" data-summary-text title={unknownLabel}>{unknownLabel}</span>}
+              </div>}
+            />
           );
         })}
       </div>

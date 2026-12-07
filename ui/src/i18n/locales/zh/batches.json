@@ -1,6 +1,7 @@
 {
   "page": {
     "title": "批处理任务",
+    "listTitle": "任务列表",
     "description": "以批处理优先级离线运行大批量请求：上传 JSONL 文件，跟踪进度并下载结果",
     "loadFailed": "无法加载批处理任务",
     "detailLoadFailed": "无法加载该批处理任务"

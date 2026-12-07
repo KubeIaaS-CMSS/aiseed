@@ -24,6 +24,9 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { nodeSourcesOf } from "../nodeSources";
 import { useTranslation } from "react-i18next";
 import ResourceTable, { storedPageSize, type ServerSort } from "../components/resourceTable/ResourceTable";
+import { Button as ZButton } from "../components/ui/button";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { formatClock, formatTime } from "../i18n/datetime";
 import { NODE_TABLE_ID, nodeColumns } from "./nodes/nodeColumns";
 import NodeDetailDrawer, { type NodeDetailTab } from "./nodes/NodeDetailDrawer";
 import { usePagedList } from "../pagedList";
@@ -49,6 +52,8 @@ const fleetGroups = ["all", "upgrade", "downgrade", "different_build", "check"] 
 
 export default function NodesPage() {
   const { t } = useTranslation("nodes");
+  const { t: tc } = useTranslation("common");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const isAdmin = useIsAdmin();
   const [selectedNodeUUIDs, setSelectedNodeUUIDs] = useState<string[]>([]);
   const [upgradeAllRequest, setUpgradeAllRequest] = useState(0);
@@ -233,6 +238,13 @@ export default function NodesPage() {
         description={t("page.description")}
         extra={
           <Space>
+            {/* The table's tools sit beside the title so the toolbar below keeps one row
+                for the search and the filters instead of wrapping the label filter away. */}
+            <span className="flex flex-nowrap items-center gap-2">
+              {updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={tc("dataTable.updatedAt", { time: formatTime(updatedAt) })}>{tc("dataTable.updatedAt", { time: formatClock(updatedAt) })}</span>}
+              <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={refetch}><ConsoleIcon.refresh /></ZButton>
+              <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ConsoleIcon.settings /></ZButton>
+            </span>
             <Typography.Text type="secondary">
               {t("page.count", {
                 filtered: data?.total ?? 0,
@@ -261,6 +273,9 @@ export default function NodesPage() {
           error={error}
           onRefresh={refetch}
           updatedAt={updatedAt}
+          toolsInHeader
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
           pagination={pagination}
           rowSelection={isAdmin ? {
             selectedRowKeys: selectedNodeUUIDs,

@@ -33,10 +33,60 @@
   gap: 12px;
 }
 
-.net-topo-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--topo-muted); }
+/* Tabs, legend and demo controls share one wrapping row: the legend takes the
+   free space so the play controls sit at the right edge on every width. */
+.net-topo-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.net-topo-toolbar > :first-child { flex: 0 0 auto; }
+.net-topo-legend { display: flex; flex: 1 1 420px; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--topo-muted); }
 .net-topo-key { display: inline-flex; align-items: center; gap: 6px; }
 .net-topo-swatch { width: 18px; height: 0; border-top: 2px solid var(--topo-lane); }
 .net-topo-swatch.dash { border-top-style: dashed; }
+
+.net-topo-demo-controls { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+/* The demo is opt-in but must be discoverable: a tinted, gently pulsing trigger
+   at the far right of the toolbar, disabled under reduced-motion. */
+.net-topo-demo-start {
+  border-color: var(--topo-primary) !important;
+  color: var(--topo-primary) !important;
+  font-weight: 500;
+  animation: net-topo-demo-breathe 2.4s ease-in-out infinite;
+}
+@keyframes net-topo-demo-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--topo-primary) 26%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--topo-primary) 8%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .net-topo-demo-start { animation: none; } }
+.net-topo-demo-dots { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; }
+.net-topo-demo-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--topo-border); }
+.net-topo-demo-dots i.on { background: var(--topo-primary); }
+/* The exit control is a terminating action, so it reads as a distinct, tinted
+   button separated from the playback controls — not another tertiary sibling. */
+.net-topo-demo-exit {
+  position: relative;
+  margin-left: 8px !important;
+  border-color: var(--topo-primary) !important;
+  color: var(--topo-primary) !important;
+  font-weight: 600;
+}
+.net-topo-demo-exit::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--topo-border);
+}
+.net-topo-demo-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 12px; border: 1px solid var(--topo-border); border-radius: var(--radius-sm);
+  background: var(--topo-canvas); color: var(--topo-ink); font-size: 13px;
+}
+.net-topo-demo-note-detail {
+  display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline;
+  color: var(--topo-text);
+}
+.net-topo-demo-note-detail b { color: var(--topo-ink); font-weight: 600; }
 
 .net-topo-diagram { border: 1px solid var(--topo-border); border-radius: var(--radius-sm); overflow-x: auto; background: var(--topo-panel); }
 .net-topo-diagram svg { display: block; width: 100%; min-width: 860px; height: auto; }
@@ -67,6 +117,10 @@
 .net-topo-diagram .arrow-host { fill: var(--topo-host); }
 .net-topo-diagram [data-ref], .net-topo-marker { transition: opacity 0.15s; }
 .net-topo-diagram .dimmed { opacity: 0.18; }
+.net-topo-diagram .flow-dot { stroke: var(--topo-panel); stroke-width: 1; }
+.net-topo-diagram .flow-edge { fill: var(--topo-edge); }
+.net-topo-diagram .flow-mgmt { fill: var(--topo-mgmt); }
+.net-topo-diagram .flow-compute { fill: var(--topo-compute); }
 .net-topo-marker { cursor: pointer; outline: none; }
 .net-topo-marker circle { fill: var(--topo-primary); stroke: var(--topo-panel); stroke-width: 2; }
 .net-topo-marker text { fill: var(--fg-on-brand); font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
@@ -95,4 +149,7 @@
 .net-topo-legend .lane-edge { --topo-lane: var(--topo-edge); }
 .net-topo-legend .lane-mgmt { --topo-lane: var(--topo-mgmt); }
 
-@media (prefers-reduced-motion: reduce) { .net-topo-diagram [data-ref], .net-topo-marker { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .net-topo-diagram [data-ref], .net-topo-marker { transition: none; }
+  .net-topo-diagram .flow-dot { display: none; }
+}

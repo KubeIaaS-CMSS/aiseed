@@ -44,7 +44,8 @@
     "managementService": "管理服务",
     "normal": "正常",
     "sleepableCount": "可休眠 {{count}}",
-    "usageRange": "最近 24 小时 · 与用量分析同源",
+    "usageRange": "最近 24 小时",
+    "usageRangeTip": "最近 24 小时 · 与用量分析同源",
     "viewUsage": "查看用量分析 →",
     "totalTokens": "Token 总量",
     "totalTokensTip": "已上报的输入与输出 Token 之和；未上报用量的请求不计入。",
@@ -106,6 +107,7 @@
     "invalidPublicCloudsGroup": "公有云异常 {{count}} 个",
     "invalidPrivateCloudsGroup": "专有云异常 {{count}} 个",
     "noGpu": "暂无 GPU 数据",
+    "noGpuHint": "节点接入并上报 GPU 后，这里会显示型号构成",
     "noLabels": "GPU 所在节点尚未设置标签",
     "storageCount": "{{count}} 个共享存储",
     "noStorage": "暂无共享存储",
@@ -189,7 +191,14 @@
     "hardwarePanel": "已有硬件",
     "usagePanel": "使用情况",
     "usageTag": "当前",
-    "requests": "请求数"
+    "requests": "请求数",
+    "focusAllNormal": "平台运行正常",
+    "focusAttention": "需要关注",
+    "focusUnavailable": "状态获取失败",
+    "focusNodes": "节点",
+    "focusGpus": "GPU",
+    "focusServices": "推理服务",
+    "focusIssueCount": "待处理问题"
   },
   "health": {
     "attention": "平台有 {{count}} 项需要关注",

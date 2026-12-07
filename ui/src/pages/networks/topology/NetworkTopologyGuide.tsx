@@ -1,9 +1,11 @@
-import { useState, type HTMLAttributes } from "react";
-import { Card, Segmented, Space, Table, Typography } from "antd";
+import { useEffect, useState, type HTMLAttributes } from "react";
+import { Card, Segmented, Table, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import PageHeader from "../../../components/PageHeader";
+import { Button } from "../../../components/ui/button";
+import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
 import { ComplexDiagram, SimpleDiagram } from "./TopologyDiagrams";
 
 type Layout = "simple" | "complex";
@@ -46,17 +48,62 @@ const LEGEND: { key: string; lane: Lane; dashed?: boolean }[] = [
 
 const refOf = (layout: Layout, n: number) => `${layout === "simple" ? "s" : "f"}${n}`;
 
+const DEMO_STEP_MS = 3200;
+
+/** Demo steps group table rows: the simple topology is one row per step, the
+ * complex topology merges its eight settings into six traffic stories. */
+const DEMO_GROUPS: Record<Layout, number[][]> = {
+  simple: [[1], [2], [3]],
+  complex: [[1, 2], [3, 4], [5], [6], [7], [8]],
+};
+
+const circleNum = (n: number) => String.fromCharCode(0x2460 + n - 1);
+
 /**
  * Two typical deployments drawn with the traffic each network carries, and a
  * table of every setting involved: where it is set, what it does and what it
  * does not decide. Pointing at a number on the diagram or a table row
- * highlights the other.
+ * highlights the other. The optional demo walks either topology one traffic
+ * story at a time; it never changes the diagram or the hover interaction.
  */
 function TopologyExamples() {
   const { t } = useTranslation("networks");
   const [layout, setLayout] = useState<Layout>("simple");
   const [lit, light] = useState<string | null>(null);
+  const [demo, setDemo] = useState(false);
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(true);
   const row = (n: number, field: string) => t(`topology.${layout}.rows.${n}.${field}`);
+
+  const groups = DEMO_GROUPS[layout];
+  const group = groups[step] ?? groups[0];
+
+  useEffect(() => {
+    if (!demo || !playing) return;
+    const timer = window.setInterval(
+      () => setStep((current) => (current + 1) % groups.length),
+      DEMO_STEP_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [demo, playing, layout, groups.length]);
+
+  // Demo mode owns the highlight while it runs; hover takes over again on exit.
+  // A complex step can light two rows at once (①② / ③④).
+  const demoRefs: string[] = demo ? group.map((n) => refOf(layout, n)) : [];
+  const litRefs = demoRefs.length > 0 ? demoRefs : lit ? [lit] : [];
+  const flowRefs = demoRefs;
+  const stopDemo = () => { setDemo(false); setPlaying(true); setStep(0); light(null); };
+  const changeStep = (delta: number) => {
+    setPlaying(false);
+    setStep((current) => (current + delta + groups.length) % groups.length);
+  };
+
+  // The note explains the current group; the simple topology reuses the table
+  // row text, while the complex one has group-level copy for its merged rows.
+  const groupKey = layout === "complex" ? `topology.demo.groups.complex.${step + 1}` : null;
+  const noteLabel = groupKey ? t(`${groupKey}.label`) : row(group[0], "name");
+  const noteWhere = groupKey ? t(`${groupKey}.where`) : row(group[0], "where");
+  const noteDoes = groupKey ? t(`${groupKey}.does`) : row(group[0], "does");
 
   const columns: ColumnsType<Setting> = [
     { title: "#", key: "n", width: 48, render: (_, s) => <span className="net-topo-num">{s.n}</span> },
@@ -76,11 +123,13 @@ function TopologyExamples() {
     <Card title={t("topology.title")}>
       <div className="net-topo">
         <Typography.Text type="secondary">{t("topology.description")}</Typography.Text>
-        <Space wrap size={16}>
+        <div className="net-topo-toolbar">
           <Segmented<Layout>
             aria-label={t("topology.title")}
             value={layout}
-            onChange={(value) => { setLayout(value); light(null); }}
+            // Switching topology stops playback and rewinds to its first story,
+            // but keeps the demo open so the other diagram can be walked too.
+            onChange={(value) => { setLayout(value); light(null); setStep(0); setPlaying(false); }}
             options={[
               { value: "simple", label: t("topology.simple.tab") },
               { value: "complex", label: t("topology.complex.tab") },
@@ -94,14 +143,52 @@ function TopologyExamples() {
               </span>
             ))}
           </div>
-        </Space>
+          <div className="net-topo-demo-controls" role="group" aria-label={t("topology.demo.title")}>
+            {!demo ? (
+              <Button variant="tertiary" size="sm" leadingIcon={ConsoleIcon.play} className="net-topo-demo-start"
+                onClick={() => { setStep(0); setDemo(true); }}>
+                {t("topology.demo.start")}
+              </Button>
+            ) : (
+              <>
+                <Button iconOnly variant="tertiary" size="sm" aria-label={t("topology.demo.prev")} onClick={() => changeStep(-1)}>
+                  <ConsoleIcon.chevronLeft />
+                </Button>
+                <Button iconOnly variant="tertiary" size="sm" aria-label={t(playing ? "topology.demo.pause" : "topology.demo.play")}
+                  onClick={() => setPlaying((current) => !current)}>
+                  {playing ? <ConsoleIcon.pause /> : <ConsoleIcon.play />}
+                </Button>
+                <Button iconOnly variant="tertiary" size="sm" aria-label={t("topology.demo.next")} onClick={() => changeStep(1)}>
+                  <ConsoleIcon.chevronRight />
+                </Button>
+                <span className="net-topo-demo-dots" aria-hidden="true">
+                  {groups.map((_, index) => <i key={index} className={index === step ? "on" : undefined} />)}
+                </span>
+                <Button variant="tertiary" size="sm" leadingIcon={ConsoleIcon.close}
+                  className="net-topo-demo-exit" onClick={stopDemo}>
+                  {t("topology.demo.exit")}
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
         <div>
           <Typography.Title level={5} style={{ marginTop: 0 }}>{t(`topology.${layout}.heading`)}</Typography.Title>
           <Typography.Text type="secondary">{t(`topology.${layout}.summary`)}</Typography.Text>
         </div>
         <div className="net-topo-diagram">
-          <Diagram t={t} lit={lit} light={light} />
+          <Diagram t={t} lit={lit} light={light} litRefs={litRefs} flow={flowRefs} />
         </div>
+        {demoRefs.length > 0 && (
+          <div className="net-topo-demo-note" aria-live="polite">
+            <span className="net-topo-num">{group.map(circleNum).join("")}</span>
+            <span>{noteLabel}</span>
+            <span className="net-topo-demo-note-detail">
+              <b>{t("topology.demo.whereLabel")}</b>{noteWhere}
+              <b>{t("topology.demo.doesLabel")}</b>{noteDoes}
+            </span>
+          </div>
+        )}
         <Table<Setting>
           rowKey="n"
           size="small"
@@ -109,13 +196,13 @@ function TopologyExamples() {
           columns={columns}
           dataSource={SETTINGS[layout]}
           scroll={{ x: 760 }}
-          rowClassName={(s) => (lit === refOf(layout, s.n) ? "net-topo-lit" : "")}
+          rowClassName={(s) => (litRefs.includes(refOf(layout, s.n)) ? "net-topo-lit" : "")}
           onRow={(s) => ({
             tabIndex: 0,
-            onMouseEnter: () => light(refOf(layout, s.n)),
-            onMouseLeave: () => light(null),
-            onFocus: () => light(refOf(layout, s.n)),
-            onBlur: () => light(null),
+            onMouseEnter: () => { if (!demo) light(refOf(layout, s.n)); },
+            onMouseLeave: () => { if (!demo) light(null); },
+            onFocus: () => { if (!demo) light(refOf(layout, s.n)); },
+            onBlur: () => { if (!demo) light(null); },
           }) as HTMLAttributes<HTMLElement>}
         />
       </div>

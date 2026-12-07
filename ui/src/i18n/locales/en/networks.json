@@ -514,6 +514,27 @@
     "guide": "Network guide",
     "title": "Network topology and settings",
     "description": "Two typical deployments: which network each kind of traffic takes, and where each setting is made and what it does. The numbers on the diagram match the table below; point at a number or a table row to highlight its lines.",
+    "demo": {
+      "title": "Data flow demo",
+      "start": "Play data flow",
+      "play": "Resume",
+      "pause": "Pause",
+      "prev": "Previous step",
+      "next": "Next step",
+      "exit": "Exit demo",
+      "whereLabel": "Set in:",
+      "doesLabel": "Does:",
+      "groups": {
+        "complex": {
+          "1": { "label": "Console and inference API listen separately", "where": "Settings → Listen addresses and Advanced (listen.console, listen.gateway); restart to apply", "does": "The console and /v1 answer on different local addresses, keeping management and inference traffic apart" },
+          "2": { "label": "Agent access and the management network", "where": "Settings → Listen addresses → Advanced (listen.agent); switch the management role per node", "does": "Agents reach the server over the management address; nodes without a dedicated network use it for serving and storage sync too" },
+          "3": { "label": "Serving network: direct to port 19443", "where": "Networks → Create network, role Serving, attached to nodes", "does": "The gateway sends inference requests straight to the node over TLS, without going through the agent tunnel; probed once before an instance goes online" },
+          "4": { "label": "Storage sync network between nodes", "where": "Networks → Create network, role Storage sync, attached to nodes", "does": "Nodes copy models and images directly over a network both ends share" },
+          "5": { "label": "Compute network: RDMA and KV transfer", "where": "Networks → Create network, role Compute, type RDMA, attached to nodes", "does": "Carries NCCL / RDMA for multi-node inference and KV traffic when PD is disaggregated" },
+          "6": { "label": "Host access (optional)", "where": "Entered when adding a node (SSH-managed or server-dial mode)", "does": "The server connects to the host for SSH installation, recovery or server-dial mode" }
+        }
+      }
+    },
     "legend": {
       "title": "Legend",
       "external": "External traffic (browsers, inference clients)",

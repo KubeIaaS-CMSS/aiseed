@@ -167,7 +167,8 @@ const EMPTY_ROWS: never[] = [];
 const EMPTY_FILTERS: ToolbarFilter[] = [];
 export default function ResourceTable<T extends object>({ tableId, columns, data, rowKey, loading, error, onRefresh, updatedAt,
   toolbar, toolbarExtra, pagination, pageResetKey, sort, onSortChange, onFiltersChange, onFilterStateChange, rowSelection, expandable, onRow,
-  emptyDescription, emptyKind = "data", emptyAction, filteredEmptyDescription, columnSettings = true, extraFilters = EMPTY_FILTERS,
+  emptyDescription, emptyKind = "data", emptyAction, filteredEmptyDescription, emptyGuideTitle, emptyGuideHint, columnSettings = true, extraFilters = EMPTY_FILTERS,
+  settingsOpen: controlledSettingsOpen, onSettingsOpenChange, toolsInHeader,
 }: {
   tableId: string; columns: ResourceColumn<T>[]; data?: T[]; rowKey: ResourceRowKey<T>;
   loading?: boolean; error?: Error | null; onRefresh?: () => void; updatedAt?: Date | null;
@@ -180,16 +181,29 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
   onFilterStateChange?: (filters: Record<string, string[]>) => void;
   rowSelection?: ResourceRowSelection<T>; expandable?: ResourceExpandable<T>; onRow?: (record: T, index?: number) => ResourceRowProps;
   emptyDescription?: string; emptyKind?: EmptyStateKind; emptyAction?: ReactNode;
+  /** An empty list as a guide: title, an optional supporting line, and a primary action. Its presence
+   *  replaces the toolbar, column header and footer with one compact call to connect the first item. */
+  emptyGuideTitle?: string; emptyGuideHint?: string;
   /** What an empty list says when column filters are in effect: nothing matches them, with a way to clear them. A list
    *  without it keeps emptyDescription, which its owner may already word for filtering. */
   filteredEmptyDescription?: string; columnSettings?: boolean;
   /** Filters set outside the columns, applied by the owner to data: listed and cleared with the column filters. */
   extraFilters?: ToolbarFilter[];
+  /** Column-settings drawer state, controlled by an owner that renders the settings trigger outside the table toolbar (e.g. in a card header). */
+  settingsOpen?: boolean;
+  onSettingsOpenChange?: (open: boolean) => void;
+  /** Render the refresh / updated / settings tools outside the table; the owner draws them and only the filter chips stay here. */
+  toolsInHeader?: boolean;
 }) {
   const { t } = useTranslation("common");
   const rows = data ?? EMPTY_ROWS;
   const [prefs, setPrefs] = useState<ColumnPrefs>(() => loadColumnPrefs(tableId, columns));
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [uncontrolledSettingsOpen, setUncontrolledSettingsOpen] = useState(false);
+  const settingsOpen = controlledSettingsOpen ?? uncontrolledSettingsOpen;
+  const setSettingsOpen = (open: boolean) => {
+    if (controlledSettingsOpen === undefined) setUncontrolledSettingsOpen(open);
+    onSettingsOpenChange?.(open);
+  };
   const [localPage, setLocalPage] = useState({ pageIndex: 0, pageSize: prefs.pageSize ?? 20 });
   useEffect(() => {
     if (pageResetKey !== undefined) setLocalPage(page => page.pageIndex ? { ...page, pageIndex: 0 } : page);
@@ -301,14 +315,27 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
   // "Clear filters" counts every filter in effect, including one whose chip a page hides.
   const filterCount = activeFilters.length + extraFilters.length;
   const filtered = filterCount > 0;
+  // How many rows the footer counts: the server's total when it pages, else what survives the filters.
+  const totalCount = pagination ? pagination.total ?? rows.length : table.getFilteredRowModel().rows.length;
+  // Nothing to page through when nothing is listed, so the footer ("0 items", a page size
+  // and dead arrows) is not drawn under an empty table. A server-paged table keeps its
+  // footer while it reloads, because its last known total is still above zero.
+  const showFooter = pagination !== false && totalCount > 0;
+  // A guide-only empty list is one action, not a grid: when there are no rows and no filters,
+  // a table with no columns to show is replaced by the title, hint and action the owner supplies.
+  // A filtered-to-nothing list keeps its chips and header so the filters can be seen and cleared.
+  const guidedEmpty = emptyGuideTitle !== undefined && !loading && !error && !filtered && totalCount === 0;
   const clearAll = () => { table.resetColumnFilters(); extraFilters.forEach((filter) => filter.onClear()); };
   const chipButton = (key: string, name: string, values: string, onClick: () => void) => <Button key={key} size="xs" variant="tertiary" className="resource-table-filter-chip" trailingIcon={ClearIcon}
     aria-label={t("resourceTable.clearFilter", { name, values })} onClick={onClick}>
     <span className="font-semibold">{name}</span>{t("resourceTable.filterValues", { values })}
   </Button>;
   // A table with nothing to put above it (no search, filters, refresh or column settings) starts at its header.
-  const hasToolbar = toolbar != null || chipCount > 0 || toolbarExtra != null || !!updatedAt || !!onRefresh || !!columnSettings;
-  return <div className="resource-table">
+  // When an owner draws the refresh/updated/settings trio in its own header, only those three leave this toolbar;
+  // filter chips and toolbarExtra stay here so an active filter is never hidden.
+  const showHeaderTools = !toolsInHeader;
+  const hasToolbar = !guidedEmpty && (toolbar != null || chipCount > 0 || toolbarExtra != null || (showHeaderTools && (!!updatedAt || !!onRefresh || !!columnSettings)));
+  return <div className={`resource-table${guidedEmpty ? " resource-table-guided" : ""}`}>
     {hasToolbar && <div className="resource-table-toolbar">
       <div className="resource-table-toolbar-left">{toolbar}
         {/* Filters are set from the column header funnels; the ones in effect are listed here
@@ -322,10 +349,10 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
         </div>}
       </div>
       <div className="resource-table-toolbar-right flex flex-nowrap items-center gap-2">
-        {toolbarExtra}{updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={t("dataTable.updatedAt", { time: formatTime(updatedAt) })}>{t("dataTable.updatedAt", { time: formatClock(updatedAt) })}</span>}
+        {toolbarExtra}{showHeaderTools && updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={t("dataTable.updatedAt", { time: formatTime(updatedAt) })}>{t("dataTable.updatedAt", { time: formatClock(updatedAt) })}</span>}
         {/* Same family and size as the menu and top bar: HugeIcons at 16px in a 32px control that lines up with the search box. */}
-        {onRefresh && <Button iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={t("dataTable.refresh")} onClick={onRefresh}><RefreshIcon /></Button>}
-        {columnSettings && <Button iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={t("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></Button>}
+        {showHeaderTools && onRefresh && <Button iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={t("dataTable.refresh")} onClick={onRefresh}><RefreshIcon /></Button>}
+        {showHeaderTools && columnSettings && <Button iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={t("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></Button>}
       </div>
     </div>}
     {error ? <div role="alert" className="flex flex-wrap items-center gap-2 text-fg-danger"><strong>{t("dataTable.loadFailed")}</strong><span>{error.message}</span>{onRefresh && <Button onClick={onRefresh}>{t("actions.retry")}</Button>}</div> : <>
@@ -337,18 +364,19 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
       {/* Separate borders: with collapsed ones Chrome paints row rules under the
           opaque sticky cells, so the name and action columns lost them. */}
       <Table variant="bordered" size="md" className="border-separate border-spacing-0" containerClassName="max-w-full overflow-x-auto [container-type:inline-size]" style={{ tableLayout: "fixed", width: totalWidth, minWidth: "100%" }} aria-busy={loading}>
-        <TableHeader><TableRow>
+        {!guidedEmpty && <TableHeader><TableRow>
           {rowSelection && <TableHead style={{ width: 48, position: "sticky", left: 0, zIndex: 2, background: "var(--surface-raised)" }}><Checkbox aria-label={t("resourceTable.selectPage")} checked={table.getIsAllPageRowsSelected()} indeterminate={table.getIsSomePageRowsSelected()} onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)} /></TableHead>}
           {expandable && <TableHead style={{ width: 36, position: "sticky", left: rowSelection ? 48 : 0, zIndex: 2, background: "var(--surface-raised)" }} />}
           {arranged.map((column, index) => {
             const control = table.getColumn(column.key)!;
             return <TableHead key={column.key} className={column.role === "name" ? "resource-table-name" : undefined} style={{ ...pinnedStyle(column, index), ...(column.role === "name" || column.role === "actions" ? { backgroundColor: "var(--surface-raised)" } : {}) }} aria-label={labelOf(column)} aria-sort={control.getIsSorted() === "asc" ? "ascending" : control.getIsSorted() === "desc" ? "descending" : undefined}>
               {/* A title longer than its column is cut with an ellipsis (full text on hover), never drawn over the next one. */}
-              <div className="relative flex min-w-0 items-center gap-1">
+              {/* The header is a flex row, so text-align on <th> does not move it; keep it in step with the cell's align. */}
+              <div className="relative flex min-w-0 items-center gap-1" style={{ justifyContent: column.align === "right" ? "flex-end" : column.align === "center" ? "center" : undefined }}>
                 {/* Sortable titles carry Zeron's up/down mark and its sort menu, so they read as controls (ui-guidelines 3). */}
                 {control.getCanSort()
                   // A rich title (with a help tooltip) renders as-is; Zeron only places the label.
-                  ? <DataTableColumnHeader column={control} label={titleOf(column) as string} aria-label={labelOf(column)} title={labelOf(column)}
+                  ? <DataTableColumnHeader column={control} align={column.align} label={titleOf(column) as string} aria-label={labelOf(column)} title={labelOf(column)}
                     className="min-w-0 max-w-full font-semibold [&_span]:min-w-0 [&_svg]:shrink-0 [&_[data-slot=button-label]]:truncate" labels={{ ascending: t("resourceTable.sortAscending"), descending: t("resourceTable.sortDescending"), resetSorting: t("resourceTable.sortReset") }} />
                   : <span className="min-w-0 truncate" title={labelOf(column)}>{titleOf(column)}</span>}
                 {column.filters && <ColumnFilter column={control} title={t("resourceTable.filterByColumn", { name: labelOf(column) })} multiple={column.filterMultiple !== false} clearLabel={t("resourceTable.clearFilters")} search={column.filterSearch ? t("resourceTable.searchOptions") : undefined}
@@ -366,7 +394,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
               </div>
             </TableHead>;
           })}
-        </TableRow></TableHeader>
+        </TableRow></TableHeader>}
         <TableBody>
           {table.getRowModel().rows.map((row, index) => {
             const props = onRow?.(row.original, row.index) ?? {};
@@ -387,11 +415,16 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
             {/* Filtered down to nothing is not "no data": say the filters match nothing, and offer to clear them. */}
             {!loading && <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">{filtered && filteredEmptyDescription
               ? <EmptyState kind={emptyKind} description={filteredEmptyDescription} action={<Button variant="secondary" onClick={clearAll}>{t("resourceTable.clearFilters")}</Button>} />
+              : guidedEmpty
+              ? <EmptyState kind={emptyKind} description={<>
+                  <span className="block font-semibold text-fg-default">{emptyGuideTitle}</span>
+                  {emptyGuideHint && <span className="mt-1 block text-label text-fg-muted">{emptyGuideHint}</span>}
+                </>} action={emptyAction} className="resource-table-guided-empty" />
               : <EmptyState kind={emptyKind} description={emptyDescription ?? t("dataTable.empty")} action={emptyAction} />}</div>}</TableCell></TableRow>}
         </TableBody>
       </Table>
       {/* One footer row: the total on the left, Zeron's pager on the right, both in its 12px label size. */}
-      {pagination !== false && <div className="resource-table-footer flex items-center justify-between gap-4 pt-2"><span className="shrink-0 whitespace-nowrap text-label tabular-nums text-fg-muted">{t("resourceTable.total", { count: pagination ? pagination.total ?? rows.length : table.getFilteredRowModel().rows.length })}</span><DataTablePagination className="w-auto min-w-0 flex-1 px-0 py-0" table={table} pageSizeOptions={PAGE_SIZE_OPTIONS} labels={{
+      {showFooter && <div className="resource-table-footer flex items-center justify-between gap-4 pt-2"><span className="shrink-0 whitespace-nowrap text-label tabular-nums text-fg-muted">{t("resourceTable.total", { count: totalCount })}</span><DataTablePagination className="w-auto min-w-0 flex-1 px-0 py-0" table={table} pageSizeOptions={PAGE_SIZE_OPTIONS} labels={{
         firstPage: t("resourceTable.firstPage"), lastPage: t("resourceTable.lastPage"), nextPage: t("resourceTable.nextPage"), previousPage: t("resourceTable.previousPage"), rowsPerPage: t("resourceTable.rowsPerPage"),
         pageSummary: (current, count) => t("resourceTable.pageSummary", { current, count }),
         selectedRows: (_selected, total) => t("resourceTable.total", { count: pagination ? pagination.total ?? total : table.getFilteredRowModel().rows.length }),

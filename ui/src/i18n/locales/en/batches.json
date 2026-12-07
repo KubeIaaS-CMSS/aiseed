@@ -1,6 +1,7 @@
 {
   "page": {
     "title": "Batches",
+    "listTitle": "Batch jobs",
     "description": "Run large sets of requests offline at batch priority: upload a JSONL file, follow the progress and download the results",
     "loadFailed": "Could not load the batches",
     "detailLoadFailed": "Could not load this batch"

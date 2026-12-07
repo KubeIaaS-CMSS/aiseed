@@ -31,7 +31,7 @@ export function PlatformResourceBadge({ resource }: { resource: KindResource }) 
 /** A platform's resources on one line that wraps. */
 export function PlatformResourceBadges({ resources }: { resources: KindResource[] }) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
+    <span className="platform-resource-badges inline-flex flex-wrap items-center gap-1">
       {resources.map((resource) => <PlatformResourceBadge key={resource.type} resource={resource} />)}
     </span>
   );

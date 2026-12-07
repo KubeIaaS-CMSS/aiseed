@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Alert,
   Button,
@@ -11,10 +12,15 @@ import { PlusOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons"
 import { useTranslation } from "react-i18next";
 import type { ImageSeries } from "../../api";
 import PageHeader from "../../components/PageHeader";
+import { Button as ZButton } from "../../components/ui/button";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { formatClock, formatTime } from "../../i18n/datetime";
 import ImageSeriesTable from "./ImageSeriesTable";
 import ImageSummaryCards from "./ImageSummaryCards";
 
 const { Text } = Typography;
+const RefreshIcon = ConsoleIcon.refresh;
+const ColumnsIcon = ConsoleIcon.settings;
 
 export type ImageSourceTab = "official" | "community" | "custom";
 
@@ -73,6 +79,8 @@ export default function ImagesPageOverview({
   onDeleteSeries,
 }: Props) {
   const { t } = useTranslation("images");
+  const { t: tc } = useTranslation("common");
+  const [seriesSettingsOpen, setSeriesSettingsOpen] = useState(false);
   return (
     <>
       <PageHeader
@@ -152,12 +160,23 @@ export default function ImagesPageOverview({
           action={<Button onClick={onRefresh}>{t("common.retry")}</Button>}
         />
       )}
-      <Card title={t("page.seriesTitle")}>
+      <Card
+        title={t("page.seriesTitle")}
+        extra={
+          <div className="flex flex-nowrap items-center gap-2">
+            {updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={tc("dataTable.updatedAt", { time: formatTime(updatedAt) })}>{tc("dataTable.updatedAt", { time: formatClock(updatedAt) })}</span>}
+            {onRefresh && <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={onRefresh}><RefreshIcon /></ZButton>}
+            <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSeriesSettingsOpen(true)}><ColumnsIcon /></ZButton>
+          </div>
+        }
+      >
         <ImageSeriesTable
           rows={series}
           loading={loading}
           updatedAt={updatedAt}
           onRefresh={onRefresh}
+          settingsOpen={seriesSettingsOpen}
+          onSettingsOpenChange={setSeriesSettingsOpen}
           onOpen={onOpenSeries}
           onToggle={onToggleSeries}
           onDelete={onDeleteSeries}

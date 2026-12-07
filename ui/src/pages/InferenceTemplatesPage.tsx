@@ -69,6 +69,7 @@ export function compareModelsByReleaseDateDesc(a: InferenceTemplate, b: Inferenc
 
 export default function InferenceTemplatesPage() {
   const { t } = useTranslation("inferenceTemplates");
+  const { t: tc } = useTranslation("common");
   const [urlSearch, setURLSearch] = useSearchParams();
   const fileRef = useRef<HTMLInputElement>(null);
   const [models, setModels] = useState<InferenceTemplate[]>([]);
@@ -77,6 +78,7 @@ export default function InferenceTemplatesPage() {
   const [selectedChip, setSelectedChip] = useState(() => urlSearch.get("chip") || "");
   const [addingChip, setAddingChip] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(true);
+  const [catalogSettingsOpen, setCatalogSettingsOpen] = useState(false);
   const [importWarnings, setImportWarnings] = useState<InferenceTemplateIssue[]>([]);
   const [detectedKeys, setDetectedKeys] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState(() => urlSearch.get("query") || "");
@@ -251,8 +253,18 @@ export default function InferenceTemplatesPage() {
           </button>)}
         </nav></aside>
         <main className="template-organization-main">{activeGroup && <>
-          <header className="template-organization-heading"><OrganizationAvatar key={activeGroup.key} group={activeGroup} size={42} /><div><h3>{activeGroup.label}</h3><span className="text-label text-fg-muted">{t("models.count", { count: activeGroup.items.length })}</span></div></header>
-          <TemplateCatalogTable key={activeGroup.key} models={activeGroup.items} catalogQuery={catalogQuery} onRefresh={() => void reload()} />
+          <header className="template-organization-heading">
+            <div className="template-organization-identity">
+              <OrganizationAvatar key={activeGroup.key} group={activeGroup} size={36} />
+              <div><h3>{activeGroup.label}</h3><span className="text-label text-fg-muted">{t("models.count", { count: activeGroup.items.length })}</span></div>
+            </div>
+            <div className="template-organization-tools">
+              <Button iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={() => void reload()}><ConsoleIcon.refresh /></Button>
+              <Button iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setCatalogSettingsOpen(true)}><ConsoleIcon.settings /></Button>
+            </div>
+          </header>
+          <TemplateCatalogTable key={activeGroup.key} models={activeGroup.items} catalogQuery={catalogQuery} onRefresh={() => void reload()}
+            settingsOpen={catalogSettingsOpen} onSettingsOpenChange={setCatalogSettingsOpen} toolsInHeader />
         </>}</main>
       </div>}
     </section>

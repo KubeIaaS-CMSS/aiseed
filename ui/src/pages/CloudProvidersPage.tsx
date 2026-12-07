@@ -392,6 +392,9 @@ export default function CloudProvidersPage() {
             // The list keeps itself current; syncing is what brings the vendors' side in. A failed read can still be retried.
             onRefresh={error ? refetchAll : undefined}
             emptyDescription={t("platforms.empty")}
+            emptyGuideTitle={t("platforms.emptyGuideTitle")}
+            emptyGuideHint={t("platforms.emptyGuideHint")}
+            emptyAction={<Button variant="primary" aria-label={t("platforms.emptyGuideAction")} onClick={() => openAdd()}>{t("page.add")}</Button>}
             filteredEmptyDescription={t("platforms.filteredEmpty")}
             emptyKind="data"
             toolbar={

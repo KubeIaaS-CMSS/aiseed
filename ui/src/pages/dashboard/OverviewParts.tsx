@@ -38,16 +38,18 @@ export function Block({ title, hint, extra, className, children }: { title: stri
     <Container className="rounded-2xl"><div className={className}>{children}</div></Container>
   </section>;
 }
-export function Panel({ title, tag, to, label, className, children }: { title?: string; tag?: string; to?: string; label?: string; className?: string; children: ReactNode }) {
+export function Panel({ title, tag, tagTip, to, label, className, children }: { title?: string; tag?: string; tagTip?: string; to?: string; label?: string; className?: string; children: ReactNode }) {
   return <ContainerBody className={`dashboard-panel rounded-xl${className ? ` ${className}` : ""}`}>
-    {title && <div className="dashboard-panel-head"><h3>{title}</h3>{tag && <span className="dashboard-overview-count">{tag}</span>}{to && <ModuleArrow to={to} label={label ?? title} />}</div>}
+    {/* A tag too long for its panel is cut with an ellipsis, so it always carries its full text:
+        tagTip when the owner has a longer sentence to say, the tag itself otherwise. */}
+    {title && <div className="dashboard-panel-head"><h3>{title}</h3>{tag && <span className="dashboard-overview-count" title={tagTip ?? tag}>{tag}</span>}{to && <ModuleArrow to={to} label={label ?? title} />}</div>}
     {children}
   </ContainerBody>;
 }
 export function ModuleArrow({ to, label }: { to: string; label: string }) { return <Link to={to} className="dashboard-overview-module-arrow" aria-label={label} title={label}><ArrowRightOutlined /></Link>; }
 export function EmptyState({ title, detail }: { title: string; detail: string }) { return <div className="dashboard-overview-empty"><strong>{title}</strong><span>{detail}</span></div>; }
 export function Metric({ label, value, exact, hint, tip, className, to }: { label: string; value: ReactNode; exact?: string; hint?: string; tip?: string; className?: string; to?: string }) {
-  return <MetricCard className={`dashboard-overview-metric rounded-none border-0 bg-transparent p-0 shadow-none${className ? ` ${className}` : ""}`} label={label} value={to ? <Link to={to}>{value}</Link> : value} title={exact} footer={hint} labelClassName="text-label text-fg-muted" valueClassName="text-heading-md" leading={tip ? <Tooltip content={tip}><InfoCircleOutlined className="dashboard-overview-metric-tip" tabIndex={0} role="img" aria-label={tip} /></Tooltip> : undefined} />;
+  return <MetricCard className={`dashboard-overview-metric rounded-none border-0 bg-transparent p-0 shadow-none${className ? ` ${className}` : ""}`} label={label} value={to ? <Link to={to}>{value}</Link> : value} title={exact} footer={hint} labelClassName="text-label text-fg-muted" leading={tip ? <Tooltip content={tip}><InfoCircleOutlined className="dashboard-overview-metric-tip" tabIndex={0} role="img" aria-label={tip} /></Tooltip> : undefined} />;
 }
 /** A state count with its dot. Zero stays visible, in grey, so a row keeps its shape. */
 export function StatusCount({ count, label, tone }: { count?: number; label: string; tone?: "success" | "warning" | "danger" | "info" | "neutral" }) {
@@ -59,6 +61,40 @@ export function Figure({ label, value, to, hot }: { label: string; value?: numbe
   const body = <><span>{label}</span><b className={hot ? "is-hot" : undefined}>{typeof value === "number" ? fmt(value) : value ?? "—"}</b></>;
   const zero = value === 0;
   return to && !zero && value != null ? <Link to={to} className="dashboard-figure is-link">{body}</Link> : <span className={`dashboard-figure${zero ? " is-zero" : ""}`}>{body}</span>;
+}
+
+/**
+ * First-screen focus: one line that answers "how is the platform doing right now".
+ * Deliberately flat — hairline border, tabular numbers, no shadow — so it reads as
+ * an instrument readout rather than another marketing card.
+ */
+export function FocusStrip({ state, nodeCount, gpuCount, serviceCount, issueCount, disabled }: {
+  state: "normal" | "attention" | "unavailable";
+  nodeCount?: number; gpuCount?: number; serviceCount?: number;
+  issueCount: number; disabled: boolean;
+}) {
+  const { t } = useTranslation("dashboard");
+  const tone = state === "normal" ? "success" : state === "attention" ? "warning" : "neutral";
+  const headline = state === "normal" ? t("overview.focusAllNormal") : state === "attention" ? t("overview.focusAttention") : t("overview.focusUnavailable");
+  const facts = [
+    { label: t("overview.focusNodes"), value: nodeCount },
+    { label: t("overview.focusGpus"), value: gpuCount },
+    { label: t("overview.focusServices"), value: serviceCount },
+  ];
+  return <div className="dashboard-focus" data-tone={tone} aria-label={headline}>
+    <div className="dashboard-focus-lead">
+      <Badge status={tone} size="sm" leadingIcon={<span className="dashboard-focus-dot" aria-hidden="true" />}>{headline}</Badge>
+      {disabled && <span className="dashboard-focus-degraded">{t("overview.focusUnavailable")}</span>}
+    </div>
+    <dl className="dashboard-focus-facts">
+      {facts.map((fact) => <div className="dashboard-focus-fact" key={fact.label}>
+        <dt>{fact.label}</dt><dd>{fmt(fact.value)}</dd>
+      </div>)}
+    </dl>
+    <div className={`dashboard-focus-issues${issueCount === 0 ? " is-zero" : ""}`}>
+      <span>{t("overview.focusIssueCount")}</span><b>{fmt(issueCount)}</b>
+    </div>
+  </div>;
 }
 
 export function AttentionBanner({ entries, grouped, count }: { entries: AttentionEntry[]; grouped: boolean; count: number }) {

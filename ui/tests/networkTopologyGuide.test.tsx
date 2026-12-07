@@ -111,6 +111,108 @@ test("rows and markers are reachable from the keyboard", async () => {
   assert.equal(screen.getByRole("group", { name: tp.diagram.complexLabel }).querySelectorAll(".dimmed").length, 0);
 });
 
+test("demo starts off and walks the simple topology one setting at a time", async () => {
+  const user = userEvent.setup();
+  renderGuide();
+  const svg = screen.getByRole("group", { name: tp.diagram.simpleLabel });
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 0, "no packets while idle");
+  assert.equal(svg.querySelectorAll(".dimmed").length, 0);
+
+  await user.click(screen.getByRole("button", { name: tp.demo.start }));
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2, "step 1 animates the two inbound links");
+  assert.ok([...svg.querySelectorAll('[data-ref="s1"]')].every((el) => !el.classList.contains("dimmed")));
+  assert.ok([...svg.querySelectorAll('[data-ref="s2"]')].every((el) => el.classList.contains("dimmed")));
+  assert.ok(bodyRows()[0].className.includes("net-topo-lit"));
+  const noteText = () => document.querySelector(".net-topo-demo-note")?.textContent ?? "";
+  assert.ok(noteText().includes(tp.simple.rows["1"].name));
+  assert.ok(noteText().includes(tp.simple.rows["1"].where));
+  assert.ok(noteText().includes(tp.simple.rows["1"].does));
+  assert.ok(noteText().includes(tp.demo.whereLabel));
+  assert.ok(noteText().includes(tp.demo.doesLabel));
+
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 3, "step 2 animates management and storage links");
+  assert.ok(bodyRows()[1].className.includes("net-topo-lit"));
+  assert.ok(noteText().includes(tp.simple.rows["2"].name));
+
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2, "step 3 animates the compute link both ways");
+  assert.ok(bodyRows()[2].className.includes("net-topo-lit"));
+  assert.ok(noteText().includes(tp.simple.rows["3"].name));
+});
+
+test("demo pauses, resumes and exits without touching hover", async () => {
+  const user = userEvent.setup();
+  renderGuide();
+  const svg = screen.getByRole("group", { name: tp.diagram.simpleLabel });
+  await user.click(screen.getByRole("button", { name: tp.demo.start }));
+  assert.ok(screen.getByRole("button", { name: tp.demo.pause }));
+  await user.click(screen.getByRole("button", { name: tp.demo.pause }));
+  assert.ok(screen.getByRole("button", { name: tp.demo.play }));
+  await user.click(screen.getByRole("button", { name: tp.demo.prev }));
+  assert.ok(bodyRows()[2].className.includes("net-topo-lit"), "previous wraps from step 1 to step 3");
+  await user.click(screen.getByRole("button", { name: tp.demo.exit }));
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 0);
+  assert.equal(svg.querySelectorAll(".dimmed").length, 0);
+  assert.ok(bodyRows().every((row) => !row.className.includes("net-topo-lit")));
+
+  const marker = screen.getByRole("button", { name: "Setting 2" });
+  fireEvent.mouseEnter(marker);
+  assert.ok(bodyRows()[1].className.includes("net-topo-lit"), "hover still works after leaving demo");
+});
+
+test("switching topology resets the demo to its first step", async () => {
+  const user = userEvent.setup();
+  renderGuide();
+  await user.click(screen.getByRole("button", { name: tp.demo.start }));
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.ok(bodyRows()[1].className.includes("net-topo-lit"));
+  await user.click(screen.getByText(tp.complex.tab));
+  const svg = screen.getByRole("group", { name: tp.diagram.complexLabel });
+  assert.equal(bodyRows().length, 8);
+  assert.ok(screen.getByRole("button", { name: tp.demo.exit }), "demo controls work on both topologies");
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2, "complex step 1 animates the two inbound links");
+  assert.ok(bodyRows()[0].className.includes("net-topo-lit"));
+  assert.ok(bodyRows()[1].className.includes("net-topo-lit"), "the ①② group highlights both rows");
+  assert.ok(bodyRows()[2].className.includes("net-topo-lit") === false);
+  const note = document.querySelector(".net-topo-demo-note")?.textContent ?? "";
+  assert.ok(note.includes(tp.demo.groups.complex["1"].label));
+  assert.ok(note.includes(tp.demo.whereLabel));
+  assert.ok(note.includes(tp.demo.doesLabel));
+});
+
+test("the complex topology walks six traffic stories, including two-row groups", async () => {
+  const user = userEvent.setup();
+  renderGuide();
+  await user.click(screen.getByText(tp.complex.tab));
+  await user.click(screen.getByRole("button", { name: tp.demo.start }));
+  const svg = screen.getByRole("group", { name: tp.diagram.complexLabel });
+  const note = () => document.querySelector(".net-topo-demo-note")?.textContent ?? "";
+  const rowsLit = () => bodyRows().map((row, i) => row.className.includes("net-topo-lit") ? i : -1).filter(i => i >= 0);
+
+  assert.deepEqual(rowsLit(), [0, 1], "①② listen separately");
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2);
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.deepEqual(rowsLit(), [2, 3], "③④ agent and management network");
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2);
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.deepEqual(rowsLit(), [4], "⑤ serving network");
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2);
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.deepEqual(rowsLit(), [5], "⑥ storage sync");
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2);
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.deepEqual(rowsLit(), [6], "⑦ compute network");
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 2);
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.deepEqual(rowsLit(), [7], "⑧ optional host access");
+  assert.equal(svg.querySelectorAll(".flow-dot").length, 1);
+  assert.ok(note().includes(tp.demo.groups.complex["6"].label));
+  await user.click(screen.getByRole("button", { name: tp.demo.next }));
+  assert.deepEqual(rowsLit(), [0, 1], "wraps back to the first group");
+  assert.equal(screen.getByLabelText(tp.demo.title).querySelectorAll(".net-topo-demo-dots i").length, 6);
+});
+
 test("both locales translate every topology string", () => {
   const zh = load("zh").topology;
   const keys = (obj: Record<string, unknown>, prefix = ""): string[] =>

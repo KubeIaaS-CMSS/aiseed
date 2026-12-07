@@ -485,8 +485,10 @@ export type DataTableColumnHeaderProps<TData, TValue> = React.ButtonHTMLAttribut
     column: Column<TData, TValue>;
     label: string;
     labels?: DataTableControlLabels;
+    /** Numeric columns: "right" puts the sort mark before the label and drops the trailing pad so both right edges line up; "center" keeps the mark trailing and centres the whole label+mark group in the column to match a centred cell value. */
+    align?: "left" | "center" | "right";
 };
-function DataTableColumnHeader<TData, TValue>({ className, column, label, labels, ...props }: DataTableColumnHeaderProps<TData, TValue>) {
+function DataTableColumnHeader<TData, TValue>({ className, align, column, label, labels, ...props }: DataTableColumnHeaderProps<TData, TValue>) {
     const [open, setOpen] = React.useState(false);
     const ChevronUp = useIcon("chevron-up");
     const ChevronDown = useIcon("chevron-down");
@@ -507,7 +509,7 @@ function DataTableColumnHeader<TData, TValue>({ className, column, label, labels
         return <div className={cn(className)}>{label}</div>;
     }
     return (<DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownTrigger render={<Button active={open} className={cn("-ml-2 px-2 text-body font-medium text-fg-default", className)} size="sm" trailingIcon={SortIcon} variant="ghost" {...props}>
+      <DropdownTrigger render={<Button active={open} className={cn("-ml-2 px-2 text-body font-medium text-fg-default", align === "right" && "-ml-0 px-0", align === "center" && "ml-0 px-2", className)} size="sm" leadingIcon={align === "right" ? SortIcon : undefined} trailingIcon={align === "right" ? undefined : SortIcon} variant="ghost" {...props}>
             {label}
           </Button>}/>
       <DropdownContent align="start" checkedIndex={sorted === "asc" ? 0 : sorted === "desc" ? 1 : undefined} className="w-40">

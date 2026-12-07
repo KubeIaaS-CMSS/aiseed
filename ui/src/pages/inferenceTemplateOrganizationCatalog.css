@@ -25,8 +25,9 @@
 .template-organization-sidebar nav strong { font-size: var(--font-size-body); font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
 .template-organization-sidebar nav small { color: var(--fg-subtle); font-size: var(--font-size-label); }
 .template-organization-main { min-width: 0; padding-left: 16px; }
-.template-organization-heading { display: flex; align-items: center; gap: 12px; min-height: 76px; }
-.template-organization-heading > div { min-width: 0; }
+.template-organization-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; }
+.template-organization-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.template-organization-tools { display: flex; align-items: center; gap: 6px; flex: none; }
 .template-organization-heading h3 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .template-organization-logo { flex: none; border: 0; border-radius: var(--radius-md); background: transparent; }
 .template-organization-logo img { object-fit: contain; }

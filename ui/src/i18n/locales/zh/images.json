@@ -121,6 +121,7 @@
       "framework": "框架",
       "count": "镜像数",
       "coverage": "节点覆盖",
+      "noNodes": "暂无节点接入，接入节点后可查看镜像分发情况",
       "status": "状态"
     },
     "deleteTitle": "删除镜像系列“{{name}}”？",
