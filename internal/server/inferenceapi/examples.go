@@ -31,9 +31,29 @@ type Example struct {
 // request that drives usage UI. The model may be a concrete served name or the
 // catalog placeholder used before deployment.
 func BuildExample(operation Operation, model string) (Example, error) {
-	contract, err := NormalizeContract(Contract{Operations: []Operation{operation}})
+	example, definition, resolvedModel, err := buildExampleBase(operation, model)
 	if err != nil {
 		return Example{}, err
+	}
+	example.Curl = renderCurl(example, resolvedModel)
+	example.Python = renderPython(example, resolvedModel, definition)
+	return example, nil
+}
+
+// BuildCurlExample generates only the curl snippet for operation without
+// rendering the Python example.
+func BuildCurlExample(operation Operation, model string) (string, error) {
+	example, _, resolvedModel, err := buildExampleBase(operation, model)
+	if err != nil {
+		return "", err
+	}
+	return renderCurl(example, resolvedModel), nil
+}
+
+func buildExampleBase(operation Operation, model string) (Example, Definition, string, error) {
+	contract, err := NormalizeContract(Contract{Operations: []Operation{operation}})
+	if err != nil {
+		return Example{}, Definition{}, "", err
 	}
 	operation = contract.Operations[0]
 	if strings.TrimSpace(model) == "" {
@@ -48,7 +68,7 @@ func BuildExample(operation Operation, model string) (Example, error) {
 		request.ContentType = "application/json"
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"prompt": exampleText(operation, "prompt", "The capital of France is"), "max_tokens": 256, "stream": operation.Mode == "stream"}, exampleInputs(operation), nil)
 		if composeErr != nil {
-			return Example{}, composeErr
+			return Example{}, Definition{}, "", composeErr
 		}
 		request.Body = body
 	case OperationEmbeddings:
@@ -64,14 +84,14 @@ func BuildExample(operation Operation, model string) (Example, error) {
 		request.ContentType = "application/json"
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"input": exampleText(operation, "input", "Hello")}, exampleInputs(operation), nil)
 		if composeErr != nil {
-			return Example{}, composeErr
+			return Example{}, Definition{}, "", composeErr
 		}
 		request.Body = body
 	case OperationImageGenerate:
 		request.ContentType = "application/json"
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"prompt": exampleText(operation, "prompt", "A sunrise over mountains")}, exampleInputs(operation), nil)
 		if composeErr != nil {
-			return Example{}, composeErr
+			return Example{}, Definition{}, "", composeErr
 		}
 		request.Body = body
 	case OperationImageEdit:
@@ -84,7 +104,7 @@ func BuildExample(operation Operation, model string) (Example, error) {
 	case OperationVideoGenerate:
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"prompt": exampleText(operation, "prompt", "A sunrise over mountains")}, exampleInputs(operation), nil)
 		if composeErr != nil {
-			return Example{}, composeErr
+			return Example{}, Definition{}, "", composeErr
 		}
 		if operation.RequestEncoding == EncodingMultipart {
 			request.ContentType = "multipart/form-data"
@@ -109,7 +129,7 @@ func BuildExample(operation Operation, model string) (Example, error) {
 			},
 		})
 	default:
-		return Example{}, fmt.Errorf("unsupported operation %q", operation.Type)
+		return Example{}, Definition{}, "", fmt.Errorf("unsupported operation %q", operation.Type)
 	}
 	request.Body = readableJSON(request.Body)
 	example := Example{Request: request}
@@ -121,9 +141,7 @@ func BuildExample(operation Operation, model string) (Example, error) {
 			{Method: definition.Async.CancelMethod, Endpoint: expandLifecycleEndpoint(definition.Async.CancelEndpoint, operation.Endpoint)},
 		}
 	}
-	example.Curl = renderCurl(example, model)
-	example.Python = renderPython(example, model, definition)
-	return example, nil
+	return example, definition, model, nil
 }
 
 func exampleInputs(operation Operation) map[string]any {

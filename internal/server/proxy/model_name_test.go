@@ -30,6 +30,7 @@ func TestInstanceModelNameFollowsConcreteLaunch(t *testing.T) {
 		{"vllm manual positional", "vllm", "/models/foo", proto.ResolvedLaunch{Entrypoint: []string{"/bin/sh"}, Argv: []string{"-c", "set -a\nvllm serve /models/foo --port 30000"}, ModelMount: "/model"}},
 		{"last alias wins", "sglang", "last", proto.ResolvedLaunch{Entrypoint: []string{"sglang", "serve", "--served-model-name", "first", "--served-model-name", "last"}}},
 		{"manual alias", "sglang", "public model", proto.ResolvedLaunch{Entrypoint: []string{"/bin/sh"}, Argv: []string{"-c", "set -a\nsglang serve --model-path /model --served-model-name 'public model'"}, ModelMount: "/model"}},
+		{"manual multiline served name", "vllm", "bge-m3", proto.ResolvedLaunch{Entrypoint: []string{"/bin/sh"}, Argv: []string{"-c", "set -eu\nexec vllm serve /model \\\n--served-model-name bge-m3 \\\n--port 30000"}, ModelMount: "/model"}},
 		{"manual dynamic alias", "sglang", "", proto.ResolvedLaunch{Entrypoint: []string{"/bin/sh"}, Argv: []string{"-c", "sglang serve --served-model-name \"$MODEL_NAME\""}, ModelMount: "/model"}},
 		{"callable owns identity", "callable", "", proto.ResolvedLaunch{ModelMount: "/model"}},
 	} {

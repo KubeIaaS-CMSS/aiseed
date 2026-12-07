@@ -68,6 +68,7 @@ func TestServedModelNameReadsTheLaunch(t *testing.T) {
 		{"flag=value", proto.ResolvedLaunch{Argv: []string{"python3", "-m", "sglang.launch_server", "--served-model-name=q06"}}, "q06"},
 		{"the last one wins", proto.ResolvedLaunch{Argv: []string{"--served-model-name", "a", "--served-model-name", "b"}}, "b"},
 		{"inside a manual script", proto.ResolvedLaunch{Entrypoint: []string{"/bin/sh"}, Argv: []string{"-c", `set -a; vllm serve /model --served-model-name "my model"`}}, "my model"},
+		{"across line continuation", proto.ResolvedLaunch{Entrypoint: []string{"/bin/sh"}, Argv: []string{"-c", "set -eu\nexec vllm serve /model \\\n--served-model-name bge-m3 \\\n--port 30000"}}, "bge-m3"},
 		{"left to the shell", proto.ResolvedLaunch{Argv: []string{"--served-model-name", "$NAME"}}, ""},
 		{"none", proto.ResolvedLaunch{Argv: []string{"llama-server", "-m", "/model/x.gguf"}}, ""},
 	} {

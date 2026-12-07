@@ -95,7 +95,7 @@ export interface Deployment {
     Pick<
       import("../inferenceApi").InferenceAPIOperation,
       "type" | "endpoint" | "renderer"
-    >
+    > & { curl?: string }
   >;
   id: number;
   template_id?: number;

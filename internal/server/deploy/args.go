@@ -231,14 +231,18 @@ func ParseArgsText(input string) ([]string, error) {
 	}
 	for _, char := range input {
 		if escaped {
+			escaped = false
+			if char == '\n' {
+				// POSIX line continuation: drop both "\" and newline without
+				// starting an empty token when whitespace surrounds the slash.
+				continue
+			}
 			current.WriteRune(char)
 			hasToken = true
-			escaped = false
 			continue
 		}
 		if char == '\\' && quote != '\'' {
 			escaped = true
-			hasToken = true
 			continue
 		}
 		if quote != 0 {

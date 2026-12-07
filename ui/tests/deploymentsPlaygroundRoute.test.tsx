@@ -226,6 +226,28 @@ test("copied curl carries the API key header the gateway requires", () => {
     `curl 'http://gw:8800/v1/chat/completions' -H 'Content-Type: application/json' -H "Authorization: Bearer <key>" -d '{"model":"Qwen/Qwen3-8B","messages":[{"role":"user","content":"hello"}]}'`,
   );
   assert.match(deploymentCurl("http://gw", { served_name: "api", model_name: "m" }), /"model":"api"/);
+  assert.equal(
+    deploymentCurl("http://gw:8800", {
+      served_name: "bge-m3",
+      model_name: "BAAI/bge-m3",
+      operations: [{
+        endpoint: "/v1/embeddings",
+        curl: "curl -X POST \"$AISEED_URL/v1/embeddings\" \\\n  -H \"Authorization: Bearer $AISEED_API_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  --data '{\"model\":\"bge-m3\",\"input\":\"GPU inference\"}'",
+      }],
+    }),
+    "curl -X POST \"http://gw:8800/v1/embeddings\" \\\n  -H \"Authorization: Bearer <key>\" \\\n  -H \"Content-Type: application/json\" \\\n  --data '{\"model\":\"bge-m3\",\"input\":\"GPU inference\"}'",
+  );
+  assert.equal(
+    deploymentCurl("https://gw.example", {
+      served_name: "rt",
+      model_name: "rt-model",
+      operations: [{
+        endpoint: "/v1/realtime",
+        curl: "websocat $AISEED_WS_URL/v1/realtime?model=rt -H=\"Authorization: Bearer $AISEED_API_KEY\"",
+      }],
+    }),
+    "websocat wss://gw.example/v1/realtime?model=rt -H=\"Authorization: Bearer <key>\"",
+  );
 });
 
 test("deployment list exposes the copyable served name and deletes from the more menu", async () => {

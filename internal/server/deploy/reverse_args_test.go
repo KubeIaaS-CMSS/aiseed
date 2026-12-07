@@ -99,6 +99,28 @@ func TestFormatArgsTextRoundTripsThroughParseArgsText(t *testing.T) {
 	}
 }
 
+func TestParseArgsTextLineContinuations(t *testing.T) {
+	for name, tc := range map[string]struct {
+		input string
+		want  []string
+	}{
+		"between tokens":        {input: "foo \\\n --bar", want: []string{"foo", "--bar"}},
+		"inside unquoted token": {input: "foo\\\nbar", want: []string{"foobar"}},
+		"inside double quotes":  {input: `"foo\` + "\n" + `bar"`, want: []string{"foobar"}},
+		"inside single quotes":  {input: `'foo\` + "\n" + `bar'`, want: []string{"foo\\\nbar"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := ParseArgsText(tc.input)
+			if err != nil {
+				t.Fatalf("ParseArgsText(%q): %v", tc.input, err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ParseArgsText(%q) = %#v, want %#v", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
 // vLLM accepts auto|half|float16|bfloat16|float|float32 for --dtype. The
 // dictionary keeps one spelling per meaning, so both of its aliases decode to
 // the canonical value the configuration stores and the estimator reads.

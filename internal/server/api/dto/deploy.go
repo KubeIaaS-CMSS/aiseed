@@ -312,11 +312,12 @@ type DeploymentPDRank struct {
 	GPUs     []int  `json:"gpus,omitempty"`
 }
 
-// DeploymentOperation is the contract projection needed to open Playground.
+// DeploymentOperation is the contract projection needed to open Playground and copy curl.
 type DeploymentOperation struct {
 	Type     string `json:"type"`
 	Endpoint string `json:"endpoint"`
 	Renderer string `json:"renderer"`
+	Curl     string `json:"curl,omitempty"`
 }
 
 type RoutingPolicyOption struct {
