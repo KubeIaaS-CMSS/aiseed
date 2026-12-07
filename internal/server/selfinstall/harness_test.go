@@ -168,9 +168,16 @@ type site struct {
 // newSite publishes a release holding one artifact for the running platform.
 func newSite(t *testing.T, releaseID string, binary []byte) *site {
 	t.Helper()
+	return newSiteArchive(t, releaseID, map[string]string{binaryName: string(binary)})
+}
+
+// newSiteArchive publishes a release whose artifact holds exactly the members
+// given, so tests can stage a bundled victoria/ tree alongside the binary.
+func newSiteArchive(t *testing.T, releaseID string, members map[string]string) *site {
+	t.Helper()
 	goos, goarch := currentPlatform()
 	name := fmt.Sprintf("aiseed-%s-%s-%s.tar.gz", releaseID, goos, goarch)
-	archive := tarGz(t, map[string]string{binaryName: string(binary)})
+	archive := tarGz(t, members)
 	s := &site{
 		Release: Release{
 			ReleaseID: releaseID,
@@ -332,7 +339,13 @@ func (r *scriptedInput) Read(p []byte) (int, error) {
 
 // useSite publishes a release and points the installer's HTTP client at it.
 func (h *harness) useSite(releaseID string, binary []byte) *site {
-	h.site = newSite(h.t, releaseID, binary)
+	return h.useSiteArchive(releaseID, map[string]string{binaryName: string(binary)})
+}
+
+// useSiteArchive publishes a release whose artifact holds exactly the members
+// given, so tests can stage a bundled victoria/ tree alongside the binary.
+func (h *harness) useSiteArchive(releaseID string, members map[string]string) *site {
+	h.site = newSiteArchive(h.t, releaseID, members)
 	h.deps.Client = h.site.Client()
 	h.installer = New(h.layout, h.deps, h.io)
 	return h.site

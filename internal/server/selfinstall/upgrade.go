@@ -296,11 +296,19 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	return nil
 }
 
-// applyAndCheck replaces the binary, starts the service and waits for it to
-// answer as release want. It returns nil when the new version is running.
+// applyAndCheck replaces the binary, installs the release's bundled VM/VL
+// binaries, starts the service and waits for it to answer as release want.
+// It returns nil when the new version is running.
 func (i *Installer) applyAndCheck(ctx context.Context, svc Service, staged, addr, want string) error {
 	if err := i.installStagedBinary(ctx, staged); err != nil {
 		return fmt.Errorf("replace the binary: %w", err)
+	}
+	// The bundled VM/VL binaries go in before the service starts, so the
+	// restarted server picks them up; the pre-upgrade snapshot holds the old
+	// ones, so a failure below rolls the binaries back together with the
+	// binary, database and configuration.
+	if err := i.installStagedVictoria(ctx); err != nil {
+		return fmt.Errorf("install the bundled victoria binaries: %w", err)
 	}
 	if err := svc.Start(ctx); err != nil {
 		return err

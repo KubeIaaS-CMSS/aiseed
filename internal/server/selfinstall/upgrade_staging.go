@@ -90,7 +90,9 @@ func (i *Installer) upgradeStagingDirectory() (string, error) {
 }
 
 // stageUpgradeBinary unpacks the binary from archive into the staging
-// directory and remembers what the archive held.
+// directory and remembers what the archive held. The bundled victoria/ tree,
+// when the archive carries one, is unpacked alongside the binary so
+// applyAndCheck can install it with the binary it replaces.
 func (i *Installer) stageUpgradeBinary(archive string) (string, error) {
 	dir, err := i.upgradeStagingDirectory()
 	if err != nil {
@@ -101,8 +103,22 @@ func (i *Installer) stageUpgradeBinary(archive string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := extractVictoria(archive, dir); err != nil {
+		return "", err
+	}
 	i.staging.staged, i.staging.sum = staged, sum
 	return staged, nil
+}
+
+// stagedVictoriaDir is where stageUpgradeBinary unpacked the release's
+// victoria/ tree, or where it would have; whether it exists is the caller's
+// question.
+func (i *Installer) stagedVictoriaDir() string {
+	dir := i.layout.TmpDir()
+	if i.staging != nil {
+		dir = i.staging.dir
+	}
+	return filepath.Join(dir, victoriaDirName)
 }
 
 // removeUpgradeStaging deletes what the upgrade staged; on success the binary

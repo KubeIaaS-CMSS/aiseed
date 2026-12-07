@@ -76,6 +76,8 @@ ADR 0085/0086 确立了 VM/VL 是唯一观测存储，单机部署也需要一�
 - `make run-server` 前置 `ensure-victoria`：`<data_dir>/victoria-bin/` 下两个二进制都在且可执行则跳过，否则下载并落地。默认 `data/victoria-bin`，可用 `VICTORIA_BIN_DIR` 覆盖。
 - 包内附上游 Apache-2.0 的 `LICENSE`，`selfinstall` 与二进制一同落到 `DataDir/victoria-bin/VICTORIA-LICENSE`。安装时二进制重命名去掉平台后缀（`victoria-metrics`、`victoria-logs`），名称不随 arch 变化。
 - 安装/升级写 `DataDir/victoria-bin/` 用临时文件 + `rename`：直接覆盖正在运行的 ELF 会 `ETXTBSY`。
+- **install 从运行中二进制旁取源**：归档解压在运行目录（`~/aiseed-<版本>-linux-<arch>/`），`installVictoriaBinaries` 先找运行中可执行文件所在目录的 `victoria/`，安装目录作兜底；两处都没有则跳过（dev build，server 退回要求外部端点）。曾只查安装目录，导致安装后 `victoria-bin` 为空、新 server 启动即退出。
+- **upgrade 随包升级 VM/VL**：`stageUpgradeBinary` 解包归档时顺带解出 `victoria/` 树（`victoria/vm/*`、`victoria/vl/*`、`victoria/LICENSE`，仅此扁平形状）；`applyAndCheck` 在启服前把本机 arch 的二进制落地到 `victoria-bin/`。升级前的快照包含旧 VM/VL 二进制（可选成员，`bin/victoria/<名>`），升级失败回滚时随二进制/数据库/配置一并还原——不会出现"新 VM 读旧数据后被回滚成旧 VM"或残留新二进制的混合态。归档没有 `victoria/` 树时不触碰已装的 VM/VL。console in-service 升级路径仍只替换主二进制、不更新 VM/VL（无破坏，只是版本不随动）。
 
 ## 取舍
 

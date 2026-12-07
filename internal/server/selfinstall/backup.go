@@ -20,10 +20,15 @@ import (
 
 // Archive member names. A backup holds exactly what an upgrade must be able to
 // put back: the database (with its write-ahead log), the key that decrypts the
-// credentials stored in it, and the binary that was running.
+// credentials stored in it, and the binary that was running — plus the bundled
+// VM/VL binaries the upgrade replaces alongside it (ADR 0087).
 const (
 	backupDataPrefix = "data/"
 	backupBinPrefix  = "bin/"
+	// backupVictoriaPrefix names the installed VM/VL binaries inside the
+	// archive; a member bin/victoria/<name> restores to
+	// <data_dir>/victoria-bin/<name>.
+	backupVictoriaPrefix = backupBinPrefix + victoriaDirName + "/"
 )
 
 // backupMembers lists the files a snapshot takes from the installation, in the
@@ -37,7 +42,15 @@ func (i *Installer) backupMembers() []string {
 		i.layout.ConfigPath(),
 		i.layout.Binary(),
 	}
-	return members
+	// The bundled VM/VL binaries an upgrade replaces. All optional: an
+	// installation without them (an external endpoint, an older package) is
+	// still snapshotted and restorable.
+	binDir := i.layout.VictoriaBinDir()
+	return append(members,
+		filepath.Join(binDir, "victoria-metrics"),
+		filepath.Join(binDir, "victoria-logs"),
+		filepath.Join(binDir, "VICTORIA-LICENSE"),
+	)
 }
 
 // requiredBackupMember returns why a snapshot cannot be taken without the
@@ -232,11 +245,13 @@ func (i *Installer) hardenBackupFiles(policy securefile.Policy, entries []backup
 
 // archiveName maps an installed file to the name it carries inside the archive.
 func archiveName(layout Layout, member string) string {
-	switch member {
-	case layout.ConfigPath():
+	switch {
+	case member == layout.ConfigPath():
 		return serverconfig.FileName
-	case layout.Binary():
+	case member == layout.Binary():
 		return binaryPath()
+	case filepath.Dir(member) == layout.VictoriaBinDir():
+		return backupVictoriaPrefix + filepath.Base(member)
 	default:
 		return backupDataPrefix + filepath.Base(member)
 	}
@@ -328,7 +343,8 @@ func (i *Installer) restoreBackup(path string) error {
 			// The snapshot's own files always carry a mode; a missing one is a
 			// hand-built archive, which gets the conservative defaults.
 			mode = 0o600
-			if filepath.Base(target) == binaryName {
+			base := filepath.Base(target)
+			if base == binaryName || base == "victoria-metrics" || base == "victoria-logs" {
 				mode = binaryMode
 			}
 		}
@@ -361,6 +377,12 @@ func restoreTarget(layout Layout, name string) (string, error) {
 		return layout.ConfigPath(), nil
 	case name == backupBinPrefix+binaryName:
 		return layout.Binary(), nil
+	case strings.HasPrefix(name, backupVictoriaPrefix):
+		base := name[len(backupVictoriaPrefix):]
+		if base != filepath.Base(base) {
+			return "", fmt.Errorf("backup member %q escapes the victoria-bin directory", name)
+		}
+		return filepath.Join(layout.VictoriaBinDir(), base), nil
 	case strings.HasPrefix(name, backupDataPrefix):
 		base := filepath.Base(name)
 		if base != name[len(backupDataPrefix):] {

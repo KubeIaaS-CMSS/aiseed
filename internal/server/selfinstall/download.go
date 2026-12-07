@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -18,6 +19,69 @@ import (
 // binary is on the order of 40 MiB; the limit only exists so a wrong or hostile
 // artifact cannot fill the disk.
 const maxExtractedBinaryBytes = 512 << 20
+
+// extractVictoria unpacks the release archive's bundled victoria/ tree
+// (victoria/vm/*, victoria/vl/* and victoria/LICENSE — ADR 0087) into dir,
+// preserving the victoria/ layout, so installStagedVictoria can copy it into
+// the data directory with the staged binary. Members beyond that flat shape
+// are ignored, and an archive without the tree — a dev build, an older
+// package — leaves dir untouched: the upgrade then keeps the installed
+// VM/VL binaries as they are.
+func extractVictoria(archive, dir string) error {
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(archive), err)
+	}
+	defer gz.Close()
+
+	reader := tar.NewReader(gz)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", filepath.Base(archive), err)
+		}
+		if header.Typeflag != tar.TypeReg || !victoriaMemberName(header.Name) {
+			continue
+		}
+		dest := filepath.Join(dir, filepath.FromSlash(path.Clean(header.Name)))
+		if err := mkdirAll(filepath.Dir(dest), dirMode); err != nil {
+			return err
+		}
+		if _, err := writeExtracted(reader, dest, header.Size); err != nil {
+			return err
+		}
+		if filepath.Base(dest) == "LICENSE" {
+			if err := os.Chmod(dest, 0o644); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// victoriaMemberName reports whether an archive member belongs to the bundled
+// victoria/ tree this package ships: victoria/vm/<file>, victoria/vl/<file> or
+// victoria/LICENSE, and nothing deeper. Archive member names are always
+// slash-separated, so this reads them with the path package's semantics.
+func victoriaMemberName(name string) bool {
+	parts := strings.Split(path.Clean(name), "/")
+	switch len(parts) {
+	case 2:
+		return parts[0] == victoriaDirName && parts[1] == "LICENSE"
+	case 3:
+		return parts[0] == victoriaDirName && (parts[1] == "vm" || parts[1] == "vl") && parts[2] != ""
+	}
+	return false
+}
+
+const victoriaDirName = "victoria"
 
 // downloadAsset fetches a release artifact into dir and verifies its sha256
 // while streaming, so a corrupted transfer is rejected before anything is
