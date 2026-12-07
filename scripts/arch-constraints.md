@@ -360,6 +360,9 @@ go run ./scripts/structcount -dir internal/agent/engine -type Engine      -measu
 
 77 / 12 / 233 / 51 → 70 / 9 / 218 / 43（2026-11-25，GWKS-503）：镜像成为第一个有自己类型的所有者 `nodeImages`，带走 8 个字段、3 把锁；镜像的 17 个 RPC 走它自己的两张表。同一次改动扩大了统计范围：`methods` 把以该类型为参数的函数也算作方法，不论它挂在谁身上（当时 4 个：`storageUsers`、`startSlurm`、`Agent.runServerDial`、`Agent.handlers`）；`rpcs` 把 `==` / `!=` 比较、值类型提到该类型的 map 字面量的键、以该类型为接收者或参数的函数里任何 map 字面量的键也算进去，另一个具名类型的、不接该类型的方法里的分发不算。按旧口径方法数是 214。
 
+- 放宽 `agent_node_runtime_fields` 70→71（GWKS-520）：初始导入（06a6757）的实测快照即 71，锁值 70 按更早分支状态设定，两者从第一天就不一致；遍历全部 19 个 commit 实测恒为 71，无提交引入增长，属导入时的锁值偏差而非回归；回落条件：把 `NodeRuntime` 的一个字段搬进具名子系统类型（如既有 `nodeImages` 模式）后实测回落到 70 以下，降回 70。
+- 放宽 `agent_node_runtime_methods` 218→220（GWKS-520）：同为初始导入偏差，实测快照恒为 220（含 GWKS-503 扩大的统计口径：以 `NodeRuntime` 为参数的函数也计），19 个 commit 无变化，非功能增长；回落条件：按 ADR 0066 把挂在 `NodeRuntime` 上、仍直接碰子系统状态的方法迁到对应子系统后实测回落到 218 以下，降回 218。
+
 ### agent_image_deps_fields（初值 9，2026-11-25）
 
 意图：`nodeImages` 向 `NodeRuntime` 要的东西只降不升（ADR 0066 决策 4：依赖收窄）。依赖一多，子系统就是换了名字的 `NodeRuntime`。
@@ -1240,6 +1243,8 @@ grep -l 'aiseed\.ai/aiseed/internal/server/store"' internal/server/api/*.go \
 `store_concrete_importers` 26 → 30（四个新包各自需要读自己的行；均为适配器/用例层，不是新增 api 直连）：
 - raised: the monitor inventory adapter reads deployments/instances/nodes/GPUs for the monitor snapshot; the template catalog reads the running deployment, its node and model files; the automation/residency adapters read the sleep/wake rows; the reporting adapters read usage and notice settings from the store.
 `api_store_import_files` 初值 171，作为 api→用例层迁移的棘轮；每组迁出后下调。
+
+- 放宽 `api_store_import_files` 171→172（GWKS-520）：初始导入（06a6757）的实测快照即 172，锁值 171 与之从第一天就不一致；遍历全部 19 个 commit 实测恒为 172，无提交新增 api→store 直连，属导入时的锁值偏差而非回归；回落条件：按 api→用例层迁移计划把新增的一个生产文件迁出对具体 `*store.Store` 的 import 后实测回落到 171 以下，降回 171。
 
 ADR 0084（2026-12-01）：指标旁路转发到 VictoriaMetrics。新增 `Deps.MetricsForward`（服务接口，app 实现，
 叶子包 `internal/server/metricforward`），`api_deps_fields` 64 → 65。决策记录见

@@ -42,9 +42,9 @@ store_db_accessor_callers	0	max
 controller_struct_fields	34	max
 controller_struct_mutexes	0	max
 controller_struct_maps	0	max
-agent_node_runtime_fields	70	max
+agent_node_runtime_fields	71	max
 agent_node_runtime_mutexes	9	max
-agent_node_runtime_methods	218	max
+agent_node_runtime_methods	220	max
 agent_onrpc_cases	43	max
 agent_image_deps_fields	9	max
 agent_engine_struct_maps	9	max
@@ -60,7 +60,7 @@ app_run_lines	191	max
 app_run_goroutines	20	max
 app_prod_lines	8973	warn
 api_fanout	52	max
-api_store_import_files	171	max
+api_store_import_files	172	max
 api_opaque_response_fields	45	max
 api_deps_fields	67	max
 api_goroutines	5	max
