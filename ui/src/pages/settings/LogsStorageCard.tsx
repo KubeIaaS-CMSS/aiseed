@@ -111,7 +111,7 @@ export default function LogsStorageCard() {
             aria-label={t("logsStorage.endpoint")}
             value={endpoint}
             disabled={!editable}
-            placeholder="http://127.0.0.1:9428"
+            placeholder="http://127.0.0.1:19429"
             onChange={(event) => setEndpoint(event.target.value)}
           />
         </label>

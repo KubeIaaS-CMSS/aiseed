@@ -111,7 +111,7 @@ export default function MetricsForwardCard() {
             aria-label={t("metricsForward.endpoint")}
             value={endpoint}
             disabled={!editable}
-            placeholder="http://127.0.0.1:8428"
+            placeholder="http://127.0.0.1:19428"
             onChange={(event) => setEndpoint(event.target.value)}
           />
         </label>

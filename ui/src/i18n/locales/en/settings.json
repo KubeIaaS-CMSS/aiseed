@@ -577,7 +577,7 @@
   "metricsForward": {
     "title": "Metrics storage (VictoriaMetrics)",
     "description": "VictoriaMetrics is the only metrics store: every ingested sample is written here and every monitor page reads from it. There is no local fallback.",
-    "descriptionHelp": "Enter the VM base address, e.g. http://vm:8428; /api/v1/import is added automatically. Saving takes effect at once and survives a restart.",
+    "descriptionHelp": "Enter the VM base address, e.g. http://127.0.0.1:19428; /api/v1/import is added automatically. Leave it empty to use the bundled VictoriaMetrics (local mode listens on 19428). A custom address takes effect at once and survives a restart.",
     "helpLabel": "About the metrics storage setting",
     "adminOnly": "Only administrators can change the metrics storage setting.",
     "settingError": "The saved setting could not be applied; the server keeps its startup configuration. Save it again to recover.",
@@ -598,7 +598,7 @@
   "logsStorage": {
     "title": "Log storage (VictoriaLogs)",
     "description": "VictoriaLogs is the only log store: every log line is written here and every log page reads from it. There is no local fallback.",
-    "descriptionHelp": "Enter the VL base address, e.g. http://vlogs:9428; /insert/jsonline is added automatically. Saving takes effect at once and survives a restart.",
+    "descriptionHelp": "Enter the VL base address, e.g. http://127.0.0.1:19429; /insert/jsonline is added automatically. Leave it empty to use the bundled VictoriaLogs (local mode listens on 19429). A custom address takes effect at once and survives a restart.",
     "helpLabel": "About the log storage setting",
     "adminOnly": "Only administrators can change the log storage setting.",
     "settingError": "The saved setting could not be applied; the server keeps its startup configuration. Save it again to recover.",

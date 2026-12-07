@@ -577,7 +577,7 @@
   "metricsForward": {
     "title": "指标存储（VictoriaMetrics）",
     "description": "VictoriaMetrics 是唯一的指标存储：所有入库样本都写到这里，监控页也从这里读取。没有本地回退。",
-    "descriptionHelp": "填 VM 基址即可，例如 http://vm:8428；平台自动补上 /api/v1/import。保存后立即生效，重启后保留。",
+    "descriptionHelp": "填 VM 基址即可，例如 http://127.0.0.1:19428；平台自动补上 /api/v1/import。留空即使用随包内置的 VictoriaMetrics（本地模式监听 19428）。自定义地址保存后立即生效，重启后保留。",
     "helpLabel": "关于指标存储设置的说明",
     "adminOnly": "只有管理员可以修改指标存储设置。",
     "settingError": "已保存的设置无法应用，server 仍在使用启动配置。重新保存即可恢复。",
@@ -598,7 +598,7 @@
   "logsStorage": {
     "title": "日志存储（VictoriaLogs）",
     "description": "VictoriaLogs 是唯一的日志存储：所有日志都写到这里，日志页也从这里读取。没有本地回退。",
-    "descriptionHelp": "填 VL 基址即可，例如 http://vlogs:9428；平台自动补上 /insert/jsonline。保存后立即生效，重启后保留。",
+    "descriptionHelp": "填 VL 基址即可，例如 http://127.0.0.1:19429；平台自动补上 /insert/jsonline。留空即使用随包内置的 VictoriaLogs（本地模式监听 19429）。自定义地址保存后立即生效，重启后保留。",
     "helpLabel": "关于日志存储设置的说明",
     "adminOnly": "只有管理员可以修改日志存储设置。",
     "settingError": "已保存的设置无法应用，server 仍在使用启动配置。重新保存即可恢复。",

@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyOutlined, DeleteOutlined, DiffOutlined, PlusOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Col, Popconfirm, Row, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
+import { Button, Card, Col, Popconfirm, Row, Space, Tag, Tooltip, Typography, message } from "antd";
+import { Button as ZButton } from "../components/ui/button";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, useEvents, usePolling, type BenchmarkRun, type List } from "../api";
-import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
 import BenchmarkWizard, { type WizardPreset } from "./evaluations/BenchmarkWizard";
 import { bestPoint, deletedTargetLabelKeys, format, targetLabel } from "./evaluations/evaluationUtils";
 import { createRefreshCoalescer } from "./evaluations/evaluationRefresh";
-import { formatTime } from "../i18n/datetime";
+import { formatClock, formatTime } from "../i18n/datetime";
 import { localizedText } from "../i18n/localizedText";
 import { useWizardTargets } from "./evaluations/useWizardTargets";
 
 export default function EvaluationsPage() {
 	const { t, i18n } = useTranslation("evaluations");
+	const { t: tc } = useTranslation("common");
 	const language = i18n.resolvedLanguage || i18n.language;
 	const navigate = useNavigate();
 	const [params, setParams] = useSearchParams();
@@ -29,6 +31,7 @@ export default function EvaluationsPage() {
 	useEvents("benchmark", refreshCoalescer.trigger);
 	useEvents("deployment", refreshCoalescer.trigger);
 	const [selected, setSelected] = useState<number[]>([]);
+	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [localPreset, setLocalPreset] = useState<WizardPreset>();
 	const open = params.has("create") || !!localPreset;
 	const runs = runsQuery.data?.items ?? [];
@@ -64,7 +67,7 @@ export default function EvaluationsPage() {
 		{ key: "mode", title: t("list.column.mode"), width: 150, sortValue: (run) => modeLabel(run.mode), filters: (meta?.modes ?? []).map((mode) => ({ value: mode.value, text: localizedText(mode.label, language) })), onFilter: (value, run) => run.mode === value, render: (_, run) => modeLabel(run.mode) },
 		{ key: "state", title: t("list.column.status"), width: 120, sortValue: (run) => statusLabel(run.state), filters: (meta?.statuses ?? []).map((status) => ({ value: status.value, text: localizedText(status.label, language) })), onFilter: (value, run) => run.state === value, render: (_, run) => { const item = meta?.statuses.find((status) => status.value === run.state); return <Tag color={item?.color || "default"}>{statusLabel(run.state)}</Tag>; } },
 		{ key: "verdict", title: t("list.column.verdict"), width: 260, render: (_, run) => verdictSummary(run, t) },
-		{ key: "created_at", title: t("list.column.time"), width: 180, sortValue: (run) => run.created_at, render: (_, run) => formatTime(run.created_at) },
+		{ key: "created_at", title: t("list.column.time"), width: 180, sortValue: (run) => run.created_at, render: (_, run) => <span className="tabular-nums">{formatTime(run.created_at)}</span> },
 		{ key: "actions", role: "actions", title: t("list.column.actions"), width: 120, render: (_, run) => <Space size={2}>
 			<Tooltip title={t("list.rerun")}><Button type="text" size="small" icon={<CopyOutlined />} aria-label={t("list.rerun")} onClick={() => setLocalPreset({ sourceRun: run.deployment_deleted || run.instance_deleted ? { ...run, deployment_id: undefined, instance_uuid: undefined } : run })} /></Tooltip>
 			<Popconfirm title={t("list.deleteTitle")} description={run.state === "running" || run.state === "pending" ? t("list.deleteRunning") : t("list.deleteDescription")} disabled={run.state === "running" || run.state === "pending"} onConfirm={async () => { try { await api.deleteBenchmark(run.id); setSelected((ids) => ids.filter((id) => id !== run.id)); await runsQuery.refetch(); message.success(t("list.deleted")); } catch (error) { message.error((error as Error).message); } }}>
@@ -73,12 +76,38 @@ export default function EvaluationsPage() {
 		</Space> },
 	];
 
+	// The list lives in a bordered panel like the other list pages; its header
+	// carries the refresh / updated / settings tools so the table toolbar stays
+	// reserved for filters. The empty state still offers one card per question.
+	const emptyAction = meta?.modes.length ? <Row gutter={[12, 12]}>{meta.modes.map((mode) => <Col xs={24} md={8} key={mode.value}><Card hoverable style={{ height: "100%" }} title={localizedText(mode.label, language)} onClick={() => setLocalPreset({ mode: mode.value as BenchmarkRun["mode"] })}><Typography.Text type="secondary">{localizedText(mode.description, language)}</Typography.Text></Card></Col>)}</Row> : undefined;
 	return <div>
 		<PageHeader title={t("list.title")} description={t("list.description")} extra={<Space><Button icon={<DiffOutlined />} disabled={selected.length < 2 || selected.length > 5} onClick={compare}>{t("list.compare", { count: selected.length })}</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setLocalPreset({})}>{t("list.new")}</Button></Space>} />
-		{(runsQuery.error || metaQuery.error) && <Alert type="error" showIcon message={t("list.loadFailed")} description={(runsQuery.error || metaQuery.error)?.message} style={{ marginBottom: 16 }} action={<Button size="small" onClick={() => { void runsQuery.refetch(); void metaQuery.refetch(); }}>{t("common.retry")}</Button>} />}
-		{initialLoading ? <Card><Spin /></Card> : !runs.length ? <Card><EmptyState description={t("list.empty")} action={<Row gutter={[12, 12]}>{meta?.modes.map((mode) => <Col xs={24} md={8} key={mode.value}><Card hoverable style={{ height: "100%" }} title={localizedText(mode.label, language)} onClick={() => setLocalPreset({ mode: mode.value as BenchmarkRun["mode"] })}><Typography.Text type="secondary">{localizedText(mode.description, language)}</Typography.Text></Card></Col>)}</Row>} /></Card> : <Card>
-			<ResourceTable<BenchmarkRun> tableId="evaluations" rowKey="id" data={runs} columns={columns} onRefresh={() => void runsQuery.refetch()} rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(Number)), getCheckboxProps: (run) => ({ disabled: !selected.includes(run.id) && selected.length >= 5 }) }} />
-		</Card>}
+		<div className="rounded-xl border border-border-subtle bg-surface-floating p-4">
+			<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+				<h2 className="text-body font-semibold text-fg-default">{t("list.listTitle")}</h2>
+				<div className="flex flex-nowrap items-center gap-2">
+					{runsQuery.updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={tc("dataTable.updatedAt", { time: formatTime(runsQuery.updatedAt) })}>{tc("dataTable.updatedAt", { time: formatClock(runsQuery.updatedAt) })}</span>}
+					<ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={() => { void runsQuery.refetch(); void metaQuery.refetch(); }}><ConsoleIcon.refresh /></ZButton>
+					<ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ConsoleIcon.settings /></ZButton>
+				</div>
+			</div>
+			<ResourceTable<BenchmarkRun>
+				tableId="evaluations"
+				rowKey="id"
+				data={runs}
+				columns={columns}
+				loading={initialLoading}
+				error={runsQuery.error || metaQuery.error}
+				onRefresh={() => { void runsQuery.refetch(); void metaQuery.refetch(); }}
+				updatedAt={runsQuery.updatedAt}
+				toolsInHeader
+				settingsOpen={settingsOpen}
+				onSettingsOpenChange={setSettingsOpen}
+				emptyDescription={t("list.empty")}
+				emptyAction={emptyAction}
+				rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(Number)), getCheckboxProps: (run) => ({ disabled: !selected.includes(run.id) && selected.length >= 5 }) }}
+			/>
+		</div>
 		{meta && <BenchmarkWizard open={open} meta={meta} deployments={targets.deployments} nodes={targets.nodes} onSearchDeployments={targets.searchDeployments} onSearchNodes={targets.searchNodes} preset={preset} onClose={closeWizard} onCreated={(run) => { closeWizard(); void runsQuery.refetch(); navigate(`/evaluations/${run.id}`); }} />}
 	</div>;
 }
