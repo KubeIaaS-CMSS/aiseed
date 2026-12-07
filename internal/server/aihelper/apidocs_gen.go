@@ -187,7 +187,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/models/{}/logo": "模型 logo 图片",
 
-	"/api/v1/monitor/deployments/{}": "服务监控快照；`range` 为 `15m/1h/6h/24h/168h`（默认 `1h`），也可使用 `from`+`to`。含请求、延迟、副本、`health`、供日志查询的 `log_instances`、指标来源 `sources`（engine/gateway）；PD 另有 `pd` 的降级、Prefill 统计与 `kv_transfer`。未知部署 404；已删除的部署 404 `MONITOR_DEPLOYMENT_DELETED`，`params` 含 `deployment_id`、`name`、`served_name`。见[服务监控返回值](#服务监控返回值)",
+	"/api/v1/monitor/deployments/{}": "服务监控快照；`range` 为 `15m/1h/6h/24h/168h/720h`（默认 `1h`），也可使用 `from`+`to`。含请求、延迟、副本、`health`、供日志查询的 `log_instances`、指标来源 `sources`（engine/gateway）；PD 另有 `pd` 的降级、Prefill 统计与 `kv_transfer`。未知部署 404；已删除的部署 404 `MONITOR_DEPLOYMENT_DELETED`，`params` 含 `deployment_id`、`name`、`served_name`。见[服务监控返回值](#服务监控返回值)",
 
 	"/api/v1/monitor/deployments/{}/latency": "`range` 内完整回复的端到端延迟、阶段耗时与生成速度：`requests` 为数量，`end_to_end`、`segments` 含 `mean_ms/p50_ms/p95_ms`；`speeds` 含 `prefill_tok_s/thinking_tok_s/answering_tok_s/decode_tok_s`。不受日志抽样影响。见[延迟汇总口径](#延迟汇总口径)",
 
@@ -199,11 +199,11 @@ var routeDocs = map[string]string{
 
 	"/api/v1/monitor/metrics": "指标目录，返回 `{items:[{series,name,source,kind,unit,quantiles,labels,description}],total}`。`source` 为 `engine`、`gateway`、`gpu`、`dgpu`、`node`、`network`、`kv_disk` 或 `benchmark`；推理直方图展开为分位数 gauge（`quantiles:true`）及 `_sum`、`_count`。字段口径见[推理指标词表](inference-metrics.md)",
 
-	"/api/v1/monitor/overview": "监控中枢集群层快照（`range` ∈ `15m|1h|6h|24h|168h`，默认 `1h`，或自选时间段 `from`+`to`（见下文）；信号行（只报事实：数值、明细与近期走势，不带严重程度）、服务表（每行带 `placement`（见[服务监控返回值](#服务监控返回值)）与该部署的 `health` 健康检查，按健康状况排序：失败、超时、无可用副本、检查中、正常、未开启，同档按名称）、`state_counts`（按服务状态计数：每种状态各一项、含 0，顺序即状态摘要的顺序）、显存条、集群 tok/s、容量事件）",
+	"/api/v1/monitor/overview": "监控中枢集群层快照（`range` ∈ `15m|1h|6h|24h|168h|720h`，默认 `1h`，或自选时间段 `from`+`to`（见下文）；信号行（只报事实：数值、明细与近期走势，不带严重程度）、服务表（每行带 `placement`（见[服务监控返回值](#服务监控返回值)）与该部署的 `health` 健康检查，按健康状况排序：失败、超时、无可用副本、检查中、正常、未开启，同档按名称）、`state_counts`（按服务状态计数：每种状态各一项、含 0，顺序即状态摘要的顺序）、显存条、集群 tok/s、容量事件）",
 
 	"/api/v1/monitor/requests/lookup": "跨部署查已结束请求；`trace_id`（32 位十六进制）或 `request_id` 必须二选一。可成对传 `from`+`to`（Unix 毫秒，最多 24 小时），`limit` 1–500（默认 100）；返回 `requests/deployments/window`。未传时间时按网关 trace 时间定位或查最近 1 小时；抽样丢弃的请求查不到。见[跨部署查找请求](#跨部署查找请求)",
 
-	"/api/v1/monitor/series": "指标浏览器（`metric` 必填，`range` ∈ `15m|1h|6h|24h|168h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node|deployment|instance|gpu`，`fn` ∈ `avg|sum|max|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；结果超过序列/点数上限时返回 400；未知指标返回 `[]`）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；节点或部署已删除时取删除时的名字，并带 `node_deleted` / `deployment_deleted` 为 `\"true\"`，两边都不认识的保持原样",
+	"/api/v1/monitor/series": "指标浏览器（`metric` 必填，`range` ∈ `15m|1h|6h|24h|168h|720h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node|deployment|instance|gpu`，`fn` ∈ `avg|sum|max|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；结果超过序列/点数上限时返回 400；未知指标返回 `[]`）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；节点或部署已删除时取删除时的名字，并带 `node_deleted` / `deployment_deleted` 为 `\"true\"`，两边都不认识的保持原样",
 
 	"/api/v1/networks": "网络列表（含加载关系、解析节点数、有提示的节点数）与角色/类型字典（`types`：`host_ethernet` / `host_rdma` / `accelerator_rdma` / `accelerator_hccs`；`type_roles`：每种类型可承担的角色）；第一项是管理网（`id` 0、`builtin: true`）",
 

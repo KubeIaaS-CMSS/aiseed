@@ -159,10 +159,20 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		contract = inferenceapi.ModelContract(model)
 	}
 	out.HealthCheckable = d.ModelID != 0 && deployment.HealthCheckable(model)
+	servedModel := d.ServedName
+	if servedModel == "" && model != nil {
+		servedModel = model.Name
+	}
 	for _, definition := range inferenceapi.Definitions() {
 		for _, operation := range contract.Operations {
 			if operation.Type == definition.Type {
-				out.Operations = append(out.Operations, dto.DeploymentOperation{Type: operation.Type, Endpoint: operation.Endpoint, Renderer: definition.Renderer})
+				curl, _ := inferenceapi.BuildCurlExample(operation, servedModel)
+				out.Operations = append(out.Operations, dto.DeploymentOperation{
+					Type:     operation.Type,
+					Endpoint: operation.Endpoint,
+					Renderer: definition.Renderer,
+					Curl:     curl,
+				})
 			}
 		}
 	}

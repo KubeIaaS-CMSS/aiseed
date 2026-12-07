@@ -621,6 +621,20 @@ function DeploymentTargetNodes({ dep }: { dep: Pick<Deployment, "node_uuid" | "n
 
 // The copied request names the gateway's key header: every /v1 route needs
 // an API key, and a curl without one reads as if none were required.
-export function deploymentCurl(origin: string, dep: Pick<DeploymentListItem, "served_name" | "model_name">): string {
-  return `curl '${origin}/v1/chat/completions' -H 'Content-Type: application/json' -H "Authorization: Bearer <key>" -d '{"model":"${dep.served_name || dep.model_name}","messages":[{"role":"user","content":"hello"}]}'`;
+export function deploymentCurl(
+  origin: string,
+  dep: Pick<DeploymentListItem, "served_name" | "model_name"> & {
+    operations?: Array<{ endpoint?: string; curl?: string }>;
+  },
+): string {
+  const curl = dep.operations?.[0]?.curl;
+  if (curl) {
+    const wsOrigin = origin.replace(/^http/, "ws");
+    return curl
+      .replace(/\$AISEED_URL/g, () => origin)
+      .replace(/\$AISEED_WS_URL/g, () => wsOrigin)
+      .replace(/\$AISEED_API_KEY/g, "<key>");
+  }
+  const endpoint = dep.operations?.[0]?.endpoint || "/v1/chat/completions";
+  return `curl '${origin}${endpoint}' -H 'Content-Type: application/json' -H "Authorization: Bearer <key>" -d '{"model":"${dep.served_name || dep.model_name}","messages":[{"role":"user","content":"hello"}]}'`;
 }
