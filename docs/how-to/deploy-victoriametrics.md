@@ -1,10 +1,30 @@
 # 部署 VictoriaMetrics 指标存储
 
-VictoriaMetrics 是平台监控指标的**唯一存储**（见 [ADR 0085](../adr/0085-metrics-victoriametrics-only.md)）：所有 agent 上报的指标写入这里，控制台监控页也从这里读取。没有本地 SQLite 回退，因此**没有配置指标存储的 server 会拒绝启动**，并在错误信息里给出需要配置的项名。
+VictoriaMetrics 是平台监控指标的**唯一存储**（见 [ADR 0085](../adr/0085-metrics-victoriametrics-only.md)）：所有 agent 上报的指标写入这里，控制台监控页也从这里读取。没有本地 SQLite 回退。
 
-本文覆盖单机与 HA 两类部署的指标存储准备：起一个 VictoriaMetrics 实例、让 server 指向它、验证读写，以及理解写入可靠性（重试与磁盘缓冲）。
+指标存储有两种形态：**默认用随包内置的本地子进程**（Linux，开箱即用），或**指向自备的 VictoriaMetrics 实例**（本机或其他机器）。两者都不配、且安装包没有内置二进制时，server 会拒绝启动并在错误信息里给出需要配置的项名。
 
-## 1. 起 VictoriaMetrics
+本文覆盖两类部署：本地内置模式的启用与约束、自备实例的准备、让 server 指向它、验证读写，以及写入可靠性（重试与磁盘缓冲）。
+
+## 本地内置模式（默认）
+
+Linux 发布包自带 VictoriaMetrics 与 VictoriaLogs 二进制（ADR 0087），`aiseed install` 会把它们复制到数据目录的 `victoria-bin/`。**当 `server.yaml` 与设置页都没有配置存储端点时，server 自动以本地模式拉起这两个子进程**，无须 Docker 或外部依赖：
+
+- 只监听 `127.0.0.1`：VM 默认 `19428`、VL 默认 `19429`，不对外暴露；被占用时自动向后试最多 10 个端口，实际端口写入日志并经 API 回显到设置页。可用 `server.yaml` 的 `victoriametrics_port` / `victorialogs_port` 改默认端口（见[配置参考](../reference/configuration.md)）。
+- 数据落在 `<data_dir>/victoria-data/vm/` 与 `<data_dir>/victoria-data/vl/`；日志写入 server 日志（标注 `source=victoriametrics` / `source=victorialogs`）。
+- 保留期由设置页「数据保留」卡片的 `vm_retention_days` / `vl_retention_days` 控制（默认 30 天，范围 1–365），保存后 server 用新参数重启子进程生效，重启期间写入走磁盘缓冲不丢数据。最小可用磁盘空间由 `min_free_disk_space_mb` 控制（默认 10240 MB）。
+- 子进程崩溃时 server 指数退避重启（1s–30s），期间写入走缓冲；**不会因观测存储故障退出 server**。只有启动阶段起不来才 fail-fast。
+
+几点约束：
+
+- **本地内置模式仅 Linux**，macOS 发布包不带这两个二进制；Mac 上需按下面自备实例。
+- **配了外部端点就不起本地子进程**：设置页保存端点或 `server.yaml` 填了 URL 时，走「自备实例」路径，本地进程不启动，避免端口与数据目录冲突。清空端点保存后切回本地模式，但**两种模式的数据不迁移**——切到外部后外部 VM 从空开始，本地 `victoria-data/` 的历史留在原地，切回时仍在。
+- **同一数据目录只支持一个 server 实例**（两个进程会争存储目录锁与端口）。HA 部署要么给每个实例独立数据目录，要么统一用外部端点。
+- 内置二进制的来源是 `victoria/manifest.txt` 固定的版本与 SHA-256（VM v1.157.0、VL v1.55.0）；随发布包分发，不进 git。自建发布包时用 `make fetch-victoria-all` 准备，`VICTORIA_MIRROR` 可指向离线镜像，详见[发布指南](../dev/release.md#内置-vmvl-二进制)。
+
+本地模式下无需做下面的「让 server 指向它」配置，直接从[验证](#3-验证)开始；若监控页/日志页无数据，先看 server 日志里的 `source=victoriametrics` / `source=victorialogs` 行确认子进程是否正常。
+
+## 1. 起 VictoriaMetrics（自备实例）
 
 推荐与 server 同机部署（官方单二进制，资源占用低）。用 Docker：
 
@@ -41,7 +61,7 @@ HA 与多副本：平台的写路径按「接受即可删」的语义直写 VM�
 
 - **控制台**：设置 → 集成 → 「指标存储（VictoriaMetrics）」，填 VM 基址（如 `http://127.0.0.1:8428`），保存后立即生效，也可以先用「测试」验证连通。设置页对应 API 是 `PUT /api/v1/metrics-forward`（历史命名，语义已是「指标存储端点」）。
 
-server 启动时读取两者：设置里有端点用设置，否则用 server.yaml；都为空则拒绝启动并提示 `metrics_victoriametrics_url: the metrics store endpoint is not configured`。
+server 启动时读取两者：设置里有端点用设置，否则用 server.yaml；都为空时走[本地内置模式](#本地内置模式默认)，若内置二进制也不存在才拒绝启动并提示 `metrics_victoriametrics_url: the metrics store endpoint is not configured`。日志侧同理（`logs_victorialogs_url`）。
 
 ## 3. 验证
 

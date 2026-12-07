@@ -67,7 +67,7 @@ func resolveLogsEndpoint(cfg *Config, st *store.Store) (string, map[string]strin
 	if mode == endpointModeLocal {
 		bin := binaryPath(cfg.DataDir, "victoria-logs")
 		if bin == "" {
-			return "", nil, errors.New("logs_victorialogs_url: the log store endpoint is not configured — VictoriaLogs is the only log store (ADR 0086); set logs_victorialogs_url in server.yaml (e.g. http://127.0.0.1:9428) or save the Log storage setting, or install the bundled binary in <data_dir>/bin/")
+			return "", nil, errors.New("logs_victorialogs_url: the log store endpoint is not configured — VictoriaLogs is the only log store (ADR 0086); set logs_victorialogs_url in server.yaml (e.g. http://127.0.0.1:9428) or save the Log storage setting, or install the bundled binary in <data_dir>/victoria-bin/")
 		}
 		return "", nil, nil
 	}

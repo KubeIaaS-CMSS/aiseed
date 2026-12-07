@@ -7,6 +7,8 @@
 #   scripts/fetch-victoria.sh              # this host's arch, skipping what is already there
 #   scripts/fetch-victoria.sh --all        # every platform in the manifest (release packaging)
 #   scripts/fetch-victoria.sh --check      # verify only, download nothing (packaging gate)
+#   scripts/fetch-victoria.sh --into DIR   # fetch this host's binaries and install them,
+#                                          # renamed without the arch suffix, into DIR
 #
 # VICTORIA_MIRROR redirects the downloads: a directory holding the release
 # archives by their upstream file name, or an http(s) base URL serving them.
@@ -18,13 +20,22 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifest="$root/victoria/manifest.txt"
 
 mode="fetch"
-for arg in "$@"; do
-  case "$arg" in
+into=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --all) mode="all" ;;
     --check) mode="check" ;;
-    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "fetch-victoria: unknown argument $arg" >&2; exit 2 ;;
+    --into)
+      into="${2:-}"
+      if [ -z "$into" ]; then
+        echo "fetch-victoria: --into requires a directory" >&2
+        exit 2
+      fi
+      shift ;;
+    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "fetch-victoria: unknown argument $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
 [ -f "$manifest" ] || { echo "fetch-victoria: $manifest is missing" >&2; exit 1; }
@@ -115,4 +126,31 @@ if [ "$mode" = "check" ]; then
   echo "fetch-victoria: every manifest artifact is present and matches" >&2
 else
   echo "fetch-victoria: $fetched fetched, $skipped already in place" >&2
+fi
+
+# --into installs this host's binaries into a runtime directory under stable
+# names (no arch suffix), matching what the server looks up in
+# DataDir/victoria-bin. Idempotent; temp+rename keeps a running ELF safe.
+if [ -n "$into" ]; then
+  if [ "$mode" != "fetch" ]; then
+    echo "fetch-victoria: --into only applies to the default fetch mode" >&2
+    exit 2
+  fi
+  mkdir -p "$into"
+  install_one() { # src-under-victoria dst-name
+    local src="$root/victoria/$1" dst="$into/$2"
+    if [ ! -f "$src" ]; then
+      echo "fetch-victoria: $src is missing for arch $arch — no bundled binary for this platform" >&2
+      exit 1
+    fi
+    cp "$src" "$dst.tmp.$$"
+    chmod 0755 "$dst.tmp.$$"
+    mv -f "$dst.tmp.$$" "$dst"
+  }
+  install_one "vm/victoria-metrics-prod-$arch" "victoria-metrics"
+  install_one "vl/victoria-logs-prod-$arch" "victoria-logs"
+  if [ -f "$root/victoria/LICENSE" ]; then
+    cp "$root/victoria/LICENSE" "$into/VICTORIA-LICENSE"
+  fi
+  echo "fetch-victoria: installed binaries into $into" >&2
 fi

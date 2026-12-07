@@ -955,9 +955,22 @@ $(LINT_BIN):
 tidy:
 	$(GO) mod tidy
 
+# Where the control plane looks for the bundled VM/VL binaries at runtime.
+# Override if server.yaml sets a data_dir other than ./data.
+VICTORIA_BIN_DIR ?= data/victoria-bin
+
+.PHONY: ensure-victoria
+## ensure-victoria: install bundled VM/VL binaries into the local data dir when missing
+ensure-victoria:
+	@if [ -x "$(VICTORIA_BIN_DIR)/victoria-metrics" ] && [ -x "$(VICTORIA_BIN_DIR)/victoria-logs" ]; then \
+		echo "victoria binaries already in $(VICTORIA_BIN_DIR), skipping download"; \
+	else \
+		./scripts/fetch-victoria.sh --into "$(VICTORIA_BIN_DIR)"; \
+	fi
+
 .PHONY: run-server
 ## run-server: build and run the server locally (uses server.yaml when present)
-run-server: server
+run-server: server ensure-victoria
 	$(BIN)/aiseed serve $(if $(wildcard server.yaml),--config server.yaml)
 
 .PHONY: demo

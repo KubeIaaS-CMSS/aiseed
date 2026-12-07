@@ -158,10 +158,14 @@ for os in $release_oses; do
       chmod 0755 "$package_dir/victoria/vl/victoria-logs-prod-${arch}"
       # The manifest travels with the package so install/upgrade can verify.
       cp "$victoria_dir/manifest.txt" "$package_dir/victoria/manifest.txt"
-      # Upstream Apache-2.0 license.
-      if [ -f "$victoria_dir/LICENSE" ]; then
-        cp "$victoria_dir/LICENSE" "$package_dir/victoria/LICENSE"
+      # Upstream Apache-2.0 license. It is tracked in the repo (unlike the
+      # binaries), so a clean checkout always has it; a package must not ship
+      # the binaries without the license — fail loudly if it is missing.
+      if [ ! -f "$victoria_dir/LICENSE" ]; then
+        echo "release package for linux/${arch} is missing victoria/LICENSE (upstream Apache-2.0)" >&2
+        exit 1
       fi
+      cp "$victoria_dir/LICENSE" "$package_dir/victoria/LICENSE"
     fi
     # The install defaults differ per OS (docs/reference/cli.md#aiseed-install).
     case "$os" in

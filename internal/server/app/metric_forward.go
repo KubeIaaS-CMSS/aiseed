@@ -82,7 +82,7 @@ func resolveMetricsEndpoint(cfg *Config, st *store.Store) (string, map[string]st
 		// the binary was missing.
 		bin := binaryPath(cfg.DataDir, "victoria-metrics")
 		if bin == "" {
-			return "", nil, errors.New("metrics_victoriametrics_url: the metrics store endpoint is not configured — VictoriaMetrics is the only metrics store (ADR 0085); set metrics_victoriametrics_url in server.yaml (e.g. http://127.0.0.1:8428) or save the Metrics storage setting, or install the bundled binary in <data_dir>/bin/")
+			return "", nil, errors.New("metrics_victoriametrics_url: the metrics store endpoint is not configured — VictoriaMetrics is the only metrics store (ADR 0085); set metrics_victoriametrics_url in server.yaml (e.g. http://127.0.0.1:8428) or save the Metrics storage setting, or install the bundled binary in <data_dir>/victoria-bin/")
 		}
 		// The caller (assembleBusiness) handles local startup before this
 		// resolver is reached; reaching here means the manager already ran.

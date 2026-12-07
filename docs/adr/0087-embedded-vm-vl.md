@@ -69,11 +69,12 @@ ADR 0085/0086 确立了 VM/VL 是唯一观测存储，单机部署也需要一�
 
 **6. 二进制不进 git，清单进 git。**
 
-- `victoria/` 加入 `.gitignore`。当前它 99 MB 处于未跟踪状态（`git status` 显示 `?? victoria/`），一次误提交就会永久留在 `.pack` 里、再也删不掉。
-- 仓库只保存 `victoria/manifest.txt`（约 1 KB）：每行 `文件名 sha256 上游 URL`，pin 住 VM `v1.157.0`、VL `v1.55.0` 与四个产物的校验和。
-- `make fetch-victoria`：按 `GOOS/GOARCH` 下载缺失文件 → 校验 SHA256 → 落 `victoria/{vm,vl}/`；幂等（已存在且校验通过则跳过）；`VICTORIA_MIRROR` 指向内网镜像或离线目录时走同一逻辑。
-- `package_release.sh` 只从 `victoria/` 取，缺文件直接报错退出，**不联网、不静默跳过**。
-- 包内附上游 Apache-2.0 的 `LICENSE`/`NOTICE`，`selfinstall` 与二进制一同落到 `DataDir/victoria-bin/`。安装时二进制重命名去掉平台后缀（`victoria-metrics`、`victoria-logs`），名称不随 arch 变化。
+- `victoria/` 加入 `.gitignore`。当前它 99 MB 处于未跟踪状态（`git status` 显示 `?? victoria/`），一次误提交就会永久留在 `.pack` 里、再也删不掉。例外：`victoria/manifest.txt` 与 `victoria/LICENSE` 被跟踪。
+- 仓库只保存 `victoria/manifest.txt`（约 1 KB）与 `victoria/LICENSE`（标准 Apache-2.0 文本）：清单每行 `文件名 sha256 上游 URL`，pin 住 VM `v1.157.0`、VL `v1.55.0` 与四个产物的校验和；LICENSE 随 checkout 即可用，避免打包/安装时"上游许可证本机缺失"。
+- `make fetch-victoria`：按 `GOOS/GOARCH` 下载缺失文件 → 校验 SHA256 → 落 `victoria/{vm,vl}/`；幂等（已存在且校验通过则跳过）；`VICTORIA_MIRROR` 指向内网镜像或离线目录时走同一逻辑。`--into DIR` 额外把本机二进制以稳定名装到运行时目录。
+- `package_release.sh` 只从 `victoria/` 取，缺文件（含 `LICENSE`）直接报错退出，**不联网、不静默跳过**。
+- `make run-server` 前置 `ensure-victoria`：`<data_dir>/victoria-bin/` 下两个二进制都在且可执行则跳过，否则下载并落地。默认 `data/victoria-bin`，可用 `VICTORIA_BIN_DIR` 覆盖。
+- 包内附上游 Apache-2.0 的 `LICENSE`，`selfinstall` 与二进制一同落到 `DataDir/victoria-bin/VICTORIA-LICENSE`。安装时二进制重命名去掉平台后缀（`victoria-metrics`、`victoria-logs`），名称不随 arch 变化。
 - 安装/升级写 `DataDir/victoria-bin/` 用临时文件 + `rename`：直接覆盖正在运行的 ELF 会 `ETXTBSY`。
 
 ## 取舍

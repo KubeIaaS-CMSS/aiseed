@@ -22,6 +22,19 @@ make release-packages
 每个压缩包里除 `aiseed` 二进制与 `INSTALL.txt` 外，还带 `LICENSE`、`NOTICE` 与 `LICENSES/`：二进制内嵌的 PRoot、talloc、perftest 等第三方程序
 要求分发二进制时附上许可证正文。新增或更换内嵌资产时，同步更新 `NOTICE` 与 `LICENSES/`。
 
+## 内置 VM/VL 二进制
+
+Linux 发布包还随带 VictoriaMetrics 与 VictoriaLogs 静态二进制（ADR 0087），安装后由 server 以本地子进程拉起，让离线与单机部署不用自备存储。macOS 包不带这两个二进制（本地模式目前仅 Linux）。
+
+- **来源**：四个平台产物（VM amd64/arm64、VL amd64/arm64）的地址与 SHA-256 固定在 `victoria/manifest.txt`，版本为 VM v1.157.0、VL v1.55.0。二进制本身约 99 MB，被 `.gitignore` 排除，**不进 git**；清单与上游 Apache-2.0 的 `LICENSE` 进 git（`victoria/LICENSE`，干净 checkout 即有）。
+- **准备**：`make fetch-victoria-all` 按清单下载全部四个产物并逐个校验 member 的 SHA-256（上游可能重打包归档，因此校验解出的文件而非归档本身）；`make fetch-victoria` 只取本机 arch；`make fetch-victoria --check` 只校验不下载。已存在且校验通过会跳过（幂等）。`make fetch-victoria --into DIR` 额外把本机二进制以稳定名（去平台后缀）装到 `DIR`。
+- **本地开发**：`make run-server` 前置 `ensure-victoria`：检查 `<data_dir>/victoria-bin/{victoria-metrics,victoria-logs}` 是否都存在且可执行，缺则自动下载并落地（已存在则整段跳过）。默认 `data/victoria-bin`；若 `server.yaml` 改了 `data_dir`，用 `VICTORIA_BIN_DIR=<dir>` 覆盖。
+- **离线/内网**：`VICTORIA_MIRROR=<目录或 http(s) 基址>` 把下载指向内网镜像，归档须按清单里的上游原文件名存放，校验逻辑不变；跨架构准备用 `AISEED_VICTORIA_ARCH=amd64|arm64`。
+- **打包门禁**：`make release-packages` 前置 `fetch-victoria --check`，缺任一产物直接失败，不联网也不静默跳过。`package_release.sh` 把对应 arch 的二进制、`manifest.txt` 与上游 Apache-2.0 的 `LICENSE` 放进 Linux 包（`victoria/vm/`、`victoria/vl/`）；`victoria/LICENSE` 缺失会直接报错，不再静默跳过。CI 的四个 build job 在打包前先跑 `make fetch-victoria-all`——干净 checkout 只有清单和 LICENSE，没有二进制。
+- **升级/安装**：`selfinstall` 把二进制落到 `<data_dir>/victoria-bin/`，去掉平台后缀命名为 `victoria-metrics`、`victoria-logs`，用临时文件 + rename 写入避免 ETXTBSY。
+
+版本或校验和要变时，`victoria/manifest.txt` 里版本注释与四行 SHA-256 必须一起改，不要只改其一。部署侧行为见[部署 VictoriaMetrics 指标存储](../how-to/deploy-victoriametrics.md#本地内置模式默认)。
+
 单独构建的服务端（另一个版本类型）沿用同一套构建：`SERVER_PKG` 换成它自己的 main 包（默认 `./cmd/aiseed`），`PACKAGE_PREFIX`
 换成它的包名前缀（默认 `aiseed`，包名为 `<前缀>-<release>-<os>-<arch>.tar.gz`），包里的二进制仍叫 `aiseed`。发布通道用
 `aiseed-dist assemble -edition <版本类型> -prefix <前缀>` 组装，`release-id` 与 `adopt` 同样带 `-prefix <前缀>` 读这些包名；`assemble -previous-index` 只沿用同一版本类型的历史，`prune -nightly-index` 带 `-edition <版本类型>` 读该版本类型的索引，见 [ADR 0040](../adr/0040-signed-multi-source-distribution.md) 2026-11-16 补充。
@@ -184,7 +197,7 @@ Cloudflare 区域 `aiseed.ai` 上为 `dl.aiseed.ai` 配了两条缓存规则：`
 1. `meta` job 定下 release id、渠道和整次运行共用的构建时间（`AISEED_BUILT_AT`，对应 GitLab 的流水线创建时间）；
 2. 门禁调用 `ci.yml` 的 `release_gates` 模式，只跑 UI 构建、unit、vet、lint 与 CompShare 离线契约，与 GitLab `.release-build`
    的 needs 一致，不等 UI suite 与 L2/L3；
-3. 四个构建 job 按 OS 与架构各打一个包，直接嵌入门禁构建的 UI；
+3. 四个构建 job 按 OS 与架构各打一个包，直接嵌入门禁构建的 UI；打包前先 `make fetch-victoria-all` 准备随包的 VM/VL 二进制（见[内置 VM/VL 二进制](#内置-vmvl-二进制)）；
 4. 版本 tag 另外调用 `docs.yml` 构建文档站，再打印 PDF 手册；
 5. `publish` job 合并四份产物（tag 时加上 PDF）运行 `scripts/publish_dist.sh`；
 6. 版本 tag 再建一个 GitHub release，附四个压缩包、覆盖全部压缩包的 `SHA256SUMS` 与 PDF，说明取 `docs/releases/<tag>.md` 的正文。

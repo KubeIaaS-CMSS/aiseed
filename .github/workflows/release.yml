@@ -86,6 +86,12 @@ jobs:
           path: internal/server/webui/dist/
       # The zstd CLI packs the embedded agents ~10% smaller than the Go encoder.
       - run: command -v zstd >/dev/null || { sudo apt-get -qq update && sudo apt-get -qq install -y zstd; }
+      # victoria/ binaries are gitignored (ADR 0087): a clean checkout has only
+      # manifest.txt, so fetch before release-packages' `fetch-victoria --check`
+      # gate. --all because that gate verifies every platform in the manifest,
+      # not just this matrix job's arch. VICTORIA_MIRROR can point at an
+      # internal mirror / offline archive dir with the same upstream filenames.
+      - run: make fetch-victoria-all
       - run: make release-packages
         env:
           AISEED_RELEASE_ID: ${{ needs.meta.outputs.release_id }}

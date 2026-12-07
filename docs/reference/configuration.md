@@ -42,6 +42,8 @@ trusted_proxies: [127.0.0.1/32, "::1/128"]
 metrics_retention: 72h
 metrics_victoriametrics_url: http://127.0.0.1:8428
 logs_victorialogs_url: http://127.0.0.1:9428
+victoriametrics_port: 19428 # 内置 VM 的本地监听端口；只在两处端点都为空时生效
+victorialogs_port: 19429    # 内置 VL 的本地监听端口；同上
 session_idle_timeout: 24h  # 管理会话空闲期限
 session_max_lifetime: 168h # 从登录起计算的绝对期限
 udocker_bundle_source: ""
@@ -68,10 +70,12 @@ usage_report: false        # 不发日报，自动检查不带节点数/GPU型�
 | `storage_probe_roots` | `/opt/aiseed/models`、`/opt/aiseed/cache`、`/mnt/aiseed` | 不再限制存储路径：新建、修改存储与探测可使用这些目录根之外的路径。server 启动时仍按它检查已有存储，路径（含缓存目录与按节点路径）不在其中时记一条 warn。重启生效 | — |
 | `storage_denied_paths` | `/etc`、`/proc`、`/sys`、`/dev`、`/boot`、`/bin`、`/sbin`、`/lib`、`/lib64`、`/usr`、`/run`、`/var/run`、`/var/lib/docker`、`/var/lib/containerd` | 存储路径与缓存目录禁止使用的目录，按路径分段匹配并包含子目录；设置后整体替换内置清单，`[]` 表示不禁用任何目录，不写则用内置清单。每项须是绝对路径，不能是 `/` 或含 `.`、`..` 段。路径格式规则（绝对路径、无 `.`/`..`、非 `/`、节点上不经符号链接）不受此项影响。只能编辑文件，重启生效；只约束本次提交的路径，已保存的路径不会因清单变化被拒绝编辑，见[使用存储](../how-to/storages.md) | — |
 | `metrics_retention` | 72h | **只在首次启动时**作为容器日志保留时长的初值（Go duration，非法或非正值按默认 72h，限定在 24 小时–30 天）；之后以设置页「数据保留」为准（`PUT /api/v1/data-retention`，[ADR 0055](../adr/0055-long-term-statistics.md)）。指标原始样本已改存 VictoriaMetrics，保留期归它的 `-retentionPeriod`，此项对指标不再生效（[ADR 0085](../adr/0085-metrics-victoriametrics-only.md)） | `--metrics-retention` |
-| `metrics_victoriametrics_url` | 空 | 指标存储 VictoriaMetrics 的基址（如 `http://127.0.0.1:8428`，部署步骤见[部署 VictoriaMetrics 指标存储](../how-to/deploy-victoriametrics.md)）。VictoriaMetrics 是唯一的指标存储，设置页保存过「指标存储」端点时以此优先；两者都为空 server 拒绝启动 | — |
+| `metrics_victoriametrics_url` | 空 | 指标存储 VictoriaMetrics 的基址（如 `http://127.0.0.1:8428`，部署步骤见[部署 VictoriaMetrics 指标存储](../how-to/deploy-victoriametrics.md)）。VictoriaMetrics 是唯一的指标存储，设置页保存过「指标存储」端点时以此优先；两者都为空时，若数据目录有内置二进制则自动以[本地模式](../how-to/deploy-victoriametrics.md#本地内置模式默认)启动一个 VM，否则拒绝启动 | — |
 | `metrics_victoriametrics_headers` | 空 | 上面的 URL 每个请求附带的 HTTP 头（鉴权 token 等）；控制台保存的设置里的 header 优先 | — |
-| `logs_victorialogs_url` | 空 | 日志存储 VictoriaLogs 的基址（如 `http://127.0.0.1:9428`）。VictoriaLogs 是唯一的日志存储，设置页保存过「日志存储」端点时以此优先；两者都为空 server 拒绝启动 | — |
+| `logs_victorialogs_url` | 空 | 日志存储 VictoriaLogs 的基址（如 `http://127.0.0.1:9428`）。VictoriaLogs 是唯一的日志存储，设置页保存过「日志存储」端点时以此优先；两者都为空时，若数据目录有内置二进制则自动以本地模式启动一个 VL，否则拒绝启动 | — |
 | `logs_victorialogs_headers` | 空 | 上面的 URL 每个请求附带的 HTTP 头（鉴权 token 等）；控制台保存的设置里的 header 优先 | — |
+| `victoriametrics_port` | 19428 | 内置 VictoriaMetrics 子进程的本地监听端口，只绑 `127.0.0.1`。仅在两处 VM 端点都为空、走本地模式时生效；被占用时自动向后试最多 10 个端口（19428–19437）。配了外部端点时不拉起本地进程，此键无效 | — |
+| `victorialogs_port` | 19429 | 内置 VictoriaLogs 子进程的本地监听端口，只绑 `127.0.0.1`，端口冲突时试 19429–19438；同上仅本地模式生效（[ADR 0087](../adr/0087-embedded-vm-vl.md)） | — |
 | `session_idle_timeout` | 24h | 管理会话无真实操作后的失效期限（Go duration，非法或非正值取默认值） | — |
 | `session_max_lifetime` | 168h（7 天） | 从登录起计算的绝对期限，操作不会延长（Go duration，非法或非正值取默认值） | — |
 | `udocker_bundle_source` | 空 | server 本机的 udocker 离线包（目录或压缩包）；SSH 安装请求带 `udocker_bundle`（节点上的解压目录）时，server 把它上传并解压到那里，节点服务的 `AISEED_UDOCKER_BUNDLE` 指向该目录 | — |
@@ -416,6 +420,7 @@ udocker-bundle 对应的变量，只在需要临时覆盖文件中的值时使�
 | `AISEED_REAL_*`、`AISEED_OBSERVATION_*`、`AISEED_NATIVE_LOAD_*`、`AISEED_UNPACK_BENCH` | 需要真实依赖的单测、基准 |
 | `AISEED_UPDATE_*` | 设置后重写 golden/fixture 文件 |
 | `AISEED_RELEASE_*`、`AISEED_DIST_DIR`、`AISEED_MAX_*` 及 `scripts/` 下演示脚本里的变量 | 发布打包、兼容性检查和演示脚本（发布见[发布流程](../dev/release.md)） |
+| `VICTORIA_MIRROR`、`AISEED_VICTORIA_ARCH` | `make fetch-victoria` 读取：前者把上游归档的下载改指向内网镜像或离线归档目录（按上游原文件名存放，SHA-256 校验不变），后者指定要取的产物架构（默认本机 `GOARCH`）。仅用于准备内置 VM/VL 二进制，不是 server 运行时变量（ADR 0087） |
 
 ### 内部实现细节
 
