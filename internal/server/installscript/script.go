@@ -293,8 +293,18 @@ unit_installed() {
 # The unit runs this node's agent when it runs with this node's token; a host
 # may run other agents (a unit for another node, nohup ones from other
 # directories) that an install or restart must leave alone.
+#
+# A shared installation token cannot answer this: it names the site, not the
+# node, and the UI issues a new one every time it hands out a command. Comparing
+# it read a host's own unit as another node's, so the install skipped the unit,
+# started a nohup agent beside the one the unit still ran, and that agent then
+# lost the state directory's lock and exited: the host kept the identity it had.
+# The unit that runs in this install's state directory is this node's whatever
+# token it was installed with.
 own_unit() {
-  unit_installed && [ "$(gw_unit_value "$TOKEN_KEY")" = "$TOKEN" ]
+  unit_installed || return 1
+  [ "$(gw_unit_value "$TOKEN_KEY")" = "$TOKEN" ] && return 0
+  [ "$TOKEN_KEY" = ENROLL_TOKEN ] && [ "$(gw_unit_state)" = "$STATE_DIR" ]
 }
 
 # Decide how the agent runs, and whose agent this replaces, before the
@@ -406,9 +416,17 @@ AISEED_AGENT_UNIT
   echo "aiseed: agent started via systemd"
 else
   echo "aiseed: starting agent in background (nohup)"
-  if [ -n "$CLEAN_EXISTING" ] && unit_installed && { [ "$(id -u)" = "0" ] || [ -n "$SUDO" ]; }; then
-    # An earlier install's unit would start a second agent beside this one.
-    # KillMode=process leaves inference containers running.
+  # A host whose unit runs its own agent keeps holding the state directory's
+  # lock, and a nohup agent started beside it waits for that lock and exits: the
+  # install would rewrite the configuration and leave the host running the node
+  # it had. An install that cannot use systemd therefore retires the unit that
+  # runs in this state directory, whether or not --clean-existing was given. A
+  # unit for another directory is another node's and stays, and
+  # AISEED_NO_SYSTEMD=1 is a hermetic installer that must not touch the host.
+  # KillMode=process leaves inference containers running.
+  if [ "${AISEED_NO_SYSTEMD:-0}" != "1" ] && unit_installed &&
+     { [ -n "$CLEAN_EXISTING" ] || own_unit; } &&
+     { [ "$(id -u)" = "0" ] || [ -n "$SUDO" ]; }; then
     echo "aiseed: removing the aiseed-agent systemd service an earlier install left."
     $SUDO systemctl disable --now aiseed-agent >/dev/null 2>&1 || true
     $SUDO rm -f /etc/systemd/system/aiseed-agent.service

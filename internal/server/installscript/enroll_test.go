@@ -90,6 +90,96 @@ func TestScriptAcceptsTheSharedEnrollmentTokenAsAnArgument(t *testing.T) {
 	}
 }
 
+// An enrollment install onto a host that already runs its own agent takes that
+// agent over through the unit: the shared token is the site's and the UI issues
+// a new one with every command, so it cannot identify the node. Treating the
+// host's own unit as another node's started a second agent beside it, and that
+// agent then waited for the state directory's lock and exited — the install
+// rewrote the configuration and the host kept running the node it had.
+func TestScriptEnrollTakesOverTheUnitOfItsOwnStateDirectory(t *testing.T) {
+	requireSystemd(t)
+	for _, tc := range []struct {
+		name string
+		own  bool
+	}{
+		{name: "its own state directory", own: true},
+		{name: "another node's state directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := enrollHost(t)
+			if err := os.MkdirAll(h.stateDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// The node an earlier per-node install enrolled.
+			oldConf := "SERVER=http://gw:8800\nTOKEN=old-node-token\n"
+			if err := os.WriteFile(filepath.Join(h.stateDir, "aiseed-agent.conf"), []byte(oldConf), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unitState := h.stateDir
+			if !tc.own {
+				unitState = t.TempDir()
+			}
+			h.withUnit("--state " + unitState)
+			out, err := h.run([]string{"AISEED_NODE_ENROLL_TOKEN=shared-token"}, "--server", "http://gw:8800", "--supervisor", "keep")
+			if err != nil {
+				t.Fatalf("install = %v\n%s", err, out)
+			}
+			calls := h.read(h.calls)
+			tookOver := strings.Contains(calls, "tee /etc/systemd/system/aiseed-agent.service") &&
+				strings.Contains(calls, "systemctl restart aiseed-agent")
+			if tookOver != tc.own {
+				t.Fatalf("took the unit over = %v, want %v\n%s", tookOver, tc.own, calls)
+			}
+			if conf := h.read(filepath.Join(h.stateDir, "aiseed-agent.conf")); !strings.Contains(conf, "ENROLL_TOKEN=shared-token") {
+				t.Fatalf("configuration = %q", conf)
+			}
+		})
+	}
+}
+
+// An install that cannot use systemd retires the unit that runs in its state
+// directory: that unit's agent holds the state directory's lock, so the agent
+// this install starts would wait for the lock and exit, leaving the host on the
+// node it had. A unit for another directory is another node's and stays.
+func TestScriptNoSystemdRetiresTheUnitOfItsOwnStateDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		own     bool
+		retires bool
+	}{
+		{name: "its own state directory", own: true, retires: true},
+		{name: "another node's state directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := enrollHost(t)
+			if err := os.MkdirAll(h.stateDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			oldConf := "SERVER=http://gw:8800\nTOKEN=old-node-token\n"
+			if err := os.WriteFile(filepath.Join(h.stateDir, "aiseed-agent.conf"), []byte(oldConf), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unitState := h.stateDir
+			if !tc.own {
+				unitState = t.TempDir()
+			}
+			h.withUnit("--state " + unitState)
+			out, err := h.run([]string{"AISEED_NODE_ENROLL_TOKEN=shared-token"}, "--server", "http://gw:8800", "--no-systemd")
+			if err != nil {
+				t.Fatalf("install = %v\n%s", err, out)
+			}
+			calls := h.read(h.calls)
+			retired := strings.Contains(calls, "systemctl disable --now aiseed-agent")
+			if retired != tc.retires {
+				t.Fatalf("retired the unit = %v, want %v\n%s", retired, tc.retires, calls)
+			}
+			if !strings.Contains(out, "started via nohup") {
+				t.Fatalf("output:\n%s", out)
+			}
+		})
+	}
+}
+
 // An agent the server dials cannot enroll: it never contacts the server, so
 // it could not trade the shared token for a node token of its own.
 func TestScriptRefusesASharedEnrollmentTokenForAServerDialedAgent(t *testing.T) {

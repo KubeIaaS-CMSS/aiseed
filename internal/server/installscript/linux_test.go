@@ -42,21 +42,25 @@ func TestScriptOnLinuxNeedsNoUserName(t *testing.T) {
 	}
 }
 
-// --no-systemd runs the agent under nohup and leaves a aiseed-agent unit on
-// the host alone, so one host can run several agents; only --clean-existing
-// as well retires the unit. AISEED_NO_SYSTEMD=1 (hermetic installers) never
-// touches it.
+// --no-systemd runs the agent under nohup and leaves a aiseed-agent unit for
+// another node's state directory alone, so one host can run several agents;
+// --clean-existing retires whatever unit is there. The unit that runs in this
+// state directory is this install's own and goes without being asked: its agent
+// holds the state directory's lock, so a nohup agent started beside it would
+// wait for that lock and exit, leaving the host running the node it had.
+// AISEED_NO_SYSTEMD=1 (hermetic installers) never touches the unit at all.
 func TestScriptNoSystemdRetiresTheUnitOnlyWhenAsked(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		args   []string
 		env    string
 		retire bool
+		quiet  bool // a hermetic install must not even read the unit
 	}{
 		{name: "no-systemd", args: []string{"--no-systemd"}},
 		{name: "clean-existing", args: []string{"--no-systemd", "--clean-existing"}, retire: true},
-		{name: "env", env: "AISEED_NO_SYSTEMD=1"},
-		{name: "env-clean-existing", args: []string{"--clean-existing"}, env: "AISEED_NO_SYSTEMD=1", retire: true},
+		{name: "env", env: "AISEED_NO_SYSTEMD=1", quiet: true},
+		{name: "env-clean-existing", args: []string{"--clean-existing"}, env: "AISEED_NO_SYSTEMD=1", quiet: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, home := t.TempDir(), t.TempDir()
@@ -99,8 +103,13 @@ for f; do case "$f" in /etc/*) ;; *) "$REAL_RM" "$f" 2>/dev/null || true ;; esac
 			log, _ := os.ReadFile(calls)
 			retired := strings.Contains(string(log), "systemctl disable --now aiseed-agent") &&
 				strings.Contains(string(log), "rm -f /etc/systemd/system/aiseed-agent.service")
-			if !tc.retire && strings.Contains(string(log), "systemctl") {
-				t.Fatalf("install touched systemd without --clean-existing:\n%s", log)
+			if tc.quiet && strings.Contains(string(log), "systemctl") {
+				t.Fatalf("a hermetic install touched systemd:\n%s", log)
+			}
+			if !tc.retire && (strings.Contains(string(log), "systemctl disable") ||
+				strings.Contains(string(log), "systemctl enable") ||
+				strings.Contains(string(log), "systemctl restart")) {
+				t.Fatalf("install changed systemd without --clean-existing:\n%s", log)
 			}
 			if retired != tc.retire {
 				t.Fatalf("unit retired = %v, want %v\n%s", retired, tc.retire, log)
