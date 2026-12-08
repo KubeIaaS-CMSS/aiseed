@@ -3,7 +3,6 @@
 package store
 
 import (
-	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,20 +17,9 @@ func TestOwnerDatabaseRetainsSafeInheritedACLWithoutGrantingGroupAccess(t *testi
 	dir := t.TempDir()
 	// A default named-user ACL is inherited with mask000 by mode0600
 	// files. It grants no extra access under the owner-only policy.
-	entries := []struct {
-		tag, perm uint16
-		id        uint32
-	}{
-		{1, 7, ^uint32(0)}, {2, 6, 65534}, {4, 7, ^uint32(0)}, {16, 6, ^uint32(0)}, {32, 0, ^uint32(0)},
-	}
-	acl := make([]byte, 4+8*len(entries))
-	binary.LittleEndian.PutUint32(acl, 2)
-	for i, entry := range entries {
-		offset := 4 + 8*i
-		binary.LittleEndian.PutUint16(acl[offset:], entry.tag)
-		binary.LittleEndian.PutUint16(acl[offset+2:], entry.perm)
-		binary.LittleEndian.PutUint32(acl[offset+4:], entry.id)
-	}
+	uid := namedACLUser(t, dir)
+	all := ^uint32(0)
+	acl := aclXattrBytes([][3]uint32{{1, 7, all}, {2, 6, uid}, {4, 7, all}, {16, 6, all}, {32, 0, all}})
 	if err := unix.Setxattr(dir, "system.posix_acl_default", acl, 0); err != nil {
 		t.Fatal(err)
 	}

@@ -249,6 +249,9 @@ var fieldOwners = map[string]owner{
 	"stateDir": ownWiring, "logDir": ownWiring, "serverURL": ownWiring, "nodeToken": ownWiring,
 	"sendMu": ownWiring, "send": ownWiring, "observationConnectionEpoch": ownWiring, "benchPending": ownWiring,
 	"progress": ownWiring, "collectorRunner": ownWiring,
+	// The connection's current identity, restated on every connect and
+	// re-enrollment, read by the once-started background loops at emission.
+	"bgNodeUUID": ownWiring,
 }
 
 // checkOwner fails when o is not an owner, or is one of the kinds the table
