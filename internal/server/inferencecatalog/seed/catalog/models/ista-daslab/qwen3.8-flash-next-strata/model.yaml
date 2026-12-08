@@ -77,7 +77,7 @@ specs:
   # source hash and then execs the image's original entrypoint unchanged.
   assets:
   - file: assets/strata-queue-runtime.tar.gz
-    sha256: 8949a31ba1300b39dd3f12e91b7c0d344957251c9a41e30dcdadff7d453255e6
+    sha256: 90aeea7314fe979a2553e9481de9dffd2774351bb219a1a8060ef976c200b63c
     unpack_to: /opt/aiseed/strata-queue
   entrypoint:
   - /opt/strata/.venv/bin/python

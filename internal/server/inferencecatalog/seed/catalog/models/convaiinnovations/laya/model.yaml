@@ -54,7 +54,7 @@ specs:
     HF_HUB_OFFLINE: '1'
   assets:
   - file: assets/aiseed-laya-runtime.tar.gz
-    sha256: 2fa9e4443d882eb5c02c9244a37d94c730826eb1e900a6dc4254e549cb4bf730
+    sha256: 99ca76642e0a2caa3f8e1b8ef6fdbdbb9ef979a1d481f4a236a5bf5dd463a595
     unpack_to: /opt/aiseed/runtime
   entrypoint:
   - python3

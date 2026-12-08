@@ -53,7 +53,7 @@ specs:
     PYTHONDONTWRITEBYTECODE: '1'
   assets:
   - file: assets/aiseed-systemone-runtime.tar.gz
-    sha256: f152a18d7d5346b3bf4fa75bc210d116948e9048a3c383cdc14c191fdfce9303
+    sha256: f69fb1f218148c0c1973fc27aacd0a985d3e77e6871a1ed833841cded9543cba
     unpack_to: /opt/aiseed/runtime
   entrypoint:
   - python3

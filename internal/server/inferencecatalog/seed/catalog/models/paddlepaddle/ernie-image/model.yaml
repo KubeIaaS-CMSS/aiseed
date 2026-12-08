@@ -42,7 +42,7 @@ specs:
     PYTHONPATH: /opt/aiseed/runtime
   assets:
   - file: assets/aiseed-diffusers-runtime.tar.gz
-    sha256: a07fafc4e8273d278d2322a68ecd1fc6eec3aa18b9fd4e6540ffc877948a8ffa
+    sha256: 40b2d549cf1d941fe6dad940e3d4d8df062d09e508afdceb8670b0447f996322
     unpack_to: /opt/aiseed/runtime
   entrypoint:
   - python3
