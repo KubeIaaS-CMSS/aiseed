@@ -1,6 +1,6 @@
 # ADR 0087: 随包内置 VM/VL 为本地子进程，保留期可在控制台配置
 
-日期：2026-12-03 · 状态：已实施
+日期：2026-12-03 · 状态：已接受（核心已实施；运行期清空端点切回本地未实施）
 关联：消解 [ADR 0085](0085-metrics-victoriametrics-only.md)（VM 是指标唯一存储）与 [ADR 0086](0086-logs-store-victorialogs-and-ui.md)（VL 是日志唯一存储）把"网络依赖"交给部署文档与用户的代价——单机形态不再要求用户自备 VM/VL 实例；与 [ADR 0083](0083-ha-via-external-store-and-leases.md) 阶段 1 的观测外置方向一致（观测存储仍是独立进程，只是由 server 自己拉起）；设置热切换沿用 [ADR 0084](0084-metrics-sidecar-forward-to-victoriametrics.md)（已退役）的 settings 三件套骨架与 `outbound.SafeTransport`；保留期配置落在 [ADR 0055](0055-long-term-statistics.md) 的 `DataRetention` 设置行里。
 
 ## 背景
@@ -89,13 +89,13 @@ ADR 0085/0086 确立了 VM/VL 是唯一观测存储，单机部署也需要一�
 
 4. **端口固定 vs 自动扫描（选默认固定 + 子进程自证）。** 默认 19428/19429（与现有 docker demo 端口对齐），绑死 loopback；冲突时靠子进程启动失败来发现并换端口，不做预绑探测（决策 2）。不做端口范围配置——单机两个端口够用。
 
-5. **本地子进程 vs 外部 VM/VL 的切换（双向可切，但不搬数据）。** 设置页填外部端点即切到外部，本地子进程随之停止；清空端点保存即切回本地，复用决策 1 的阶段 B（起进程 → 探健康 → 注入新端点）。**两种模式的数据不迁移**：切到外部后外部 VM 从空开始，`DataDir/vm` 里的历史留在原地（切回时仍在）。这需要设置页在切换时明说，否则用户会以为历史跟着走了。
+5. **本地子进程 vs 外部 VM/VL 的切换（目标双向可切，但不搬数据）。** 设置页填外部端点即切到外部，本地子进程随之停止；设计上的清空端点保存会切回本地，复用决策 1 的阶段 B（起进程 → 探健康 → 注入新端点）。**当前实现缺运行期回切路径**：清空设置页端点保存会被端点校验拒绝；本地模式只在启动期解析发现设置与 server.yaml 都没有端点时选择。**两种模式的数据不迁移**：切到外部后外部 VM 从空开始，`DataDir/vm` 里的历史留在原地（回切后仍在）。这需要设置页在切换时明说，否则用户会以为历史跟着走了。
 
 ## 后果
 
 - 新增 `internal/server/victoriaproc` 叶子包：进程管理 + 端口重试 + 健康检查 + 退避重启，只用 `os/exec` 与 stdlib，不引第三方依赖。
 - `app.New` 按决策 1 的两阶段顺序接线；`App.Close` 按决策 5 的顺序停机。**顺序本身是契约**，不能为了少改代码把"起进程"挪到解析之前。
-- `resolveMetricsEndpoint` / `resolveLogsEndpoint` 返回值增加 `mode`；运行期"清空端点切回本地"挂在端点保存路径（`metricsForwardService` / logs storage 设置服务）上，复用阶段 B。
+- `resolveMetricsEndpoint` / `resolveLogsEndpoint` 返回值增加 `mode`；运行期"清空端点切回本地"设计上挂在端点保存路径（`metricsForwardService` / logs storage 设置服务）上，复用阶段 B。该路径当前未实施。
 - `DataRetention` 新增 `VMRetentionDays`/`VLRetentionDays`，并同步 `DataRetentionLimits`、`Validate()` 白名单、`DefaultDataRetention`；结构体注释里"每个值不需要重启"的契约要为这两个字段加例外说明。
 - `opsstats.retain` 删除对 `TSDB().Retain` 和 `Logs().Retain` 的调用（它们已是 no-op，但调用本身会误导运维以为保留期由 server 管）。
 - 设置页"数据保留"卡片的 metrics/logs 组从 readOnly 恢复可编辑，字段换成 `vm_retention_days`/`vl_retention_days`；`shortened()` 纳入这两个字段（缩短不可逆，必须二次确认）；文案明说"保存后重启观测存储生效"。

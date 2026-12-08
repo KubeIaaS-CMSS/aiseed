@@ -18,7 +18,7 @@ Linux 发布包自带 VictoriaMetrics 与 VictoriaLogs 二进制（ADR 0087）�
 几点约束：
 
 - **本地内置模式仅 Linux**，macOS 发布包不带这两个二进制；Mac 上需按下面自备实例。
-- **配了外部端点就不起本地子进程**：设置页保存端点或 `server.yaml` 填了 URL 时，走「自备实例」路径，本地进程不启动，避免端口与数据目录冲突。清空端点保存后切回本地模式，但**两种模式的数据不迁移**——切到外部后外部 VM 从空开始，本地 `victoria-data/` 的历史留在原地，切回时仍在。
+- **配了外部端点就不起本地子进程**：设置页保存端点或 `server.yaml` 填了 URL 时，走「自备实例」路径，本地进程不启动，避免端口与数据目录冲突。当前版本不能通过清空设置页端点来切回本地模式；两种模式的数据也不迁移。
 - **同一数据目录只支持一个 server 实例**（两个进程会争存储目录锁与端口）。HA 部署要么给每个实例独立数据目录，要么统一用外部端点。
 - 内置二进制的来源是 `victoria/manifest.txt` 固定的版本与 SHA-256（VM v1.157.0、VL v1.55.0）；随发布包分发，不进 git。自建发布包时用 `make fetch-victoria-all` 准备，`VICTORIA_MIRROR` 可指向离线镜像，详见[发布指南](../dev/release.md#内置-vmvl-二进制)。
 
@@ -82,5 +82,5 @@ VM 短暂不可达不会丢指标：
 ## 5. 相关
 
 - 指标保留期归 VM 的 `-retentionPeriod`；控制台「数据保留」设置只作用于日志与长期统计。
-- 历史上存在过的 `data/metrics.db` 已不再使用，可直接删除。
+- 历史上存在过的 `data/metrics.db` 已不再使用，确认备份后可手动删除。
 - 日志侧的 VictoriaLogs 部署与迁移见 [ADR 0086](../adr/0086-logs-store-victorialogs-and-ui.md)。

@@ -2106,7 +2106,7 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/metrics-forward` | 指标转发设置状态：当前 VictoriaMetrics 端点与启用情况，不回显加密 header；与 `/api/v1/metrics/query` 的唯一存储口径一致 | JWT |
+| GET | `/api/v1/metrics-forward` | 指标存储设置状态：当前 VictoriaMetrics 端点与写入状态，不回显加密 header；与 `/api/v1/metrics/query` 使用同一唯一存储 | JWT |
 | GET | `/api/v1/metrics/query` | 时序指标查询（`metric`、`range`、`step`、`node`/`gpu`/`gpu_uuid`/`instance`/`benchmark`/`point`/`iface`/`hca`/`role` matcher）。返回 `{"items": [{"labels": {…}, "points": [[unix_ms, value], …]}], "total"}`，每个 label 组合一条序列。没有数据且指标名不在指标目录（`GET /api/v1/monitor/metrics`）里时回 400 `METRIC_UNKNOWN`，`params.similar` 给出最接近的已登记名；目录里有但窗口内没有数据时正常返回空 | JWT |
 | GET | `/api/v1/logs-storage` | 日志存储设置状态：当前 VictoriaLogs 端点、headers 是否已配置与连接测试信息，不回显加密 header；VL 是唯一日志存储 | JWT |
 | GET | `/api/v1/logs/search` | 日志检索/tail（`q`、`instance` 前缀、`instances`（逗号分隔 uuid 精确匹配集合，最多 64 个，与 `instance` 互斥）、`node`、`level`、`source`、`from`/`to`、`cursor_ts`/`cursor_id`、`limit`、`with_total`；按到达序倒序分页；未指定时间边界表示该方向不限制，均未指定时查询所有尚未清理的日志；列表与总数使用同一范围，页面默认显式传最近 24h）。返回 `{"items": [{"id", "instance", "node", "level", "source", "time_ms", "line"}], "total", "total_capped", "truncated"}`（后三项按需出现） | JWT |

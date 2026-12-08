@@ -177,7 +177,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/mcp/status": "MCP 服务状态：`{enabled, path, protocol_version, tools}`",
 
-	"/api/v1/metrics-forward": "指标转发设置状态：当前 VictoriaMetrics 端点与启用情况，不回显加密 header；与 `/api/v1/metrics/query` 的唯一存储口径一致",
+	"/api/v1/metrics-forward": "指标存储设置状态：当前 VictoriaMetrics 端点与写入状态，不回显加密 header；与 `/api/v1/metrics/query` 使用同一唯一存储",
 
 	"/api/v1/metrics/plugins": "已安装插件的 `aiseed_plugin_*` 指标，Prometheus 文本格式（`text/plain; version=0.0.4`），供外部 Prometheus 抓取，不写入内置时序库或历史指标目录；指标见[扩展点](../dev/extensions.md#健康横幅诊断检查与指标)",
 

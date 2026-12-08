@@ -9,7 +9,7 @@
 - **server**（`cmd/aiseed` → `internal/server`）：控制面 + Web UI + OpenAI 兼容网关。子命令 `serve` / `install` / `upgrade` / `reset-password` / `migrate`。
 - **agent**（`cmd/aiseed-agent` → `internal/agent`）：跑在每个 GPU 节点上，负责探测、容器运行、采集。子命令 `run` / `smoke` / `upgrade` / `doctor` / `grant-device-access` / `bench` / `runveil`（ps/images/exec/logs 排障）/ `uninstall`。
 
-控制面默认是单机的：server 用 SQLite 存全部状态（glebarez 驱动，`CGO_ENABLED=0`），一个主库 `aiseed.db` 加 `metrics.db` / `logs.db` / `ux.db` 三个观测库，没有成员管理、复制数据库或数据库辅助程序——旧的控制面集群运行时已退役（ADR 0080），本仓库没有集群命令、dqlite 构建标签或 cgo 制品，不得恢复。高可用不走集群运行时：形态是数据面 active-active + 控制面 active-standby，状态外置（MySQL 主库 + VictoriaMetrics/VictoriaLogs 观测）经 `RuntimeBackend` 与 `tsdb.Store` 等既有接缝值注入，`app.Config` 零值仍是单机 SQLite（ADR 0083，提议中；实施前本段第一句即为现状）。升级/重启/停止时若数据目录仍带有旧集群安装的标记，`selfinstall` 会拒绝在该目录上操作，见下方约束。
+控制面默认是单机的：server 用 SQLite（glebarez 驱动，`CGO_ENABLED=0`）保存主库 `aiseed.db`、长期统计 `stats.db` 和请求记录 `ux.db`；指标唯一存储是 VictoriaMetrics，日志唯一存储是 VictoriaLogs（外部端点或随包内置的本地子进程，ADR 0085–0087），没有成员管理、复制数据库或数据库辅助程序——旧的控制面集群运行时已退役（ADR 0080），本仓库没有集群命令、dqlite 构建标签或 cgo 制品，不得恢复。高可用不走集群运行时：形态是数据面 active-active + 控制面 active-standby，状态外置（MySQL 主库 + VictoriaMetrics/VictoriaLogs 观测）经 `RuntimeBackend` 与 `tsdb.Store` 等既有接缝值注入，`app.Config` 零值仍是单机 SQLite（ADR 0083，提议中；实施前本段第一句即为现状，观测存储已由 ADR 0085/0086 先行落地）。升级/重启/停止时若数据目录仍带有旧集群安装的标记，`selfinstall` 会拒绝在该目录上操作，见下方约束。
 
 逐包说明见 `docs/dev/code-map.md`。
 

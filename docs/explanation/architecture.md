@@ -19,11 +19,17 @@ flowchart TB
     gw["OpenAI 兼容网关"]
     ctl["controller：期望状态与对账"]
     sched["调度与显存估算"]
-    db[("SQLite：配置、日志、指标")]
+    db[("SQLite：状态 · 统计 · 请求记录")]
+    vm[("VictoriaMetrics：指标")]
+    vl[("VictoriaLogs：日志")]
     api --> ctl
     gw --> ctl
     ctl --> sched
     ctl --> db
+    ctl --> vm
+    ctl --> vl
+    gw --> db
+    gw --> vm
   end
   subgraph node["GPU 节点"]
     direction LR
@@ -67,7 +73,7 @@ agent 主动连接 `wss://server/api/v1/agent/connect`，升级后通过 yamux �
 
 ## server 的资源与运行生命周期
 
-`app.New` 拥有它打开的主库、观测库、长期统计库和 trace exporter，固定连接请求的 sink 与 reader。
+`app.New` 拥有主库、长期统计库、指标与日志存储客户端（VictoriaMetrics / VictoriaLogs）和 trace exporter，固定连接请求的 sink 与 reader。
 同一个 App 可以依次多次 `Run`；每轮只管理监听、HTTP/agent 会话和后台循环。停止一轮时先拒绝新请求，
 等已有请求与尚未认证的连接结束，再按 accountant 最后入队、metrics 排空、统计 flush 和请求日志同步的顺序收尾。
 HTTP 的优雅窗口超时会断开连接，但仍要等 handler 退出，不能提前关掉它可能正在使用的库。
@@ -118,9 +124,10 @@ canonical ROOT loopback，使 /proc/self/maps 暴露的库路径可在 guest 中
 
 ## 存储与事件
 
-GORM entity 只存在 store 层，API DTO 独立映射。SQLite 迁移通过 schema_migrations 管理。写操作
-收敛到 store 显式方法，事务提交后 publish bus 事件，不使用 ORM hooks。FTS5 保存日志，内嵌 TSDB
-保存指标。
+GORM entity 只存在 store 层，API DTO 独立映射。SQLite 迁移通过 schema_migrations 管理：主状态在
+`aiseed.db`，长期统计在 `stats.db`，请求记录在 `ux.db`。写操作收敛到 store 显式方法，事务提交后
+publish bus 事件，不使用 ORM hooks。指标只经 VictoriaMetrics 读写，日志只经 VictoriaLogs 读写；
+短暂不可达的批次分别落在 `metric-spool/` 与 `log-spool/` 的有界磁盘缓冲中等待补发。
 
 ## 可扩展点
 

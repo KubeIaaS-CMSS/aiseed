@@ -153,7 +153,14 @@ flowchart LR
     direction TB
     gw["OpenAI 兼容网关"]
     ctl["控制器 + 调度器<br/>显存估算"]
-    db[("SQLite<br/>指标 · 日志 · 请求追踪")]
+    db[("SQLite<br/>状态 · 统计 · 请求追踪")]
+    vm[("VictoriaMetrics<br/>指标")]
+    vl[("VictoriaLogs<br/>日志")]
+    gw --> db
+    gw --> vm
+    ctl --> db
+    ctl --> vm
+    ctl --> vl
   end
   subgraph node1["GPU 节点"]
     a1["aiseed-agent"] --> e1["vLLM / SGLang<br/>Docker · nerdctl · runveil"]
@@ -165,7 +172,7 @@ flowchart LR
   a2 -->|"主动外连 WebSocket"| server
 ```
 
-- **server** 是控制面：REST API 与 Web 界面、OpenAI 兼容网关、按期望状态调谐的控制器、调度器，以及指标、日志和请求追踪的存储。
+- **server** 是控制面：REST API 与 Web 界面、OpenAI 兼容网关、按期望状态调谐的控制器、调度器，以及指标（VictoriaMetrics）、日志（VictoriaLogs）和请求追踪（SQLite `ux.db`）的存储。
 - 每个 GPU 节点上跑一个 **agent**：探测加速器，通过 Docker、nerdctl、内置免 root 运行时（runveil）或 macOS 本机进程运行引擎，
   并上报指标和日志。
 - agent 主动外连 server，所有流量复用两条通道：`ctrl` 承载指令和终端，`data` 承载推理流量、指标与日志、模型 / 镜像传输。
