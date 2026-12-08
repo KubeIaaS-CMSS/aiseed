@@ -161,9 +161,9 @@
     "enrollInstructions": "在一台或多台节点执行同一条命令，节点会自行注册并获得各自的凭据。",
     "enrollCommandPlaceholder": "生成安装命令，可在单台或多台节点复用",
     "createEnrollCommand": "生成安装命令",
-    "enrollCommandSaved": "命令已生成。可在一台节点执行，或复制到多台节点执行。",
+    "enrollCommandSaved": "命令已生成。可在一台节点执行，或复制到多台节点执行；重新生成会使之前复制的命令失效。",
     "createCommand": "创建节点并生成命令",
-    "tokenSaved": "节点已创建，Token 已保存。请复制下方安装命令到目标主机执行。",
+    "tokenSaved": "节点已创建，Token 已保存。此命令包含该节点专属凭据，仅限这一台主机执行。",
     "copyCommand": "复制命令",
     "message": {
       "hostAddressRequired": "Server 发起连接需要填写计算节点接入地址",

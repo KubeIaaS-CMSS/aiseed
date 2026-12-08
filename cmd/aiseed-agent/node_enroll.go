@@ -6,9 +6,23 @@ import (
 	"log/slog"
 
 	"aiseed.ai/aiseed/internal/agent/app"
+	"aiseed.ai/aiseed/internal/agent/hostident"
 	"aiseed.ai/aiseed/internal/agent/nodeenroll"
 	"aiseed.ai/aiseed/internal/agentconf"
 )
+
+// nodeenrollSystemUUID reads the machine's firmware UUID for the cloned
+// state directory check. A variable so tests run on a chosen machine.
+var nodeenrollSystemUUID = hostident.SystemUUID
+
+// nodeenrollFromAnotherHost reads the saved identity through the machine
+// reader above, so a test can state which machine is asking.
+func nodeenrollFromAnotherHost(stateDir string) bool {
+	prev := nodeenroll.SystemUUID
+	nodeenroll.SystemUUID = nodeenrollSystemUUID
+	defer func() { nodeenroll.SystemUUID = prev }()
+	return nodeenroll.FromAnotherHost(stateDir)
+}
 
 // nodeEnrollAcquireToken turns the shared enrollment token in conf into this
 // host's own node token before the agent connects. The saved identity lets a
@@ -20,6 +34,18 @@ import (
 func nodeEnrollAcquireToken(log *slog.Logger, conf *agentconf.Config, cfg *app.Config, stateDir string) error {
 	if conf.Token != "" || conf.EnrollToken == "" {
 		return nil
+	}
+	// A state directory copied from another machine (a cloned image, a
+	// restored snapshot) carries the identity file with it, and answering as
+	// that node puts two machines on one credential: each agent takes the
+	// node from the other every few seconds. A different system UUID says
+	// this is a copy; the host enrolls as a node of its own.
+	if nodeenrollFromAnotherHost(stateDir) {
+		if err := nodeenroll.ForgetIdentity(stateDir); err != nil {
+			return fmt.Errorf("drop the identity of a copied state directory: %w", err)
+		}
+		log.Warn("this state directory holds another machine's node identity; enrolling this host as a node of its own",
+			"state_dir", stateDir)
 	}
 	enrollToken, serverURL := conf.EnrollToken, conf.Server
 	id, err := nodeenroll.Enroll(context.Background(), nil, serverURL, enrollToken, "", stateDir)

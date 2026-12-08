@@ -13,7 +13,7 @@ import (
 // and `id -un` fails there with "cannot find name for user ID".
 func TestScriptOnLinuxNeedsNoUserName(t *testing.T) {
 	dir, home := t.TempDir(), t.TempDir()
-	for _, tool := range []string{"sh", "cat", "cp", "sed", "mkdir", "rm", "chmod", "mv", "printf", "echo", "nohup", "tr", "awk"} {
+	for _, tool := range []string{"sh", "cat", "cp", "sed", "mkdir", "rm", "chmod", "mv", "printf", "echo", "nohup", "tr", "awk", "sleep", "tail"} {
 		real, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("no %s", tool)
@@ -32,13 +32,78 @@ func TestScriptOnLinuxNeedsNoUserName(t *testing.T) {
 	stub("curl", `while [ $# -gt 0 ]; do [ "$1" = "-o" ] && printf '#!/bin/sh\nexit 0\n' > "$2"; shift; done`)
 	installDir := filepath.Join(t.TempDir(), "agent")
 	cmd := exec.Command(filepath.Join(dir, "sh"), "-c", Script, "install.sh", "--server", "http://gw:8800", "--token", "t", "--install-dir", installDir)
-	cmd.Env = []string{"PATH=" + dir, "HOME=" + home, "AISEED_NO_SYSTEMD=1"}
+	cmd.Env = []string{"PATH=" + dir, "HOME=" + home, "AISEED_NO_SYSTEMD=1", "AISEED_WAIT_AGENT_SECONDS=0"}
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "cannot find name") {
 		t.Fatalf("install = %v\n%s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(installDir, "aiseed-agent")); err != nil {
 		t.Fatalf("agent not installed: %v\n%s", err, out)
+	}
+}
+
+// A nohup agent that dies right after starting — a configuration the agent
+// refuses, a state directory whose lock an earlier agent still holds — fails
+// the install with the log's tail, instead of reporting success while the
+// host keeps running whatever it had. An agent that stays up installs clean.
+func TestScriptFailsWhenTheNohupAgentDiesAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		agent   string // the installed agent binary
+		wantErr bool
+	}{
+		// The agent binary answers configure and exits; the run under test is
+		// the nohup start below it, so the stub reads configure's token off
+		// stdin and dies only when it is run.
+		{name: "dies at once", agent: "#!/bin/sh\n[ \"$1\" = configure ] && { read -r token; exit 0; }\nexit 3\n", wantErr: true},
+		{name: "stays up", agent: "#!/bin/sh\n[ \"$1\" = configure ] && { read -r token; exit 0; }\nsleep 30\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, home := t.TempDir(), t.TempDir()
+			for _, tool := range []string{"sh", "cat", "cp", "sed", "mkdir", "rm", "chmod", "mv", "printf", "echo", "nohup", "tr", "awk", "sleep", "tail", "kill"} {
+				real, err := exec.LookPath(tool)
+				if err != nil {
+					t.Skipf("no %s", tool)
+				}
+				if err := os.Symlink(real, filepath.Join(dir, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stub := func(name, body string) {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stub("uname", `case "$1" in -m) echo x86_64 ;; -s) echo Linux ;; esac`)
+			stub("id", `case "$1" in -u|-g) echo 0 ;; esac`)
+			// The chosen agent binary is planted the way the script's own
+			// AISEED_AGENT_BINARY hook plants one.
+			agentBin := filepath.Join(dir, "planted-agent")
+			if err := os.WriteFile(agentBin, []byte(tc.agent), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			installDir, stateDir := filepath.Join(t.TempDir(), "agent"), filepath.Join(t.TempDir(), "aiseed")
+			cmd := exec.Command(filepath.Join(dir, "sh"), "-c", Script, "install.sh",
+				"--server", "http://gw:8800", "--token", "t", "--install-dir", installDir, "--state-dir", stateDir)
+			// One second of waiting is enough to tell a live agent from a
+			// dead one; the nohup start already points its output elsewhere,
+			// so a live sleeper cannot hold this test's pipes.
+			cmd.Env = []string{"PATH=" + dir, "HOME=" + home, "AISEED_NO_SYSTEMD=1",
+				"AISEED_AGENT_BINARY=" + agentBin, "AISEED_WAIT_AGENT_SECONDS=1"}
+			out, err := cmd.CombinedOutput()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("install of a dying agent reported success:\n%s", out)
+				}
+				if !strings.Contains(string(out), "agent exited right after starting") {
+					t.Fatalf("failure does not say the agent exited:\n%s", out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("install = %v\n%s", err, out)
+			}
+		})
 	}
 }
 
@@ -92,7 +157,9 @@ for f; do case "$f" in /etc/*) ;; *) "$REAL_RM" "$f" 2>/dev/null || true ;; esac
 			installDir := filepath.Join(t.TempDir(), "agent")
 			args := append([]string{"-c", Script, "install.sh", "--server", "http://gw:8800", "--token", "t", "--install-dir", installDir}, tc.args...)
 			cmd := exec.Command(filepath.Join(dir, "sh"), args...)
-			cmd.Env = []string{"PATH=" + dir, "HOME=" + home, "CALLS=" + calls, "REAL_RM=" + realRM}
+			// The stub agent exits at once; the post-start check has a test
+			// of its own with a chosen agent, not this one.
+			cmd.Env = []string{"PATH=" + dir, "HOME=" + home, "CALLS=" + calls, "REAL_RM=" + realRM, "AISEED_WAIT_AGENT_SECONDS=0"}
 			if tc.env != "" {
 				cmd.Env = append(cmd.Env, tc.env)
 			}

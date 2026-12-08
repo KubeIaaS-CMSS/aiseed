@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"aiseed.ai/aiseed/internal/agent/hostident"
 )
 
 // IdentityFile is where an enrolled agent keeps its node identity, under the
@@ -24,6 +26,10 @@ import (
 const IdentityFile = "node-enroll.json"
 
 const enrollRefusedCode = "NODE_ENROLL_REFUSED"
+
+// SystemUUID reads the machine's firmware UUID, as conn's hello does. A
+// variable so tests run against a chosen machine identity.
+var SystemUUID = hostident.SystemUUID
 
 // ReasonAlreadyEnrolled is the server's reason when this host's UUID already
 // has a node: the shared token never hands out an existing node's credential
@@ -34,6 +40,12 @@ const ReasonAlreadyEnrolled = "already_enrolled"
 type Identity struct {
 	NodeUUID  string `json:"node_uuid"`
 	NodeToken string `json:"node_token"`
+	// HostSystemUUID is the machine the identity was saved on, when it could
+	// be read. A state directory copied to another machine carries this value
+	// with it, and a host that reads a different one is not the node this
+	// identity belongs to: enrolling as it would put two machines on one
+	// node's credential.
+	HostSystemUUID string `json:"host_system_uuid,omitempty"`
 }
 
 // NewUUID returns the identifier a fresh host sends to enroll. The server
@@ -58,6 +70,29 @@ func ReadIdentity(stateDir string) (Identity, error) {
 		return Identity{}, fmt.Errorf("%s is not a node identity", IdentityFile)
 	}
 	return id, nil
+}
+
+// FromAnotherHost reports whether the identity in stateDir was saved on a
+// machine whose system UUID stateDir's now reads differs from. Both values
+// being empty — the file predates the field, or neither machine reports one
+// (a non-root agent, a host without SMBIOS) — is not another host: nothing
+// says it is, and refusing to start would break agents that cannot read it.
+func FromAnotherHost(stateDir string) bool {
+	id, err := ReadIdentity(stateDir)
+	if err != nil {
+		return false
+	}
+	saved, here := id.HostSystemUUID, SystemUUID()
+	return saved != "" && here != "" && saved != here
+}
+
+// ForgetIdentity removes the saved identity, so the next Enroll asks for a
+// node of its own instead of answering as the one this file names.
+func ForgetIdentity(stateDir string) error {
+	if err := os.Remove(filepath.Join(stateDir, IdentityFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func writeIdentity(stateDir string, id Identity) error {
@@ -163,6 +198,7 @@ func Enroll(ctx context.Context, httpc *http.Client, serverURL, enrollToken, nam
 		return Identity{}, fmt.Errorf("enroll with %s: unexpected answer %q", serverURL, raw)
 	}
 	if id != saved || savedErr != nil {
+		id.HostSystemUUID = SystemUUID()
 		if err := writeIdentity(stateDir, id); err != nil {
 			return Identity{}, fmt.Errorf("save node identity: %w", err)
 		}

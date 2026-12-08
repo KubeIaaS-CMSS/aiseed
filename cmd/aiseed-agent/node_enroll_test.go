@@ -108,3 +108,42 @@ func TestNodeEnrollAcquireTokenFailsForANewHostTheServerRefuses(t *testing.T) {
 		t.Fatalf("a refused new host = %+v, err=%v, want a failure and no token", conf, err)
 	}
 }
+
+// A state directory cloned from another machine carries the identity file
+// with it; the copy enrolls as a node of its own instead of answering as a
+// node that keeps existing, which would put two machines on one credential.
+func TestNodeEnrollAcquireTokenDropsAClonedIdentity(t *testing.T) {
+	var enrolled []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		enrolled = append(enrolled, req["node_uuid"])
+		_ = json.NewEncoder(w).Encode(nodeenroll.Identity{NodeUUID: req["node_uuid"], NodeToken: "node-token"})
+	}))
+	defer srv.Close()
+	const other = "11111111-2222-3333-4444-555555555555"
+	state := t.TempDir()
+	prev := nodeenrollSystemUUID
+	nodeenrollSystemUUID = func() string { return other }
+	t.Cleanup(func() { nodeenrollSystemUUID = prev })
+	saved := nodeenroll.Identity{NodeUUID: strings.Repeat("a", 32), NodeToken: "saved-token"}
+	if err := os.WriteFile(filepath.Join(state, nodeenroll.IdentityFile),
+		[]byte(`{"node_uuid":"`+saved.NodeUUID+`","node_token":"saved-token","host_system_uuid":"4c4c4544-0042-3510-8051-b4c04f4e3432"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conf := agentconf.Config{Server: srv.URL, EnrollToken: "shared-token"}
+	cfg := &app.Config{}
+	if err := nodeEnrollAcquireToken(quietLog(), &conf, cfg, state); err != nil {
+		t.Fatal(err)
+	}
+	if len(enrolled) != 1 || enrolled[0] == saved.NodeUUID {
+		t.Fatalf("enrolled uuids = %v, want one new identity", enrolled)
+	}
+	if conf.Token != "node-token" {
+		t.Fatalf("configuration = %+v, want the new node's token", conf)
+	}
+	id, err := nodeenroll.ReadIdentity(state)
+	if err != nil || id.NodeUUID != enrolled[0] {
+		t.Fatalf("saved identity = %+v, err=%v, want the new uuid", id, err)
+	}
+}

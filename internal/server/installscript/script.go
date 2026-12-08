@@ -413,6 +413,11 @@ AISEED_AGENT_UNIT
   $SUDO systemctl daemon-reload
   $SUDO systemctl enable aiseed-agent
   $SUDO systemctl restart aiseed-agent
+  if ! $SUDO systemctl is-active --quiet aiseed-agent; then
+    echo "aiseed: the agent service did not start. Recent $STATE_DIR/agent.log lines:" >&2
+    tail -n 20 "$STATE_DIR/agent.log" >&2 2>/dev/null || true
+    exit 1
+  fi
   echo "aiseed: agent started via systemd"
 else
   echo "aiseed: starting agent in background (nohup)"
@@ -450,6 +455,27 @@ AISEED_AGENT_RESTART
   nohup "$BIN" run --state "$STATE_DIR" >/dev/null 2>&1 &
   AGENT_PID=$!
   printf '%s\n' "$AGENT_PID" > "$PID_FILE"
+  # A nohup agent that cannot start (a configuration the agent refuses, a
+  # state directory whose lock an earlier agent still holds) dies within
+  # seconds; waiting the whole lock handover would take fifteen of them. This
+  # catches the fast exits, not the ones that start and give up later: the
+  # server's rejection list and the node list carry those.
+  # AISEED_WAIT_AGENT_SECONDS=0 skips the check entirely (tests, and operators
+  # who script the installer into something that owns supervision).
+  AISEED_WAIT_AGENT_SECONDS="${AISEED_WAIT_AGENT_SECONDS:-5}"
+  if [ "$AISEED_WAIT_AGENT_SECONDS" != "0" ]; then
+    i=0
+    while [ "$i" -lt "$AISEED_WAIT_AGENT_SECONDS" ]; do
+      kill -0 "$AGENT_PID" 2>/dev/null || break
+      sleep 1
+      i=$((i+1))
+    done
+    if ! kill -0 "$AGENT_PID" 2>/dev/null; then
+      echo "aiseed: the agent exited right after starting. Recent $STATE_DIR/agent.log lines:" >&2
+      tail -n 20 "$STATE_DIR/agent.log" >&2 2>/dev/null || true
+      exit 1
+    fi
+  fi
   echo "aiseed: agent started via nohup pid $AGENT_PID (logs: $STATE_DIR/agent.log)"
 fi
 `

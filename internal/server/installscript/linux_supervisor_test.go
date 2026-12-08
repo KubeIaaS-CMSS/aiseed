@@ -97,7 +97,10 @@ func (h *linuxHost) run(extraEnv []string, args ...string) (string, error) {
 	h.t.Helper()
 	full := append([]string{"-c", Script, "install.sh", "--install-dir", h.stateDir}, args...)
 	cmd := exec.Command(filepath.Join(h.bin, "sh"), full...)
-	cmd.Env = []string{"PATH=" + h.bin, "HOME=" + h.t.TempDir(), "CALLS=" + h.calls, "UNIT=" + h.unit, "WRITTEN=" + h.written, "AISEED_AGENT_BINARY=" + h.uploaded, "REAL_RM=" + h.realRM}
+	cmd.Env = []string{"PATH=" + h.bin, "HOME=" + h.t.TempDir(), "CALLS=" + h.calls, "UNIT=" + h.unit, "WRITTEN=" + h.written, "AISEED_AGENT_BINARY=" + h.uploaded, "REAL_RM=" + h.realRM,
+		// The stub agent exits the moment it starts; the post-start check is
+		// tested where a chosen agent is planted, not on every install.
+		"AISEED_WAIT_AGENT_SECONDS=0"}
 	cmd.Env = append(cmd.Env, extraEnv...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err

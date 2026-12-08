@@ -114,3 +114,80 @@ func TestEnrollUsesHostnameWhenNoNameIsGiven(t *testing.T) {
 		t.Fatalf("name = %q, want hostname %q", got, hostname)
 	}
 }
+
+func withSystemUUID(t *testing.T, uuid string) {
+	t.Helper()
+	prev := SystemUUID
+	SystemUUID = func() string { return uuid }
+	t.Cleanup(func() { SystemUUID = prev })
+}
+
+// An identity saved here names the machine it was saved on, so the same
+// state directory restored on the same machine is still that node.
+func TestEnrollRecordsTheMachineOnTheIdentity(t *testing.T) {
+	withSystemUUID(t, "4c4c4544-0042-3510-8051-b4c04f4e3432")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewEncoder(w).Encode(Identity{NodeUUID: req["node_uuid"], NodeToken: "node-token"})
+	}))
+	defer srv.Close()
+	state := t.TempDir()
+	if _, err := Enroll(context.Background(), srv.Client(), srv.URL, "shared-token", "gpu-1", state); err != nil {
+		t.Fatal(err)
+	}
+	id, err := ReadIdentity(state)
+	if err != nil || id.HostSystemUUID != "4c4c4544-0042-3510-8051-b4c04f4e3432" {
+		t.Fatalf("saved identity = %+v, err=%v", id, err)
+	}
+	withSystemUUID(t, "11111111-2222-3333-4444-555555555555")
+	if !FromAnotherHost(state) {
+		t.Fatal("the same directory on another machine is not another host")
+	}
+}
+
+func TestFromAnotherHost(t *testing.T) {
+	const mine = "4c4c4544-0042-3510-8051-b4c04f4e3432"
+	write := func(t *testing.T, saved string) string {
+		t.Helper()
+		state := t.TempDir()
+		if err := writeIdentity(state, Identity{NodeUUID: strings.Repeat("a", 32), NodeToken: "node-token", HostSystemUUID: saved}); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	for name, tc := range map[string]struct {
+		saved, here string
+		want        bool
+	}{
+		"a copy on another machine":      {"11111111-2222-3333-4444-555555555555", mine, true},
+		"the machine it was saved on":    {mine, mine, false},
+		"a host that reports no UUID":    {mine, "", false},
+		"a file that predates the field": {"", mine, false},
+		"neither reports one":            {"", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withSystemUUID(t, tc.here)
+			state := write(t, tc.saved)
+			if got := FromAnotherHost(state); got != tc.want {
+				t.Fatalf("FromAnotherHost = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestForgetIdentity(t *testing.T) {
+	state := t.TempDir()
+	if err := ForgetIdentity(state); err != nil {
+		t.Fatalf("forgetting a missing identity: %v", err)
+	}
+	if err := writeIdentity(state, Identity{NodeUUID: strings.Repeat("a", 32), NodeToken: "node-token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ForgetIdentity(state); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadIdentity(state); err == nil {
+		t.Fatal("the identity is still readable")
+	}
+}

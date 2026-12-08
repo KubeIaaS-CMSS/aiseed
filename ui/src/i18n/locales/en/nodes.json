@@ -161,9 +161,9 @@
     "enrollInstructions": "Run this command on one node or on every node; each registers itself and gets its own credential.",
     "enrollCommandPlaceholder": "Generate a command you can reuse on one or many nodes",
     "createEnrollCommand": "Generate install command",
-    "enrollCommandSaved": "Command ready. Run it on one node or copy it to many.",
+    "enrollCommandSaved": "Command ready. Run it on one node or copy it to many. Generating a new one invalidates every command copied earlier.",
     "createCommand": "Create node and generate command",
-    "tokenSaved": "Node created and Token saved. Copy the command below and run it on the target host.",
+    "tokenSaved": "Node created and Token saved. This command carries this node's own credential: run it on this one host only.",
     "copyCommand": "Copy command",
     "message": {
       "hostAddressRequired": "A server-initiated connection needs the compute node address",
