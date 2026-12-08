@@ -1,6 +1,6 @@
 # ADR 0088: 共享注册令牌让普通节点复用一条安装命令
 
-日期：2026-12-07 · 状态：已接受（2026-12-07 修订：按多租户 + cluster 终态重述，当前实现是第一阶段）
+日期：2026-12-07 · 状态：已接受（2026-12-07 修订：按多租户 + cluster 终态重述，当前实现是第一阶段；2026-12-08 修订：克隆身份检测、固件 UUID 例外条款、安装启动后校验）
 关联：沿用 [ADR 0051](0051-agent-launch-configuration-file.md) 的 `<state>/aiseed-agent.conf` 作为连接配置唯一落点；与 [ADR 0052](0052-kubernetes-nodes.md) 的 Kubernetes 集群接入令牌和 [ADR 0075](0075-slurm-allocates-node-cards.md) 的 Slurm 集群条目共用下面定义的通用 Cluster 实体；节点身份的判定仍遵守 [ADR 0074](0074-node-connection-state-from-sessions.md)；错误响应推广 [ADR 0067](0067-runtime-outcomes-as-codes.md) 的 ProductError；按用户归属的先例见 [ADR 0073](0073-personal-inference-keys-and-batch-ownership.md)；server 不自报对外地址，命令里的 `--server` 由持有地址的一方给出（[ADR 0025](0025-server-holds-no-external-address.md)）。
 
 ## 背景
@@ -25,7 +25,7 @@ Kubernetes 集群已经用一套集群级接入令牌让 DaemonSet 里的每个 
 - Kubernetes DaemonSet 注册路径，继续用 `POST /api/v1/kube/enroll`；Slurm 计算节点继续用 `POST /api/v1/slurm/enroll`。两者在终态下把 cluster 归属切到通用 Cluster 实体，但各自的注册协议与幂等键不变。
 - SSH 向导、离线包与逐节点 `POST /api/v1/nodes` 路径。
 - `server_dial` 节点：它没有 server 地址，不能自注册；server 主动连接 agent 的监听、握手、session 判定与升级推送链路均不改变。它在终态下同样归属某个 cluster，但令牌语义仍是逐节点专属。
-- 主机硬件指纹绑定：state 目录被复制时会复制身份，这与复制 node token 的风险相同。
+- **按固件 UUID 反查节点**（UUID 未命中时以固件找回身份）：见决策 5 例外的适用边界，明确不做。
 - Prometheus 与告警能力。
 
 ## 与 GPUStack 的对应
@@ -35,7 +35,7 @@ Kubernetes 集群已经用一套集群级接入令牌让 DaemonSet 里的每个 
 | worker `--token`（cluster-scoped SYSTEM 凭证） | 共享注册令牌，绑定 cluster | 令牌即 scope：server 从令牌反查 cluster，节点自动归属；泄露只影响该 cluster |
 | worker UUID / 本地身份 | `node-enroll.json` 里的 `node_uuid` | 身份由 worker/agent 侧生成；幂等键是 `(cluster_id, node_uuid)` |
 | 服务端分配 `worker_uuid`、忽略客户端上报 | 客户端生成 UUID、服务端信任 | **本质差异**：GPUStack 把身份当 server 资产，我们把身份当 agent 资产（零侵入约束下的选择） |
-| 按 `external_id`/`worker_uuid`/name 重注册并复用记录、回传新凭据 | 已命中 `(cluster_id, node_uuid)` 回 409，不回凭据 | **本质差异**：我们不允许共享令牌换回任意节点的长期凭据，避免它成为总钥匙 |
+| 按 `external_id`/`worker_uuid`/name 重注册并复用记录、回传新凭据 | 命中 `(cluster_id, node_uuid)` 后仅当 `host_system_uuid` 证明物理同机才回凭据，否则 409 不回凭据 | **本质差异**：GPUStack 的 name+existence-check 标签是 worker 的自我声明；我们的机器证明（固件 UUID）不在任何 UI/API 可见集合内，共享令牌换不走别人的节点 |
 | worker 名强制唯一、冲突自动加 `-1` | 节点名允许重复，标识一律用 UUID | 批量装机同名主机是常态，按显示名拒绝注册会违背本决策目标 |
 | 注册响应下发 `worker_config` | 无配置下发，agent 用本地 `aiseed-agent.conf` | 配置一直走本地 agentconf（ADR 0051），终态不改 |
 | 参数 `--token` 传给安装脚本 | 环境变量 `AISEED_NODE_ENROLL_TOKEN` 传给管道右侧 `sh` | 参数会进 `ps`；环境变量形式更安全 |
@@ -75,11 +75,20 @@ Kubernetes 集群已经用一套集群级接入令牌让 DaemonSet 里的每个 
 - 同一 UUID 在不同 cluster 是**两个**节点、两份凭据。节点跨 cluster 迁移是显式运维动作（删旧节点、在新 cluster 重新注册），注册本身不改写已有节点的 cluster 归属。
 - `name` 缺省取主机名；`server_url` 是 agent 后续拨号的地址，必须是合法 http(s) 绝对地址，且**是 agent 自报事实**，不作为 server 侧可信来源。
 
-**5. 已存在的 `(cluster_id, node_uuid)` 不重新发放凭据。**
+**5. 已存在的 `(cluster_id, node_uuid)` 不重新发放凭据——除非固件证明物理同机。**
 
 - 命中已有复合键时**不回 node token**，回 409 `NODE_ENROLL_REFUSED`（`params.reason: already_enrolled`）。agent 收到后继续用 `node-enroll.json` 里保存的身份，不重新注册，也不安装 re-enroll hook。
 - 理由：共享令牌若能换回任意已存在节点的 node token，它就是"可铸造任意节点长期凭据"的总钥匙，与"共享令牌不是长期凭证"自相矛盾。UUID 可能从 DTO、日志或安装命令泄露，不能当持有证明。
-- 节点凭据的恢复需要管理员参与：删除该节点后由 agent 用保留的 UUID 重新注册，或由管理员重新生成 token（`POST /api/v1/nodes/{uuid}/token/regenerate`，会踢掉当前连接）。re-enroll hook 仅在"server 从未见过这个复合键"时生效。
+
+**例外：物理同一台机器的自助找回。** 请求携带的 `host_system_uuid`（SMBIOS 固件 UUID，经 `proto.NormalizeHostSystemUUID` 规整）与该节点行已记录的固件值一致时，视为该机器找回自己的节点，回发该行的凭据。固件 UUID 是 128 位随机值，不属于任何 API DTO、UI 或日志的可见集合（节点清单只输出 `host_reported` 布尔），拿到共享令牌的人无法枚举——它证明的是"这台机器"，不是"知道这个 UUID"。
+
+- 适用边界（有意收窄，两条之外的恢复仍走管理员）：
+  - **覆盖**：同机重装后凭据失效或被轮换（身份文件仍在、UUID 命中、固件一致）；
+  - **不覆盖**：丢失 state 目录——agent 生成全新 UUID，UUID 不命中，本例外无从发生；该机得到一个新节点行，旧行由管理员删除。
+- **硬约束一（固件 UUID 升格为凭据级机密）**：固件值不进任何日志（服务端 enroll 日志只记 reason 与 UUID；agent 日志与观测管道同理）、不进任何 DTO。它一旦可被枚举，本例外就退化为"念 UUID 换凭据"。
+- **硬约束二（撤销语义的回归声明）**：本例外使 `POST /nodes/{uuid}/token/regenerate` 对"以共享令牌安装的在线机器"**不再构成排除手段**——被踢机器的 agent 重启后会自动领回凭据（其配置文件保留 `ENROLL_TOKEN`）。排除这类机器的唯一手段是轮换或吊销共享注册令牌；对逐节点 token 安装的机器，regenerate 语义不变。
+- 边界情形：主板更换后固件值改变，证明失效，回退管理员介入——换主板远比克隆装机罕见，方向安全（宁可多一次管理员参与，不开机器冒充的洞）；老版本 agent 与非 root（读不到 SMBIOS）不携带固件值，行为与没有本例外完全一致。
+- 节点凭据的其他恢复路径仍是管理员：删除该节点后由 agent 用保留的 UUID 重新注册，或由管理员重新生成 token（`POST /api/v1/nodes/{uuid}/token/regenerate`，会踢掉当前连接）。re-enroll hook 仅在"server 从未见过这个复合键"时生效。
 
 **6. 安装命令用环境变量传共享令牌，不放进参数列表。**
 
@@ -119,6 +128,13 @@ Kubernetes 集群已经用一套集群级接入令牌让 DaemonSet 里的每个 
 - cluster 由用户当前所在的 cluster 上下文决定，不在命令表单里让用户填 cluster 标识（见决策 3）。生成命令即创建或轮换该 cluster 的共享令牌；完整值只随这次命令返回。
 - 真的需要逐节点 token 的场景（`server_dial`、SSH、离线包）由连接方向决定，走各自原有流程。
 
+**12. 身份文件记录机器标记；克隆的 state 目录在 agent 侧被识别并弃用。**
+
+- `node-enroll.json` 除 `node_uuid` / `node_token` 外记录 `host_system_uuid`（保存身份时读取本机固件值；`omitempty`，旧文件读出零值，无需迁移）。
+- agent 启动换凭据前比对：保存的机器标记与当前机器固件值**都非空且不一致** → 该 state 目录来自另一台机器（克隆镜像、快照恢复），弃用保存的身份，本机作为**新节点**注册，并打 Warn 日志。任一为空（旧文件、非 root 读不到 SMBIOS）→ 不校验，行为不变。
+- 理由（对 2026-12-07 版"硬件指纹列为非目标"的改判）：风险的**种类**确实与复制 node token 相同，但共享令牌让每台机器都有身份文件，而克隆镜像是 GPU 节点的常规装机方式——**频率**不可比；且失败形态更恶劣：bad_token 是安静的拒绝（可见、可诊断），身份互踢是断流加名字跳变的正确性破坏（2026-12-08 生产事故实证）。检测必须发生在 agent 侧，因为只有 agent 能读到本机固件值；服务端的 `duplicate_agents` 只能事后发现，不能阻止。
+- 服务端防线（决策 5 例外之外的静默拒发）：老版本 agent 手工拷贝身份文件到新机器时没有客户端检测——enroll 请求携带的固件值与行记录不一致时维持 409，新机器领不到别人的凭据。
+
 ### 二、第一阶段（当前已实现）与终态的差异
 
 当前代码按下列单集群形态落地，它是终态 `type=normal` 且只有一个隐式 cluster 时的退化：
@@ -139,8 +155,8 @@ Kubernetes 集群已经用一套集群级接入令牌让 DaemonSet 里的每个 
 
 1. **共享注册令牌 vs 逐节点命令（选共享）。** 逐节点命令的 token 就是身份，生成时已绑定一台空节点；共享令牌把"创建节点"推迟到 agent 真正出现，命令可贴到任意多台机器。代价是 state 目录多一份身份文件，且要处理 UUID 冲突与幂等。
 2. **一个可轮换令牌 vs 一次性邀请码表（选一个可轮换）。** 邀请码表更细粒度，但要一整套签发、列表、过期与审计界面；按 cluster 一个可轮换令牌已能实现分批放行（按 cluster 轮换）。
-3. **UUID 幂等 vs 按名字/主机名合并（选 UUID）。** 主机名会重、会改，按名字会把两台机器合成一个节点；UUID 存在 state 目录里，重装仍认得同一台主机。终态下幂等键加 `cluster_id` 而非改成名字。代价是复制 state 目录会复制身份，已由重复连接检测覆盖。
-4. **已存在复合键回凭据 vs 不回（选不回）。** 回凭据让 agent 在 node token 丢失后能自助恢复，代价是共享令牌成为总钥匙。选不回意味着恢复需管理员参与，牺牲自助性换取凭据边界清晰。
+3. **UUID 幂等 vs 按名字/主机名合并（选 UUID）。** 主机名会重、会改，按名字会把两台机器合成一个节点；UUID 存在 state 目录里，重装仍认得同一台主机。终态下幂等键加 `cluster_id` 而非改成名字。复制 state 目录会复制身份的风险由 agent 侧克隆检测阻止（决策 12）；服务端按名字反查（GPUStack 的 `existence-check` 形态）明确不做——名字是可枚举的自证。
+4. **凭据找回的三种形态（选机器证明找回）。** 按 UUID/name 找回（GPUStack）：可枚举的自证，共享令牌成为总钥匙，否。完全不回（原决策）：边界最清晰，但同机重装的自愈也没有，运维代价由生产 bad_token 机器长期承担。机器证明找回（2026-12-08 新增）：固件 UUID 已随每次 hello 落库、且从未外泄（`host_reported` 是其唯一 API 形态，布尔），这使它成为决策 5 威胁模型内的最小开口——只证明"物理上同一台机器"。代价两条写入硬约束：固件值升格为凭据级机密；`token/regenerate` 对共享令牌安装的机器不再是排除手段（排除改走共享令牌轮换/吊销）。
 5. **令牌走环境变量 vs 走参数（选环境变量）。** 参数更直观，但会进 `ps` 与 shell history；环境变量对自动化与审计更安全，`--enroll-token` 作为显式形式保留。
 6. **UI 保留「单节点专属 token」选项 vs 只给可复用命令（选后者）。** 共享命令覆盖单节点情形，二选一只会多出一套必须维护的 pending 节点流程。
 7. **通用 Cluster 实体 vs 并行加通用 `cluster_id`（选通用实体）。** 并行加列改动小、向后兼容，但 K8s/Slurm 的专用外键与通用列长期并存，归属语义会漂移——两个 DaemonSet 条目选中同一节点这类冲突（ADR 0052 修订 2 的 `node_taken`）会同时有两套判定。通用实体让"一个节点只属于一个 cluster"只有一处判定。代价是迁移现有 K8s/Slurm 数据是硬活，且本阶段必须禁止创建第二个 cluster。
@@ -156,7 +172,11 @@ Kubernetes 集群已经用一套集群级接入令牌让 DaemonSet 里的每个 
 - `cmd/aiseed-agent` 在连接前用共享令牌换 node token；`--enroll-token` 被保留在升级后的启动参数里，但启动环境里的变量被清掉。
 - 不新增独立入口，也不在「单节点 / 批量」之间让用户做选择。「添加节点 → 不支持 SSH → Agent 发起连接」统一生成这条可复用命令，共用安装目录/systemd 选项与命令展示逻辑；它不创建 pending 节点、不监视上线。
 - `server_dial` + 不支持 SSH 仍走逐节点 `POST /api/v1/nodes`：其 agent 不会主动连接 server，无法自注册，离线命令保留节点专属 token；`agentconf.Validate` 与 `install.sh` 都显式拒绝共享令牌与 `server_dial` 组合。
-- 节点凭据恢复需要管理员参与（删除节点后重新注册，或重新生成 token），没有 agent 自助恢复路径。
+- 节点凭据恢复：固件证明同机时 agent 自助（决策 5 例外）；丢失 state 目录不在覆盖内——agent 生成新 UUID 得到新节点行，旧行由管理员删除；其余情形管理员参与（删除节点后重新注册，或重新生成 token）。
+- **撤销语义回归**：对以共享令牌安装的机器，`token/regenerate` 只断当前连接，不构成排除（agent 重启即凭固件领回）；排除这类机器要轮换或吊销共享注册令牌。
+- **固件 UUID 是凭据级机密**：不进日志与观测管道、不进任何 DTO；enroll 失败日志只记 reason 与 node UUID。新增任何输出节点机器标识的接口前，先过这条约束。
+- `node-enroll.json` 记录机器标记（决策 12）；克隆的 state 目录在新机器上被检测弃用，作为新节点注册。
+- 安装脚本的启动后校验：systemd 路径 `systemctl is-active`、nohup 路径等待（默认 5 秒，`AISEED_WAIT_AGENT_SECONDS` 可调/置 0 跳过）后探活，失败打印 `agent.log` 尾部并以非零退出。"安装成功"自此包含"agent 进程已存活"；凭据被服务端拒绝类失败不在脚本可见范围，由服务端拒绝列表与节点列表承担。
 - 文档：`docs/how-to/connect-nodes.md`、`docs/reference/cli.md`、`docs/reference/api.md`、`docs/how-to/troubleshooting.md` 与 `CONTEXT.md` 与第一阶段一致；终态落地时必须同步 cluster 上下文与按 owner 过滤的说明。
 - **迁移完成前不得创建第二个 cluster**：全局单例令牌与全局 UUID 幂等键无法区分两个 cluster 的节点，强行开放会把不同租户的节点混为同一身份。
 
@@ -165,3 +185,4 @@ Kubernetes 集群已经用一套集群级接入令牌让 DaemonSet 里的每个 
 - 2026-12-07 初次接受时，评审发现四处实现不一致并在接受前修正：已存在 UUID 的凭据发放（改为 409 不回凭据）、节点名唯一性（允许重复）、令牌传递形式（改环境变量）、轮换语义（改为影响所有未持有效凭据的 agent）。
 - 2026-12-07 入口合并：删除「单节点 / 批量注册」的二选一，共享命令是唯一形态；`buildInstallCommand` 因与 `appendInstallOptions` 重复而删除；`shellQuoteArg` 抽到共享模块。
 - 2026-12-07 终态修订：按"节点终态支持多租户与 cluster"重述决策 1–4、8、10，新增通用 Cluster 实体、`owner_user_id` 预留、按 cluster 的令牌与 scope、复合幂等键及迁移顺序；补齐与 GPUStack 的完整对照。当前代码保持第一阶段形态，本次修订不改代码。
+- 2026-12-08 生产事故修订：三台机器共用一条命令致同一节点身份互踢（现场节点 ca6a578，名字每 10–19 秒换一次）。根因三项已修：`own_unit` 按 token 误判致旧 unit 占锁、克隆身份文件复用（决策 12 落地）、安装成功不等于 agent 存活（启动后校验落地）。同日改判"硬件指纹"非目标（原判低估了克隆装机的频率与失败形态），新增决策 5 例外（固件同机自助找回，附两条硬约束）与决策 12；**按固件反查节点明确列为非目标**——虚拟机黄金镜像可共享 SMBIOS UUID，按固件反查会把克隆 VM"找回"到同一节点行上，以凭据级互踢重现本次事故。
