@@ -150,8 +150,10 @@ func parseRefusal(raw []byte) error {
 // in stateDir when it has one. A host the server has never seen gets a node
 // token and keeps it in stateDir, so a reinstall of the binary comes back as
 // the same node. A UUID the server already knows is refused without a
-// credential (see AlreadyEnrolled): the shared token is an admission
-// credential, not a way to mint a node token for a node that exists.
+// credential (see AlreadyEnrolled) — unless the machine's system UUID names
+// the machine the node's row holds (ADR 0088 decision 5): the request also
+// carries it, so a host whose credential died on its own row (a rotated node
+// token) takes its node back instead of waiting for an administrator.
 func Enroll(ctx context.Context, httpc *http.Client, serverURL, enrollToken, name, stateDir string) (Identity, error) {
 	saved, savedErr := ReadIdentity(stateDir)
 	nodeUUID := saved.NodeUUID
@@ -164,12 +166,18 @@ func Enroll(ctx context.Context, httpc *http.Client, serverURL, enrollToken, nam
 	if strings.TrimSpace(name) == "" {
 		name, _ = os.Hostname()
 	}
-	body, err := json.Marshal(map[string]string{
+	request := map[string]string{
 		"token":      enrollToken,
 		"node_uuid":  nodeUUID,
 		"name":       name,
 		"server_url": serverURL,
-	})
+	}
+	// The machine's own proof; omitted where it cannot be read (a non-root
+	// agent, a host without SMBIOS), which the server answers the old way.
+	if uuid := SystemUUID(); uuid != "" {
+		request["host_system_uuid"] = uuid
+	}
+	body, err := json.Marshal(request)
 	if err != nil {
 		return Identity{}, err
 	}

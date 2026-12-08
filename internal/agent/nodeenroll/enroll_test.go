@@ -55,6 +55,41 @@ func TestEnrollKeepsOneIdentityAcrossStarts(t *testing.T) {
 	}
 }
 
+// The enroll request carries the machine's proof when the agent can read it,
+// and omits it where it cannot: the server answers the old way for such a
+// host (ADR 0088 decision 5's exception is proof-gated, not assumed).
+func TestEnrollCarriesTheMachineProof(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		uuid  string
+		carry bool
+	}{
+		{"readable", "4c4c4544-0042-3510-8051-b4c04f4e3432", true},
+		{"unreadable", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withSystemUUID(t, tc.uuid)
+			var got string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req map[string]string
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				got = req["host_system_uuid"]
+				_ = json.NewEncoder(w).Encode(Identity{NodeUUID: req["node_uuid"], NodeToken: "node-token"})
+			}))
+			defer srv.Close()
+			if _, err := Enroll(context.Background(), srv.Client(), srv.URL, "shared-token", "gpu-1", t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			if tc.carry && got != tc.uuid {
+				t.Fatalf("host_system_uuid = %q, want %q", got, tc.uuid)
+			}
+			if !tc.carry && got != "" {
+				t.Fatalf("host_system_uuid = %q, want it omitted", got)
+			}
+		})
+	}
+}
+
 func TestEnrollReportsARefusal(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)

@@ -385,12 +385,14 @@ SSH 的 `vantage=control_plane` 描述控制面登录节点；HTTP 的 `vantage=
 agent 首次启动调用 `POST /api/v1/nodes/enroll`：
 
 ```json
-{"token":"<共享注册令牌>","node_uuid":"<32 位十六进制 UUID>","name":"node-01","server_url":"https://server.example.com:8800"}
+{"token":"<共享注册令牌>","node_uuid":"<32 位十六进制 UUID>","name":"node-01","server_url":"https://server.example.com:8800","host_system_uuid":"<可选，本机 SMBIOS 固件 UUID>"}
 ```
 
-`node_uuid` 是 agent 在 state 目录生成的稳定身份；`name` 由 agent 用主机名填入，直接调用 API 时必填，**允许与其他节点重名**——节点身份由 UUID 决定，名字只是显示名；`server_url` 必填，且是 agent 自报事实，server 不把它当作可信来源。server 先校验共享令牌，再按 UUID 查节点：不存在则创建 connecting 节点并铸造节点 token。200 响应为 `{"node_uuid":"…","node_token":"…"}`，agent 把它存为 `node-enroll.json` 并将 `node_token` 写进 agent 配置。
+`node_uuid` 是 agent 在 state 目录生成的稳定身份；`name` 由 agent 用主机名填入，直接调用 API 时必填，**允许与其他节点重名**——节点身份由 UUID 决定，名字只是显示名；`server_url` 必填，且是 agent 自报事实，server 不把它当作可信来源；`host_system_uuid` 是 agent 能读到的本机固件 UUID（root 才能读到，读不到时省略），server 规整后记录在节点行上，它是唯一被接受的"这台机器"证明。server 先校验共享令牌，再按 UUID 查节点：不存在则创建 connecting 节点并铸造节点 token。200 响应为 `{"node_uuid":"…","node_token":"…"}`，agent 把它存为 `node-enroll.json` 并将 `node_token` 写进 agent 配置。
 
-**已存在的 UUID 不再发放凭据**：命中已有节点时回 409 `NODE_ENROLL_REFUSED`（`params.reason: already_enrolled`），响应里没有任何凭据，agent 沿用 `node-enroll.json` 里保存的身份。共享令牌因此不能为任意已存在节点铸造节点 token（节点 UUID 对所有登录用户可见，不能当作持有证明）。恢复丢失的节点凭据需要管理员参与：删除该节点后由 agent 用保留的 UUID 重新注册，或 `POST /api/v1/nodes/{uuid}/token/regenerate` 重新生成 token（会踢掉当前连接）。
+**已存在的 UUID 不再发放凭据——除非固件证明物理同机**（ADR 0088 决策 5 例外）：命中已有节点、且请求携带的 `host_system_uuid` 与该节点行记录的一致时，回 200 与该节点的凭据（行内无明文 token 时等价重新生成）；携带但不一致、或未携带（老版本 agent、非 root 读不到固件）回 409 `NODE_ENROLL_REFUSED`（`params.reason: already_enrolled`），响应里没有任何凭据，agent 沿用 `node-enroll.json` 里保存的身份。共享令牌因此不能为任意已存在节点铸造节点 token：节点 UUID 对所有登录用户可见，不能当作持有证明；固件 UUID 属于凭据级机密，不出现在任何 API 响应、UI 或日志里，共享令牌持有者无法枚举。其余恢复路径仍是管理员：删除该节点后由 agent 用保留的 UUID 重新注册，或 `POST /api/v1/nodes/{uuid}/token/regenerate` 重新生成 token（会踢掉当前连接）。
+
+**撤销语义**：对以共享令牌安装的机器，`token/regenerate` 不构成排除——被踢机器的 agent 重启后会凭固件证明领回凭据；排除这类机器要轮换或吊销共享注册令牌。
 
 字段非法回 400；令牌不存在、已吊销或守卫拒绝回 403 `NODE_ENROLL_REFUSED`（见上文接入限制）。所有失败都会记日志并带来源地址（按可信代理规则取，不直接信任 `X-Forwarded-For` 的首个值），便于发现令牌泄露。此接口只创建 `agent_dial` 节点，Kubernetes DaemonSet、Slurm 与 `server_dial` 不走这里。完整操作流程见[手工命令接入（共享注册令牌）](../how-to/connect-nodes.md#手工命令接入共享注册令牌)。
 

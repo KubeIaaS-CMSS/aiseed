@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/auth"
 )
 
@@ -112,13 +113,17 @@ func (s *Store) RevokeNodeEnrollment() error {
 // EnrollNode trades the shared enrollment token for this node's own token.
 // The caller supplies a stable UUID from its state directory: a UUID the
 // server has never seen creates a node, while a UUID that already has one is
-// refused with ErrNodeAlreadyEnrolled and no credential — see that error.
-// The shared token is checked first, so a rotated or revoked token fails
-// every request alike, whoever sends it.
-func (s *Store) EnrollNode(token, nodeUUID, name, serverURL string) (*Node, error) {
+// refused with ErrNodeAlreadyEnrolled and no credential — unless the request
+// carries the machine's system UUID and it names the machine the node's row
+// was last seen on: that is the one proof of "this host itself" the server
+// accepts (ADR 0088 decision 5), and it re-issues the node's own credential
+// to the machine that earned it. The shared token is checked first, so a
+// rotated or revoked token fails every request alike, whoever sends it.
+func (s *Store) EnrollNode(token, nodeUUID, name, serverURL, hostSystemUUID string) (*Node, error) {
 	nodeUUID = normalizeEnrollNodeUUID(nodeUUID)
 	name = strings.TrimSpace(name)
 	serverURL = strings.TrimSpace(serverURL)
+	hostSystemUUID = proto.NormalizeHostSystemUUID(hostSystemUUID)
 	if nodeUUID == "" {
 		return nil, fmt.Errorf("%w: the node UUID must be 32 hex characters", ErrNodeEnrollInvalid)
 	}
@@ -153,7 +158,34 @@ func (s *Store) EnrollNode(token, nodeUUID, name, serverURL string) (*Node, erro
 		var existing Node
 		switch err := tx.Where("uuid = ?", nodeUUID).First(&existing).Error; {
 		case err == nil:
-			return ErrNodeAlreadyEnrolled
+			// The machine proof is the only key this exception answers to:
+			// both sides known and equal is the host whose identity the row
+			// holds; anything else — no proof, an unreadable one, or another
+			// machine's — keeps the refusal (decision 12's server side for
+			// an agent predating the client check, or a copied state dir).
+			if hostSystemUUID == "" || existing.HostSystemUUID == "" || hostSystemUUID != existing.HostSystemUUID {
+				return ErrNodeAlreadyEnrolled
+			}
+			if token, ok := existing.PlaintextToken(); ok {
+				node = existing
+				node.Token = token
+				return nil
+			}
+			// The row predates keeping plaintext (its Token column is a
+			// placeholder): reissue as the admin-only regenerate does, so
+			// the machine can actually reconnect with what it got back.
+			nodeToken := auth.NewToken(24)
+			if nodeToken == "" {
+				return errors.New("generate node token")
+			}
+			if err := tx.Model(&Node{}).Where("id = ?", existing.ID).Updates(map[string]any{
+				"token": nodeToken, "token_hash": HashToken(nodeToken),
+			}).Error; err != nil {
+				return err
+			}
+			node = existing
+			node.Token, node.TokenHash = nodeToken, HashToken(nodeToken)
+			return nil
 		case !errors.Is(err, gorm.ErrRecordNotFound):
 			return err
 		}
@@ -169,6 +201,10 @@ func (s *Store) EnrollNode(token, nodeUUID, name, serverURL string) (*Node, erro
 			State:       NodeStateConnecting,
 			ConnectMode: agentDialMode,
 			ServerURL:   strings.TrimRight(serverURL, "/"),
+			// Enroll is the one place that sees the UUID and the machine
+			// together: record the proof now, not at the first connection,
+			// so the node carries it from the moment it exists.
+			HostSystemUUID: hostSystemUUID,
 		}
 		if err := s.insertNodeTx(tx, &node); err != nil {
 			// Two hosts sharing a state directory (a copied one) can pass

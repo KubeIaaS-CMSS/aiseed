@@ -22,12 +22,16 @@ type NodeEnrollmentToken struct {
 
 // NodeEnrollRequest is what an agent sends to trade the shared enrollment
 // token for its own node token. NodeUUID is generated and kept in the agent's
-// state directory, so a reinstall returns the same node.
+// state directory, so a reinstall returns the same node. HostSystemUUID is the
+// machine the agent runs on, when it could be read: it is the only credential
+// the server accepts as proof of a node's own machine (ADR 0088 decision 5),
+// and never appears in any view of the node.
 type NodeEnrollRequest struct {
-	Token     string `json:"token"`
-	NodeUUID  string `json:"node_uuid"`
-	Name      string `json:"name"`
-	ServerURL string `json:"server_url"`
+	Token          string `json:"token"`
+	NodeUUID       string `json:"node_uuid"`
+	Name           string `json:"name"`
+	ServerURL      string `json:"server_url"`
+	HostSystemUUID string `json:"host_system_uuid,omitempty"`
 }
 
 // NodeEnrollResponse is the identity the agent now uses.

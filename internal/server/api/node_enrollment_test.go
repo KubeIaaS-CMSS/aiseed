@@ -101,3 +101,63 @@ func TestNodeEnrollmentRefusesUnknownAndRevokedTokens(t *testing.T) {
 		t.Fatalf("revoked token: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// ADR 0088 decision 5's exception over the wire: the machine's proof reissues
+// the credential to the host that earned it, nothing else does, and the proof
+// itself never travels back out.
+func TestNodeEnrollmentMachineProofRecovery(t *testing.T) {
+	const machine = "4c4c4544-0042-3510-8051-b4c04f4e3432"
+	rig := newTokenRig(t)
+	rec := rig.do(rig.session, http.MethodPost, "/api/v1/node-enrollment", `{"server_url":"https://gw.example"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rotate: %d %s", rec.Code, rec.Body)
+	}
+	var issued dto.NodeEnrollmentToken
+	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil {
+		t.Fatal(err)
+	}
+	proofBody := func(uuid, proof string) string {
+		raw, err := json.Marshal(map[string]string{
+			"token": issued.Token, "node_uuid": uuid, "name": "gpu-1", "server_url": "https://gw.example",
+			"host_system_uuid": proof,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	uuid := strings.Repeat("d", 32)
+	rec = rig.do("", http.MethodPost, "/api/v1/nodes/enroll", proofBody(uuid, machine))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("enroll: %d %s", rec.Code, rec.Body)
+	}
+	var enrolled dto.NodeEnrollResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &enrolled); err != nil {
+		t.Fatal(err)
+	}
+	node, err := rig.st.NodeByUUID(uuid)
+	if err != nil || node.HostSystemUUID != machine {
+		t.Fatalf("the machine was not recorded on the node: %+v %v", node, err)
+	}
+	// The row's credential is revoked (an administrator regenerated the
+	// token); the machine itself takes the node back with the proof.
+	if _, _, err := rig.st.RegenerateNodeToken(uuid); err != nil {
+		t.Fatal(err)
+	}
+	rec = rig.do("", http.MethodPost, "/api/v1/nodes/enroll", proofBody(uuid, machine))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the machine's recovery was refused: %d %s", rec.Code, rec.Body)
+	}
+	if rec.Body.String() == enrolled.NodeToken || strings.Contains(rec.Body.String(), "regenerated") {
+		t.Fatalf("the recovery answered with the wrong credential: %s", rec.Body)
+	}
+	// The proof never travels back, and another machine's proof changes
+	// nothing.
+	if strings.Contains(rec.Body.String(), machine) {
+		t.Fatalf("the response carried the machine proof: %s", rec.Body)
+	}
+	rec = rig.do("", http.MethodPost, "/api/v1/nodes/enroll", proofBody(uuid, "11111111-2222-3333-4444-555555555555"))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "already_enrolled") {
+		t.Fatalf("another machine's proof: %d %s", rec.Code, rec.Body)
+	}
+}

@@ -87,7 +87,7 @@ func (a *apiHandlers) nodeEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	peer := a.loginClientIP(r)
-	node, err := a.d.Store.EnrollNode(req.Token, req.NodeUUID, req.Name, serverURL)
+	node, err := a.d.Store.EnrollNode(req.Token, req.NodeUUID, req.Name, serverURL, req.HostSystemUUID)
 	if err != nil {
 		if a.d.Log != nil {
 			a.d.Log.Warn("node enrollment refused", "reason", nodeEnrollRefusalReason(err), "peer", peer, "uuid", strings.TrimSpace(req.NodeUUID), "err", err)

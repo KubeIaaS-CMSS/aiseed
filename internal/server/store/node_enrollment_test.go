@@ -119,7 +119,7 @@ func TestEveryNodeInsertPathAsksTheGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = st.EnrollNode(enrollToken, strings.Repeat("a", 32), "gpu-1", "https://gw.example")
+	_, err = st.EnrollNode(enrollToken, strings.Repeat("a", 32), "gpu-1", "https://gw.example", "")
 	assertRefused(t, err, "SITE_NODE_CAP")
 	assertRefused(t, st.CheckNodeEnrollment(), "SITE_NODE_CAP")
 

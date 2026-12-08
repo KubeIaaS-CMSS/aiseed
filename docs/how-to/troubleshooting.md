@@ -123,10 +123,12 @@ aiseed-agent doctor --connectivity --state /opt/aiseed --json
    `node token is required`）。批量注册命令失败时，agent 启动日志会报 `NODE_ENROLL_REFUSED`：
    403 且 `params.reason=unknown_token` 表示共享注册令牌已轮换或吊销，重新打开**添加节点 → 不支持 SSH → Agent 发起连接**生成新命令；
    403 且 `params.reason=enrollment_refused` 表示节点准入守卫拒绝（`params.refusal_code` 给出具体原因）；
-   409 且 `params.reason=already_enrolled` 表示这台主机的 UUID 已有节点，共享令牌不会重新发放凭据——
-   agent 会沿用 `node-enroll.json` 里保存的身份继续连接；若保存的节点 token 也已失效，需要管理员删除该节点
-   或在节点详情页重新生成 token。已持有有效节点 token 的节点不受轮换影响；若想让同一台主机重新算作新节点，
-   需要删除它的 state 目录。
+   409 且 `params.reason=already_enrolled` 表示这台主机的 UUID 已有节点且固件证明不匹配或缺失——
+   agent 会沿用 `node-enroll.json` 里保存的身份继续连接。**同机的自动找回**：保存的节点 token 也已失效时，
+   在这台机器上重跑一次共享注册命令即可——agent 携带本机固件 UUID（root 安装时可读），server 认出是
+   同一台机器就回发凭据（ADR 0088 决策 5 例外）。找回不适用于换了主板的机器（固件值已变）与非 root
+   安装（读不到固件）：仍需要管理员删除该节点或在节点详情页重新生成 token。已持有有效节点 token 的节点
+   不受轮换影响；若想让同一台主机重新算作新节点，需要删除它的 state 目录。
 3. 反代或监听没有转发 `/api/v1/agent/connect` 的 WebSocket upgrade，或该地址不在 `listen.agent` 里
    （不承载的功能返回 404，见[配置参考](../reference/configuration.md)）。
 4. 协议版本不匹配，reason 为 `proto_mismatch`（detail 形如 `server supports 1-1`），需要升级 agent。
