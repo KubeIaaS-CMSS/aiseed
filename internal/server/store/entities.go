@@ -214,6 +214,14 @@ type Node struct {
 	// constraint is intent, not enforcement: DeleteNode deletes the cards, the
 	// instances and the rest itself, in the order that leaves nothing behind.
 	GPUs []GPU `gorm:"foreignKey:NodeID;constraint:OnDelete:CASCADE"`
+
+	// DuplicateHost names the other host the hub last saw take this node's
+	// session from the process holding it, and DuplicateSeenAt is when that
+	// trade happened: two agents presenting one identity replace each other's
+	// connection, so the node renames itself. The node list shows it while the
+	// record is fresh.
+	DuplicateHost   string `gorm:"size:255"`
+	DuplicateSeenAt *time.Time
 }
 
 // BeforeSave keys a card row written directly, which is what the fixtures

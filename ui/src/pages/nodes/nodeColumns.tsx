@@ -9,6 +9,7 @@ import type { ResourceColumn } from "../../components/resourceTable/ResourceTabl
 import CellTags from "../../components/resourceTable/CellTags";
 import { NodeSchedulingTag } from "../../components/NodeSchedulingModal";
 import { NodeConnectionBadge } from "../../components/NodeConnectionBadge";
+import { NodeDuplicateIdentityTag } from "../../components/NodeDuplicateIdentityTag";
 import { NODE_CONNECTION_STATES } from "../../nodes/connectionState";
 import { systemLabelName, systemLabelValue } from "../../components/SystemLabelTags";
 import NodeSourceCell from "./NodeSourceCell";
@@ -89,6 +90,7 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
       render: (_: unknown, node: Node) => (
         <Space size={4}>
           <NodeConnectionBadge node={node} />
+          <NodeDuplicateIdentityTag node={node} />
           <NodeSchedulingTag node={node} />
         </Space>
       ),

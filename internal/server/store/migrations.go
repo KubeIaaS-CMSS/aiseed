@@ -1379,6 +1379,7 @@ var migrations = []migration{
 	{Version: 250, Name: "image_auto_selection", Apply: migrateImageAutoSelection},
 	{Version: 251, Name: "drop_committed_notifications", Apply: dropCommittedNotifications},
 	{Version: 252, Name: "drop_node_topology_raw", Apply: dropNodeTopologyRaw},
+	{Version: 253, Name: "node_duplicate_identity", Apply: addNodeDuplicateIdentity},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

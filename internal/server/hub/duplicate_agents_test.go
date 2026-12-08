@@ -202,6 +202,50 @@ func TestHandshakeReportsTwoAgentsSharingOneToken(t *testing.T) {
 	}
 }
 
+// The node list learns what the log states only once an hour: while two agents
+// keep trading the node's session, the store records the host that took it, at
+// most once a minute, so the view can say why the node keeps changing its name.
+func TestRegisterStoresTheIdentityConflictForTheNodeList(t *testing.T) {
+	h, uuid, _, now := duplicateHub(t)
+	connect(t, h, uuid, "proc-a", "gpu-1", "10.0.0.1:5000")
+	connect(t, h, uuid, "proc-b", "gpu-2", "10.0.0.2:5000")
+	if host, _ := storedConflict(t, h, uuid); host != "" {
+		t.Fatalf("a single replacement stored a conflict with %q", host)
+	}
+	*now = now.Add(30 * time.Second)
+	connect(t, h, uuid, "proc-a", "gpu-1", "10.0.0.1:5001")
+	host, first := storedConflict(t, h, uuid)
+	if host != "gpu-1" {
+		t.Fatalf("stored conflict host = %q, want gpu-1", host)
+	}
+	// Another trade inside the minute is the same conflict: nothing written.
+	*now = now.Add(30 * time.Second)
+	connect(t, h, uuid, "proc-b", "gpu-2", "10.0.0.2:5001")
+	if _, at := storedConflict(t, h, uuid); !at.Equal(first) {
+		t.Fatalf("stored conflict refreshed inside the minute: %v, want %v", at, first)
+	}
+	// Past it, the record follows the last host that took the node.
+	*now = now.Add(90 * time.Second)
+	connect(t, h, uuid, "proc-a", "gpu-1", "10.0.0.1:5002")
+	host, at := storedConflict(t, h, uuid)
+	if host != "gpu-1" || !at.After(first) {
+		t.Fatalf("stored conflict = %q at %v, want gpu-1 after %v", host, at, first)
+	}
+}
+
+// storedConflict reads the identity conflict the hub recorded for a node.
+func storedConflict(t *testing.T, h *Hub, uuid string) (string, time.Time) {
+	t.Helper()
+	n, err := h.store.NodeByUUID(uuid)
+	if err != nil {
+		t.Fatalf("read node: %v", err)
+	}
+	if n.DuplicateSeenAt == nil {
+		return n.DuplicateHost, time.Time{}
+	}
+	return n.DuplicateHost, *n.DuplicateSeenAt
+}
+
 // dialCtrlLaneWithHello is dialCtrlLane with the agent's hello given.
 func dialCtrlLaneWithHello(t *testing.T, srv *httptest.Server, hello proto.Hello) {
 	t.Helper()

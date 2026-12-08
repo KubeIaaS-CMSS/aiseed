@@ -247,6 +247,12 @@ export interface Node {
   last_remote_addr?: string;
   last_reject_reason?: string;
   last_reject_at?: string;
+  // Another host presenting this node's identity, and when it last took the
+  // session: two agents sharing one credential replace each other's
+  // connection, so the node's hostname keeps changing. Absent when the trade
+  // is not recent.
+  duplicate_host?: string;
+  duplicate_seen_at?: string;
   last_seen_at?: string;
   recovery_phase?:
     | ""

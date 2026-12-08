@@ -17,6 +17,9 @@ const (
 	duplicateAgentWindow = 10 * time.Minute
 	// duplicateAgentReportEvery rate-limits the report per node.
 	duplicateAgentReportEvery = time.Hour
+	// duplicateAgentStoreEvery rate-limits the stored conflict the node list
+	// shows: a flapping node trades every few seconds.
+	duplicateAgentStoreEvery = time.Minute
 	// maxInstanceIDLen bounds what a hello may make the hub remember; a
 	// longer id is treated as none.
 	maxInstanceIDLen = 64
@@ -50,6 +53,11 @@ type duplicateTrace struct {
 	byHost, byAddr string
 	at             time.Time
 	reported       time.Time
+	// trades counts replacements inside the window. One is a restart, and two
+	// are two processes taking the node back from each other.
+	trades int
+	// wrote is when the stored conflict was last refreshed.
+	wrote time.Time
 }
 
 // duplicateReport names the other process of a reported trade.
@@ -92,9 +100,33 @@ func (d *duplicateAgents) observe(s, old *Session, now time.Time) (duplicateRepo
 			trace = &duplicateTrace{}
 			d.nodes[s.NodeUUID] = trace
 		}
+		if now.Sub(trace.at) <= duplicateAgentWindow {
+			trace.trades++
+		} else {
+			trace.trades = 1
+		}
 		trace.evicted, trace.byHost, trace.byAddr, trace.at = oldInstance, s.hostname, s.remote, now
 	}
 	return report, flagged
+}
+
+// conflict is the trade the node list shows: the host that last took the node's
+// session from another process, while two processes are trading it — a single
+// replacement is a restart and is not reported. It also says whether the record
+// is due again, at most once a minute, since a flapping node trades every few
+// seconds.
+func (d *duplicateAgents) conflict(nodeUUID string, now time.Time) (peer string, at time.Time, due bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	trace := d.nodes[nodeUUID]
+	if trace == nil || trace.trades < 2 || now.Sub(trace.at) > duplicateAgentWindow {
+		return "", time.Time{}, false
+	}
+	if !trace.wrote.IsZero() && now.Sub(trace.wrote) < duplicateAgentStoreEvery {
+		return trace.byHost, trace.at, false
+	}
+	trace.wrote = now
+	return trace.byHost, trace.at, true
 }
 
 // sweep drops traces that can no longer flag or rate-limit anything, at

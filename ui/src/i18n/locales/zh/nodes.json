@@ -75,6 +75,10 @@
     "driver": "驱动",
     "framework": "框架"
   },
+  "duplicateIdentity": {
+    "label": "身份冲突",
+    "detail": "另一台主机 {{host}} 正在用本节点的凭据连接：两台机器的 agent 互相顶替对方的连接，节点的名称与主机名会反复变化，经过该节点的流也会被切断。请停掉多余的那台 agent，或为它单独纳管一个节点。"
+  },
   "action": {
     "details": "详情",
     "terminal": "终端",

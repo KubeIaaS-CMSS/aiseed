@@ -8,6 +8,7 @@ import { GPUProbeFailedTag } from "../../components/NodeAcceleratorWarnings";
 import GPUIsolationNotice, { GPUIsolationTag } from "../../components/NodeGPUIsolation";
 import UCXNetlinkHangNotice, { UCXNetlinkHangTag } from "../../components/NodeUCXNetlinkHang";
 import { NodeConnectionBadge } from "../../components/NodeConnectionBadge";
+import { NodeDuplicateIdentityTag } from "../../components/NodeDuplicateIdentityTag";
 import NodeNetworksCard from "../../components/NodeNetworksCard";
 import NodePullProxy from "../../components/NodePullProxy";
 import { NodeSSHAccess } from "../../components/NodeRecoveryControls";
@@ -57,6 +58,7 @@ export default function NodeBasicTab({
           <Descriptions.Item label={t("column.status")}>
             <Space size={4} wrap>
               <NodeConnectionBadge node={node} />
+              <NodeDuplicateIdentityTag node={node} />
               <GPUProbeFailedTag node={node} />
               <GPUIsolationTag node={node} />
               <UCXNetlinkHangTag node={node} />

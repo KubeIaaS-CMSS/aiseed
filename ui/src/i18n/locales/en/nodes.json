@@ -75,6 +75,10 @@
     "driver": "Driver",
     "framework": "Framework"
   },
+  "duplicateIdentity": {
+    "label": "Shared identity",
+    "detail": "Another host, {{host}}, is connecting with this node's credential: the two agents replace each other's connection, so the node's name and hostname keep changing and every stream through it is cut. Stop the extra agent, or enroll that host as a node of its own."
+  },
   "action": {
     "details": "Details",
     "terminal": "Terminal",

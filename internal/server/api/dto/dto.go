@@ -225,6 +225,12 @@ type Node struct {
 	// over NIXL cannot start on it; absent otherwise, and while the node is
 	// offline.
 	UCXNetlinkHang *NodeUCXNetlinkHang `json:"ucx_netlink_hang,omitempty"`
+	// DuplicateHost names the other host presenting this node's identity, and
+	// DuplicateSeenAt when it last took the session: two agents sharing one
+	// credential replace each other's connection, so the node's name and
+	// hostname keep changing. Absent while no such trade is recent.
+	DuplicateHost   string     `json:"duplicate_host,omitempty"`
+	DuplicateSeenAt *time.Time `json:"duplicate_seen_at,omitempty"`
 }
 
 // SystemLabel is one generated node label: a key in the reserved

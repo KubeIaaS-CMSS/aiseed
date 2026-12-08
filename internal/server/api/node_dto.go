@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"time"
 
 	"aiseed.ai/aiseed/internal/accelerator"
 	"aiseed.ai/aiseed/internal/proto"
@@ -11,6 +12,22 @@ import (
 )
 
 const bytesPerGiB = 1024 * 1024 * 1024
+
+// nodeDuplicateIdentityTTL is how long a recorded identity conflict is shown.
+// The hub refreshes it while two agents keep trading the node's session, so a
+// record that stops being refreshed falls out of the view by itself: no second
+// write has to clear it.
+const nodeDuplicateIdentityTTL = 15 * time.Minute
+
+// nodeDuplicateSeenAt is when another host last took this node's session from
+// the agent holding it, if that was recent enough to still explain the node
+// answering to a name it keeps changing.
+func nodeDuplicateSeenAt(n *store.Node) *time.Time {
+	if n.DuplicateSeenAt == nil || time.Since(*n.DuplicateSeenAt) > nodeDuplicateIdentityTTL {
+		return nil
+	}
+	return n.DuplicateSeenAt
+}
 
 // nodeView is n as the API shows it, with the registered scheduling
 // holders' answer for it.
@@ -82,6 +99,9 @@ func nodeDTO(n *store.Node, includeToken bool, hold store.NodeHold) dto.Node {
 	if hold.Held() {
 		pe := hold.ProductError()
 		d.CordonMessage = &dto.ProductMessage{Code: pe.Code(), Params: pe.Params(), Message: pe.Error()}
+	}
+	if at := nodeDuplicateSeenAt(n); at != nil {
+		d.DuplicateHost, d.DuplicateSeenAt = n.DuplicateHost, at
 	}
 	d.Labels, _ = store.NodeLabels(n.Labels)
 	if d.Labels == nil {

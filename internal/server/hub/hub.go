@@ -522,6 +522,16 @@ func (h *Hub) register(s *Session) {
 	if flagged {
 		h.logDuplicateAgents(s, duplicate)
 	}
+	if h.store != nil {
+		// The log states the conflict once an hour; the node list shows it while
+		// it lasts, because a node name that keeps changing has a cause an
+		// operator can act on.
+		if peer, at, due := h.duplicates.conflict(s.NodeUUID, h.now()); due {
+			if err := h.store.SetNodeDuplicateIdentity(s.NodeUUID, peer, at); err != nil {
+				h.log.Debug("record node identity conflict", "node", s.NodeUUID, "err", err)
+			}
+		}
+	}
 	if old != nil {
 		// A report write the old session validated under applyCurrent lands
 		// before anything this session reports (session_reports.go), and
