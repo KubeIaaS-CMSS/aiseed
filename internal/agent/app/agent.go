@@ -242,6 +242,11 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 
 	backoff := newBackoff(1*time.Second, 30*time.Second)
+	// A node token the server does not know, for an agent that holds no
+	// enrollment to trade for one: nothing this host does can change the answer,
+	// and only a new install enrolls it again. Waiting here doubles from five
+	// minutes to six hours rather than asking for the life of the host.
+	unknownToken := newBackoff(5*time.Minute, 6*time.Hour)
 	connectionLog := connectionDiagnosticLogger(a.log)
 	for {
 		if ctx.Err() != nil {
@@ -285,6 +290,15 @@ func (a *Agent) Run(ctx context.Context) error {
 					continue
 				}
 				d := 5 * time.Minute
+				if wait := unknownTokenWait(reject, a.cfg.Reenroll != nil, unknownToken); wait > 0 {
+					// The node was deleted or its token regenerated, and this
+					// agent has no enrollment token to trade for a new one: every
+					// retry gets the same answer. Back off instead of filing a
+					// rejection with the server every five minutes forever.
+					d = wait
+					a.log.Error("the server does not know this node's token and this agent holds no enrollment token to trade for one; reinstall the agent to enroll this host again",
+						"err", err, "retry_in", d.String())
+				}
 				c.RecordReconnect(d)
 				a.log.Info("reconnecting", "in", d.String())
 				select {
@@ -302,6 +316,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		// fast, but a server that rejects us immediately backs off.
 		if time.Since(start) > 60*time.Second {
 			backoff.reset()
+			unknownToken.reset()
 		}
 		d := backoff.next()
 		c.RecordReconnect(d)
@@ -312,6 +327,17 @@ func (a *Agent) Run(ctx context.Context) error {
 		case <-time.After(d):
 		}
 	}
+}
+
+// unknownTokenWait is how long an agent waits before offering the server a node
+// token it has already refused, when nothing on this host can renew it: 0 when
+// the token is not what the server objected to, or when this agent holds an
+// enrollment it can trade for a new one and the caller keeps its own pace.
+func unknownTokenWait(reject *conn.RejectError, enrollable bool, wait *backoff) time.Duration {
+	if enrollable || reject.Reason != proto.RejectBadToken {
+		return 0
+	}
+	return wait.next()
 }
 
 // reenrollAfterReject answers a rejected node token for an agent that holds
