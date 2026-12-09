@@ -27,10 +27,14 @@ func packageScratch(t *testing.T) (repo, makeLog string, env []string) {
 	stubs := t.TempDir()
 	makeLog = filepath.Join(t.TempDir(), "make.log")
 	files := map[string]string{
-		filepath.Join(repo, "scripts", "package_release.sh"): string(script),
-		filepath.Join(repo, "LICENSE"):                       "license",
-		filepath.Join(repo, "NOTICE"):                        "notice",
-		filepath.Join(repo, "LICENSES", "talloc.txt"):        "talloc",
+		filepath.Join(repo, "scripts", "package_release.sh"):                 string(script),
+		filepath.Join(repo, "LICENSE"):                                       "license",
+		filepath.Join(repo, "NOTICE"):                                        "notice",
+		filepath.Join(repo, "LICENSES", "talloc.txt"):                        "talloc",
+		filepath.Join(repo, "victoria", "vm", "victoria-metrics-prod-amd64"): "metrics binary fixture",
+		filepath.Join(repo, "victoria", "vl", "victoria-logs-prod-amd64"):    "logs binary fixture",
+		filepath.Join(repo, "victoria", "manifest.txt"):                      "victoria manifest fixture",
+		filepath.Join(repo, "victoria", "LICENSE"):                           "victoria license fixture",
 		// The target is the last argument: server-<os>-<arch>-prebuilt-ui.
 		filepath.Join(stubs, "make"): "#!/bin/sh\necho \"$@\" >> " + makeLog + "\n" +
 			"for target; do :; done\nplatform=${target#server-}; platform=${platform%-prebuilt-ui}\n" +
@@ -94,6 +98,17 @@ func TestPackageReleaseWithAnotherPrefixAndServerPackage(t *testing.T) {
 	members := tarMembers(t, filepath.Join(dist, "aiseed-acme-abc123-linux-amd64.tar.gz"))
 	if members["aiseed-acme-abc123-linux-amd64/aiseed"] != "binary linux-amd64\n" {
 		t.Fatalf("members = %v", members)
+	}
+	const root = "aiseed-acme-abc123-linux-amd64/victoria/"
+	for path, want := range map[string]string{
+		"vm/victoria-metrics-prod-amd64": "metrics binary fixture",
+		"vl/victoria-logs-prod-amd64":    "logs binary fixture",
+		"manifest.txt":                   "victoria manifest fixture",
+		"LICENSE":                        "victoria license fixture",
+	} {
+		if got := members[root+path]; got != want {
+			t.Errorf("packaged %s = %q, want %q", path, got, want)
+		}
 	}
 	if notes := members["aiseed-acme-abc123-linux-amd64/INSTALL.txt"]; !strings.Contains(notes, "upgrade --archive aiseed-acme-<release>-linux-amd64.tar.gz") {
 		t.Fatalf("INSTALL.txt = %q", notes)
