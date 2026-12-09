@@ -296,8 +296,8 @@ specs:
   # Source and builder: build/inference-templates/flash-next-sleep-pool/.
   assets:
   - file: assets/ascend-sleep-pool-patch.tar.gz
-    sha256: 100a3ababb730b6df032bb277b79eb9a6550a3fa73c2e237cbaec30d1db20ef6
-    size_bytes: 4063
+    sha256: 3f0fc0dece8f50ae3fcdc1c232c33eb663062016d11f320ea30ee8ebfdd654c4
+    size_bytes: 4062
     unpack_to: /opt/aiseed/ascend-sleep-pool-patch
   pre_start_script: python3 /opt/aiseed/ascend-sleep-pool-patch/ascend_sleep_pool_patch.py
   placement:

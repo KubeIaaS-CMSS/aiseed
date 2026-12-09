@@ -47,8 +47,8 @@ SOURCES = {
 
 # The same files after this patch, so a re-run is a no-op and a hand edit is refused.
 PATCHED = {
-    'worker/worker.py': {'e03b8c73e0fd859f77076be0538a8b8ec05385b05631a924e795e6d7896a0e29'},
-    'worker/model_runner_v1.py': {'0189c4e73dca9fe500e2ef9c5b916daeff986ddc1bb7a0e556744ce2442a63d0'},
+    'worker/worker.py': {'ba7e462dcbc81158992b62e92bf6b94d2c6e94f59f420d09114383fd4de53672'},
+    'worker/model_runner_v1.py': {'fa44666728f7b9dc0cbb2b79869c294590860d0ed1e1407b1b2b88da46d76eb5'},
 }
 
 # worker.py: stop wrapping the whole initialize_kv_cache() in the pool;
