@@ -29,6 +29,15 @@
     "invalid": "请选择允许范围内的日期。",
     "unavailable": "当前无法设置有效期，未创建令牌。"
   },
+  "renew": {
+    "noDate": "允许的有效期范围内已没有更晚的可选日期。",
+    "unconfirmed": "暂时无法确认续期结果，请在连接恢复后核对令牌有效期。",
+    "extend": "延长有效期",
+    "restore": "恢复已到期令牌",
+    "title": "{{action}}：{{name}}",
+    "confirm": "我确认原令牌将恢复可用。",
+    "saved": "令牌有效期已更新。"
+  },
   "never": "从未",
   "remaining": {
     "daysHours": "剩 {{days}} 天 {{hours}} 小时",

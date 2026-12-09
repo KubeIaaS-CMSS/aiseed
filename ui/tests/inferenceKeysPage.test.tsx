@@ -13,11 +13,13 @@ const { MemoryRouter } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { analyticsApi } = await import("../src/analyticsApi.ts");
 const { formatTime } = await import("../src/i18n/datetime.ts");
+const { APIError } = await import("../src/apiError.ts");
 const { default: APIKeysPage } = await import("../src/pages/APIKeysPage.tsx");
+const { toast, Toaster } = await import("../src/components/ui/toast.tsx");
 const k = locale.apikeys;
 type ExpiryPolicy = import("../src/api.ts").ApiKeyExpiryPolicy;
 const expiryPolicy: ExpiryPolicy = { min_exclusive: "2000-01-01T00:00:00Z", max_inclusive: "2099-01-01T00:00:00Z" };
-const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, deployments: api.deployments };
+const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, renewApiKey: api.renewApiKey, deployments: api.deployments };
 const all = { all_deployments: true, deployments: [] };
 // The server's scope rule (PUT /apikeys/{prefix}/scope, POST /apikeys):
 // "all" with IDs, or "some" without, is a 400 API_KEY_SCOPE_INVALID.
@@ -44,11 +46,185 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: impor
     created.push(name);
     return { key: "gw-ONE_TIME_SECRET", name };
   };
-  render(<MemoryRouter><I18nextProvider i18n={i18n}><APIKeysPage /></I18nextProvider></MemoryRouter>);
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><APIKeysPage /><Toaster /></I18nextProvider></MemoryRouter>);
   return { created, user: userEvent.setup(), setExpiryPolicy: (next?: ExpiryPolicy) => { policy = next; } };
 }
-afterEach(() => { cleanup(); Object.assign(api, original); analyticsApi.keyUsage = originalKeyUsage; analyticsApi.keyQuality = originalKeyQuality; });
+afterEach(() => { cleanup(); toast.dismiss(); Object.assign(api, original); analyticsApi.keyUsage = originalKeyUsage; analyticsApi.keyQuality = originalKeyQuality; });
 after(() => closeChannels());
+
+for (const restore of [false, true]) {
+  test(`a committed ${restore ? "restoration" : "renewal"} is confirmed after its response is lost`, async () => {
+    const minimum = new Date(2030, 0, 1);
+    const items: import("../src/api.ts").ApiKey[] = [{
+      id: 12, name: "response-lost", prefix: "gw-response0", created_at: "2026-12-09T00:00:00Z",
+      status: restore ? "expired" : "active", expires_at: minimum.toISOString(), ...all,
+      actions: { edit_scope: true, edit_priority: true, revoke: true,
+        renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: restore } },
+    }];
+    const { user } = setup(items, [], undefined, expiryPolicy);
+    let writes = 0;
+    api.renewApiKey = async (prefix, expiresAt, confirmed) => {
+      writes++;
+      assert.equal(prefix, items[0].prefix);
+      assert.equal(confirmed, restore);
+      items[0] = { ...items[0], status: "active", expires_at: expiresAt };
+      throw new TypeError("Failed to fetch");
+    };
+    const action = restore ? k.renew.restore : k.renew.extend;
+    await user.click(await screen.findByRole("button", { name: action }));
+    const dialog = within(await screen.findByRole("dialog"));
+    if (restore) await user.click(dialog.getByRole("checkbox", { name: k.renew.confirm }));
+    await user.click(dialog.getByRole("button", { name: action }));
+    assert.ok(await screen.findByText(k.renew.saved));
+    await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+    assert.equal(writes, 1);
+    assert.equal(items[0].expires_at, new Date(2030, 0, 2).toISOString());
+  });
+}
+
+for (const restore of [false, true]) {
+  test(`retry reconciles a committed ${restore ? "restoration" : "renewal"} after readback recovers`, async () => {
+    const minimum = new Date(2030, 0, 1);
+    const items: import("../src/api.ts").ApiKey[] = [{
+      id: 12, name: "retry", prefix: "gw-retry0000", created_at: "2026-12-09T00:00:00Z",
+      status: restore ? "expired" : "active", expires_at: minimum.toISOString(), ...all,
+      actions: { edit_scope: true, edit_priority: true, revoke: true,
+        renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: restore } },
+    }];
+    const { user } = setup(items, [], undefined, expiryPolicy);
+    const readback = api.apiKeys;
+    let writes = 0;
+    api.renewApiKey = async (_prefix, expiresAt) => {
+      writes++;
+      if (writes === 1) {
+        items[0] = { ...items[0], status: "active", expires_at: expiresAt };
+        api.apiKeys = async () => { throw new TypeError("offline"); };
+        throw new TypeError("Failed to fetch");
+      }
+      throw new APIError(restore ? "API_KEY_EXPIRY_STATE" : "API_KEY_EXPIRY_INVALID", undefined, "already applied", restore ? 409 : 400);
+    };
+    const action = restore ? k.renew.restore : k.renew.extend;
+    await user.click(await screen.findByRole("button", { name: action }));
+    const dialog = within(await screen.findByRole("dialog"));
+    if (restore) await user.click(dialog.getByRole("checkbox", { name: k.renew.confirm }));
+    await user.click(dialog.getByRole("button", { name: action }));
+    assert.ok(await dialog.findByText(k.renew.unconfirmed));
+    assert.equal(screen.queryByText(k.renew.saved), null);
+    api.apiKeys = readback;
+    await user.click(dialog.getByRole("button", { name: action }));
+    assert.ok(await screen.findByText(k.renew.saved));
+    await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+    assert.equal(writes, 2);
+  });
+}
+
+for (const outcome of ["revoked", "different-deadline", "different-id", "unreachable"] as const) {
+  test(`renewal readback cannot report success when the result is ${outcome}`, async () => {
+    const minimum = new Date(2030, 0, 1);
+    const items: import("../src/api.ts").ApiKey[] = [{
+      id: 12, name: "uncertain", prefix: "gw-uncertain", created_at: "2026-12-09T00:00:00Z",
+      status: "active", expires_at: minimum.toISOString(), ...all,
+      actions: { edit_scope: true, edit_priority: true, revoke: true,
+        renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: false } },
+    }];
+    const { user } = setup(items, [], undefined, expiryPolicy);
+    api.renewApiKey = async (_prefix, expiresAt) => {
+      if (outcome === "unreachable") api.apiKeys = async () => { throw new TypeError("offline"); };
+      else items[0] = { ...items[0], id: outcome === "different-id" ? 13 : 12,
+        status: outcome === "revoked" ? "revoked" : "active",
+        expires_at: outcome === "different-deadline" ? new Date(2030, 0, 3).toISOString() : expiresAt };
+      throw new APIError("API_KEY_EXPIRY_STATE", undefined, "changed", 409);
+    };
+    await user.click(await screen.findByRole("button", { name: k.renew.extend }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: k.renew.extend }));
+    assert.ok(await dialog.findByRole("alert"));
+    assert.equal(screen.queryByText(k.renew.saved), null);
+    if (outcome === "unreachable") assert.ok(dialog.getByText(k.renew.unconfirmed));
+    else assert.equal((dialog.getByRole("button", { name: k.renew.extend }) as HTMLButtonElement).disabled, true);
+  });
+}
+
+test("a renewal range with no later calendar date explains the limit and cannot submit", async () => {
+  const minimum = new Date(2036, 11, 6, 9);
+  const maximum = new Date(2036, 11, 6, 10);
+  const { user } = setup([{
+    name: "near-limit", prefix: "gw-nearlimit", created_at: "2026-12-09T00:00:00Z", status: "active", ...all,
+    actions: { edit_scope: true, edit_priority: true, revoke: true,
+      renew_expiry: { min_exclusive: minimum.toISOString(), max_inclusive: maximum.toISOString(), requires_confirmation: false } },
+  }], [], undefined, expiryPolicy);
+  let writes = 0;
+  api.renewApiKey = async () => { writes++; };
+  await user.click(await screen.findByRole("button", { name: k.renew.extend }));
+  const dialog = within(await screen.findByRole("dialog"));
+  assert.ok(dialog.getByText(k.renew.noDate));
+  assert.equal(dialog.queryByLabelText(k.expiry.date), null);
+  const submit = dialog.getByRole("button", { name: k.renew.extend }) as HTMLButtonElement;
+  assert.equal(submit.disabled, true);
+  await user.click(submit);
+  assert.equal(writes, 0);
+});
+
+test("a renewable inference token uses the server's later-date bounds and retries a failed save", async () => {
+  const old = new Date(2030, 2, 10);
+  const next = new Date(2030, 2, 11);
+  const { user } = setup([
+    { name: "active", prefix: "gw-active000", created_at: "2026-12-09T00:00:00Z", expires_at: old.toISOString(), status: "active", ...all,
+      actions: { edit_scope: true, edit_priority: true, revoke: true,
+        renew_expiry: { ...expiryPolicy, min_exclusive: old.toISOString(), requires_confirmation: false } } },
+    { name: "permanent", prefix: "gw-always000", created_at: "2026-12-09T00:00:00Z", expires_at: null, status: "active", ...all },
+  ], [], undefined, expiryPolicy);
+  const calls: Parameters<typeof api.renewApiKey>[] = [];
+  api.renewApiKey = async (...args) => {
+    calls.push(args);
+    if (calls.length === 1) throw new Error("temporarily unavailable");
+  };
+  const open = await screen.findByRole("button", { name: k.renew.extend });
+  assert.equal(screen.getAllByRole("button", { name: k.renew.extend }).length, 1);
+  await user.click(open);
+  const dialog = within(await screen.findByRole("dialog"));
+  const input = dialog.getByLabelText(k.expiry.date) as HTMLInputElement;
+  const submit = dialog.getByRole("button", { name: k.renew.extend });
+  assert.equal(input.min, "2030-03-10");
+  assert.equal(input.value, "2030-03-10");
+  assert.equal(dialog.queryByRole("radio", { name: k.expiry.noExpiry }), null);
+  fireEvent.change(input, { target: { value: "2030-03-09" } });
+  await user.click(submit);
+  assert.ok(await dialog.findByText(k.expiry.invalid));
+  assert.deepEqual(calls, []);
+  fireEvent.change(input, { target: { value: "2030-03-10" } });
+  await user.click(submit);
+  assert.ok(await dialog.findByText("temporarily unavailable"));
+  assert.equal(input.value, "2030-03-10");
+  await user.click(submit);
+  assert.ok(await screen.findByText(k.renew.saved));
+  assert.deepEqual(calls, Array.from({ length: 2 }, () => ["gw-active000", next.toISOString(), false]));
+});
+
+test("restoring an expired token requires the user's explicit keyboard confirmation", async () => {
+  const minimum = new Date(2030, 0, 1);
+  const { user } = setup([
+    { name: "expired", prefix: "gw-expired00", created_at: "2026-12-09T00:00:00Z", expires_at: "2026-12-10T00:00:00Z", status: "expired", ...all,
+      actions: { edit_scope: true, edit_priority: true, revoke: true,
+        renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: true } } },
+  ], [], undefined, expiryPolicy);
+  const calls: Parameters<typeof api.renewApiKey>[] = [];
+  api.renewApiKey = async (...args) => { calls.push(args); };
+  await user.click(await screen.findByRole("button", { name: k.renew.restore }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const submit = dialog.getByRole("button", { name: k.renew.restore }) as HTMLButtonElement;
+  assert.equal(submit.disabled, true);
+  await user.click(submit);
+  assert.deepEqual(calls, []);
+  const confirm = dialog.getByRole("checkbox", { name: k.renew.confirm });
+  confirm.focus();
+  await user.keyboard(" ");
+  assert.equal(submit.disabled, false);
+  submit.focus();
+  await user.keyboard("{Enter}");
+  assert.ok(await screen.findByText(k.renew.saved));
+  assert.deepEqual(calls, [["gw-expired00", new Date(2030, 0, 2).toISOString(), true]]);
+});
 
 test("legacy ownership explains explicit reissue without assigning historical keys to the current user", async () => {
   const { user } = setup([

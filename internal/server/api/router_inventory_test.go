@@ -64,6 +64,8 @@ func TestAPIKeyCreationRouteRequiresAuthenticationAndPost(t *testing.T) {
 		{http.MethodPatch, "/api/v1/apikeys", rig.session, http.StatusMethodNotAllowed},
 		{http.MethodPost, "/api/v1/apikeys/not-a-route/unknown", rig.session, http.StatusNotFound},
 		{http.MethodPut, "/api/v1/apikeys/gw-x/scope", "", http.StatusUnauthorized},
+		{http.MethodPut, "/api/v1/apikeys/gw-x/expiry", "", http.StatusUnauthorized},
+		{http.MethodPost, "/api/v1/apikeys/gw-x/expiry", rig.session, http.StatusMethodNotAllowed},
 		{http.MethodPost, "/api/v1/apikeys/gw-x/scope", rig.session, http.StatusMethodNotAllowed},
 	} {
 		if rec := rig.do(tc.token, tc.method, tc.path, `{"name":"client"}`); rec.Code != tc.status {
@@ -454,6 +456,7 @@ POST /api/v1/telemetry/export/test
 POST /api/v1/updates/prefetch
 POST /api/v1/updates/server
 POST /api/v1/updates/server/upload
+PUT /api/v1/apikeys/{prefix}/expiry
 PUT /api/v1/apikeys/{prefix}/priority
 PUT /api/v1/apikeys/{prefix}/scope
 PUT /api/v1/data-retention

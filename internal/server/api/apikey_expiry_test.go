@@ -66,8 +66,9 @@ func TestAPIKeyExpiryWire(t *testing.T) {
 		t.Helper()
 		rec := rig.do(bearer, http.MethodGet, path, "")
 		var list struct {
-			Items []map[string]any `json:"items"`
-			Total int              `json:"total"`
+			Items        []map[string]any `json:"items"`
+			Total        int              `json:"total"`
+			ExpiryPolicy map[string]any   `json:"expiry_policy"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil ||
 			rec.Code != http.StatusOK || list.Total != 3 || len(list.Items) != 3 || strings.Contains(rec.Body.String(), full) {
@@ -82,9 +83,30 @@ func TestAPIKeyExpiryWire(t *testing.T) {
 				if expires != nil || row["status"] != "active" {
 					t.Fatalf("unbounded key: expires_at=%v status=%v", expires, row["status"])
 				}
+				if _, ok := row["actions"].(map[string]any)["renew_expiry"]; ok {
+					t.Fatal("unbounded key offers renewal")
+				}
 				continue
 			}
-			if row["prefix"] != auth.PrefixOf(full) || row["status"] != wantStatus || !reflect.DeepEqual(row["actions"], wantActions) {
+			actions := row["actions"].(map[string]any)
+			renewal, offered := actions["renew_expiry"]
+			if allowed, _ := wantActions["revoke"].(bool); offered != allowed {
+				t.Fatalf("unexpected renewal action: %v", actions)
+			}
+			if offered {
+				renew := renewal.(map[string]any)
+				minimum := expires
+				if wantStatus == "expired" {
+					minimum = list.ExpiryPolicy["min_exclusive"]
+				}
+				if len(renew) != 3 || renew["requires_confirmation"] != (wantStatus == "expired") ||
+					renew["max_inclusive"] != list.ExpiryPolicy["max_inclusive"] ||
+					renew["min_exclusive"] != minimum {
+					t.Fatalf("incorrect renewal policy: %v", renew)
+				}
+				delete(actions, "renew_expiry")
+			}
+			if row["prefix"] != auth.PrefixOf(full) || row["status"] != wantStatus || !reflect.DeepEqual(actions, wantActions) {
 				t.Fatalf("dated key has wrong prefix/status/actions: %v %v", row["status"], row["actions"])
 			}
 			if checkDeadline {

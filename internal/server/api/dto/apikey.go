@@ -28,9 +28,15 @@ type APIKey struct {
 }
 
 type APIKeyActions struct {
-	EditScope    bool `json:"edit_scope"`
-	EditPriority bool `json:"edit_priority"`
-	Revoke       bool `json:"revoke"`
+	EditScope    bool               `json:"edit_scope"`
+	EditPriority bool               `json:"edit_priority"`
+	Revoke       bool               `json:"revoke"`
+	RenewExpiry  *APIKeyRenewExpiry `json:"renew_expiry,omitempty"`
+}
+
+type APIKeyRenewExpiry struct {
+	TokenExpiryPolicy
+	RequiresConfirmation bool `json:"requires_confirmation"`
 }
 
 type TokenExpiryPolicy struct {

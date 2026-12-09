@@ -46,7 +46,7 @@ func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request)
 func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request) {
 	claims, _ := a.claimsFromRequest(r)
 	var req dto.PlatformTokenRequest
-	if !decodeJSONBody(w, r, &req) {
+	if !decodeStrictJSONBody(w, r, &req) {
 		return
 	}
 	if !validateName(w, req.Name) {

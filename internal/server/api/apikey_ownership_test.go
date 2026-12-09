@@ -124,7 +124,11 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 		t.Error("administrator cannot find the legacy key")
 	}
 	for _, target := range []string{auth.PrefixOf(keyB), auth.PrefixOf(legacy)} {
-		for _, op := range []struct{ method, path, body string }{{http.MethodPut, "/scope", `{"all_deployments":true}`}, {http.MethodDelete, "", ""}} {
+		for _, op := range []struct{ method, path, body string }{
+			{http.MethodPut, "/scope", `{"all_deployments":true}`},
+			{http.MethodPut, "/expiry", `{"expires_at":"2030-01-01T00:00:00Z","confirm_expired":true}`},
+			{http.MethodDelete, "", ""},
+		} {
 			rec := rig.do(sessionA, op.method, "/api/v1/apikeys/"+target+op.path, op.body)
 			if rec.Code != 404 || !strings.Contains(rec.Body.String(), `"code":"API_KEY_NOT_FOUND"`) {
 				t.Errorf("cross-owner operation=%d %s", rec.Code, rec.Body)

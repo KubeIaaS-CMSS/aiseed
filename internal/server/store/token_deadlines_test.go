@@ -54,6 +54,38 @@ func TestUpcomingTokenDeadlinesVisibilityAndWindow(t *testing.T) {
 	}
 }
 
+func TestTokenExpiryIndexesMigrationWithMissingTables(t *testing.T) {
+	for _, table := range []string{"none", "api_keys", "platform_tokens"} {
+		t.Run(table, func(t *testing.T) {
+			db := openUpgradeCompatibilityDB(t)
+			if table != "none" {
+				if err := db.Exec("CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, expires_at DATETIME)").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			m := migrationByName(t, "token_expiry_indexes")
+			for range 2 {
+				if err := migrateDB(db, []migration{m}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, schema := range []struct {
+				table string
+				model any
+			}{{"api_keys", &APIKey{}}, {"platform_tokens", &PlatformToken{}}} {
+				present := schema.table == table
+				if db.Migrator().HasTable(schema.model) != present || db.Migrator().HasIndex(schema.model, "ExpiresAt") != present {
+					t.Fatalf("%s: must index existing tables without creating missing ones", schema.table)
+				}
+			}
+			var marker SchemaMigration
+			if err := db.First(&marker, m.Version).Error; err != nil || marker.Name != m.Name {
+				t.Fatalf("migration marker: %+v, %v", marker, err)
+			}
+		})
+	}
+}
+
 func TestTokenExpiryIndexesMigration(t *testing.T) {
 	s := openAPIKeyStore(t)
 	m := migrationByName(t, "token_expiry_indexes")

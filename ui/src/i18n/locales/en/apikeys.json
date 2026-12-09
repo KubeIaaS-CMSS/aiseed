@@ -29,6 +29,15 @@
     "invalid": "Choose a date within the allowed range.",
     "unavailable": "Token expiry is unavailable. No token was created."
   },
+  "renew": {
+    "noDate": "No later calendar date fits the allowed expiry range.",
+    "unconfirmed": "The renewal result could not be confirmed. Check the token's expiry when the connection is restored.",
+    "extend": "Extend expiry",
+    "restore": "Restore expired token",
+    "title": "{{action}}: {{name}}",
+    "confirm": "I confirm that the original token will work again.",
+    "saved": "Token expiry updated."
+  },
   "never": "Never",
   "remaining": {
     "daysHours": "{{days}}d {{hours}}h left",

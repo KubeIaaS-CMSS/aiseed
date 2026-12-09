@@ -13,6 +13,7 @@
   "fixture": "Fresh SQLite/server/Chrome start with zero API key rows, inference_open_access false in the stored policy, and /v1 refusing a keyless request; an API-created guard key keeps one live credential while the target is revoked, so the target 401 cannot be confused with an empty store; revoking the guard leaves zero active keys, the same stored policy, and /v1 still 401; the target has its last valid date selected in the Asia/Shanghai browser calendar",
   "product_contracts": [
     "ui/src/pages/APIKeysPage.tsx",
+    "ui/src/pages/apikeys/KeyRenewalModal.tsx",
     "ui/src/pages/apikeys/KeyScope.tsx",
     "internal/server/api/apikeys.go",
     "internal/server/api/dto/apikey.go",
@@ -107,10 +108,7 @@
   "crud": {
     "create": "UI Enter POST with exact name, default all scope and an absolute expiry selected via the calendar; 201 once-only key; invalid fields and Esc do not mutate",
     "read": "Reload and independent exact GET metadata including default all scope, UTC expiry and active status, no full key; successful gateway call persists last_used",
-    "update": {
-      "status": "NOT_RUN",
-      "reason": "Scope/priority editing is outside this case, and the issued expiry cannot be edited."
-    },
+    "update": "UI renews a live key and requires confirmation to restore an expired key; exact UTC PUT, independent GET and reload, and the same bearer authenticates after each write. Scope and priority edits are outside this case.",
     "delete": "UI named-impact confirmation, cancel retains runtime access, delete returns 200 and invalidates key while guard remains usable"
   },
   "checklist_items": {
@@ -140,7 +138,7 @@
     "12.8": "N/A: inference key create and delete have no delete preview, revision or compare-and-swap",
     "1.15": "covered: Tab from the field stays inside the dialog across eight presses, Shift+Tab returns to the field, and the focus ring inherits theme.primary. At the recorded 1440x900 viewport the dialog and its submit button are each measured in a single frame after the open animation settles and must both sit inside the viewport with the button's rectangle wholly inside the dialog's, so neither the field nor the footer action can be clipped or overlapped.",
     "7.1": "Inventories all three controls and verifies required name and optional calendar expiry without revealing a credential. Once-only display is covered by 7.3.",
-    "7.2": "There is no post-creation expiry edit in this case; scope and priority editing are not covered.",
+    "7.2": "Covers date-only renewal, explicit keyboard confirmation for restoration, and the restored original secret authenticating after returning 401 while expired. Scope and priority editing are not covered.",
     "7.5": "The inference bearer authenticates /v1/models but not the management or Playground session APIs. Its expiry is configured separately from the platform token.",
     "7.6": "Independent GET enforces the exact metadata shape, never the full secret; tampered credentials receive the fixed error and artifacts must pass credential scanning.",
     "1.8": "Not verified in this browser case: server failure and draft retention are covered by RTL; the browser case does not mock the management API."

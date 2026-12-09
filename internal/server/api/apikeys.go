@@ -69,7 +69,7 @@ func writeAPIKeyExpiryError(w http.ResponseWriter) {
 		"expires_at must be an RFC3339 timestamp in the allowed future range", nil)
 }
 
-func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
+func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, error) {
 	claims, _ := a.claimsFromRequest(r)
 	var keys []store.APIKey
 	var err error
@@ -94,7 +94,7 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
 		names[c.ID] = c.Name
 	}
 	out := make([]dto.APIKey, 0, len(keys))
-	now := time.Now().UTC()
+	_, maxExpiry := store.TokenExpiryBounds(now)
 	canWrite := tokenAllowsWrite(requestToken(r)) && !isAssistantRead(r)
 	for _, k := range keys {
 		deployments := make([]dto.APIKeyDeployment, 0, len(grants[k.ID]))
@@ -115,12 +115,19 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
 		if unrevoked {
 			remaining = tokenRemaining(k.ExpiresAt, now)
 		}
+		actions := dto.APIKeyActions{EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage}
+		if minimum, ok := k.RenewalMinimum(now); canManage && ok && minimum.Before(maxExpiry) {
+			actions.RenewExpiry = &dto.APIKeyRenewExpiry{
+				TokenExpiryPolicy:    dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maxExpiry},
+				RequiresConfirmation: status == "expired",
+			}
+		}
 		out = append(out, dto.APIKey{
 			ID:     k.ID,
 			UserID: k.UserID,
 			Name:   k.Name, Prefix: k.Prefix, LastUsed: utcTimePtr(k.LastUsed), Created: utcTime(k.CreatedAt), Revoked: utcTimePtr(k.RevokedAt),
 			ExpiresAt: utcTimePtr(k.ExpiresAt), RemainingSeconds: remaining, Status: status,
-			Actions:        dto.APIKeyActions{EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage},
+			Actions:        actions,
 			AllDeployments: !k.Restricted, Deployments: deployments, Priority: apiKeyPriorityDTO(k, names),
 		})
 	}
@@ -128,12 +135,13 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
 }
 
 func (a *apiHandlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
-	out, err := a.apiKeyDTOs(r)
+	now := time.Now().UTC()
+	out, err := a.apiKeyDTOs(r, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	minimum, maximum := store.TokenExpiryBounds(time.Now().UTC())
+	minimum, maximum := store.TokenExpiryBounds(now)
 	writeJSON(w, http.StatusOK, dto.APIKeyList{List: dto.NewList(out),
 		ExpiryPolicy: dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
 	})
@@ -244,7 +252,7 @@ func (a *apiHandlers) setAPIKeyScope(w http.ResponseWriter, r *http.Request) {
 		writeAPIKeyScopeError(w, err)
 		return
 	}
-	keys, err := a.apiKeyDTOs(r)
+	keys, err := a.apiKeyDTOs(r, time.Now().UTC())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -274,8 +282,36 @@ func (a *apiHandlers) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
+func (a *apiHandlers) renewAPIKey(w http.ResponseWriter, r *http.Request) {
+	prefix := chi.URLParam(r, "prefix")
+	if !a.requireAPIKeyOwner(w, r, prefix) {
+		return
+	}
+	var req struct {
+		ExpiresAt      json.RawMessage `json:"expires_at"`
+		ConfirmExpired bool            `json:"confirm_expired"`
+	}
+	if !decodeStrictJSONBody(w, r, &req) {
+		return
+	}
+	var deadline *time.Time
+	if json.Unmarshal(req.ExpiresAt, &deadline) != nil || deadline == nil {
+		writeAPIKeyExpiryError(w)
+		return
+	}
+	switch err := a.d.Store.RenewAPIKey(prefix, *deadline, req.ConfirmExpired); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, store.ErrAPIKeyExpiryState):
+		writeProductError(w, http.StatusConflict, ErrorAPIKeyExpiryState,
+			"the key cannot be renewed in its current state; refresh the key list", nil)
+	default:
+		writeAPIKeyScopeError(w, err)
+	}
+}
+
 // requireAPIKeyOwner checks management access. Ownership never changes, so
-// the following scope/revoke transaction can safely recheck the key's state.
+// the following write transaction can safely recheck the key's state.
 func (a *apiHandlers) requireAPIKeyOwner(w http.ResponseWriter, r *http.Request, prefix string) bool {
 	claims, _ := a.claimsFromRequest(r)
 	if claims.Role == "admin" {

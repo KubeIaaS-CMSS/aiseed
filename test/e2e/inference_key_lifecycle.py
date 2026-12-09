@@ -54,6 +54,52 @@ def inference_keys(page, server):
     return collection(page.request.get(server.base + KEY_PATH), extra_fields=("expiry_policy",))
 
 
+def renew_from_console(page, server, k, row, item, selected_date, restore, mutations, report):
+    action = k["renew"]["restore" if restore else "extend"]
+    button(row, action).click()
+    dialog = page.get_by_role("dialog")
+    title = k["renew"]["title"].replace("{{action}}", action).replace("{{name}}", item["name"])
+    expect(dialog.get_by_role("heading", name=title, exact=True)).to_be_visible()
+    field = dialog.get_by_label(k["expiry"]["date"], exact=True)
+    submit = button(dialog, action)
+    modal_geometry(dialog, submit)
+    expect(dialog.get_by_role("radio", name=k["expiry"]["noExpiry"], exact=True)).to_have_count(0)
+    confirmation = dialog.get_by_role("checkbox", name=k["renew"]["confirm"], exact=True)
+    if restore:
+        expect(submit).to_be_disabled()
+        confirmation.focus()
+        confirmation.press("Space")
+        expect(confirmation).to_be_checked()
+    else:
+        expect(confirmation).to_have_count(0)
+        before = len(mutations)
+        field.fill("")
+        submit.click()
+        expect(dialog.get_by_text(k["expiry"]["required"], exact=True)).to_be_visible()
+        check(len(mutations) == before, "blank renewal date sent a write")
+    field.fill(selected_date.isoformat())
+    deadline = datetime.combine(selected_date + timedelta(days=1), datetime.min.time(), ZoneInfo(BROWSER_TIMEZONE))
+    expected = deadline.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    path = f"{KEY_PATH}/{item['prefix']}/expiry"
+    with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == "PUT") as changed:
+        submit.click()
+    response = changed.value
+    body = {"expires_at": expected, "confirm_expired": restore}
+    check(response.status == 204 and response.body() == b"" and response.request.post_data_json == body,
+          "renewal request or response contract drift")
+    expect(dialog).to_be_hidden()
+    page.reload()
+    expect(row).to_contain_text(k["status"]["active"])
+    expect(row).to_contain_text(deadline.strftime("%Y-%m-%d %H:%M"))
+    renewed = next(key for key in inference_keys(page, server) if key["prefix"] == item["prefix"])
+    unchanged = ("id", "prefix", "name", "user_id", "created_at", "all_deployments", "deployments", "priority")
+    check(all(renewed[key] == item[key] for key in unchanged) and datetime.fromisoformat(renewed["expires_at"]) == deadline,
+          "renewal did not preserve the key metadata or persist the requested deadline")
+    report["evidence"].append({"layer": "request", "method": "PUT", "path": path, "body": body, "status": 204,
+        "persistence": "independent GET and reload; same key ID, owner, scope and priority"})
+    return path
+
+
 def exercise_create_dialog(page, create, k, mutations, report):
     """Create dialog identity, layout, focus, and dismissals. No key POST."""
     from dialog_checks import (
@@ -162,7 +208,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
             bad_responses.append({"path": path, "status": response.status})
 
     def request_seen(request):
-        if urlsplit(request.url).path.startswith(KEY_PATH) and request.method in {"POST", "DELETE"}:
+        if urlsplit(request.url).path.startswith(KEY_PATH) and request.method in {"POST", "PUT", "DELETE"}:
             mutations.append({"method": request.method, "path": urlsplit(request.url).path})
 
     page.on("console", console_seen)
@@ -373,7 +419,15 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     code, denied_management = http(server.base, "GET", "/api/v1/nodes", copied)
     check(code == 401 and denied_management["code"] == "AUTHENTICATION_REQUIRED", "inference key unexpectedly authorizes management")
     used = next(item for item in inference_keys(page, server) if item["name"] == name)
-    check(used.get("last_used") and {key: value for key, value in used.items() if key != "last_used"} == item,
+    stable_fields = set(item) - {"remaining_seconds", "actions"}
+    before_action = item["actions"]["renew_expiry"]
+    after_action = used["actions"]["renew_expiry"]
+    check(used.get("last_used") and set(used) == set(item) | {"last_used"}
+          and all(used[key] == item[key] for key in stable_fields)
+          and used["actions"] == {**item["actions"], "renew_expiry": {
+              **before_action, "max_inclusive": after_action["max_inclusive"]}}
+          and datetime.fromisoformat(after_action["max_inclusive"]) >= datetime.fromisoformat(before_action["max_inclusive"])
+          and 0 < used["remaining_seconds"] <= item["remaining_seconds"],
           "successful gateway use did not persist last_used or changed credential metadata")
     # 20.9: the public Bearer path and the signed-in Playground session path are
     # separate credential planes. Passing one must not stand in for the other,
@@ -394,6 +448,8 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
                               "inference_key_on_public_path": 200,
                               "session_path": playground_catalog, "public_path": "/v1/models"},
         "limit": "Empty deployed model inventory proves gateway authentication only; no generation/GPU claim"})
+    renew_path = renew_from_console(page, server, k, row, used, valid_date + timedelta(days=6), False, mutations, report)
+    check(http(server.base, "GET", "/v1/models", copied) == (200, MODELS), "renewed key lost original bearer access")
     delete = button(row, k["actions"]["revoke"])
     delete.click()
     confirmation = k["revoke"]["confirm"].replace("{{name}}", name)
@@ -402,7 +458,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     expect(popup).to_be_in_viewport(ratio=1)
     button(popup, k["actions"]["cancel"]).click()
     expect(popup).not_to_be_visible()
-    check(len(mutations) == 1 and http(server.base, "GET", "/v1/models", copied) == (200, MODELS), "cancel delete mutated or revoked key")
+    check(len(mutations) == 2 and http(server.base, "GET", "/v1/models", copied) == (200, MODELS), "cancel delete mutated or revoked key")
     delete.click()
     delete_path = KEY_PATH + "/" + item["prefix"]
     with page.expect_response(lambda r: urlsplit(r.url).path == delete_path and r.request.method == "DELETE") as deleted:
@@ -421,7 +477,31 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     page.reload()
     expect(row).to_have_count(0)
     expect(page.get_by_role("row").filter(has_text=guard_name)).to_have_count(1)
-    check(mutations == [{"method": "POST", "path": KEY_PATH}, {"method": "DELETE", "path": delete_path}], "extra browser mutations")
+    # Make a short-lived fixture through the real API; observe expiry from the
+    # server before opening the restore dialog. Never alter the stored row.
+    artifacts.stop_trace(context)
+    expired_name = f"e2e-{report['run_id']}-expired"
+    expires_soon = datetime.now(timezone.utc) + timedelta(seconds=4)
+    issued = page.request.post(server.base + KEY_PATH, data={"name": expired_name, "expires_at": expires_soon.isoformat()})
+    check(issued.status == 201, "short-lived fixture create failed")
+    original = issued.json()["key"]
+    artifacts.remember(original)
+    expired_prefix = original[:12]
+    artifacts.start_trace(context)
+    page.reload()
+    expired_row = page.get_by_role("row").filter(has_text=expired_name)
+    expect(expired_row).to_contain_text(k["status"]["expired"], timeout=25000)
+    check(http(server.base, "GET", "/v1/models", original) == (401, DENIED), "expired fixture still authenticates")
+    expired = next(key for key in inference_keys(page, server) if key["prefix"] == expired_prefix)
+    restore_path = renew_from_console(page, server, k, expired_row, expired, valid_date, True, mutations, report)
+    check(http(server.base, "GET", "/v1/models", original) == (200, MODELS), "restored key did not regain access")
+    report["evidence"].append({"layer": "runtime", "path": "/v1/models", "same_original_bearer": True,
+        "extended_status": 200, "expired_status": 401, "restored_status": 200})
+    restore_cleanup = page.request.delete(server.base + KEY_PATH + "/" + expired_prefix)
+    check(restore_cleanup.status == 200 and restore_cleanup.json() == {"status": "revoked"}
+          and http(server.base, "GET", "/v1/models", original) == (401, DENIED), "restore fixture cleanup failed")
+    check(mutations == [{"method": "POST", "path": KEY_PATH}, {"method": "PUT", "path": renew_path},
+          {"method": "DELETE", "path": delete_path}, {"method": "PUT", "path": restore_path}], "extra browser mutations")
     check(page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "page horizontal overflow")
     page.screenshot(path=artifacts.directory / "revoked.png")
     guard_cleanup = page.request.delete(server.base + KEY_PATH + "/" + guard_prefix)

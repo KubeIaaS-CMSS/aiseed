@@ -1760,7 +1760,9 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 
 ## API Keys（网关密钥）
 
-新建的推理令牌属于当前登录用户，所属用户不由请求体指定。普通用户只能列出、修改调用范围或吊销自己的令牌；管理员保留全部令牌的管理权限。列表中的 `user_id` 是记录的所属用户，`0` 明确表示未记录用户归属的历史令牌，不会自动归到管理员名下。
+新建的推理令牌属于当前登录用户，所属用户不由请求体指定。普通用户只能列出、修改调用范围、续期或吊销自己的令牌；管理员保留全部令牌的管理权限。列表中的 `user_id` 是记录的所属用户，`0` 明确表示未记录用户归属的历史令牌，不会自动归到管理员名下。
+
+支持续期的列表项在 `actions.renew_expiry` 给出 `min_exclusive`、`max_inclusive` 和布尔值 `requires_confirmation`。有效令牌的下界是原期限，已到期令牌的下界是当前时间。只读凭证、无期限和已吊销令牌不提供这个动作。
 
 历史令牌可继续按原调用范围推理，并只能读取由原令牌创建的历史零用户批处理资源。需要个人令牌时，使用现有创建操作重新发放，再由管理员显式吊销旧令牌；旧批次不会随重发自动转移，管理员仍可在控制台管理它们。部署调用范围只限制推理执行；同用户批处理历史的可见性遵循[批处理的用户归属](../how-to/batch-api.md#范围与限制)。
 
@@ -1768,6 +1770,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 |---|---|---|---|
 | GET | `/api/v1/apikeys` | API key 列表（管理员可见全部，普通用户仅自己拥有的 key），列表的 `expiry_policy` 给出创建时的 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含）。仍有效且有到期时间的令牌带 `remaining_seconds`（服务端计算的剩余整秒，最后不足一秒时为 0）。每项含 UTC `expires_at`（无期限为 `null`）、服务端计算的 `status`（`active`、`expired`、`revoked`）和可用 `actions`（`edit_scope`、`edit_priority`、`revoke`），以及只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md) | JWT |
 | POST | `/api/v1/apikeys` | 创建 API key；`name` 去除首尾空白后不能为空，否则返回 400 `API_KEY_NAME_REQUIRED`；可选 `expires_at` 为带时区的 RFC3339 时间；省略或为 `null` 表示无期限。截止时间必须晚于签发时刻，且不超过签发时刻后 3650 × 24 小时，保存为 UTC。非法期限返回 400 `API_KEY_EXPIRY_INVALID`；未知字段（包括已移除的 `expires_in_days`）返回 400 `FIELD_INVALID`。两类错误均不签发令牌。明文仅创建响应中返回一次。可选 `all_deployments` 与 `deployment_ids` 限定可调用的部署：省略 `all_deployments` 时，`deployment_ids` 为空即全部部署、非空即仅这些部署；`all_deployments` 与 `deployment_ids` 矛盾（true 且非空，或 false 且为空）返回 400 `API_KEY_SCOPE_INVALID`，不存在的部署返回 400 `API_KEY_DEPLOYMENT_UNKNOWN`（`params.ids`）。可选 `priority`（形状同列表项）同时绑定请求优先级，只有管理员可以带，其他用户带上返回 403；优先级不存在返回 400 `PRIORITY_CLASS_INVALID`，策略未知返回 400 `PRIORITY_POLICY_INVALID`，此时不创建 key | JWT |
+| PUT | `/api/v1/apikeys/{prefix}/expiry` | 延长有期限的推理令牌，必填 `expires_at`（带时区的 RFC3339 时间），可选 `confirm_expired`（默认 false）。新期限必须晚于原期限及当前时间，且不超过当前时间后 3650 × 24 小时，否则 400 `API_KEY_EXPIRY_INVALID`。恢复已到期令牌要求 `confirm_expired: true`；状态与确认不符、已吊销或无期限返回 409 `API_KEY_EXPIRY_STATE`。前缀不存在或不属于调用者时返回 404 `API_KEY_NOT_FOUND`（管理员可管理所有令牌）。成功返回 204，不返回密钥，原凭证继续使用 | JWT |
 | PUT | `/api/v1/apikeys/{prefix}/scope` | 修改未吊销 key 的可调用范围，`{"all_deployments":bool,"deployment_ids":[...]}`，`all_deployments` 必填，校验同创建；返回更新后的 key（同列表项）。下一次请求起生效；未知或已吊销的前缀返回 404 `API_KEY_NOT_FOUND` | JWT |
 | PUT | `/api/v1/apikeys/{prefix}/priority` | 绑定未吊销 key 的请求优先级，`{"class":"gold","ceiling":"","policy":"fixed"}`（形状同列表项的 `priority`）；仅管理员，其他用户 403。`ceiling_policies` 以外的策略会去掉 `ceiling`；上限低于 key 自身的优先级（未绑定时为默认优先级）400 `PRIORITY_CLASS_INVALID`。返回更新后的 key。下一次请求起生效；优先级不存在 400 `PRIORITY_CLASS_INVALID`，策略未知 400 `PRIORITY_POLICY_INVALID`，未知或已吊销的前缀 404 `API_KEY_NOT_FOUND` | JWT（管理员） |
 | DELETE | `/api/v1/apikeys/{prefix}` | 按列表中的 12 字符 `prefix`（完整 key 的前 12 个字符，不是完整密钥）吊销 API key：吊销完成后的新请求不能再以该 key 认证，记录保留（名字留给它的历史用量），前缀不复用；成功返回 `{"status":"revoked"}`。未知前缀返回 404 `API_KEY_NOT_FOUND`；重复吊销已吊销的前缀仍返回 200，不改动原 `revoked_at`。所有 key 都吊销后网关**不**回到匿名访问：`/v1` 仍要求 key，会拒绝所有请求，直到再创建一个 key，或管理员打开安全设置里的 `inference_open_access`（见[OpenAI 兼容网关的认证](openai-gateway.md#认证)） | JWT |
@@ -1793,7 +1796,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
 | GET | `/api/v1/platform-tokens` | 当前用户的令牌：`{items:[{id,name,prefix,scope,created_at,expires_at,last_used_at}], total, expiry_policy}`；`expiry_policy` 返回 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含）；有效且有限期的项带 `remaining_seconds`，已过期的项带 `expired: true`；`last_used_at` 每分钟最多更新一次 | JWT（登录会话） |
-| POST | `/api/v1/platform-tokens` | 创建令牌，返回 201 `{token, item}`。可选 `scope` 为 read 或 write，默认 read，非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID`。可选 `expires_at` 为带时区的 RFC3339 时间，必须晚于服务器当前时间且不超过其后 3650 × 24 小时；省略期限或传 `expires_at: null` 表示无期限。既有客户端仍可传整数 `expires_in_days`（0–3650，0 表示无期限），不得同时传两个期限字段；非法期限返回 400 `PLATFORM_TOKEN_EXPIRY_INVALID` | JWT（登录会话） |
+| POST | `/api/v1/platform-tokens` | 创建令牌，返回 201 `{token, item}`。可选 `scope` 为 read 或 write，默认 read，非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID`。可选 `expires_at` 为带时区的 RFC3339 时间，必须晚于服务器当前时间且不超过其后 3650 × 24 小时；省略期限或传 `expires_at: null` 表示无期限。既有客户端仍可传整数 `expires_in_days`（0–3650，0 表示无期限），不得同时传两个期限字段；非法期限返回 400 `PLATFORM_TOKEN_EXPIRY_INVALID`。未知字段返回 400 `FIELD_INVALID`，不签发令牌 | JWT（登录会话） |
 | DELETE | `/api/v1/platform-tokens/{id}` | 吊销（删除）自己的令牌，立即生效，返回 204；不存在或属于别人回 404 | JWT（登录会话） |
 
 ## Plugins（插件）

@@ -13,6 +13,28 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
+func TestPlatformTokenRejectsUnknownExpiryFields(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	const path = "/api/v1/platform-tokens"
+	for _, body := range []string{
+		`{"name":"typo","expires_ats":"2030-01-01T00:00:00Z"}`,
+		`{"name":"typo","expires_in_day":7}`,
+	} {
+		rec := rig.do(rig.session, http.MethodPost, path, body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
+			t.Errorf("unknown expiry field: status %d, want 400 FIELD_INVALID", rec.Code)
+		}
+	}
+	list := rig.do(rig.session, http.MethodGet, path, "")
+	var out struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &out); err != nil || list.Code != http.StatusOK || out.Total != 0 {
+		t.Fatalf("rejected requests must not create tokens: %d %s", list.Code, list.Body)
+	}
+}
+
 func TestPlatformTokenAbsoluteExpiryWire(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })

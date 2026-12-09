@@ -22,12 +22,14 @@ import { analyticsApi, type KeyQualityList, type KeyUsageList, type UsageCounts 
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
 import PageHeader from "../components/PageHeader";
 import { Button as ZButton } from "../components/ui/button";
+import { Tooltip as ZTooltip } from "../components/ui/tooltip";
 import { formatClock, formatTime } from "../i18n/datetime";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { useTranslation } from "react-i18next";
 import { fmtCompact, fmtInt, fmtSeconds } from "./analytics/format";
 import PlatformTokensCard from "./apikeys/PlatformTokensCard";
 import TokenDeadline from "./apikeys/TokenDeadline";
+import KeyRenewalModal from "./apikeys/KeyRenewalModal";
 import { ALL_DEPLOYMENTS, KeyScopeCell, KeyScopeInput, KeyScopeModal, scopeRequest, scopeRule } from "./apikeys/KeyScope";
 import SecretModal from "./apikeys/SecretModal";
 import TokenExpiryInput, { defaultTokenExpiry, expiryTimestamp, tokenExpiryRange, tokenExpiryRule, type TokenExpiry } from "./apikeys/TokenExpiryInput";
@@ -50,6 +52,7 @@ export default function APIKeysPage() {
   const [showRevoked, setShowRevoked] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<ApiKey | null>(null);
+  const [renewing, setRenewing] = useState<ApiKey | null>(null);
   // Token usage is a convenience beside the keys: while it loads, or if it
   // fails, its columns read as a dash and the table is unaffected.
   const usage = usePolling<KeyUsageList>(() => analyticsApi.keyUsage(), 60000);
@@ -153,11 +156,16 @@ export default function APIKeysPage() {
       render: (_: unknown, k: ApiKey) => {
         const canEditScope = expiryPolicy ? k.actions?.edit_scope : !k.revoked_at;
         const canRevoke = expiryPolicy ? k.actions?.revoke : !k.revoked_at;
-        return (canEditScope || canRevoke) ? (
+        const renewal = k.actions?.renew_expiry;
+        const renewalLabel = t(renewal?.requires_confirmation ? "renew.restore" : "renew.extend");
+        return (canEditScope || canRevoke || renewal) ? (
           <Space size={0}>
             {canEditScope && <Tooltip title={t("scope.edit")}>
               <Button type="text" size="small" icon={<EditOutlined />} aria-label={t("scope.editAria", { name: k.name })} onClick={() => setEditing(k)} />
             </Tooltip>}
+            {renewal && <ZTooltip content={renewalLabel}>
+              <ZButton variant="ghost" size="sm" iconOnly aria-label={renewalLabel} onClick={() => setRenewing(k)}><ConsoleIcon.scheduling /></ZButton>
+            </ZTooltip>}
             {canRevoke && <Popconfirm
               title={t("revoke.confirm", { name: k.name })}
               onConfirm={async () => {
@@ -257,6 +265,7 @@ export default function APIKeysPage() {
         }}
       />
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
+      {renewing && <KeyRenewalModal apiKey={renewing} onClose={() => setRenewing(null)} onRefresh={refetch} />}
       <KeyScopeModal
         apiKey={editing}
         onClose={() => setEditing(null)}

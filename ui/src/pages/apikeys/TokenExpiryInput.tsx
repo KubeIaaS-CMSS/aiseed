@@ -19,6 +19,10 @@ export function defaultTokenExpiry({ minimum }: TokenExpiryRange): TokenExpiry {
   return { mode: "date", date: dayjs(minimum).format("YYYY-MM-DD") };
 }
 
+export function hasTokenExpiryDate(range: TokenExpiryRange): boolean {
+  return tokenExpiryProblem(defaultTokenExpiry(range).date, range) === undefined;
+}
+
 function expiryDeadline(date: string) {
   return dayjs(date).add(1, "day").startOf("day");
 }
@@ -31,17 +35,24 @@ export function tokenExpiryRule(range: TokenExpiryRange, t: TFunction<"apikeys">
   return {
     async validator(_: unknown, value?: TokenExpiry) {
       if (value?.mode !== "date") return;
-      if (!value.date) throw new Error(t("expiry.required"));
-      const instant = expiryDeadline(value.date).valueOf();
-      if (!(instant > range.minimum && instant <= range.maximum)) throw new Error(t("expiry.invalid"));
+      const problem = tokenExpiryProblem(value.date, range);
+      if (problem) throw new Error(t(problem));
     },
   };
 }
 
-export default function TokenExpiryInput({ range, value = defaultTokenExpiry(range), onChange, id, ...aria }: AriaAttributes & {
+export function tokenExpiryProblem(date: string | undefined, range: TokenExpiryRange) {
+  if (!date) return "expiry.required";
+  const instant = expiryDeadline(date).valueOf();
+  if (!(instant > range.minimum && instant <= range.maximum)) return "expiry.invalid";
+}
+
+export default function TokenExpiryInput({ range, dateOnly, disabled, value = defaultTokenExpiry(range), onChange, id, ...aria }: AriaAttributes & {
   value?: TokenExpiry;
   onChange?: (value: TokenExpiry) => void;
   range: TokenExpiryRange;
+  dateOnly?: boolean;
+  disabled?: boolean;
   id?: string;
 }) {
   const { t } = useTranslation("apikeys");
@@ -49,7 +60,7 @@ export default function TokenExpiryInput({ range, value = defaultTokenExpiry(ran
   const previewId = id && deadline ? `${id}_deadline` : undefined;
   return (
     <div className="grid gap-2">
-      <RadioGroup
+      {!dateOnly && <RadioGroup
         aria-label={t("expiry.label")}
         className="w-auto flex-row flex-wrap"
         value={value.mode}
@@ -59,13 +70,14 @@ export default function TokenExpiryInput({ range, value = defaultTokenExpiry(ran
       >
         <RadioItem index={0} value="date" label={t("expiry.onDate")} />
         <RadioItem index={1} value="none" label={t("expiry.noExpiry")} />
-      </RadioGroup>
+      </RadioGroup>}
       {value.mode === "date" && (
         <div className="grid gap-1">
           <label htmlFor={id}>{t("expiry.date")}</label>
           <Input
             {...aria}
             id={id}
+            disabled={disabled}
             type="date"
             aria-label={t("expiry.date")}
             aria-required="true"

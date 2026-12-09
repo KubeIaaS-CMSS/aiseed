@@ -11,6 +11,9 @@ func addAPIKeyExpiry(db *gorm.DB) error {
 
 func addTokenExpiryIndexes(db *gorm.DB) error {
 	for _, model := range []any{&APIKey{}, &PlatformToken{}} {
+		if !db.Migrator().HasTable(model) {
+			continue
+		}
 		if !db.Migrator().HasIndex(model, "ExpiresAt") {
 			if err := db.Migrator().CreateIndex(model, "ExpiresAt"); err != nil {
 				return err

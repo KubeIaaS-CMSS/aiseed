@@ -57,7 +57,12 @@ export interface ApiKey {
   expires_at?: string | null;
   remaining_seconds?: number;
   status?: "active" | "expired" | "revoked";
-  actions?: { edit_scope: boolean; edit_priority: boolean; revoke: boolean };
+  actions?: {
+    edit_scope: boolean;
+    edit_priority: boolean;
+    revoke: boolean;
+    renew_expiry?: ApiKeyExpiryPolicy & { requires_confirmation: boolean };
+  };
   /** The key may call every deployment; otherwise only `deployments`. */
   all_deployments: boolean;
   /** Empty when all_deployments, or when every granted deployment is gone. */

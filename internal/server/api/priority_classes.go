@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -185,7 +186,7 @@ func (a *apiHandlers) setAPIKeyPriority(w http.ResponseWriter, r *http.Request) 
 		writeAPIKeyPriorityError(w, err)
 		return
 	}
-	keys, err := a.apiKeyDTOs(r)
+	keys, err := a.apiKeyDTOs(r, time.Now().UTC())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
