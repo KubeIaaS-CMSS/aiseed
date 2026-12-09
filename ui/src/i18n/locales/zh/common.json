@@ -366,6 +366,7 @@
     "API_KEY_SCOPE_INVALID": "请选择“全部模型服务”，或至少选择一个模型服务。",
     "API_KEY_EXPIRY_INVALID": "请选择允许范围内的未来到期时间。",
     "API_KEY_EXPIRY_STATE": "该令牌当前不可续期。请关闭此窗口并查看更新后的列表。",
+    "API_KEY_SUSPENSION_STATE": "该令牌当前不可暂停或恢复。请刷新后查看最新状态。",
     "API_KEY_DEPLOYMENT_UNKNOWN": "所选的模型服务已不存在（ID {{ids}}），请刷新后重新选择。",
     "API_KEY_NOT_FOUND": "该 API Key 不存在或已吊销。",
     "PLATFORM_TOKEN_EXPIRY_INVALID": "请选择未来 {{max}} 天内的到期时间，或选择永不过期。",

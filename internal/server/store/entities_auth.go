@@ -28,16 +28,18 @@ type User struct {
 // deployments granted in api_key_deployments; a restricted key whose grants
 // are all gone (the deployments were deleted) reaches none.
 type APIKey struct {
-	ID         uint   `gorm:"primaryKey"`
-	Name       string `gorm:"size:128"`
-	Prefix     string `gorm:"uniqueIndex;size:16"` // first chars, clear
-	Hash       string `gorm:"size:256"`            // argon2id of full key
-	UserID     uint   `gorm:"index"`
-	CreatedAt  time.Time
-	LastUsed   *time.Time
-	RevokedAt  *time.Time
-	ExpiresAt  *time.Time `gorm:"index"` // nil means no expiry
-	Restricted bool
+	ID        uint   `gorm:"primaryKey"`
+	Name      string `gorm:"size:128"`
+	Prefix    string `gorm:"uniqueIndex;size:16"` // first chars, clear
+	Hash      string `gorm:"size:256"`            // argon2id of full key
+	UserID    uint   `gorm:"index"`
+	CreatedAt time.Time
+	LastUsed  *time.Time
+	RevokedAt *time.Time
+	// SuspendedAt marks a reversible pause of new /v1 authentication.
+	SuspendedAt *time.Time `gorm:"index"`
+	ExpiresAt   *time.Time `gorm:"index"` // nil means no expiry
+	Restricted  bool
 	// PriorityClassID is the priority class the key's requests run at (nil:
 	// the default class), PriorityCeilingClassID the highest class a request
 	// may ask for (nil: the key's own class), and PriorityPolicy how a

@@ -38,6 +38,14 @@
     "confirm": "I confirm that the original token will work again.",
     "saved": "Token expiry updated."
   },
+  "suspension": {
+    "suspend": "Suspend",
+    "resume": "Resume",
+    "suspendConfirm": "Suspend “{{name}}”? New /v1 requests are rejected; accepted jobs are not cancelled.",
+    "resumeConfirm": "Resume “{{name}}”? The original secret works for new /v1 requests again.",
+    "success": "Token suspension updated.",
+    "failed": "Could not update suspension: {{detail}}"
+  },
   "never": "Never",
   "remaining": {
     "daysHours": "{{days}}d {{hours}}h left",
@@ -108,6 +116,8 @@
   "status": {
     "active": "Active",
     "expired": "Expired",
+    "suspended": "Suspended",
+    "suspendedAt": "Suspended {{time}}",
     "revoked": "Revoked",
     "revokedAt": "Revoked {{time}}"
   },

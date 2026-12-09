@@ -366,6 +366,7 @@
     "API_KEY_SCOPE_INVALID": "Choose all model services, or at least one model service.",
     "API_KEY_EXPIRY_INVALID": "Choose an expiry time in the allowed future range.",
     "API_KEY_EXPIRY_STATE": "This token cannot be renewed in its current state. Close this dialog and check the updated list.",
+    "API_KEY_SUSPENSION_STATE": "This token cannot be suspended or resumed in its current state. Refresh and check the updated list.",
     "API_KEY_DEPLOYMENT_UNKNOWN": "The selected model services no longer exist (IDs {{ids}}). Refresh and choose again.",
     "API_KEY_NOT_FOUND": "This API key does not exist or has been revoked.",
     "PLATFORM_TOKEN_EXPIRY_INVALID": "Choose a future expiry within {{max}} days or leave the token without an expiry.",

@@ -15,6 +15,7 @@ type APIKey struct {
 	// Revoked is when the key was revoked; a revoked key never authenticates
 	// and is listed so its past usage keeps a name.
 	Revoked          *time.Time    `json:"revoked_at,omitempty"`
+	SuspendedAt      *time.Time    `json:"suspended_at,omitempty"`
 	ExpiresAt        *time.Time    `json:"expires_at"`
 	RemainingSeconds *int64        `json:"remaining_seconds,omitempty"`
 	Status           string        `json:"status"`
@@ -31,6 +32,8 @@ type APIKeyActions struct {
 	EditScope    bool               `json:"edit_scope"`
 	EditPriority bool               `json:"edit_priority"`
 	Revoke       bool               `json:"revoke"`
+	Suspend      bool               `json:"suspend"`
+	Resume       bool               `json:"resume"`
 	RenewExpiry  *APIKeyRenewExpiry `json:"renew_expiry,omitempty"`
 }
 

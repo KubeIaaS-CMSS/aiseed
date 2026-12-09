@@ -116,15 +116,16 @@ func TestAPIKeyExpiryWire(t *testing.T) {
 			}
 		}
 	}
-	allowed := map[string]any{"edit_scope": true, "edit_priority": true, "revoke": true}
-	readOnly := map[string]any{"edit_scope": false, "edit_priority": false, "revoke": false}
+	allowed := map[string]any{"edit_scope": true, "edit_priority": true, "revoke": true, "suspend": true, "resume": false}
+	expired := map[string]any{"edit_scope": true, "edit_priority": true, "revoke": true, "suspend": false, "resume": false}
+	readOnly := map[string]any{"edit_scope": false, "edit_priority": false, "revoke": false, "suspend": false, "resume": false}
 	checkList(rig.session, "active", allowed, true)
 	checkList(rig.mint("read"), "active", readOnly, true)
 	if err := rig.st.DB().Model(&store.APIKey{}).Where("prefix = ?", auth.PrefixOf(full)).
 		Update("expires_at", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).Error; err != nil {
 		t.Fatal(err)
 	}
-	checkList(rig.session, "expired", allowed, false)
+	checkList(rig.session, "expired", expired, false)
 	if rec := rig.do(rig.session, http.MethodDelete, path+"/"+auth.PrefixOf(full), ""); rec.Code != http.StatusOK {
 		t.Fatalf("revoking expired key: %d %s", rec.Code, rec.Body)
 	}

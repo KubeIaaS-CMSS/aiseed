@@ -14,7 +14,6 @@ import {
   Typography,
   message,
 } from "antd";
-import { EditOutlined, StopOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { api, usePolling, type ApiKey, type ApiKeyExpiryPolicy, type ApiKeyScope } from "../api";
 import { apiErrorText } from "../apiError";
@@ -25,6 +24,7 @@ import { Button as ZButton } from "../components/ui/button";
 import { Tooltip as ZTooltip } from "../components/ui/tooltip";
 import { formatClock, formatTime } from "../i18n/datetime";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
 import { useTranslation } from "react-i18next";
 import { fmtCompact, fmtInt, fmtSeconds } from "./analytics/format";
 import PlatformTokensCard from "./apikeys/PlatformTokensCard";
@@ -40,7 +40,7 @@ const { Paragraph, Text } = Typography;
 const RefreshIcon = ConsoleIcon.refresh;
 const ColumnsIcon = ConsoleIcon.settings;
 
-const keyStatus = (key: ApiKey) => key.status ?? (key.revoked_at ? "revoked" : "active");
+const keyStatus = (key: ApiKey) => key.status ?? (key.revoked_at ? "revoked" : key.suspended_at ? "suspended" : "active");
 
 export default function APIKeysPage() {
   const { t, i18n } = useTranslation("apikeys");
@@ -53,6 +53,7 @@ export default function APIKeysPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<ApiKey | null>(null);
   const [renewing, setRenewing] = useState<ApiKey | null>(null);
+  const [suspensionBusy, setSuspensionBusy] = useState<string | null>(null);
   // Token usage is a convenience beside the keys: while it loads, or if it
   // fails, its columns read as a dash and the table is unaffected.
   const usage = usePolling<KeyUsageList>(() => analyticsApi.keyUsage(), 60000);
@@ -82,6 +83,19 @@ export default function APIKeysPage() {
     );
   };
   const tokensOf = (counts: UsageCounts | undefined) => (counts ? counts.prompt_tokens + counts.completion_tokens : null);
+  const changeSuspension = async (key: ApiKey, suspended: boolean) => {
+    if (suspensionBusy !== null) return;
+    setSuspensionBusy(key.prefix);
+    try {
+      await api.setApiKeySuspension(key.prefix, suspended);
+      message.success(t("suspension.success"));
+      refetch();
+    } catch (e) {
+      message.error(t("suspension.failed", { detail: apiErrorText(tc, e) }));
+    } finally {
+      setSuspensionBusy(null);
+    }
+  };
 
   // A token has no detail of its own, so its name is plain text rather than a link.
   const columns: ResourceColumn<ApiKey>[] = [
@@ -97,9 +111,11 @@ export default function APIKeysPage() {
       sortValue: (k) => keyStatus(k),
       render: (_: unknown, k: ApiKey) => {
         const status = keyStatus(k);
-        const tag = <Tag color={status === "active" ? "green" : status === "expired" ? "orange" : undefined}>{t(`status.${status}`)}</Tag>;
+        const tag = <Tag color={status === "active" ? "green" : status === "expired" ? "orange" : status === "suspended" ? "gold" : undefined}>{t(`status.${status}`)}</Tag>;
         return status === "revoked" && k.revoked_at
-          ? <Tooltip title={t("status.revokedAt", { time: formatTime(k.revoked_at) })}>{tag}</Tooltip>
+          ? <ZTooltip content={t("status.revokedAt", { time: formatTime(k.revoked_at) })}>{tag}</ZTooltip>
+          : status === "suspended" && k.suspended_at
+            ? <ZTooltip content={t("status.suspendedAt", { time: formatTime(k.suspended_at) })}>{tag}</ZTooltip>
           : tag;
       },
     },
@@ -143,7 +159,7 @@ export default function APIKeysPage() {
     {
       key: "errors_7d",
       title: t("table.errors7d"),
-      width: 110,
+      width: 150,
       sortValue: (k) => qualityByPrefix.get(k.prefix)?.error,
       render: (_: unknown, k: ApiKey) => fmtInt(qualityByPrefix.get(k.prefix)?.error),
     },
@@ -156,16 +172,33 @@ export default function APIKeysPage() {
       render: (_: unknown, k: ApiKey) => {
         const canEditScope = expiryPolicy ? k.actions?.edit_scope : !k.revoked_at;
         const canRevoke = expiryPolicy ? k.actions?.revoke : !k.revoked_at;
+        const canSuspend = k.actions?.suspend === true;
+        const canResume = k.actions?.resume === true;
         const renewal = k.actions?.renew_expiry;
         const renewalLabel = t(renewal?.requires_confirmation ? "renew.restore" : "renew.extend");
-        return (canEditScope || canRevoke || renewal) ? (
+        const suspensionBusyForRow = suspensionBusy === k.prefix;
+        return (canEditScope || canRevoke || renewal || canSuspend || canResume) ? (
           <Space size={0}>
             {canEditScope && <Tooltip title={t("scope.edit")}>
-              <Button type="text" size="small" icon={<EditOutlined />} aria-label={t("scope.editAria", { name: k.name })} onClick={() => setEditing(k)} />
+              <Button type="text" size="small" icon={<ConsoleIcon.edit />} aria-label={t("scope.editAria", { name: k.name })} onClick={() => setEditing(k)} />
             </Tooltip>}
             {renewal && <ZTooltip content={renewalLabel}>
               <ZButton variant="ghost" size="sm" iconOnly aria-label={renewalLabel} onClick={() => setRenewing(k)}><ConsoleIcon.scheduling /></ZButton>
             </ZTooltip>}
+            {canSuspend && <ConfirmPopover
+              title={t("suspension.suspendConfirm", { name: k.name })}
+              confirmText={t("suspension.suspend")}
+              cancelText={t("actions.cancel")}
+              onConfirm={() => changeSuspension(k, true)}
+              trigger={<ZButton variant="ghost" size="sm" iconOnly aria-label={t("suspension.suspend")} loading={suspensionBusyForRow}><ConsoleIcon.pause /></ZButton>}
+            />}
+            {canResume && <ConfirmPopover
+              title={t("suspension.resumeConfirm", { name: k.name })}
+              confirmText={t("suspension.resume")}
+              cancelText={t("actions.cancel")}
+              onConfirm={() => changeSuspension(k, false)}
+              trigger={<ZButton variant="ghost" size="sm" iconOnly aria-label={t("suspension.resume")} loading={suspensionBusyForRow}><ConsoleIcon.play /></ZButton>}
+            />}
             {canRevoke && <Popconfirm
               title={t("revoke.confirm", { name: k.name })}
               onConfirm={async () => {
@@ -182,7 +215,7 @@ export default function APIKeysPage() {
               okButtonProps={{ danger: true }}
             >
               <Tooltip title={t("actions.revoke")}>
-                <Button type="text" size="small" danger icon={<StopOutlined />} aria-label={t("actions.revoke")} />
+                <Button type="text" size="small" danger icon={<ConsoleIcon.delete />} aria-label={t("actions.revoke")} />
               </Tooltip>
             </Popconfirm>}
           </Space>

@@ -190,7 +190,7 @@ func TestAPIKeyDTOContractCannotExposeSecret(t *testing.T) {
 		"created_at":      "2026-08-29T08:00:00Z",
 		"expires_at":      nil,
 		"status":          "active",
-		"actions":         map[string]any{"edit_scope": true, "edit_priority": false, "revoke": true},
+		"actions":         map[string]any{"edit_scope": true, "edit_priority": false, "revoke": true, "suspend": false, "resume": false},
 		"all_deployments": true,
 		"deployments":     []any{},
 		"priority":        map[string]any{"class": "", "ceiling": "", "policy": ""},
@@ -201,6 +201,11 @@ func TestAPIKeyDTOContractCannotExposeSecret(t *testing.T) {
 	scoped := marshalJSONObject(t, dto.APIKey{Name: "a", Prefix: "gw_a", Created: created, Deployments: []dto.APIKeyDeployment{{ID: 3, Name: "qwen", ServedName: "qwen-chat"}}})
 	if !reflect.DeepEqual(scoped["deployments"], []any{map[string]any{"id": float64(3), "name": "qwen", "served_name": "qwen-chat"}}) || scoped["all_deployments"] != false {
 		t.Fatalf("scoped key contract=%#v", scoped)
+	}
+	paused := marshalJSONObject(t, dto.APIKey{Name: "paused", Prefix: "gw_p", Created: created,
+		SuspendedAt: &created, Status: "suspended", Actions: dto.APIKeyActions{Resume: true}})
+	if _, present := paused["suspended_at"]; !present || paused["status"] != "suspended" {
+		t.Fatalf("suspended key contract=%#v", paused)
 	}
 }
 

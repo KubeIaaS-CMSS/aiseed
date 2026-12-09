@@ -208,7 +208,8 @@ func (s *Store) ResolveAPIKey(presented string) (APIKeyIdentity, bool) {
 	defer s.apiKeys.finish(digest, call)
 	generation := s.apiKeys.snapshot()
 	var k APIKey
-	if err := s.db.Where("prefix = ? AND revoked_at IS NULL", auth.PrefixOf(presented)).First(&k).Error; err != nil {
+	if err := s.db.Where("prefix = ? AND revoked_at IS NULL AND suspended_at IS NULL", auth.PrefixOf(presented)).
+		First(&k).Error; err != nil {
 		// Not found and read errors both reject; neither is cached.
 		return APIKeyIdentity{}, false
 	}

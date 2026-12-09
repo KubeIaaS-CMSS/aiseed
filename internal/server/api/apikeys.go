@@ -104,6 +104,8 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 		status := "active"
 		if k.RevokedAt != nil {
 			status = "revoked"
+		} else if k.SuspendedAt != nil {
+			status = "suspended"
 		} else if k.ExpiredAt(now) {
 			status = "expired"
 		}
@@ -115,7 +117,11 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 		if unrevoked {
 			remaining = tokenRemaining(k.ExpiresAt, now)
 		}
-		actions := dto.APIKeyActions{EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage}
+		actions := dto.APIKeyActions{
+			EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage,
+			Suspend: canManage && status == "active",
+			Resume:  canManage && status == "suspended",
+		}
 		if minimum, ok := k.RenewalMinimum(now); canManage && ok && minimum.Before(maxExpiry) {
 			actions.RenewExpiry = &dto.APIKeyRenewExpiry{
 				TokenExpiryPolicy:    dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maxExpiry},
@@ -126,7 +132,8 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 			ID:     k.ID,
 			UserID: k.UserID,
 			Name:   k.Name, Prefix: k.Prefix, LastUsed: utcTimePtr(k.LastUsed), Created: utcTime(k.CreatedAt), Revoked: utcTimePtr(k.RevokedAt),
-			ExpiresAt: utcTimePtr(k.ExpiresAt), RemainingSeconds: remaining, Status: status,
+			SuspendedAt: utcTimePtr(k.SuspendedAt),
+			ExpiresAt:   utcTimePtr(k.ExpiresAt), RemainingSeconds: remaining, Status: status,
 			Actions:        actions,
 			AllDeployments: !k.Restricted, Deployments: deployments, Priority: apiKeyPriorityDTO(k, names),
 		})
@@ -305,6 +312,34 @@ func (a *apiHandlers) renewAPIKey(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrAPIKeyExpiryState):
 		writeProductError(w, http.StatusConflict, ErrorAPIKeyExpiryState,
 			"the key cannot be renewed in its current state; refresh the key list", nil)
+	default:
+		writeAPIKeyScopeError(w, err)
+	}
+}
+
+// setAPIKeySuspension pauses or resumes new /v1 authentication for a key.
+func (a *apiHandlers) setAPIKeySuspension(w http.ResponseWriter, r *http.Request) {
+	prefix := chi.URLParam(r, "prefix")
+	if !a.requireAPIKeyOwner(w, r, prefix) {
+		return
+	}
+	var req struct {
+		Suspended *bool `json:"suspended"`
+	}
+	if !decodeStrictJSONBody(w, r, &req) {
+		return
+	}
+	if req.Suspended == nil {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid,
+			"suspended is required", map[string]any{"field": "suspended", "detail": "suspended is required"})
+		return
+	}
+	switch err := a.d.Store.SetAPIKeySuspension(prefix, *req.Suspended); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, store.ErrAPIKeySuspensionState):
+		writeProductError(w, http.StatusConflict, ErrorAPIKeySuspensionState,
+			"the key cannot change suspension in its current state; refresh the key list", nil)
 	default:
 		writeAPIKeyScopeError(w, err)
 	}

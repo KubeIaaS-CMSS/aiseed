@@ -9,6 +9,8 @@ export const apikeysApi = {
     sendJSON<ApiKey>("PUT", `/api/v1/apikeys/${prefix}/scope`, scope),
   renewApiKey: (prefix: string, expiresAt: string, confirmExpired: boolean) =>
     sendJSON<void>("PUT", `/api/v1/apikeys/${prefix}/expiry`, { expires_at: expiresAt, confirm_expired: confirmExpired }),
+  setApiKeySuspension: (prefix: string, suspended: boolean) =>
+    sendJSON<void>("PUT", `/api/v1/apikeys/${prefix}/suspension`, { suspended }),
   revokeApiKey: (prefix: string) =>
     sendJSON<void>("DELETE", `/api/v1/apikeys/${prefix}`),
   setApiKeyPriority: (prefix: string, priority: ApiKeyPriority) =>

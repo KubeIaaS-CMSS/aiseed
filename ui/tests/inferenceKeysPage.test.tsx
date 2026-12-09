@@ -19,7 +19,7 @@ const { toast, Toaster } = await import("../src/components/ui/toast.tsx");
 const k = locale.apikeys;
 type ExpiryPolicy = import("../src/api.ts").ApiKeyExpiryPolicy;
 const expiryPolicy: ExpiryPolicy = { min_exclusive: "2000-01-01T00:00:00Z", max_inclusive: "2099-01-01T00:00:00Z" };
-const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, renewApiKey: api.renewApiKey, deployments: api.deployments };
+const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, renewApiKey: api.renewApiKey, setApiKeySuspension: api.setApiKeySuspension, deployments: api.deployments };
 const all = { all_deployments: true, deployments: [] };
 // The server's scope rule (PUT /apikeys/{prefix}/scope, POST /apikeys):
 // "all" with IDs, or "some" without, is a 400 API_KEY_SCOPE_INVALID.
@@ -58,7 +58,7 @@ for (const restore of [false, true]) {
     const items: import("../src/api.ts").ApiKey[] = [{
       id: 12, name: "response-lost", prefix: "gw-response0", created_at: "2026-12-09T00:00:00Z",
       status: restore ? "expired" : "active", expires_at: minimum.toISOString(), ...all,
-      actions: { edit_scope: true, edit_priority: true, revoke: true,
+      actions: { edit_scope: true, edit_priority: true, revoke: true, suspend: false, resume: false,
         renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: restore } },
     }];
     const { user } = setup(items, [], undefined, expiryPolicy);
@@ -88,7 +88,7 @@ for (const restore of [false, true]) {
     const items: import("../src/api.ts").ApiKey[] = [{
       id: 12, name: "retry", prefix: "gw-retry0000", created_at: "2026-12-09T00:00:00Z",
       status: restore ? "expired" : "active", expires_at: minimum.toISOString(), ...all,
-      actions: { edit_scope: true, edit_priority: true, revoke: true,
+      actions: { edit_scope: true, edit_priority: true, revoke: true, suspend: false, resume: false,
         renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: restore } },
     }];
     const { user } = setup(items, [], undefined, expiryPolicy);
@@ -124,7 +124,7 @@ for (const outcome of ["revoked", "different-deadline", "different-id", "unreach
     const items: import("../src/api.ts").ApiKey[] = [{
       id: 12, name: "uncertain", prefix: "gw-uncertain", created_at: "2026-12-09T00:00:00Z",
       status: "active", expires_at: minimum.toISOString(), ...all,
-      actions: { edit_scope: true, edit_priority: true, revoke: true,
+      actions: { edit_scope: true, edit_priority: true, revoke: true, suspend: false, resume: false,
         renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: false } },
     }];
     const { user } = setup(items, [], undefined, expiryPolicy);
@@ -150,7 +150,7 @@ test("a renewal range with no later calendar date explains the limit and cannot 
   const maximum = new Date(2036, 11, 6, 10);
   const { user } = setup([{
     name: "near-limit", prefix: "gw-nearlimit", created_at: "2026-12-09T00:00:00Z", status: "active", ...all,
-    actions: { edit_scope: true, edit_priority: true, revoke: true,
+    actions: { edit_scope: true, edit_priority: true, revoke: true, suspend: false, resume: false,
       renew_expiry: { min_exclusive: minimum.toISOString(), max_inclusive: maximum.toISOString(), requires_confirmation: false } },
   }], [], undefined, expiryPolicy);
   let writes = 0;
@@ -170,7 +170,7 @@ test("a renewable inference token uses the server's later-date bounds and retrie
   const next = new Date(2030, 2, 11);
   const { user } = setup([
     { name: "active", prefix: "gw-active000", created_at: "2026-12-09T00:00:00Z", expires_at: old.toISOString(), status: "active", ...all,
-      actions: { edit_scope: true, edit_priority: true, revoke: true,
+      actions: { edit_scope: true, edit_priority: true, revoke: true, suspend: false, resume: false,
         renew_expiry: { ...expiryPolicy, min_exclusive: old.toISOString(), requires_confirmation: false } } },
     { name: "permanent", prefix: "gw-always000", created_at: "2026-12-09T00:00:00Z", expires_at: null, status: "active", ...all },
   ], [], undefined, expiryPolicy);
@@ -205,7 +205,7 @@ test("restoring an expired token requires the user's explicit keyboard confirmat
   const minimum = new Date(2030, 0, 1);
   const { user } = setup([
     { name: "expired", prefix: "gw-expired00", created_at: "2026-12-09T00:00:00Z", expires_at: "2026-12-10T00:00:00Z", status: "expired", ...all,
-      actions: { edit_scope: true, edit_priority: true, revoke: true,
+      actions: { edit_scope: true, edit_priority: true, revoke: true, suspend: false, resume: false,
         renew_expiry: { ...expiryPolicy, min_exclusive: minimum.toISOString(), requires_confirmation: true } } },
   ], [], undefined, expiryPolicy);
   const calls: Parameters<typeof api.renewApiKey>[] = [];
@@ -387,7 +387,7 @@ test("the default date mode requires a value and submits the next local midnight
 
 test("expiry rows show server status, local time, and the allowed actions", async () => {
   const deadline = "2000-01-02T12:34:00Z";
-  const actions = { edit_scope: false, edit_priority: false, revoke: true };
+  const actions = { edit_scope: false, edit_priority: false, revoke: true, suspend: false, resume: false };
   const base = { created_at: "2000-01-01T00:00:00Z", priority: { class: "", ceiling: "", policy: "" }, ...all };
   setup([
     { ...base, name: "still-active", prefix: "gw-active", expires_at: deadline, remaining_seconds: 4 * 86400 + 7200, status: "active", actions },
@@ -404,6 +404,96 @@ test("expiry rows show server status, local time, and the allowed actions", asyn
   assert.ok(expired.getByRole("button", { name: k.actions.revoke }));
   assert.equal(expired.queryByRole("button", { name: i18n.t("apikeys:scope.editAria", { name: "expired" }) }), null);
   assert.ok(within(screen.getByText("permanent").closest("tr")!).getByText(k.expiry.noExpiry));
+});
+
+test("suspending an inference token is confirmed, single-flight, and refreshed", async () => {
+  const items: import("../src/api.ts").ApiKey[] = [{
+    name: "susceptible-app", prefix: "gw-suspend00", created_at: "2026-12-09T00:00:00Z",
+    status: "active", suspended_at: undefined, ...all,
+    actions: { edit_scope: false, edit_priority: false, revoke: false, suspend: true, resume: false },
+  }];
+  const { user } = setup(items, [], undefined, expiryPolicy);
+  let reads = 0;
+  const read = api.apiKeys;
+  api.apiKeys = async () => {
+    reads++;
+    return read();
+  };
+  const calls: [string, boolean][] = [];
+  api.setApiKeySuspension = async (...args) => {
+    calls.push(args);
+    items[0] = {
+      ...items[0], status: "suspended", suspended_at: "2026-12-09T08:30:00Z",
+      actions: { ...items[0].actions!, suspend: false, resume: true },
+    };
+  };
+  const row = (await screen.findByText("susceptible-app")).closest("tr")!;
+  await user.click(within(row).getByRole("button", { name: k.suspension.suspend }));
+  assert.ok(await screen.findByText(i18n.t("apikeys:suspension.suspendConfirm", { name: "susceptible-app" })));
+  const readsBefore = reads;
+  await user.click(screen.getAllByRole("button", { name: k.suspension.suspend }).at(-1)!);
+  assert.ok(await screen.findByText(k.suspension.success));
+  await waitFor(() => assert.equal(reads, readsBefore + 1));
+  assert.deepEqual(calls, [["gw-suspend00", true]]);
+  const updated = within((await screen.findByText("susceptible-app")).closest("tr")!);
+  assert.ok(updated.getByText(k.status.suspended));
+  assert.ok(updated.getByRole("button", { name: k.suspension.resume }));
+  assert.equal(updated.queryByRole("button", { name: k.suspension.suspend }), null);
+});
+
+test("resuming a suspended inference token uses the original prefix", async () => {
+  const items: import("../src/api.ts").ApiKey[] = [{
+    name: "paused-app", prefix: "gw-resume000", created_at: "2026-12-09T00:00:00Z",
+    status: "suspended", suspended_at: "2026-12-09T08:30:00Z", ...all,
+    actions: { edit_scope: false, edit_priority: false, revoke: false, suspend: false, resume: true },
+  }];
+  const { user } = setup(items, [], undefined, expiryPolicy);
+  const calls: [string, boolean][] = [];
+  api.setApiKeySuspension = async (...args) => {
+    calls.push(args);
+    items[0] = {
+      ...items[0], status: "active", suspended_at: undefined,
+      actions: { ...items[0].actions!, suspend: true, resume: false },
+    };
+  };
+  const row = (await screen.findByText("paused-app")).closest("tr")!;
+  await user.click(within(row).getByRole("button", { name: k.suspension.resume }));
+  assert.ok(await screen.findByText(i18n.t("apikeys:suspension.resumeConfirm", { name: "paused-app" })));
+  await user.click(screen.getAllByRole("button", { name: k.suspension.resume }).at(-1)!);
+  assert.ok(await screen.findByText(k.suspension.success));
+  assert.deepEqual(calls, [["gw-resume000", false]]);
+  assert.ok(within((await screen.findByText("paused-app")).closest("tr")!).getByText(k.status.active));
+});
+
+test("a refused suspension change explains the failure without claiming success", async () => {
+  const items: import("../src/api.ts").ApiKey[] = [{
+    name: "racing-app", prefix: "gw-race00000", created_at: "2026-12-09T00:00:00Z",
+    status: "active", ...all,
+    actions: { edit_scope: false, edit_priority: false, revoke: false, suspend: true, resume: false },
+  }];
+  const { user } = setup(items, [], undefined, expiryPolicy);
+  let reads = 0;
+  const read = api.apiKeys;
+  api.apiKeys = async () => {
+    reads++;
+    return read();
+  };
+  let calls = 0;
+  api.setApiKeySuspension = async () => {
+    calls++;
+    throw new Error("token state changed");
+  };
+  const row = (await screen.findByText("racing-app")).closest("tr")!;
+  // antd's static message may still be in its jsdom leave animation from an
+  // earlier test, so prove this click did not add a success toast.
+  const successBefore = screen.queryAllByText(k.suspension.success).length;
+  await user.click(within(row).getByRole("button", { name: k.suspension.suspend }));
+  const readsBefore = reads;
+  await user.click(screen.getAllByRole("button", { name: k.suspension.suspend }).at(-1)!);
+  assert.ok(await screen.findByText(i18n.t("apikeys:suspension.failed", { detail: "token state changed" })));
+  assert.equal(screen.queryAllByText(k.suspension.success).length, successBefore);
+  await waitFor(() => assert.equal(reads, readsBefore));
+  assert.equal(calls, 1);
 });
 
 test("server refusal preserves the inference token draft and allows a corrected retry", async () => {

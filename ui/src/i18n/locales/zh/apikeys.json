@@ -38,6 +38,14 @@
     "confirm": "我确认原令牌将恢复可用。",
     "saved": "令牌有效期已更新。"
   },
+  "suspension": {
+    "suspend": "暂停",
+    "resume": "恢复",
+    "suspendConfirm": "暂停“{{name}}”？新的 /v1 请求会被拒绝，已接受任务不会被取消。",
+    "resumeConfirm": "恢复“{{name}}”？原密钥将继续用于新的 /v1 请求。",
+    "success": "令牌暂停状态已更新。",
+    "failed": "操作失败：{{detail}}"
+  },
   "never": "从未",
   "remaining": {
     "daysHours": "剩 {{days}} 天 {{hours}} 小时",
@@ -108,6 +116,8 @@
   "status": {
     "active": "有效",
     "expired": "已过期",
+    "suspended": "已暂停",
+    "suspendedAt": "暂停于 {{time}}",
     "revoked": "已吊销",
     "revokedAt": "吊销于 {{time}}"
   },

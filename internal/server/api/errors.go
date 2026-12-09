@@ -85,6 +85,7 @@ const (
 	ErrorAPIKeyScopeInvalid                     = "API_KEY_SCOPE_INVALID"
 	ErrorAPIKeyExpiryInvalid                    = "API_KEY_EXPIRY_INVALID"
 	ErrorAPIKeyExpiryState                      = "API_KEY_EXPIRY_STATE"
+	ErrorAPIKeySuspensionState                  = "API_KEY_SUSPENSION_STATE"
 	ErrorAPIKeyDeploymentUnknown                = "API_KEY_DEPLOYMENT_UNKNOWN"
 	ErrorAPIKeyNotFound                         = "API_KEY_NOT_FOUND"
 	ErrorPlatformTokenExpiryInvalid             = "PLATFORM_TOKEN_EXPIRY_INVALID"

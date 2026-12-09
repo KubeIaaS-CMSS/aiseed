@@ -100,7 +100,7 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 			for field := range item {
 				switch field {
 				case "id", "user_id", "name", "prefix", "last_used", "created_at", "expires_at", "revoked_at",
-					"status", "actions", "all_deployments", "deployments", "priority":
+					"suspended_at", "status", "actions", "all_deployments", "deployments", "priority":
 				default:
 					t.Errorf("unexpected key metadata field %q", field)
 				}
@@ -127,6 +127,7 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 		for _, op := range []struct{ method, path, body string }{
 			{http.MethodPut, "/scope", `{"all_deployments":true}`},
 			{http.MethodPut, "/expiry", `{"expires_at":"2030-01-01T00:00:00Z","confirm_expired":true}`},
+			{http.MethodPut, "/suspension", `{"suspended":true}`},
 			{http.MethodDelete, "", ""},
 		} {
 			rec := rig.do(sessionA, op.method, "/api/v1/apikeys/"+target+op.path, op.body)

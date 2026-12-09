@@ -53,14 +53,18 @@ export interface ApiKey {
   created_at: string;
   /** When the key was revoked; a revoked key no longer authenticates. */
   revoked_at?: string;
+  /** When the server paused new /v1 authentication for this key. */
+  suspended_at?: string;
   /** Omitted on older servers; null denotes a token without a deadline. */
   expires_at?: string | null;
   remaining_seconds?: number;
-  status?: "active" | "expired" | "revoked";
+  status?: "active" | "suspended" | "expired" | "revoked";
   actions?: {
     edit_scope: boolean;
     edit_priority: boolean;
     revoke: boolean;
+    suspend: boolean;
+    resume: boolean;
     renew_expiry?: ApiKeyExpiryPolicy & { requires_confirmation: boolean };
   };
   /** The key may call every deployment; otherwise only `deployments`. */
