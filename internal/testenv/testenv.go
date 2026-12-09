@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/pprof"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1083,19 +1084,226 @@ type vmTestLine struct {
 // wins per timestamp. The harness server writes here; tests read back
 // through the same round trip production takes.
 // newTestVL is a minimal VictoriaLogs stand-in (ADR 0086): the one log
-// store every assembly needs. Inserts are accepted; queries answer with
-// an empty stream. Tests that assert log read-back start their own store.
+// store every assembly needs. It keeps jsonline rows and answers the
+// LogsQL subset the reader emits, so tests exercise the real write/read
+// round trip without a VictoriaLogs binary.
 func newTestVL(t testing.TB) string {
 	t.Helper()
+	var mu sync.Mutex
+	var rows []map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/insert/jsonline" {
+		switch r.URL.Path {
+		case "/insert/jsonline":
+			body := io.Reader(r.Body)
+			if r.Header.Get("Content-Encoding") == "gzip" {
+				zr, err := gzip.NewReader(r.Body)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				defer zr.Close()
+				body = zr
+			}
+			dec := json.NewDecoder(body)
+			var incoming []map[string]string
+			for {
+				var row map[string]string
+				if err := dec.Decode(&row); err != nil {
+					if err == io.EOF {
+						break
+					}
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				incoming = append(incoming, row)
+			}
+			mu.Lock()
+			rows = append(rows, incoming...)
+			mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
-			return
+		case "/select/logsql/query":
+			base := r.URL.Query().Get("query")
+			parts := strings.SplitN(base, "|", 2)
+			mu.Lock()
+			stored := append([]map[string]string(nil), rows...)
+			mu.Unlock()
+			matching := vlTestRowsMatching(r, stored, strings.TrimSpace(parts[0]))
+			w.Header().Set("Content-Type", "application/stream+json")
+			if len(parts) == 2 {
+				pipe := strings.TrimSpace(parts[1])
+				if by, ok := vlStatsGroupBy(pipe); ok {
+					for _, row := range vlGroupRows(matching, by) {
+						_ = json.NewEncoder(w).Encode(row)
+					}
+					return
+				}
+				if strings.Contains(pipe, "stats count() as total") {
+					_ = json.NewEncoder(w).Encode(map[string]string{"total": strconv.Itoa(len(matching))})
+					return
+				}
+			}
+			for _, row := range matching {
+				_ = json.NewEncoder(w).Encode(row)
+			}
+		default:
+			http.NotFound(w, r)
 		}
-		w.Header().Set("Content-Type", "application/stream+json")
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// StartVictoriaStores exposes the harness's in-memory VM and VL endpoints to
+// package-level contract tests that build serverapp.Config directly.
+func StartVictoriaStores(t testing.TB) (metrics, logs string) {
+	t.Helper()
+	return newTestVM(t), newTestVL(t)
+}
+
+// vlTestRowsMatching implements the LogsQL subset the harness reader emits:
+// the all selector, quoted text terms, field filters with an optional prefix
+// star, AND composition, descending time order, and the page limit.
+func vlTestRowsMatching(r *http.Request, stored []map[string]string, query string) []map[string]string {
+	var out []map[string]string
+	for _, row := range stored {
+		if vlTestRowMatches(row, query) && vlTestRowInRange(row, r) {
+			out = append(out, row)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return vlTestRowTime(out[i]) > vlTestRowTime(out[j]) })
+	limit := 100
+	if parsed, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && parsed > 0 {
+		limit = parsed
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+func vlTestRowMatches(row map[string]string, query string) bool {
+	if strings.TrimSpace(query) == "" || query == "*" {
+		return true
+	}
+	for _, term := range strings.Split(query, " AND ") {
+		term = strings.TrimSpace(term)
+		if term == "" || term == "*" {
+			continue
+		}
+		if field, value, ok := strings.Cut(term, ":"); ok {
+			if strings.HasPrefix(value, "in(") && strings.HasSuffix(value, ")") {
+				values, ok := vlQuotedList(strings.TrimSuffix(strings.TrimPrefix(value, "in("), ")"))
+				if !ok || !slices.Contains(values, row[field]) {
+					return false
+				}
+				continue
+			}
+			prefix := strings.HasSuffix(value, "*")
+			value = strings.Trim(strings.TrimSuffix(value, "*"), `"`)
+			if got := row[field]; got == value || (prefix && strings.HasPrefix(got, value)) {
+				continue
+			}
+			return false
+		}
+		if !strings.Contains(row["_msg"], strings.Trim(term, `"`)) {
+			return false
+		}
+	}
+	return true
+}
+
+func vlQuotedList(input string) ([]string, bool) {
+	if input == "" {
+		return nil, false
+	}
+	var out []string
+	var current strings.Builder
+	quoted := false
+	for i := 0; i < len(input); i++ {
+		switch c := input[i]; {
+		case c == '"':
+			if quoted && i+1 < len(input) && input[i+1] == '"' {
+				current.WriteByte(c)
+				i++
+				continue
+			}
+			quoted = !quoted
+		case c == ',' && !quoted:
+			if current.Len() == 0 {
+				return nil, false
+			}
+			out = append(out, current.String())
+			current.Reset()
+		default:
+			if !quoted {
+				return nil, false
+			}
+			current.WriteByte(c)
+		}
+	}
+	if quoted || current.Len() == 0 {
+		return nil, false
+	}
+	return append(out, current.String()), true
+}
+
+func vlStatsGroupBy(pipe string) (string, bool) {
+	const prefix = "stats by ("
+	if !strings.HasPrefix(pipe, prefix) {
+		return "", false
+	}
+	rest := strings.TrimPrefix(pipe, prefix)
+	by, tail, ok := strings.Cut(rest, ")")
+	if !ok || by == "" || strings.ContainsAny(by, " \t") || strings.TrimSpace(tail) != "count() as n" {
+		return "", false
+	}
+	return by, true
+}
+
+func vlGroupRows(rows []map[string]string, by string) []map[string]string {
+	counts := make(map[string]int, len(rows))
+	keys := make([]string, 0, len(rows))
+	for _, row := range rows {
+		key := row[by]
+		if _, exists := counts[key]; !exists {
+			keys = append(keys, key)
+		}
+		counts[key]++
+	}
+	sort.SliceStable(keys, func(i, j int) bool {
+		if counts[keys[i]] != counts[keys[j]] {
+			return counts[keys[i]] > counts[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	out := make([]map[string]string, 0, len(keys))
+	for _, key := range keys {
+		out = append(out, map[string]string{by: key, "n": strconv.Itoa(counts[key])})
+	}
+	return out
+}
+
+func vlTestRowInRange(row map[string]string, r *http.Request) bool {
+	rowTime := vlTestRowTime(row)
+	if start := r.URL.Query().Get("start"); start != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, start); err == nil && rowTime < parsed.UnixMilli() {
+			return false
+		}
+	}
+	if end := r.URL.Query().Get("end"); end != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, end); err == nil && rowTime >= parsed.UnixMilli() {
+			return false
+		}
+	}
+	return true
+}
+
+func vlTestRowTime(row map[string]string) int64 {
+	parsed, err := time.Parse(time.RFC3339Nano, row["_time"])
+	if err != nil {
+		return 0
+	}
+	return parsed.UnixMilli()
 }
 
 func newTestVM(t testing.TB) string {

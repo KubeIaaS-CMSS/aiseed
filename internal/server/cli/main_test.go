@@ -107,10 +107,10 @@ func TestServeLogsWhyItExitedToItsLogFile(t *testing.T) {
 	defer held.Close()
 	dir := t.TempDir()
 	logFile := filepath.Join(dir, "logs", "aiseed-server.log")
-	// The metrics store endpoint is a required setting (ADR 0085): give the
-	// server one so it gets as far as the bind this test is about.
+	// Both observability endpoints are required settings (ADR 0085/0086):
+	// give the server ones so it gets as far as the bind this test is about.
 	cfgFile := filepath.Join(dir, "server.yaml")
-	if err := os.WriteFile(cfgFile, []byte("metrics_victoriametrics_url: http://127.0.0.1:1\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfgFile, []byte("metrics_victoriametrics_url: http://127.0.0.1:1\nlogs_victorialogs_url: http://127.0.0.1:1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var base bytes.Buffer

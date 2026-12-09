@@ -21,6 +21,7 @@ type unitHost struct {
 	unitServer string // --server in the unit's ExecStart; "" = no unit
 	unitToken  string
 	unitStart  string
+	installDir string
 	active     bool
 	processes  []string // extra `ps axww` lines, e.g. an agent started by hand
 
@@ -43,14 +44,18 @@ func (h *unitHost) handler(t *testing.T) fakeSSHHandler {
 		}
 	}
 	log := filepath.Join(root, "systemctl.log")
+	if h.installDir == "" {
+		h.installDir = filepath.Join(root, "opt", "aiseed")
+	}
+	unitDir := filepath.Join(root, "opt", "aiseed-unit")
 	execStart := ""
 	if h.unitServer != "" {
 		token := h.unitToken
 		if token == "" {
 			token = unitHostToken
 		}
-		execStart = "{ path=/opt/aiseed_other/aiseed-agent ; argv[]=/opt/aiseed_other/aiseed-agent run --server " + h.unitServer +
-			" --token " + token + " --connect-mode agent_dial --listen :19090 --state /opt/aiseed_other ; ignore_errors=no ; start_time=[Tue 2026-10-13 13:11:07 CST] ; stop_time=[n/a] ; pid=2063336 ; code=(null) ; status=0/0 }"
+		execStart = "{ path=" + filepath.Join(unitDir, "aiseed-agent") + " ; argv[]=" + filepath.Join(unitDir, "aiseed-agent") + " run --server " + h.unitServer +
+			" --token " + token + " --connect-mode agent_dial --listen :19090 --state " + unitDir + " ; ignore_errors=no ; start_time=[Tue 2026-10-13 13:11:07 CST] ; stop_time=[n/a] ; pid=2063336 ; code=(null) ; status=0/0 }"
 	}
 	if h.unitStart != "" {
 		execStart = h.unitStart
@@ -113,7 +118,7 @@ func probeUnitHost(t *testing.T, h *unitHost, serverURL string) ProbeResult {
 	host, port := startFakeSSHServer(t, "root", "pw", h.handler(t))
 	return (&SSHInstaller{}).Probe(t.Context(), SSHProbeRequest{
 		Host: host, Port: port, User: "root", SSHAuth: SSHAuth{Mode: AuthPassword, Password: "pw"},
-		ServerURL: serverURL, Token: "node-token",
+		ServerURL: serverURL, Token: "node-token", InstallDir: h.installDir,
 	})
 }
 
@@ -155,9 +160,11 @@ func TestProbeFindsNohupAgentBesideOtherUnits(t *testing.T) {
 	for _, unitServer := range []string{"", "http://gw:8800", "http://other:8800"} {
 		for _, active := range []bool{false, true} {
 			t.Run(fmt.Sprintf("unit=%s/active=%v", unitServer, active), func(t *testing.T) {
-				h := &unitHost{unitServer: unitServer, active: active, processes: []string{
-					"/opt/aiseed/aiseed-agent run --state /opt/aiseed --server http://gw:8800 --token node-token",
-				}}
+				dir := t.TempDir()
+				h := &unitHost{
+					unitServer: unitServer, active: active, installDir: dir,
+					processes: []string{agentProcessLine(dir, "http://gw:8800", "node-token")},
+				}
 				got := probeUnitHost(t, h, "http://gw:8800")
 				if got.Err != nil || !got.AgentRunning || got.ForeignServerURL != "" || got.Detail != "process" {
 					t.Fatalf("running target: %+v", got)
@@ -176,11 +183,12 @@ func TestProbeFindsNohupAgentBesideOtherUnits(t *testing.T) {
 }
 
 func TestRestartAgentDoesNotRestartAnotherServersUnit(t *testing.T) {
+	installDir := t.TempDir()
 	foreign := &unitHost{unitServer: "http://192.0.2.156:8800"}
 	host, port := startFakeSSHServer(t, "root", "pw", foreign.handler(t))
 	req := SSHProbeRequest{
 		Host: host, Port: port, User: "root", SSHAuth: SSHAuth{Mode: AuthPassword, Password: "pw"},
-		ServerURL: "http://198.51.100.122:8800", Token: "node-token",
+		ServerURL: "http://198.51.100.122:8800", Token: "node-token", InstallDir: installDir,
 	}
 	// The unit is another agent's: the restart falls through to this node's
 	// own nohup agent, which this host does not have.

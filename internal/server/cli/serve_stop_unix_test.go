@@ -28,10 +28,11 @@ func serveStopTestChild() {
 // the next server starts on the same data directory.
 func TestServeStopsCleanlyOnASignalAndReleasesItsDataDirectory(t *testing.T) {
 	data := t.TempDir()
-	// The metrics store endpoint is a required setting (ADR 0085): give the
-	// server one so it starts (nothing here depends on samples reaching VM).
+	// Both observability endpoints are required settings (ADR 0085/0086):
+	// give the server ones so it starts (nothing here depends on samples
+	// reaching the stores).
 	cfgFile := filepath.Join(data, "server.yaml")
-	if err := os.WriteFile(cfgFile, []byte("metrics_victoriametrics_url: http://127.0.0.1:1\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfgFile, []byte("metrics_victoriametrics_url: http://127.0.0.1:1\nlogs_victorialogs_url: http://127.0.0.1:1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, stop := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {

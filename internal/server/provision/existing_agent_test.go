@@ -16,38 +16,51 @@ import (
 	"aiseed.ai/aiseed/internal/server/messages"
 )
 
-// manualAgentLine is how `ps axww` listed an agent started by hand on the PPU
-// host, beside the systemd one.
-const ownUnitLine = "2172144 ?        Ssl    0:05 /opt/aiseed/aiseed-agent run --server http://198.51.100.122:8800 --token 0123456789abcdef --state /opt/aiseed --connect-mode agent_dial --listen :19090"
-
-const manualAgentLine = "2996222 ?        Sl     6:23 /var/tmp/ppu-own-agent-recovery-r3-once-20261011/aiseed-agent run --server http://192.0.2.60:8800 --token 9a7fc99fd545dadc7ed4a711a462137893cef679a5dfd4c3 --state /var/tmp/ppu-own-agent-recovery-r3-once-20261011/state --driver docker --connect-mode agent_dial"
+// agentProcessLine is how `ps axww` lists an agent started by hand on the
+// PPU host, beside the systemd one. The directory is supplied by the test so
+// the fixture never reads a configuration file from the developer's host.
+func agentProcessLine(dir, server, token string) string {
+	return "2172144 ?        Ssl    0:05 " + filepath.Join(dir, "aiseed-agent") +
+		" run --server " + server + " --token " + token + " --state " + dir + " --connect-mode agent_dial --listen :19090"
+}
 
 func TestExistingAgentCheckWarnsBeforeAnInstallReplacesAnAgent(t *testing.T) {
 	const self = "http://198.51.100.122:8800"
 	for _, tc := range []struct {
-		name   string
-		host   *unitHost
-		status string
-		code   string
-		detail string
+		name             string
+		unitServer       string
+		active           bool
+		agentServer      string
+		otherAgentServer string
+		status           string
+		code             string
+		detail           string
 	}{
-		{name: "clean-host", host: &unitHost{}, status: "pass", code: messages.CheckExistingAgentNone, detail: "no aiseed agent on the host"},
-		{name: "own-unit", host: &unitHost{unitServer: self + "/", active: true, processes: []string{ownUnitLine}},
+		{name: "clean-host", status: "pass", code: messages.CheckExistingAgentNone, detail: "no aiseed agent on the host"},
+		{name: "own-unit", unitServer: self + "/", active: true, agentServer: self,
 			status: "warn", code: messages.CheckExistingAgentThisServer, detail: "the aiseed-agent service on the host already runs for this server; installing replaces it and the node it belongs to goes offline"},
-		{name: "another-servers-unit", host: &unitHost{unitServer: "http://192.0.2.156:8800", active: true},
+		{name: "another-servers-unit", unitServer: "http://192.0.2.156:8800", active: true,
 			status: "warn", code: messages.CheckExistingAgentOtherServer, detail: "the aiseed-agent service on the host belongs to another server (http://192.0.2.156:8800); installing replaces it and that server loses this host"},
-		{name: "another-servers-stopped-unit", host: &unitHost{unitServer: "http://192.0.2.156:8800"},
+		{name: "another-servers-stopped-unit", unitServer: "http://192.0.2.156:8800",
 			status: "warn", code: messages.CheckExistingAgentOtherServer, detail: "the aiseed-agent service on the host belongs to another server (http://192.0.2.156:8800); installing replaces it and that server loses this host"},
-		{name: "agent-started-by-hand", host: &unitHost{processes: []string{manualAgentLine}},
+		{name: "agent-started-by-hand", agentServer: "http://192.0.2.60:8800",
 			status: "warn", code: messages.CheckExistingAgentOthers, detail: "agents for other servers (http://192.0.2.60:8800) run outside the aiseed-agent service; installing leaves them running"},
 		// What 192.0.2.210 looked like to its own server on 2026-10-14.
-		{name: "own-unit-and-another-by-hand", host: &unitHost{unitServer: self, active: true, processes: []string{manualAgentLine, ownUnitLine}},
+		{name: "own-unit-and-another-by-hand", unitServer: self, active: true, agentServer: self, otherAgentServer: "http://192.0.2.60:8800",
 			status: "warn", code: messages.CheckExistingAgentThisServer, detail: "the aiseed-agent service on the host already runs for this server; installing replaces it and the node it belongs to goes offline; " +
 				"agents for other servers (http://192.0.2.60:8800) run outside the aiseed-agent service; installing leaves them running"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			host, port := startFakeSSHServer(t, "root", "pw", tc.host.handler(t))
-			got := existingAgentCheck(t.Context(), dialFakeSSH(t, host, port, "root", "pw"), self)
+			var processes []string
+			if tc.agentServer != "" {
+				processes = append(processes, agentProcessLine(t.TempDir(), tc.agentServer, "fixture-token"))
+			}
+			if tc.otherAgentServer != "" {
+				processes = append(processes, agentProcessLine(t.TempDir(), tc.otherAgentServer, "fixture-token"))
+			}
+			host := &unitHost{unitServer: tc.unitServer, active: tc.active, processes: processes}
+			h, port := startFakeSSHServer(t, "root", "pw", host.handler(t))
+			got := existingAgentCheck(t.Context(), dialFakeSSH(t, h, port, "root", "pw"), self)
 			if got.ID != CheckIDExistingAgent || got.Status != tc.status || got.Code != tc.code || got.text() != tc.detail {
 				t.Fatalf("check = %+v, want status %q detail containing %q", got, tc.status, tc.detail)
 			}
@@ -199,21 +212,31 @@ esac
 // A nohup install runs beside the host's unit and its other agents: it goes
 // ahead without asking unless an agent already runs from its own directory.
 func TestGuardedNohupInstallAsksOnlyAboutItsOwnDirectory(t *testing.T) {
-	host := &unitHost{unitServer: "http://198.51.100.122:8800", active: true, processes: []string{ownUnitLine, manualAgentLine}}
+	ownDir := t.TempDir()
+	otherDir := t.TempDir()
+	installDir := t.TempDir()
+	host := &unitHost{
+		unitServer: "http://198.51.100.122:8800", active: true,
+		processes: []string{
+			agentProcessLine(ownDir, "http://198.51.100.122:8800", "tok"),
+			agentProcessLine(otherDir, "http://192.0.2.60:8800", "fixture-token"),
+		},
+	}
 	h, port := startFakeSSHServer(t, "root", "pw", host.handler(t))
 	installer := NewSSHInstaller(func(string) ([]byte, error) { return nil, errors.New("agent binary is not available in this test") })
 	req := SSHInstallRequest{
 		Target: "root@" + h, Port: port, ServerURL: "http://198.51.100.122:8800", Token: "tok",
 		SSHAuth: SSHAuth{Mode: AuthPassword, Password: "pw"}, GuardExistingAgent: true, NoSystemd: true,
+		InstallDir: ownDir,
 	}
 	var existing *ExistingAgentError
-	// The default directory is where the unit's agent runs.
-	if _, err := installer.InstallSSH(t.Context(), req); !errors.As(err, &existing) || existing.InstallDir != "/opt/aiseed" ||
-		err.Error() != "a aiseed agent already runs from /opt/aiseed; installing there replaces it" {
+	// The target directory is where the unit's agent runs.
+	if _, err := installer.InstallSSH(t.Context(), req); !errors.As(err, &existing) || existing.InstallDir != ownDir ||
+		err.Error() != "a aiseed agent already runs from "+ownDir+"; installing there replaces it" {
 		t.Fatalf("install into the unit's directory err = %v", err)
 	}
 	// Another directory installs (and stops at the binary read) without asking.
-	req.InstallDir = "/data/agent2"
+	req.InstallDir = installDir
 	report, err := installer.InstallSSH(t.Context(), req)
 	if err == nil || errors.As(err, &existing) {
 		t.Fatalf("install beside the unit err = %v", err)

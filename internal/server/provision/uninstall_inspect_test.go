@@ -187,13 +187,15 @@ func TestUninstallInspectScanErrors(t *testing.T) {
 // directory): the node's token picks its own, where the server alone cannot.
 func TestUninstallInspectPicksTheNodesAgentByToken(t *testing.T) {
 	root := t.TempDir()
-	writeUninstallProc(t, root, 100, "aiseed-agent", "/opt/aiseed/aiseed-agent", "run", "--server", "http://control", "--token", "token-a", "--state", "/opt/aiseed")
-	writeUninstallProc(t, root, 101, "aiseed-agent", "/data/b/aiseed-agent", "run", "--server", "http://control", "--token", "token-b", "--state", "/data/b")
+	dirA := filepath.Join(root, "agent-a")
+	dirB := filepath.Join(root, "agent-b")
+	writeUninstallProc(t, root, 100, "aiseed-agent", filepath.Join(dirA, "aiseed-agent"), "run", "--server", "http://control", "--token", "token-a", "--state", dirA)
+	writeUninstallProc(t, root, 101, "aiseed-agent", filepath.Join(dirB, "aiseed-agent"), "run", "--server", "http://control", "--token", "token-b", "--state", dirB)
 	if out, _, err := runUninstallInspectFixture(t, root, "http://control"); err == nil {
 		t.Fatalf("without a token the server matches both agents, got %q", out)
 	}
 	out, stderr, err := runUninstallInspectFixture(t, root, "http://control", "token-b")
-	if err != nil || out != "/data/b/aiseed-agent\n/data/b\nhttp://control\n" {
+	if err != nil || out != filepath.Join(dirB, "aiseed-agent")+"\n"+dirB+"\nhttp://control\n" {
 		t.Fatalf("inspect node B: stdout=%q stderr=%q err=%v", out, stderr, err)
 	}
 	if out, _, err := runUninstallInspectFixture(t, root, "http://control", "token-c"); err != nil || out != "absent\n" {

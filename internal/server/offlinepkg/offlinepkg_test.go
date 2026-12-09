@@ -17,7 +17,7 @@ import (
 // fakeAgent is an "agent binary" for one platform: install.sh copies it into
 // place and runs it (configure), and it records which platform it is.
 func fakeAgent(platform string) []byte {
-	return []byte("#!/bin/sh\necho \"" + platform + " $1\" >> \"$CALLS\"\n[ \"$1\" = configure ] && cat >/dev/null\nexit 0\n")
+	return []byte("#!/bin/sh\necho \"" + platform + " $1\" >> \"$CALLS\"\n[ \"$1\" = configure ] && cat >/dev/null && exit 0\nsleep 10\n")
 }
 
 func agents(missing ...string) func(string) ([]byte, error) {

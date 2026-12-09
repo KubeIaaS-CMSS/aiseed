@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 
 // Resolve the dependency used by the schema library, not a separate test copy.
@@ -79,7 +82,7 @@ test("production bundler uses the patched merge and retains YAML validation and 
       write: false,
       minify: false,
       lib: { entry, formats: ["es"] },
-      rollupOptions: { output: { inlineDynamicImports: true } },
+      rollupOptions: { output: { entryFileNames: "[name].mjs", chunkFileNames: "[name]-[hash].mjs" } },
     },
   });
   const builds = Array.isArray(result) ? result : [result];
@@ -91,26 +94,34 @@ test("production bundler uses the patched merge and retains YAML validation and 
   assert.ok(modules.some((id) => id.endsWith("/vendor/deepmerge/index.cjs")));
   assert.ok(modules.some((id) => id.includes("/json-schema-library/dist/module/")));
   assert.ok(!modules.some((id) => id.endsWith("/jsonSchemaLibrary.js")), "bundled CommonJS contains an unpatched copy");
-  assert.equal(chunks.length, 1);
-  const bundled = await import(`data:text/javascript;base64,${Buffer.from(chunks[0].code).toString("base64")}`);
-  assertSafe(bundled.schemaMerge({ session: null }, { session: payload() }).session);
+  const entries = chunks.filter((chunk) => chunk.isEntry);
+  assert.equal(entries.length, 1);
+  // Keep production chunking and load the emitted module graph from disk.
+  const outputDir = await mkdtemp(join(tmpdir(), "aiseed-yaml-security-"));
+  try {
+    for (const chunk of chunks) await writeFile(join(outputDir, chunk.fileName), chunk.code);
+    const bundled = await import(pathToFileURL(join(outputDir, entries[0].fileName)).href);
+    assertSafe(bundled.schemaMerge({ session: null }, { session: payload() }).session);
 
-  const schema = { type: "object", properties: { engine: { type: "string", enum: ["vllm", "sglang"] } } };
-  // CodeMirror parses a new state under a 20 ms wall-clock budget and keeps an
-  // unfinished tree if it is exceeded. A runner stalled mid-parse (GC, CPU
-  // contention) then leaves the linter and completion reading a partial tree,
-  // so completion came back with no options. Finish the parse, then take the
-  // state forward one empty transaction, which is what publishes the finished
-  // tree to syntaxTree(state) (ensureSyntaxTree only advances the context).
-  const stateFor = (doc: string) => {
-    const created = bundled.EditorState.create({ doc, extensions: bundled.yamlSchema(schema) });
-    assert.ok(bundled.ensureSyntaxTree(created, created.doc.length, 10_000), "YAML syntax tree did not finish parsing");
-    return created.update({}).state;
-  };
-  assert.deepEqual(bundled.yamlSchemaLinter()({ state: stateFor("engine: vllm") }), []);
-  const invalid = bundled.yamlSchemaLinter()({ state: stateFor("engine: unknown") });
-  assert.ok(invalid.some((error: { severity: string }) => error.severity === "error"));
-  const state = stateFor("engine: v");
-  const completion = bundled.yamlCompletion()(new bundled.CompletionContext(state, state.doc.length, true));
-  assert.ok(completion.options.some((option: { label: string }) => option.label.includes("vllm")), JSON.stringify(completion));
+    const schema = { type: "object", properties: { engine: { type: "string", enum: ["vllm", "sglang"] } } };
+    // CodeMirror parses a new state under a 20 ms wall-clock budget and keeps an
+    // unfinished tree if it is exceeded. A runner stalled mid-parse (GC, CPU
+    // contention) then leaves the linter and completion reading a partial tree,
+    // so completion came back with no options. Finish the parse, then take the
+    // state forward one empty transaction, which is what publishes the finished
+    // tree to syntaxTree(state) (ensureSyntaxTree only advances the context).
+    const stateFor = (doc: string) => {
+      const created = bundled.EditorState.create({ doc, extensions: bundled.yamlSchema(schema) });
+      assert.ok(bundled.ensureSyntaxTree(created, created.doc.length, 10_000), "YAML syntax tree did not finish parsing");
+      return created.update({}).state;
+    };
+    assert.deepEqual(bundled.yamlSchemaLinter()({ state: stateFor("engine: vllm") }), []);
+    const invalid = bundled.yamlSchemaLinter()({ state: stateFor("engine: unknown") });
+    assert.ok(invalid.some((error: { severity: string }) => error.severity === "error"));
+    const state = stateFor("engine: v");
+    const completion = bundled.yamlCompletion()(new bundled.CompletionContext(state, state.doc.length, true));
+    assert.ok(completion.options.some((option: { label: string }) => option.label.includes("vllm")), JSON.stringify(completion));
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
 });

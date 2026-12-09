@@ -161,6 +161,8 @@ test("a full feature adds its page, menu entry, settings tab, top bar control an
   serve(manifestWith("full"));
   const user = userEvent.setup();
   await mountApp("/dashboard");
+  // The shell can appear before the lazy route suspends it; wait for the page.
+  await screen.findByRole("heading", { name: locale.dashboard.title });
   const entry = await within(menu()).findByRole("link", { name: "Audit log" });
   assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Audit log"]);
   assert.ok(within(topBar()).getByRole("button", { name: "Audit alerts" }));
@@ -262,6 +264,7 @@ test("the extension's menu entry is reached with the arrow keys and opened with 
   serve(manifestWith("full"));
   const user = userEvent.setup();
   await mountApp("/apikeys");
+  await screen.findByRole("heading", { name: locale.apikeys.title });
   await within(menu()).findByRole("link", { name: "Audit log" });
   within(menu()).getByRole("link", { name: common.navigation.settings }).focus();
   await user.keyboard("{ArrowDown}");

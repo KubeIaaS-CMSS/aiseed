@@ -709,7 +709,7 @@ func TestLoadImageStreamsDockerArchiveToUdocker(t *testing.T) {
 
 func TestImageRepository(t *testing.T) {
 	for image, want := range map[string]string{
-		"aiseed/partition-probe:v1":                    "aiseed/partition-probe",
+		"aiseed/partition-probe:v1":                      "aiseed/partition-probe",
 		"registry.example:5000/team/probe:v1":            "registry.example:5000/team/probe",
 		"registry.example:5000/team/probe@sha256:abcdef": "registry.example:5000/team/probe",
 	} {
@@ -1245,7 +1245,7 @@ func TestListContainersReadsTheUdockerContainerDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListContainers: %v", err)
 	}
-	want := []string{"3f9c1d2e-0a1b-2c3d-4e5f-67890abcdef0", "alias-name", "aiseed-aaa", "aiseed-bbb"}
+	want := []string{"3f9c1d2e-0a1b-2c3d-4e5f-67890abcdef0", "aiseed-aaa", "aiseed-bbb", "alias-name"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("ListContainers = %v, want %v", names, want)
 	}

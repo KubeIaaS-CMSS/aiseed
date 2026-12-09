@@ -133,6 +133,8 @@ test("an administrator gets the account entries between the built-in ones and si
   serve(asRole("admin"));
   const user = userEvent.setup();
   await mountApp("/dashboard");
+  // The shell can appear before the lazy route suspends it; wait for the page.
+  await screen.findByRole("heading", { name: locale.dashboard.title });
   const menu = await openAccountMenu(user);
   await waitFor(() => assert.deepEqual(entryNames(menu), [common.header.changePassword, "Manage keys", "Profile", common.header.logout]));
   const separator = within(menu).getByRole("separator");

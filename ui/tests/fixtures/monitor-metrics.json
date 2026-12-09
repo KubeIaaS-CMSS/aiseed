@@ -1289,6 +1289,80 @@
       "description": "Usage accounting records the gateway dropped because its queue was full."
     },
     {
+      "series": "aiseed_proxy_body_memory_budget_bytes",
+      "name": "proxy_body_memory_budget_bytes",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "bytes",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Maximum bytes of request body data the gateway buffers in memory."
+    },
+    {
+      "series": "aiseed_proxy_body_memory_bytes",
+      "name": "proxy_body_memory_bytes",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "bytes",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Bytes of request body data currently buffered in memory."
+    },
+    {
+      "series": "aiseed_proxy_body_spool_errors_total",
+      "name": "proxy_body_spool_errors_total",
+      "source": "gateway",
+      "kind": "counter",
+      "unit": "errors",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Request body spool attempts that failed, for example from a full disk."
+    },
+    {
+      "series": "aiseed_proxy_body_spooled_bytes_total",
+      "name": "proxy_body_spooled_bytes_total",
+      "source": "gateway",
+      "kind": "counter",
+      "unit": "bytes",
+      "quantiles": false,
+      "labels": [
+        "node",
+        "reason"
+      ],
+      "description": "Bytes of request body data moved from memory to a temporary file, by reason."
+    },
+    {
+      "series": "aiseed_proxy_body_spooled_total",
+      "name": "proxy_body_spooled_total",
+      "source": "gateway",
+      "kind": "counter",
+      "unit": "requests",
+      "quantiles": false,
+      "labels": [
+        "node",
+        "reason"
+      ],
+      "description": "Request bodies moved from memory to a temporary file, by reason."
+    },
+    {
+      "series": "aiseed_proxy_inflight_requests",
+      "name": "proxy_inflight_requests",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "requests",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Requests the gateway is forwarding now, across all deployments."
+    },
+    {
       "series": "aiseed_proxy_pd_fallback_total",
       "name": "proxy_pd_fallback_total",
       "source": "gateway",
@@ -1343,6 +1417,30 @@
       "description": "Requests the gateway retried on another replica, by why."
     },
     {
+      "series": "aiseed_proxy_route_deployments",
+      "name": "proxy_route_deployments",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "deployments",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Deployments in the gateway's current routing snapshot."
+    },
+    {
+      "series": "aiseed_proxy_route_targets",
+      "name": "proxy_route_targets",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "targets",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Instance targets across the gateway's current routing snapshot."
+    },
+    {
       "series": "aiseed_proxy_routed_total",
       "name": "proxy_routed_total",
       "source": "gateway",
@@ -1355,7 +1453,43 @@
         "node"
       ],
       "description": "Requests the gateway routed to each replica."
+    },
+    {
+      "series": "aiseed_proxy_routing_loaded",
+      "name": "proxy_routing_loaded",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "boolean",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Whether the gateway's routing snapshot is loaded and /v1 routing is possible."
+    },
+    {
+      "series": "aiseed_proxy_wake_held_limit",
+      "name": "proxy_wake_held_limit",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "requests",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Maximum requests the gateway holds while sleeping deployments wake."
+    },
+    {
+      "series": "aiseed_proxy_wake_held_requests",
+      "name": "proxy_wake_held_requests",
+      "source": "gateway",
+      "kind": "gauge",
+      "unit": "requests",
+      "quantiles": false,
+      "labels": [
+        "node"
+      ],
+      "description": "Requests held while a sleeping deployment wakes."
     }
   ],
-  "total": 132
+  "total": 143
 }

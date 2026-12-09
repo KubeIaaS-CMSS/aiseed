@@ -343,13 +343,16 @@ for (const language of ["en", "zh"] as const) {
         }
         fireEvent.click(screen.getByRole("button", { name: t(direction === "agent_dial" ? "add.createEnrollCommand" : "add.createCommand") }));
         const hint = await screen.findByText(t(direction === "agent_dial" ? "add.enrollCommandSaved" : "add.tokenSaved"));
-        assert.doesNotMatch(hint.textContent ?? "", /regenerat|node details|重新生成|节点详情|回看/i, "do not promise Token actions the console does not offer");
+        assert.doesNotMatch(hint.textContent ?? "", /node details|节点详情|回看/i, "do not promise credential retrieval from node details");
         if (direction === "agent_dial") {
+          assert.match(hint.textContent ?? "", /many|多台/, "the shared command may enroll multiple nodes");
+          assert.match(hint.textContent ?? "", /invalidates every command copied earlier|之前复制的命令失效/, "replacing shared enrollment invalidates earlier commands");
           assert.equal(rotate.bodies.length, 1, "one shared command is generated");
           assert.equal(rotate.bodies[0], window.location.origin);
           assert.equal(create.bodies.length, 0, "no pending node is created for the reusable command");
           assert.deepEqual(fetched, [], "an agent-dialed command needs no offline package");
         } else {
+          assert.doesNotMatch(hint.textContent ?? "", /regenerat|重新生成/i, "do not promise regeneration of a node's credential");
           assert.equal(create.bodies.length, 1, "one node is created for the displayed command");
           assert.equal(create.bodies[0].connect_mode, direction);
           assert.deepEqual(fetched, ["/dl/aiseed-agent.run.sha256"], "the offline checksum is fetched");

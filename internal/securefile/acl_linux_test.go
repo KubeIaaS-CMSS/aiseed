@@ -12,14 +12,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Linux POSIX ACL wire format. The named UID deliberately has no relationship
-// to the authorized file gid; chmod's group bits represent the ACL mask.
+// Linux POSIX ACL wire format. The named UID must be mapped in the current
+// user namespace; it does not need to match the authorized file gid.
 func namedUserACL() []byte {
 	entries := []struct {
 		tag, perm uint16
 		id        uint32
 	}{
-		{1, 7, ^uint32(0)}, {2, 6, 65534}, {4, 7, ^uint32(0)}, {16, 6, ^uint32(0)}, {32, 0, ^uint32(0)},
+		{1, 7, ^uint32(0)}, {2, 6, uint32(os.Getuid())}, {4, 7, ^uint32(0)}, {16, 6, ^uint32(0)}, {32, 0, ^uint32(0)},
 	}
 	data := make([]byte, 4+8*len(entries))
 	binary.LittleEndian.PutUint32(data, 2)

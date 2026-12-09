@@ -158,8 +158,12 @@ func TestModelRegistrationUsesFakeHubThroughRealApp(t *testing.T) {
 	if err != nil || len(models) != 1 {
 		t.Fatalf("registered models=%+v err=%v", models, err)
 	}
-	if models[0].WeightBytes != hub.WeightBytes || models[0].Meta == "" || models[0].Arch != "Qwen3ForCausalLM" {
+	if models[0].WeightBytes != hub.WeightBytes || models[0].Arch != "Qwen3ForCausalLM" {
 		t.Fatalf("registration metadata=%+v", models[0])
+	}
+	model, err := env.Store().GetModel(models[0].ID)
+	if err != nil || model.Meta == "" {
+		t.Fatalf("single-model metadata=%+v err=%v", model, err)
 	}
 }
 

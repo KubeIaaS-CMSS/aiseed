@@ -732,9 +732,9 @@ func TestAliyunGeneratedPasswordMeetsTheECSPolicy(t *testing.T) {
 func TestAliyunHostNameIsAValidLinuxHostName(t *testing.T) {
 	for in, want := range map[string]string{
 		"aiseed-test-gitlab-12-345":              "aiseed-test-gitlab-12-345",
-		"aiseed-test-" + strings.Repeat("a", 40): "aiseed-test-aaaaaaaaaaaaaaaa",
-		"__":     "aiseed-test",
-		"Run_ID": "runid",
+		"aiseed-test-" + strings.Repeat("a", 40): "aiseed-test-" + strings.Repeat("a", 18),
+		"__":                                     "aiseed-test",
+		"Run_ID":                                 "runid",
 	} {
 		if got := hostNameFor(in); got != want || len(got) > 30 {
 			t.Fatalf("hostNameFor(%q) = %q, want %q", in, got, want)

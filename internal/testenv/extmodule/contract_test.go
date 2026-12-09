@@ -147,7 +147,9 @@ func TestHostRefusesConflictingRegistrations(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
+			metrics, logs := testenv.StartVictoriaStores(t)
 			_, err := app.New(app.Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",
+				MetricsVictoriaMetricsURL: metrics, LogsVictoriaLogsURL: logs,
 				Extensions: app.Extensions{Modules: mods}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			if err == nil || !strings.Contains(err.Error(), "extension other") {
 				t.Fatalf("New = %v, want the second module refused", err)
@@ -327,7 +329,9 @@ func TestNoModulesAnswerTheCommunityManifest(t *testing.T) {
 // directory starts again at once.
 func TestAnInitErrorFreesTheDatabase(t *testing.T) {
 	dir := t.TempDir()
-	cfg := app.Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}
+	metrics, logs := testenv.StartVictoriaStores(t)
+	cfg := app.Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "aiseed.db"), AdminUser: "admin", AdminPassword: "aiseed-test-password-2026",
+		MetricsVictoriaMetricsURL: metrics, LogsVictoriaLogsURL: logs}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	failing := cfg
 	failing.Extensions = app.Extensions{Modules: []app.Module{&fakeModule{name: "fake", initErr: errFake("boom")}}}

@@ -29,6 +29,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/pushstate"
 	"aiseed.ai/aiseed/internal/server/serverconfig"
 	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/testenv"
 	"aiseed.ai/aiseed/internal/testenv/extsign"
 	"aiseed.ai/aiseed/pkg/extapi"
 )
@@ -81,6 +82,10 @@ type site struct {
 	root  *extsign.Key
 	pub   *extsign.Publisher
 	clock *fakeClock
+	// metrics and logs are the harness Victoria stores required by every
+	// real server boot (ADR 0085/0086).
+	metrics string
+	logs    string
 	// modules are compiled into the server beside the plugin host.
 	modules []app.Module
 	// timing, when set, adjusts the supervisor's intervals of timing().
@@ -102,8 +107,9 @@ func newSite(t *testing.T) *site {
 		c.Grants.Roles = []string{"availability_authority"}
 		c.Grants.Tables = []string{extapi.KindFleetCapacity}
 	}, root)
+	metrics, logs := testenv.StartVictoriaStores(t)
 	return &site{t: t, dir: dir, db: filepath.Join(dir, "aiseed.db"), root: root, pub: pub,
-		clock: &fakeClock{wall: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}}
+		metrics: metrics, logs: logs, clock: &fakeClock{wall: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}}
 }
 
 // server is one boot of a site.
@@ -133,6 +139,7 @@ func (s *site) open() *app.App {
 		gate = 2 * time.Second
 	}
 	cfg := app.Config{Addr: "127.0.0.1:0", DataDir: s.dir, DBPath: s.db, AdminUser: "admin", AdminPassword: adminPassword,
+		MetricsVictoriaMetricsURL: s.metrics, LogsVictoriaLogsURL: s.logs,
 		PluginRoots: []extapi.PublicKey{s.root.Public},
 		PluginRuntime: app.PluginRuntime{Trampoline: self, Clock: s.clock.clock(), Timing: tm, TickInterval: 20 * time.Millisecond,
 			UpgradeGate: gate}}

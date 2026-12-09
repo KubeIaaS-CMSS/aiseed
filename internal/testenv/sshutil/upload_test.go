@@ -48,7 +48,7 @@ func TestUploadFingerprintFileRewindsSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkUploadFingerprint("22 c50cc7cb66da55deda8d74f1234c19cc34e54193631fd4cd04da1a2982c73d7b 755\n", fingerprint); err != nil {
+	if err := checkUploadFingerprint("20 575e170945c72a1a4d820bc7e42801a3f8504767b3a74b9c4c3617053f1fe91a 755\n", fingerprint); err != nil {
 		t.Fatal(err)
 	}
 	var reread bytes.Buffer

@@ -235,7 +235,7 @@ func identityTestACL(t *testing.T, path string) {
 	// extended ACL must still be rejected, including latent masked grants.
 	data := make([]byte, 4+5*8)
 	binary.LittleEndian.PutUint32(data, 2)
-	for n, entry := range [][3]uint32{{1, 7, ^uint32(0)}, {2, 7, uint32(os.Getuid() + 1)}, {4, 0, ^uint32(0)}, {16, 0, ^uint32(0)}, {32, 5, ^uint32(0)}} {
+	for n, entry := range [][3]uint32{{1, 7, ^uint32(0)}, {2, 7, uint32(os.Getuid())}, {4, 0, ^uint32(0)}, {16, 0, ^uint32(0)}, {32, 5, ^uint32(0)}} {
 		off := 4 + n*8
 		binary.LittleEndian.PutUint16(data[off:], uint16(entry[0]))
 		binary.LittleEndian.PutUint16(data[off+2:], uint16(entry[1]))
