@@ -117,6 +117,17 @@ var definitions = []Definition{
 	{"aiseed_proxy_pd_prefill_duration_ms_sum", SourceGateway, Counter, "milliseconds", []string{"deployment", "node"}, "Total time spent in the prefill step of prefill/decode requests; with _count, the mean."},
 	{"aiseed_proxy_pd_prefill_duration_ms_count", SourceGateway, Counter, "requests", []string{"deployment", "node"}, "Prefill/decode requests whose prefill step was timed."},
 	{"aiseed_proxy_accounting_dropped_total", SourceGateway, Counter, "events", []string{"node"}, "Usage accounting records the gateway dropped because its queue was full."},
+	{"aiseed_proxy_routing_loaded", SourceGateway, Gauge, "boolean", []string{"node"}, "Whether the gateway's routing snapshot is loaded and /v1 routing is possible."},
+	{"aiseed_proxy_route_deployments", SourceGateway, Gauge, "deployments", []string{"node"}, "Deployments in the gateway's current routing snapshot."},
+	{"aiseed_proxy_route_targets", SourceGateway, Gauge, "targets", []string{"node"}, "Instance targets across the gateway's current routing snapshot."},
+	{"aiseed_proxy_inflight_requests", SourceGateway, Gauge, "requests", []string{"node"}, "Requests the gateway is forwarding now, across all deployments."},
+	{"aiseed_proxy_wake_held_requests", SourceGateway, Gauge, "requests", []string{"node"}, "Requests held while a sleeping deployment wakes."},
+	{"aiseed_proxy_wake_held_limit", SourceGateway, Gauge, "requests", []string{"node"}, "Maximum requests the gateway holds while sleeping deployments wake."},
+	{"aiseed_proxy_body_spooled_total", SourceGateway, Counter, "requests", []string{"node", "reason"}, "Request bodies moved from memory to a temporary file, by reason."},
+	{"aiseed_proxy_body_spooled_bytes_total", SourceGateway, Counter, "bytes", []string{"node", "reason"}, "Bytes of request body data moved from memory to a temporary file, by reason."},
+	{"aiseed_proxy_body_spool_errors_total", SourceGateway, Counter, "errors", []string{"node"}, "Request body spool attempts that failed, for example from a full disk."},
+	{"aiseed_proxy_body_memory_bytes", SourceGateway, Gauge, "bytes", []string{"node"}, "Bytes of request body data currently buffered in memory."},
+	{"aiseed_proxy_body_memory_budget_bytes", SourceGateway, Gauge, "bytes", []string{"node"}, "Maximum bytes of request body data the gateway buffers in memory."},
 }
 
 var bySeries = func() map[string]Definition {

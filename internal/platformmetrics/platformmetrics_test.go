@@ -22,8 +22,10 @@ var metricLiteral = regexp.MustCompile(`^aiseed_[a-z0-9]+(_[a-z0-9]+)*$`)
 
 // notMetrics are aiseed_-prefixed literals that are not series names.
 var notMetrics = map[string]string{
-	"aiseed_session":  "the management session cookie",
-	"aiseed_callable": "the callable adapter's metric prefix, which the agent maps through inferencemetrics",
+	"aiseed_session":         "the management session cookie",
+	"aiseed_callable":        "the callable adapter's metric prefix, which the agent maps through inferencemetrics",
+	"aiseed_contract_metric": "tsdb's round-trip validation sample, not a platform series",
+	"aiseed_tsdbvm_test":     "tsdbvm's connection-check sample, not a platform series",
 }
 
 // knownSeries is every series name the two vocabularies define, with the
