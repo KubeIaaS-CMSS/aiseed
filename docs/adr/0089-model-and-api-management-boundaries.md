@@ -1,6 +1,6 @@
 # ADR 0089: 模型与 API 管理沿用部署主线，按实际需求扩展治理能力
 
-日期：2026-12-09 · 状态：已接受（演进边界；下述新增能力尚未实施）
+日期：2026-12-09 · 状态：已接受（演进边界；有效期与续期已实施，其余能力按独立增量交付）
 
 关联：取代 [ADR 0088](0088-shared-node-enrollment-token.md) 中未实施的通用 Cluster、租户预留、复合注册身份及迁移终态；保留其共享注册令牌、节点身份、凭证安全和安装行为。沿用 [ADR 0073](0073-personal-inference-keys-and-batch-ownership.md) 的用户归属、[ADR 0032](0032-typed-columns-json-as-opaque-snapshot.md) 的持久化约束、[ADR 0042](0042-gateway-request-records.md) 的请求记录、[ADR 0043](0043-health-by-probe-not-rules.md) 的健康边界与 [ADR 0071](0071-installable-extensions.md) 的核心/插件分工。不取代 [ADR 0083](0083-ha-via-external-store-and-leases.md) 的独立高可用提议。
 
@@ -33,7 +33,7 @@ TokenHub 的核心流程是接入已有模型 API，再按公共模型、路由�
 
 沿用 API 令牌的用户归属、部署范围和撤销语义，不新增 Project 或推测历史所有者。产品术语使用 [CONTEXT.md](../../CONTEXT.md) 中的“API 令牌”；源码 `APIKey` 是其现有类型名。上游 API Key、平台 API 令牌、节点共享注册令牌及 node token 保持各自用途，不合并凭证表或有效期策略。
 
-有效期与可恢复暂停可独立交付；有效期契约见 [ADR 0090](0090-inference-token-expiration.md)。暂停不能恢复已撤销凭证、延长期限或扩大权限。轮换、宽限和共享额度必须有真实需求后另行明确，不随前两项自动建设。
+有效期与可恢复暂停可独立交付；有效期初版与续期已由 [ADR 0090](0090-inference-token-expiration.md) 实施。暂停不能恢复已撤销凭证、延长期限或扩大权限。轮换、宽限和共享额度必须有真实需求后另行明确，不随前两项自动建设。
 
 ### 4. 新凭证规则不隐式取消已接受工作
 
