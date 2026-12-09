@@ -83,6 +83,7 @@ const (
 	ErrorPlatformTokenNameInvalid               = "PLATFORM_TOKEN_NAME_INVALID"
 	ErrorAPIKeyNameRequired                     = "API_KEY_NAME_REQUIRED"
 	ErrorAPIKeyScopeInvalid                     = "API_KEY_SCOPE_INVALID"
+	ErrorAPIKeyExpiryInvalid                    = "API_KEY_EXPIRY_INVALID"
 	ErrorAPIKeyDeploymentUnknown                = "API_KEY_DEPLOYMENT_UNKNOWN"
 	ErrorAPIKeyNotFound                         = "API_KEY_NOT_FOUND"
 	ErrorPlatformTokenExpiryInvalid             = "PLATFORM_TOKEN_EXPIRY_INVALID"

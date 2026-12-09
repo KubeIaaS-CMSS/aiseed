@@ -214,8 +214,9 @@ type DashboardSummary struct {
 	// Cards counts the fleet's cards by the scheduling overview's states,
 	// the same buckets GET /scheduling/overview sums; null when the overview
 	// cannot be built.
-	Cards *DashboardCards `json:"cards"`
-	Tasks DashboardTasks  `json:"tasks"`
+	Cards          *DashboardCards `json:"cards"`
+	Tasks          DashboardTasks  `json:"tasks"`
+	ExpiringTokens []ExpiringToken `json:"expiring_tokens,omitempty"`
 	// ByVendor groups nodes by accelerator vendor, most GPUs first.
 	ByVendor []CapacityGroup `json:"by_vendor"`
 	// LabelKeys are the user label keys in use, most widely used first.

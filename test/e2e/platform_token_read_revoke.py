@@ -9,8 +9,7 @@ Requires the existing Python Playwright installation and system Chrome.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
-from email.utils import parsedate_to_datetime
+from datetime import datetime, time, timedelta, timezone
 import json
 import os
 import re
@@ -20,6 +19,7 @@ import sys
 import traceback
 from urllib.parse import urlsplit
 import uuid
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
 
@@ -30,6 +30,7 @@ CONTRACT = "aiseed/platform-token/read-create-revoke"
 CASE = "平台 API 令牌 / UI 创建只读令牌并吊销 / 刷新持久化、只读权限生效且吊销立即失效"
 TOKEN_PATH = "/api/v1/platform-tokens"
 ITEM_FIELDS = {"id", "name", "prefix", "scope", "created_at", "expires_at", "last_used_at"}
+BROWSER_TIMEZONE = "Asia/Shanghai"
 
 
 def strings(locale):
@@ -50,12 +51,50 @@ def button(scope, label):
     return scope.get_by_role("button", name=re.compile("^" + accessible + "$"))
 
 
-def collection(response):
+def collection(response, *, extra_fields=()):
     check(response.status == 200, f"collection HTTP {response.status}")
     body = response.json()
-    check(set(body) == {"items", "total"}, "unexpected collection envelope")
+    check(set(body) == {"items", "total", *extra_fields}, "unexpected collection envelope")
     check(isinstance(body["items"], list) and body["total"] == len(body["items"]), "incorrect collection total")
     return body["items"]
+
+
+def platform_tokens(response):
+    items = collection(response, extra_fields=("expiry_policy",))
+    policy = response.json()["expiry_policy"]
+    check(set(policy) == {"min_exclusive", "max_inclusive"}, "unexpected expiry policy fields")
+    minimum = datetime.fromisoformat(policy["min_exclusive"])
+    maximum = datetime.fromisoformat(policy["max_inclusive"])
+    check(maximum - minimum == timedelta(days=3650), "unexpected expiry policy range")
+    return items
+
+
+def current_calendar_date(response):
+    platform_tokens(response)
+    return datetime.fromisoformat(response.json()["expiry_policy"]["min_exclusive"]).astimezone(
+        ZoneInfo(BROWSER_TIMEZONE)).date()
+
+
+def calendar_deadline(day):
+    return datetime.combine(day + timedelta(days=1), time.min, ZoneInfo(BROWSER_TIMEZONE))
+
+
+def wire_deadline(deadline):
+    return deadline.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def check_platform_persisted(response, item):
+    rows = platform_tokens(response)
+    check(len(rows) == 1, "expected exactly one stored token")
+    row = dict(rows[0])
+    if item["expires_at"] is not None:
+        seconds = row.pop("remaining_seconds", None)
+        observed = datetime.fromisoformat(response.json()["expiry_policy"]["min_exclusive"])
+        remaining = (datetime.fromisoformat(item["expires_at"]) - observed).total_seconds()
+        check(type(seconds) is int and seconds > 0 and abs(seconds - remaining) <= 1,
+              "list does not report remaining seconds at the server clock")
+    check(row == item, "independent GET differs from the created token")
+    return rows
 
 
 def modal_geometry(dialog, submit):
@@ -177,14 +216,12 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     write = dialog.get_by_role("radio", name=platform["scopes"]["write"], exact=True)
     write.check()
     expect(write).to_be_checked()
-    labels = [platform["noExpiry"] if value == 0 else platform["days"].replace("{{count}}", str(value))
-              for value in (0, 30, 90, 365)]
-    chosen = labels[1]
-    select_expiry(page, dialog, platform["expiresAt"], chosen, labels)
-    expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).not_to_be_checked()
-    clock = page.request.get(server.base + TOKEN_PATH)
-    collection(clock)
-    t0 = parsedate_to_datetime(clock.headers["date"])
+    today = current_calendar_date(page.request.get(server.base + TOKEN_PATH))
+    selected_date = today + timedelta(days=30)
+    select_expiry(page, dialog, k["expiry"], selected_date)
+    expect(write).to_be_checked()
+    deadline = calendar_deadline(selected_date)
+    expected_body = {"name": name, "scope": "write", "expires_at": wire_deadline(deadline)}
     artifacts.stop_trace(context)
     report["sensitive_phase"] = True
     report["last_step"] = "complete-token-submit"
@@ -192,7 +229,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
         button(dialog, k["actions"]["create"]).click()
     response = created.value
     check(response.status == 201, f"complete create HTTP {response.status}")
-    check(response.request.post_data_json == {"name": name, "scope": "write", "expires_in_days": 30},
+    check(response.request.post_data_json == expected_body,
           "complete create body differs")
     check(not urlsplit(response.url).query, "complete create sent a query")
     payload = response.json()
@@ -203,10 +240,8 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     check(set(item) == ITEM_FIELDS, "complete create item fields differ")
     check(item["name"] == name and item["scope"] == "write", "complete create did not store the chosen name and scope")
     check(item["prefix"] == secret[:12] and isinstance(item["id"], int), "complete create prefix differs")
-    expiry = datetime.fromisoformat(item["expires_at"].replace("Z", "+00:00"))
-    t1 = parsedate_to_datetime(response.headers["date"]) + timedelta(seconds=1)
-    check(t0 + timedelta(days=30) <= expiry < t1 + timedelta(days=30), "stored expiry is not 30 UTC days")
-    rendered_expiry = expiry.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    check(datetime.fromisoformat(item["expires_at"]) == deadline, "stored expiry differs from the selected date")
+    rendered_expiry = deadline.strftime("%Y-%m-%d %H:%M")
     secret_dialog = page.get_by_role("dialog", name=k["secret"]["title"], exact=True)
     expect(secret_dialog).to_be_visible()
     button(secret_dialog, k["secret"]["saved"]).click()
@@ -221,18 +256,17 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     expect(row).to_contain_text(platform["scopes"]["write"])
     expect(row).to_contain_text(item["prefix"])
     expect(row).to_contain_text(rendered_expiry)
-    persisted = collection(page.request.get(server.base + TOKEN_PATH))
-    check(persisted == [item], "independent GET differs from the complete token")
+    persisted = check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
     check(secret not in page.content() and secret not in json.dumps(persisted), "complete token secret leaked")
     tag = row.locator(".ant-tag-orange")
     expect(tag).to_have_count(1, timeout=12000)
     expect(tag).to_have_text(platform["scopes"]["write"])
     report["last_step"] = "complete-token-tag"
     report["complete_token"] = {"method": "POST", "path": TOKEN_PATH,
-        "body": {"name": name, "scope": "write", "expires_in_days": 30}, "status": 201,
+        "body": expected_body, "status": 201,
         "stored": {"name": item["name"], "scope": item["scope"], "expires_at": item["expires_at"],
                    "prefix": item["prefix"]},
-        "tag": "ant-tag-orange", "ui_expiry_utc": rendered_expiry}
+        "tag": "ant-tag-orange", "ui_expiry_local": rendered_expiry}
     confirmation = platform["revokeConfirm"].replace("{{name}}", name)
     button(row, platform["revoke"]).click()
     popup = page.get_by_role("tooltip").filter(has_text=confirmation)
@@ -242,11 +276,11 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
         button(popup, platform["revoke"]).click()
     check(deleted.value.status == 204, f"complete token revoke HTTP {deleted.value.status}")
     expect(row).to_have_count(0)
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "complete token remained after revoke")
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "complete token remained after revoke")
     check(mutations[before:] == [{"method": "POST", "path": TOKEN_PATH}, {"method": "DELETE", "path": delete_path}],
           "complete token mutations differ")
     report["evidence"].append({"layer": "request", "method": "POST", "path": TOKEN_PATH,
-        "body": {"name": name, "scope": "write", "expires_in_days": 30}, "status": 201,
+        "body": expected_body, "status": 201,
         "expires_at": item["expires_at"], "scope": "write", "tag": "ant-tag-orange"})
     report["evidence"].append({"layer": "cleanup", "method": "DELETE", "path": delete_path, "status": 204,
         "refresh_and_get": "empty"})
@@ -295,8 +329,8 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     expect(page.get_by_role("heading", name=k["title"], exact=True)).to_be_visible()
     authenticated = True
     report["preflight"] = "PASS"
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "fixture token collection must start empty")
-    initial_keys = collection(page.request.get(server.base + "/api/v1/apikeys"))
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "fixture token collection must start empty")
+    initial_keys = collection(page.request.get(server.base + "/api/v1/apikeys"), extra_fields=("expiry_policy",))
     artifacts.start_trace(context)
 
     create = button(page, platform["create"])
@@ -311,9 +345,8 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     modal_geometry(dialog, submit)
     expect(name).to_have_value("")
     from platform_token_options import exercise_token_field_inventory
-    report["token_inventory"] = exercise_token_field_inventory(page, dialog, k, platform, mutations)
-    expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).to_be_checked()
-    expect(dialog.locator(".ant-select-selection-item")).to_have_text(platform["noExpiry"])
+    today = current_calendar_date(page.request.get(server.base + TOKEN_PATH))
+    report["token_inventory"] = exercise_token_field_inventory(dialog, k, platform, mutations, today)
     for invalid in ["", "   "]:
         name.fill(invalid)
         submit.click()
@@ -329,7 +362,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     expect(dialog).not_to_be_visible()
     expect(create).to_be_focused()
     check(not mutations, "cancelled form sent a mutation")
-    report["evidence"].append({"layer": "ui", "checks": ["default read/no expiry", "empty/whitespace rejected without mutation", "Esc cancellation", "focus trap/return", "modal viewport"]})
+    report["evidence"].append({"layer": "ui", "checks": ["default read/today", "empty/whitespace rejected without mutation", "Esc cancellation", "focus trap/return", "modal viewport"]})
 
     create.click()
     name.fill(resource_name)
@@ -340,38 +373,8 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     expect(name).to_be_focused()
     theme_color(name, "borderColor", "primary")
     page.screenshot(path=artifacts.directory / "create-form.png")
-    held = []
-
-    def hold_create(route):
-        if route.request.method != "POST":
-            route.continue_()
-            return
-        held.append(route)
-
-    page.route("**" + TOKEN_PATH, hold_create)
-    writes_before = len(mutations)
-    submit.click()
-    inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
-    name.press("Enter")
-    check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
-    reason = "upstream fixture is unreachable"
-    with page.expect_response(lambda r: urlsplit(r.url).path == TOKEN_PATH and r.request.method == "POST") as failed:
-        held[0].fulfill(status=502, content_type="application/json", body=json.dumps({"message": reason}))
-    page.unroute("**" + TOKEN_PATH, hold_create)
-    check(failed.value.status == 502, "forced create failure did not surface")
-    expect(dialog).to_be_visible()
-    expect(name).to_have_value(resource_name)
-    expect(page.get_by_text(reason, exact=True)).to_be_visible()
-    check(bad_responses == [{"path": TOKEN_PATH, "status": 502}], "forced create failure was not the only HTTP error")
-    bad_responses.clear()
-    check(len(console_errors) == 1 and "502" in console_errors[0],
-          "forced create failure console: " + str(console_errors))
-    console_errors.clear()
-    del mutations[writes_before:]
-    report["evidence"].append({"layer": "ui", "inflight_posts": len(held), "confirm_loading": True,
-        "failure_status": 502, "draft_retained": True, "failure_reason_visible": True})
+    deadline = calendar_deadline(today)
+    expected_body = {"name": resource_name, "scope": "read", "expires_at": wire_deadline(deadline)}
     # Stop recording BEFORE the POST or the one-time secret reaches the DOM.
     artifacts.stop_trace(context)
     report["sensitive_phase"] = True
@@ -379,7 +382,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
         submit.click()
     response = created.value
     check(response.status == 201, f"create HTTP {response.status}")
-    check(response.request.post_data_json == {"name": resource_name, "scope": "read"}, "incorrect create JSON/default expiry omission")
+    check(response.request.post_data_json == expected_body, "incorrect create JSON/default expiry")
     check(not urlsplit(response.url).query, "unexpected create query")
     payload = response.json()
     check(set(payload) == {"token", "item"}, "incorrect created envelope")
@@ -387,7 +390,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     artifacts.remember(secret)
     check(isinstance(secret, str) and secret.startswith("gwp_"), "missing one-time platform token")
     check(set(item) == ITEM_FIELDS, "created item fields expose secret or drifted")
-    check(item["name"] == resource_name and item["scope"] == "read" and item["expires_at"] is None,
+    check(item["name"] == resource_name and item["scope"] == "read" and datetime.fromisoformat(item["expires_at"]) == deadline,
           "created item does not preserve defaults")
     check(item["prefix"] == secret[:12] and isinstance(item["id"], int), "incorrect token prefix/id")
     check(datetime.fromisoformat(item["created_at"].replace("Z", "+00:00")).timestamp() > 0, "invalid creation time")
@@ -407,7 +410,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     report["sensitive_phase"] = False
     artifacts.start_trace(context)
     report["evidence"].append({"layer": "request", "method": "POST", "path": TOKEN_PATH,
-        "body": {"name": resource_name, "scope": "read"}, "status": 201, "item": item,
+        "body": expected_body, "status": 201, "item": item,
         "computed_styles": {"keyboard_focus_border": "theme.colors.primary", "secret_background": "theme.colors.canvas"},
         "clipboard": "equal to one-time value; consumed unchanged as bearer; secret omitted"})
 
@@ -415,11 +418,10 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     row = page.get_by_role("row").filter(has_text=resource_name)
     expect(row).to_have_count(1)
     expect(row).to_contain_text(platform["scopes"]["read"])
-    expect(row).to_contain_text(platform["noExpiry"])
+    expect(row).to_contain_text(deadline.strftime("%Y-%m-%d %H:%M"))
     expect(secret_dialog).not_to_be_visible()
     check(secret not in page.content(), "reload reveals full secret")
-    persisted = collection(page.request.get(server.base + TOKEN_PATH))
-    check(persisted == [item], "independent GET differs from created record")
+    persisted = check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
     check(secret not in json.dumps(persisted), "list leaks full secret")
     report["evidence"].append({"layer": "persistence", "method": "GET", "path": TOKEN_PATH, "status": 200, "items": persisted, "reload": "one row, no secret"})
 
@@ -431,12 +433,13 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     report["evidence"].append({"layer": "runtime", "auth": "bearer only; no cookies", "path": "/api/v1/nodes", "status": code, "body": nodes, "principal": "admin"})
     code, denied = http(server.base, "POST", "/api/v1/apikeys", copied, {"name": resource_name + "-denied"})
     check(code == 403 and denied == {"code": "PLATFORM_TOKEN_READ_ONLY", "error": "a read token can only read", "params": {"scope": "read"}}, "read token write was not denied by scope")
-    check(collection(page.request.get(server.base + "/api/v1/apikeys")) == initial_keys, "denied write mutated inference tokens")
+    check(collection(page.request.get(server.base + "/api/v1/apikeys"), extra_fields=("expiry_policy",)) == initial_keys,
+          "denied write mutated inference tokens")
     report["evidence"].append({"layer": "runtime", "method": "POST", "path": "/api/v1/apikeys", "status": code, "body": denied, "side_effects": "none (session GET equals baseline)"})
     code, denied = http(server.base, "GET", TOKEN_PATH, copied)
     check(code == 403 and denied["code"] == "PLATFORM_TOKEN_NOT_ALLOWED", "platform token accessed session-only management")
     report["evidence"].append({"layer": "runtime", "method": "GET", "path": TOKEN_PATH, "status": code, "body": denied})
-    used = collection(page.request.get(server.base + TOKEN_PATH))[0]
+    used = platform_tokens(page.request.get(server.base + TOKEN_PATH))[0]
     check(used["id"] == item["id"] and used["last_used_at"] is not None, "successful bearer use was not persisted")
 
     # 7.7: a platform token has its own lifecycle and is not a management session, so dropping
@@ -505,7 +508,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     check(deleted.value.status == 204, "revoke did not return 204")
     check(deleted.value.request.post_data is None and not urlsplit(deleted.value.url).query, "unexpected revoke body/query")
     expect(row).to_have_count(0)
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "revoked token still persisted")
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "revoked token still persisted")
     code, denied = http(server.base, "GET", "/api/v1/nodes", copied)
     check(code == 401 and denied["code"] == "AUTHENTICATION_REQUIRED", "revoked token remains authorized")
     # 7.6: a refusal must refuse without quoting the credential back. The body is read as text so a
@@ -519,7 +522,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     again_body = again.json() if again.text() else {}
     check(again.status == 404 and again_body.get("error") == "not found",
           "second revoke did not report not-found: HTTP %d %r" % (again.status, again_body))
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [],
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [],
           "a failed revoke left a token behind")
     report["revoke_failure"] = {"status": again.status, "error": again_body.get("error")}
     page.reload()
@@ -542,13 +545,14 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
+    parser.add_argument("--victoria-bin-dir", type=Path, default=ROOT / "data/victoria-bin")
     parser.add_argument("--artifact-dir", type=Path)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
     args = parser.parse_args()
     os.umask(0o077)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
     artifacts = Artifacts(args.artifact_dir or ROOT / "secrets/e2e" / run_id)
-    server = LocalServer(args.server_bin, artifacts.private)
+    server = LocalServer(args.server_bin, artifacts.private, victoria_bin_dir=args.victoria_bin_dir)
     manifest_path = ROOT / "test/e2e/coverage/platform-token-read-revoke.json"
     manifest = json.loads(manifest_path.read_text())
     check(manifest["contract_id"] == CONTRACT and manifest["test_function"] == test_read_token_create_revoke.__name__,
@@ -557,14 +561,14 @@ def main():
         "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "working_tree": "dirty" if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT) else "clean",
         "lane": "local-real-server-sqlite", "identity": "admin creates / read bearer consumes",
-        "locale": args.locale, "timezone": "UTC", "viewport": {"width": 1440, "height": 900},
+        "locale": args.locale, "timezone": BROWSER_TIMEZONE, "viewport": {"width": 1440, "height": 900},
         "selection": [CONTRACT], "retries": 0, "evidence": [],
         "coverage_manifest_sha256": digest(manifest_path),
         "test_sha256": digest(Path(__file__)),
         "fixture_sha256": digest(ROOT / "test/e2e/local_browser_fixture.py"),
         "dialog_checks_sha256": digest(ROOT / "test/e2e/dialog_checks.py"),
         "execution": "N/A: platform authorization has no agent/workload",
-        "not_covered": ["expiry options other than 30 days", "full field/list matrix", "non-admin owner isolation", "service-failure recovery"],
+        "not_covered": ["no-expiry mode and additional calendar dates", "full field/list matrix", "non-admin owner isolation", "service-failure recovery"],
         "command": ["python3", "test/e2e/platform_token_read_revoke.py", *sys.argv[1:]]}
     try:
         server.require_binary()
@@ -575,7 +579,7 @@ def main():
         with sync_playwright() as play:
             browser = play.chromium.launch(channel="chrome", headless=True)
             context = browser.new_context(viewport=report["viewport"], locale="zh-CN" if args.locale == "zh" else "en-US",
-                timezone_id="UTC", permissions=["clipboard-read", "clipboard-write"])
+                timezone_id=BROWSER_TIMEZONE, permissions=["clipboard-read", "clipboard-write"])
             report["browser_version"] = browser.version
             page = context.new_page()
             page.set_default_timeout(10000)

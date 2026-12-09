@@ -18,7 +18,29 @@
   },
   "description": "签发并管理两种凭据：调用已部署模型的推理服务令牌，以及调用平台管理 API 与 MCP 的平台 API 令牌",
   "empty": "暂无 API 令牌",
+  "expiry": {
+    "label": "有效期",
+    "onDate": "指定到期日",
+    "date": "最后有效日期",
+    "deadline": "失效时间：{{time}}",
+    "required": "请选择最后有效日期。",
+    "expiresAt": "过期时间",
+    "noExpiry": "永不过期",
+    "invalid": "请选择允许范围内的日期。",
+    "unavailable": "当前无法设置有效期，未创建令牌。"
+  },
   "never": "从未",
+  "remaining": {
+    "daysHours": "剩 {{days}} 天 {{hours}} 小时",
+    "hoursMinutes": "剩 {{hours}} 小时 {{minutes}} 分钟",
+    "minutes": "剩 {{minutes}} 分钟",
+    "lessThanMinute": "剩不到 1 分钟"
+  },
+  "expiryNotice": {
+    "kind": "令牌到期",
+    "threshold": "到期前 {{days}} 天提醒",
+    "manage": "查看 API 令牌"
+  },
   "secret": {
     "saved": "我已保存",
     "title": "请立即保存 API 令牌",
@@ -76,6 +98,7 @@
   },
   "status": {
     "active": "有效",
+    "expired": "已过期",
     "revoked": "已吊销",
     "revokedAt": "吊销于 {{time}}"
   },

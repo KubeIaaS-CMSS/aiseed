@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -28,8 +29,7 @@ type UsageReport interface {
 }
 
 // Notices are the messages for the console's notice bell: the publisher's
-// (security advisories, releases, events) that apply to this installation,
-// and the installation's own.
+// (security advisories, releases, events) that apply to this installation.
 type Notices interface {
 	List(userID uint) (dto.NoticeList, error)
 	MarkRead(userID uint, ids []string) error
@@ -90,20 +90,34 @@ func (a *apiHandlers) getUsageReportPreview(w http.ResponseWriter, r *http.Reque
 }
 
 func (a *apiHandlers) getNotices(w http.ResponseWriter, r *http.Request) {
-	if a.d.Notices == nil {
-		writeJSON(w, http.StatusOK, dto.NoticeList{Notices: []dto.Notice{}})
-		return
-	}
 	claims, _ := a.claimsFromRequest(r)
-	list, err := a.d.Notices.List(claims.UserID)
+	list := dto.NoticeList{Notices: []dto.Notice{}}
+	if a.d.Notices != nil {
+		published, err := a.d.Notices.List(claims.UserID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		list = published
+	}
+	now := time.Now().UTC()
+	rows, err := a.tokenDeadlines(r, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if len(rows) != 0 {
+		read, err := a.d.Store.NoticeReads(claims.UserID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		appendTokenNotices(&list, rows, read, now)
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
-// maxNoticesRead bounds one read request; a console never has more notices.
+// maxNoticesRead bounds one read request.
 const maxNoticesRead = 128
 
 func (a *apiHandlers) postNoticesRead(w http.ResponseWriter, r *http.Request) {
@@ -118,14 +132,26 @@ func (a *apiHandlers) postNoticesRead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if a.d.Notices == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
 	claims, _ := a.claimsFromRequest(r)
-	if err := a.d.Notices.MarkRead(claims.UserID, req.IDs); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
+	var local, published []string
+	for _, id := range req.IDs {
+		if strings.HasPrefix(id, localTokenNoticePrefix) {
+			local = append(local, id)
+		} else {
+			published = append(published, id)
+		}
+	}
+	if len(published) != 0 && a.d.Notices != nil {
+		if err := a.d.Notices.MarkRead(claims.UserID, published); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	if len(local) != 0 {
+		if err := a.markTokenNoticesRead(r, claims.UserID, local, time.Now().UTC()); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

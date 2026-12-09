@@ -195,16 +195,15 @@ func (s *Store) VerifyAPIKey(presented string) bool {
 func (s *Store) ResolveAPIKey(presented string) (APIKeyIdentity, bool) {
 	digest := sha256.Sum256([]byte(presented))
 	if cached, ok := s.apiKeys.lookup(digest); ok {
-		s.touchAPIKey(cached.identity.KeyID)
-		return cached.identity, true
+		return s.admitAPIKey(cached.identity, cached.deadline)
 	}
 	call, leader := s.apiKeys.join(digest)
 	if !leader {
 		<-call.done
-		if call.ok {
-			s.touchAPIKey(call.identity.KeyID)
+		if !call.ok {
+			return APIKeyIdentity{}, false
 		}
-		return call.identity, call.ok
+		return s.admitAPIKey(call.identity, call.deadline)
 	}
 	defer s.apiKeys.finish(digest, call)
 	generation := s.apiKeys.snapshot()
@@ -213,7 +212,7 @@ func (s *Store) ResolveAPIKey(presented string) (APIKeyIdentity, bool) {
 		// Not found and read errors both reject; neither is cached.
 		return APIKeyIdentity{}, false
 	}
-	if !verifyAPIKeyHash(presented, k.Hash) {
+	if k.ExpiredAt(s.apiKeys.clock()) || !verifyAPIKeyHash(presented, k.Hash) {
 		return APIKeyIdentity{}, false
 	}
 	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Restricted: k.Restricted, Priority: k.priorityBinding()}
@@ -225,14 +224,19 @@ func (s *Store) ResolveAPIKey(presented string) (APIKeyIdentity, bool) {
 		}
 		identity.Deployments = set
 	}
-	call.identity, call.ok = identity, true
-	s.apiKeys.remember(generation, digest, identity, k.Prefix)
-	s.touchAPIKey(k.ID)
-	return identity, true
+	s.apiKeys.remember(generation, digest, verifiedAPIKey{identity: identity, prefix: k.Prefix, deadline: k.ExpiresAt})
+	acceptedIdentity, ok := s.admitAPIKey(identity, k.ExpiresAt)
+	call.identity, call.deadline, call.ok = identity, k.ExpiresAt, ok
+	return acceptedIdentity, ok
 }
 
-func (s *Store) touchAPIKey(id uint) {
-	if now, due := s.apiKeys.dueLastUsed(id); due {
-		s.db.Model(&APIKey{}).Where("id = ?", id).Update("last_used", now)
+func (s *Store) admitAPIKey(identity APIKeyIdentity, deadline *time.Time) (APIKeyIdentity, bool) {
+	ok, now, due := s.apiKeys.admit(identity.KeyID, deadline)
+	if !ok {
+		return APIKeyIdentity{}, false
 	}
+	if due {
+		s.db.Model(&APIKey{}).Where("id = ?", identity.KeyID).Update("last_used", now)
+	}
+	return identity, true
 }

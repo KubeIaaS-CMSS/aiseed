@@ -384,18 +384,18 @@ test-e2e-playground-chat: ensure-bins
 ## test-e2e-smoke: the shortest real E2E path - Chrome, an isolated server and
 ## SQLite, no Docker and no GPU. Use this to prove the setup works before
 ## running narrower cases.
-test-e2e-smoke: ensure-bins
+test-e2e-smoke: ensure-bins ensure-victoria
 	NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 test/e2e/platform_token_read_revoke.py
 	NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 test/e2e/session_logout.py
 
 .PHONY: test-e2e-platform-token
 ## test-e2e-platform-token: real Chrome + isolated server/SQLite; no GPU required
-test-e2e-platform-token: ensure-bins
+test-e2e-platform-token: ensure-bins ensure-victoria
 	NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 test/e2e/platform_token_read_revoke.py
 
 .PHONY: test-e2e-inference-key test-e2e-network-storage test-e2e-mcp-settings test-e2e-local
 ## Local browser closures: isolated real server/SQLite and Chrome, no GPU.
-test-e2e-inference-key: ensure-bins
+test-e2e-inference-key: ensure-bins ensure-victoria
 	NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 test/e2e/inference_key_lifecycle.py
 
 test-e2e-network-storage: ensure-bins

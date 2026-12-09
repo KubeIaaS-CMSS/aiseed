@@ -1,3 +1,5 @@
+import type { ExpiringToken } from "./apikeys";
+
 export interface CapacityGroup {
   key: string;
   unlabeled?: boolean;
@@ -22,6 +24,7 @@ export interface SchedulingCardSummary {
 }
 
 export interface DashboardSummary {
+  expiring_tokens?: ExpiringToken[];
   current_metrics?: {
     utilization_pct: number | null;
     temperature_c: number | null;

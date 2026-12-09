@@ -10,12 +10,12 @@
   "command": "python3 test/e2e/inference_key_lifecycle.py",
   "lane": "local-real-server-sqlite",
   "identity": "admin creates; copied inference bearer consumes without cookies",
-  "fixture": "Fresh SQLite/server/Chrome start with zero API key rows, inference_open_access false in the stored policy, and /v1 refusing a keyless request; an API-created guard key keeps one live credential while the target is revoked, so the target 401 cannot be confused with an empty store; revoking the guard leaves zero active keys, the same stored policy, and /v1 still 401",
+  "fixture": "Fresh SQLite/server/Chrome start with zero API key rows, inference_open_access false in the stored policy, and /v1 refusing a keyless request; an API-created guard key keeps one live credential while the target is revoked, so the target 401 cannot be confused with an empty store; revoking the guard leaves zero active keys, the same stored policy, and /v1 still 401; the target has its last valid date selected in the Asia/Shanghai browser calendar",
   "product_contracts": [
     "ui/src/pages/APIKeysPage.tsx",
     "ui/src/pages/apikeys/KeyScope.tsx",
-    "internal/server/api/deploy.go",
-    "internal/server/api/dto/deploy.go",
+    "internal/server/api/apikeys.go",
+    "internal/server/api/dto/apikey.go",
     "internal/server/proxy/proxy.go",
     "internal/server/proxy/open_access.go",
     "internal/server/store/auth.go",
@@ -40,14 +40,14 @@
       "default": "",
       "request": "name",
       "persistence": "name",
-      "contract": "UI requires nonblank name; API preserves supplied name, defaults empty to default, and declares no length bound",
+      "contract": "UI and API require a nonblank name; the API trims surrounding whitespace and validates the name.",
       "covered": [
         "empty",
         "whitespace",
         "named create"
       ],
       "missing": [
-        "non-ASCII and surrounding-whitespace preservation"
+        "non-ASCII and surrounding-whitespace validation in the browser"
       ]
     },
     {
@@ -71,6 +71,26 @@
       ]
     },
     {
+      "field_id": "inference-key.expiry",
+      "component": "Radio group with conditional calendar",
+      "required": "Date required only in date mode",
+      "default": "Choose an end date; date is the current day in the browser timezone",
+      "request": "expires_at",
+      "persistence": "expires_at",
+      "contract": "The server supplies the permitted timestamp range. Choosing the last valid date sends the following local midnight as a UTC instant. Explicitly selecting no expiry omits the timestamp. The UI previews the exact time with its UTC offset.",
+      "covered": [
+        "date mode selected by default with the calendar set to today",
+        "keyboard switches between no expiry and date mode",
+        "past and missing dates rejected without POST",
+        "native date field accepts a date; keyboard submits its following midnight as a UTC instant",
+        "independent GET verifies deadline and active state; reloaded UI shows the deadline"
+      ],
+      "missing": [
+        "native popup grid interaction is browser chrome; the date input and constraints are exercised in the real browser",
+        "server clock crossing the deadline in the browser run; covered separately in Store and gateway tests"
+      ]
+    },
+    {
       "field_id": "api-keys.table-preferences",
       "component": "ResourceTable settings drawer and resize handles",
       "request": "N/A: browser-local table preferences",
@@ -85,16 +105,16 @@
     }
   ],
   "crud": {
-    "create": "UI Enter POST with exact name and default all scope; 201 once-only key; field rejection and Esc do not mutate",
-    "read": "Reload and independent exact GET metadata including default all scope, no full key; successful gateway call persists last_used",
+    "create": "UI Enter POST with exact name, default all scope and an absolute expiry selected via the calendar; 201 once-only key; invalid fields and Esc do not mutate",
+    "read": "Reload and independent exact GET metadata including default all scope, UTC expiry and active status, no full key; successful gateway call persists last_used",
     "update": {
-      "status": "N/A",
-      "reason": "Inference key API/UI expose create/list/revoke only; scope is selected at creation, with no edit operation or expiry control"
+      "status": "NOT_RUN",
+      "reason": "Scope/priority editing is outside this case, and the issued expiry cannot be edited."
     },
     "delete": "UI named-impact confirmation, cancel retains runtime access, delete returns 200 and invalidates key while guard remains usable"
   },
   "checklist_items": {
-    "1.1": "The create dialog shows name and scope with no hidden form item. Name is a required textbox, empty by default, with no unit or control range. Scope has two radios with all model services checked; no deployment combobox is present in the default state. Reading the form sends no key write. POST /api/v1/apikeys sends name, all_deployments=true and deployment_ids=[]. The 201 response carries the name. After reload the row shows name and prefix; the independent GET keeps name, prefix, created_at, all_deployments=true and deployments=[]. Choosing a deployment subset is not exercised here.",
+    "1.1": "Inventories the name, scope and expiry controls; verifies defaults, rejects missing dates without a mutation, and verifies the exact creation request and persisted metadata.",
     "covered_in_this_scenario": [
       "1.3",
       "1.7",
@@ -110,19 +130,20 @@
     "1.10": "covered: A real 502 keeps the create dialog and the name, shows the server reason, stores no key, and the retry 201 is the only stored key",
     "1.11": "covered: Cancel, close and Escape each close the create dialog immediately, with no unsaved-changes prompt and no key write, so the stored keys stay unchanged",
     "1.14": "covered: Reload shows the created key prefix and an independent GET matches that row; the copied bearer calls /v1/models and persists last_used, and after delete the reload and the gateway both show the key gone",
-    "1.9": "covered: While the create POST is held a second click and Enter send no further create, and the later 201 is the only stored key",
+    "1.9": "A real POST is held by a transport barrier while the loading state is displayed; repeated Enter does not send another POST. The original request is then sent unchanged and returns 201.",
     "12.1": "covered: Create inference token on the inference token card opens the dialog named by the create title",
     "12.2": "covered: Create dialog at 1440x900: the dialog and footer Create stay inside the viewport, and the title, body and footer sit inside the dialog without overlap",
     "12.3": "covered: Default focus is inside the create dialog. Tab and Shift+Tab each cycle across at least two controls and never leave the dialog",
     "12.4": "covered: Cancel, Escape, close and mask each return focus to the card Create inference token button and send no key mutation",
-    "12.5": "N/A: the create dialog has no nested child layer; the one-time secret dialog opens only after create closes",
-    "12.6": "covered: While the create POST is held the footer Create shows the loading state and a second click sends no further create request; the 502 keeps the name and shows the failure reason; the later 201 matches the reloaded row and the independent key list",
+    "12.5": "Browser-owned calendar popup is not tested; the native date input is tested inside the modal",
+    "12.6": "A real create proves pending and successful states; independent GET verifies the result. Server-failure recovery is tested at component level.",
     "12.8": "N/A: inference key create and delete have no delete preview, revision or compare-and-swap",
     "1.15": "covered: Tab from the field stays inside the dialog across eight presses, Shift+Tab returns to the field, and the focus ring inherits theme.primary. At the recorded 1440x900 viewport the dialog and its submit button are each measured in a single frame after the open animation settles and must both sit inside the viewport with the button's rectangle wholly inside the dialog's, so neither the field nor the footer action can be clipped or overlapped.",
-    "7.1": "The create dialog has a name textbox and a scope radio group; neither is an entered credential, so masked/reveal controls have nothing to act on here - the key is generated by the server and shown once after creation, which is 7.3. The fields are inventoried before typing: one textbox with the name label, empty value, declared placeholder, aria-required, no maxlength, no unit or number input; two scope radios with all checked, no combobox or switch in the default state; exactly two form items and none hidden. Reading it is asserted to send no key write. Then the empty string and a whitespace-only value are each submitted and required to show the product's nameRequired message on the dialog, to mark the field aria-invalid, and to leave the mutation record empty. Proven by mutation: dropping whitespace:true from the name rule in APIKeysPage makes the case fail on the aria-invalid attribute for the whitespace value.",
-    "7.2": "N/A: this component has no edit operation. The management API exposes only GET, POST and DELETE for these credentials, and the card offers create and revoke only, so there is no edit form whose blank field could mean either keep or clear. Replacing a credential means creating a new one and revoking the old, which is what the case already does.",
-    "7.5": "The three credential planes are kept apart by shape and by what each one authorises, and both halves are asserted. The inference key is required to be a 51-character value starting with gw-, so it cannot be mistaken for a platform token, and the platform token is separately required to start with gwp_. The behaviour split is asserted with real requests rather than by reading a field: the inference key is accepted as a Bearer credential on /v1/models and refused with 401 once a character is appended, while the same key against the management route /api/v1/nodes is refused with 401 and AUTHENTICATION_REQUIRED - so an inference key never stands in for a management session. The expiry side is not invented: inference keys expose no expiry control at all, which the field inventory asserts, and the platform token's own lifetime is asserted by its own case, so no expiry widget is claimed where the product has none.",
-    "7.6": "No credential value the component holds is exposed by a read, an error or an artifact. The independent GET is required to return an exact field set - name, prefix, created_at, all_deployments and deployments - with the prefix being the first twelve characters, so the stored form is a hash and a prefix and the full secret is never recoverable from it. The DOM is asserted to contain no occurrence of the secret and so is the whole persisted collection, and the row is required to show only the prefix. The error plane is asserted too: a tampered secret sharing a valid prefix is refused with 401 and the product's fixed invalid-key body, which is a constant message rather than an echo of anything sent. The server log is written out through the artifact redactor and the artifacts are scanned, with a scan failure failing the run, so a secret reaching a log or a download rejects the artifacts rather than shipping them. Proven by mutation: storing the full token as the prefix in CreatePlatformToken makes the case fail on the token prefix."
+    "7.1": "Inventories all three controls and verifies required name and optional calendar expiry without revealing a credential. Once-only display is covered by 7.3.",
+    "7.2": "There is no post-creation expiry edit in this case; scope and priority editing are not covered.",
+    "7.5": "The inference bearer authenticates /v1/models but not the management or Playground session APIs. Its expiry is configured separately from the platform token.",
+    "7.6": "Independent GET enforces the exact metadata shape, never the full secret; tampered credentials receive the fixed error and artifacts must pass credential scanning.",
+    "1.8": "Not verified in this browser case: server failure and draft retention are covered by RTL; the browser case does not mock the management API."
   },
   "missing": [
     "real deployed model generation/streaming",

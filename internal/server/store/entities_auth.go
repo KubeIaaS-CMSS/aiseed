@@ -36,6 +36,7 @@ type APIKey struct {
 	CreatedAt  time.Time
 	LastUsed   *time.Time
 	RevokedAt  *time.Time
+	ExpiresAt  *time.Time `gorm:"index"` // nil means no expiry
 	Restricted bool
 	// PriorityClassID is the priority class the key's requests run at (nil:
 	// the default class), PriorityCeilingClassID the highest class a request

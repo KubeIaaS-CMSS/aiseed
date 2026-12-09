@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -17,9 +18,6 @@ import (
 // who made them (auth.go). Each user manages their own, from a login
 // session only.
 
-// maxPlatformTokenDays bounds a token's stated lifetime.
-const maxPlatformTokenDays = 3650
-
 func platformTokenDTO(t store.PlatformToken) dto.PlatformToken {
 	return dto.PlatformToken{ID: t.ID, Name: t.Name, Prefix: t.Prefix, Scope: t.Scope, CreatedAt: t.CreatedAt.UTC(), ExpiresAt: utcTimePtr(t.ExpiresAt), LastUsedAt: utcTimePtr(t.LastUsedAt)}
 }
@@ -32,10 +30,17 @@ func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	items := make([]dto.PlatformToken, 0, len(rows))
+	now := time.Now().UTC()
 	for _, row := range rows {
-		items = append(items, platformTokenDTO(row))
+		item := platformTokenDTO(row)
+		item.RemainingSeconds = tokenRemaining(row.ExpiresAt, now)
+		item.Expired = row.ExpiresAt != nil && item.RemainingSeconds == nil
+		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, dto.NewList(items))
+	minimum, maximum := store.TokenExpiryBounds(now)
+	writeJSON(w, http.StatusOK, dto.PlatformTokenList{List: dto.NewList(items),
+		ExpiryPolicy: dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
+	})
 }
 
 func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request) {
@@ -59,14 +64,9 @@ func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request
 		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenScopeInvalid, "scope must be read or write", map[string]any{"scope": req.Scope})
 		return
 	}
-	if req.ExpiresInDays < 0 || req.ExpiresInDays > maxPlatformTokenDays {
-		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid, "expires_in_days must be 0 (never) to "+strconv.Itoa(maxPlatformTokenDays), map[string]any{"max": maxPlatformTokenDays})
+	expires, ok := platformTokenExpiry(w, req, time.Now().UTC())
+	if !ok {
 		return
-	}
-	var expires *time.Time
-	if req.ExpiresInDays > 0 {
-		at := time.Now().UTC().AddDate(0, 0, req.ExpiresInDays)
-		expires = &at
 	}
 	full, row, err := a.d.Store.CreatePlatformToken(claims.UserID, req.Name, req.Scope, expires)
 	if err != nil {
@@ -77,6 +77,40 @@ func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request
 		a.d.Log.Info("platform token created", "user", claims.Username, "prefix", row.Prefix, "scope", row.Scope, "expires_at", expires)
 	}
 	writeJSON(w, http.StatusCreated, dto.PlatformTokenCreated{Token: full, Item: platformTokenDTO(*row)})
+}
+
+func platformTokenExpiry(w http.ResponseWriter, req dto.PlatformTokenRequest, now time.Time) (*time.Time, bool) {
+	invalid := func(detail string) (*time.Time, bool) {
+		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid, detail, map[string]any{"max": store.MaxTokenExpiryDays})
+		return nil, false
+	}
+	if len(req.ExpiresAt) != 0 {
+		if len(req.ExpiresInDays) != 0 {
+			return invalid("expires_at and expires_in_days are mutually exclusive")
+		}
+		minimum, maximum := store.TokenExpiryBounds(now)
+		var deadline *time.Time
+		if json.Unmarshal(req.ExpiresAt, &deadline) != nil ||
+			(deadline != nil && (!deadline.After(minimum) || deadline.After(maximum))) {
+			return invalid("expires_at must be an RFC3339 timestamp in the allowed future range")
+		}
+		return utcTimePtr(deadline), true
+	}
+	var days int
+	if len(req.ExpiresInDays) != 0 {
+		if err := json.Unmarshal(req.ExpiresInDays, &days); err != nil {
+			writeJSONBodyError(w, err)
+			return nil, false
+		}
+	}
+	if days < 0 || days > store.MaxTokenExpiryDays {
+		return invalid("expires_in_days must be 0 (never) to " + strconv.Itoa(store.MaxTokenExpiryDays))
+	}
+	if days == 0 {
+		return nil, true
+	}
+	deadline := now.AddDate(0, 0, days)
+	return &deadline, true
 }
 
 func (a *apiHandlers) deletePlatformToken(w http.ResponseWriter, r *http.Request) {

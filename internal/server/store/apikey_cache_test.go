@@ -200,7 +200,7 @@ func TestAPIKeyCacheBoundsItsSize(t *testing.T) {
 	for i := 0; i < apiKeyCacheMaxEntries+10; i++ {
 		var digest [32]byte
 		digest[0], digest[1], digest[2] = byte(i), byte(i>>8), byte(i>>16)
-		c.remember(c.snapshot(), digest, APIKeyIdentity{KeyID: uint(i)}, "p")
+		c.remember(c.snapshot(), digest, verifiedAPIKey{identity: APIKeyIdentity{KeyID: uint(i)}, prefix: "p"})
 	}
 	if n := len(c.verified); n > apiKeyCacheMaxEntries {
 		t.Fatalf("cache holds %d entries, cap is %d", n, apiKeyCacheMaxEntries)
@@ -214,7 +214,7 @@ func TestAPIKeyCacheDropsReadsThatRacedAChange(t *testing.T) {
 	before := c.snapshot()
 	c.forget("gw-deleted")
 	var digest [32]byte
-	c.remember(before, digest, APIKeyIdentity{KeyID: 1}, "gw-deleted")
+	c.remember(before, digest, verifiedAPIKey{identity: APIKeyIdentity{KeyID: 1}, prefix: "gw-deleted"})
 	if _, ok := c.lookup(digest); ok {
 		t.Fatal("a key deleted mid-verification was cached")
 	}
@@ -222,7 +222,7 @@ func TestAPIKeyCacheDropsReadsThatRacedAChange(t *testing.T) {
 	// verification published: the result must not be cached either.
 	beforeCreate := c.snapshot()
 	c.changed()
-	c.remember(beforeCreate, digest, APIKeyIdentity{KeyID: 2}, "gw-other")
+	c.remember(beforeCreate, digest, verifiedAPIKey{identity: APIKeyIdentity{KeyID: 2}, prefix: "gw-other"})
 	if _, ok := c.lookup(digest); ok {
 		t.Fatal("a verification that raced a create was cached")
 	}

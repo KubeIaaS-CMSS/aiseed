@@ -78,11 +78,12 @@ export interface UsageReportStatus {
   next_due_at?: string;
 }
 
-/** One of the publisher's messages for the header's notice bell, with its own text per locale. */
+/** A publisher message or an installation-local expiry reminder. */
 export interface NoticeItem {
   id: string;
   severity: "critical" | "important" | "info";
-  kind: "security" | "release" | "event";
+  kind: "security" | "release" | "event" | "token_expiry";
+  token_expiry?: import("./apikeys").ExpiringToken & { threshold_days: number };
   title?: Record<string, string>;
   body?: Record<string, string>;
   url?: string;

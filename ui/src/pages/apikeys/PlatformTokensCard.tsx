@@ -1,21 +1,20 @@
 import { useRef, useState } from "react";
-import { Alert, Button, Card, Form, Input, Modal, Popconfirm, Radio, Select, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Card, Form, Input, Modal, Popconfirm, Radio, Tag, Tooltip, Typography, message } from "antd";
 import { DeleteOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
-import { api, usePolling, type List, type PlatformToken } from "../../api";
+import { api, usePolling, type PlatformToken } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { Button as ZButton } from "../../components/ui/button";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import { formatClock, formatTime } from "../../i18n/datetime";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import SecretModal from "./SecretModal";
+import TokenDeadline from "./TokenDeadline";
+import TokenExpiryInput, { defaultTokenExpiry, expiryTimestamp, tokenExpiryRange, tokenExpiryRule, type TokenExpiry, type TokenExpiryRange } from "./TokenExpiryInput";
 
 const { Paragraph, Text } = Typography;
 const RefreshIcon = ConsoleIcon.refresh;
 const ColumnsIcon = ConsoleIcon.settings;
-
-/** Lifetimes offered when a token is created; 0 is "never expires". */
-const EXPIRY_DAYS = [0, 30, 90, 365];
 
 /**
  * PlatformTokensCard manages the signed-in user's platform API tokens: the
@@ -25,7 +24,8 @@ const EXPIRY_DAYS = [0, 30, 90, 365];
 export default function PlatformTokensCard() {
   const { t } = useTranslation("apikeys");
   const { t: tCommon } = useTranslation("common");
-  const { data, refetch, loading, error, updatedAt } = usePolling<List<PlatformToken>>(api.platformTokens, 15000);
+  const { data, refetch, loading, error, updatedAt } = usePolling(api.platformTokens, 15000);
+  const expiryRange = tokenExpiryRange(data?.expiry_policy);
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -38,7 +38,9 @@ export default function PlatformTokensCard() {
       render: (_: unknown, k: PlatformToken) => <Tag color={k.scope === "write" ? "orange" : "blue"}>{t(`platform.scopes.${k.scope}`)}</Tag>,
     },
     { key: "last_used_at", title: t("table.lastUsed"), width: 170, sortValue: (k) => k.last_used_at ?? "", render: (_: unknown, k: PlatformToken) => formatTime(k.last_used_at ?? undefined, t("never")) },
-    { key: "expires_at", title: t("platform.expiresAt"), width: 170, sortValue: (k) => k.expires_at ?? "", render: (_: unknown, k: PlatformToken) => (k.expires_at ? formatTime(k.expires_at) : t("platform.noExpiry")) },
+    { key: "expires_at", title: t("platform.expiresAt"), width: 180, sortValue: (k) => k.expires_at ?? "", render: (_: unknown, k: PlatformToken) => (
+      <TokenDeadline expiresAt={k.expires_at} seconds={k.remaining_seconds} inactive={k.expired ? "expired" : undefined} />
+    ) },
     { key: "created_at", title: t("table.createdAt"), width: 170, sortValue: (k) => k.created_at, render: (_: unknown, k: PlatformToken) => formatTime(k.created_at) },
     {
       key: "action",
@@ -78,7 +80,7 @@ export default function PlatformTokensCard() {
             <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tCommon("dataTable.refresh")} onClick={refetch}><RefreshIcon /></ZButton>
             <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tCommon("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></ZButton>
           </div>
-          <Button type="primary" onClick={() => setCreateOpen(true)}>{t("platform.create")}</Button>
+          <Button type="primary" disabled={!expiryRange} onClick={() => setCreateOpen(true)}>{t("platform.create")}</Button>
         </div>
       }
     >
@@ -111,6 +113,7 @@ export default function PlatformTokensCard() {
       />
       <CreateModal
         open={createOpen}
+        expiryRange={expiryRange}
         onClose={() => setCreateOpen(false)}
         onCreated={(token) => {
           setCreateOpen(false);
@@ -123,10 +126,15 @@ export default function PlatformTokensCard() {
   );
 }
 
-function CreateModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (token: string) => void }) {
+function CreateModal({ open, expiryRange, onClose, onCreated }: {
+  open: boolean;
+  expiryRange?: TokenExpiryRange;
+  onClose: () => void;
+  onCreated: (token: string) => void;
+}) {
   const { t } = useTranslation("apikeys");
   const { t: tCommon } = useTranslation("common");
-  const [form] = Form.useForm<{ name: string; scope: PlatformToken["scope"]; expires_in_days: number }>();
+  const [form] = Form.useForm<{ name: string; scope: PlatformToken["scope"]; expiry: TokenExpiry }>();
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
@@ -134,6 +142,10 @@ function CreateModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
     if (submittingRef.current) return;
     submittingRef.current = true;
     try {
+      if (!expiryRange) {
+        message.error(t("expiry.unavailable"));
+        return;
+      }
       let v;
       try {
         v = await form.validateFields();
@@ -142,7 +154,7 @@ function CreateModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
         return;
       }
       setSubmitting(true);
-      const res = await api.createPlatformToken({ name: v.name.trim(), scope: v.scope, expires_in_days: v.expires_in_days || undefined });
+      const res = await api.createPlatformToken({ name: v.name.trim(), scope: v.scope, expires_at: expiryTimestamp(v.expiry) });
       form.resetFields();
       onCreated(res.token);
     } catch (e) {
@@ -155,7 +167,7 @@ function CreateModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
 
   return (
     <Modal title={t("platform.createTitle")} open={open} onCancel={onClose} onOk={submit} confirmLoading={submitting} okText={t("actions.create")} cancelText={t("actions.cancel")} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={{ scope: "read", expires_in_days: 0 }}>
+      <Form form={form} layout="vertical" clearOnDestroy initialValues={{ scope: "read" }}>
         <Form.Item label={t("table.name")} name="name" rules={[
           { required: true, whitespace: true, message: t("create.nameRequired") },
           { validator: (_, value: string | undefined) => new TextEncoder().encode(value?.trim() ?? "").length <= 128
@@ -172,12 +184,13 @@ function CreateModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
             ]}
           />
         </Form.Item>
-        <Form.Item label={t("platform.expiresAt")} name="expires_in_days">
-          <Select
-            aria-label={t("platform.expiresAt")}
-            options={EXPIRY_DAYS.map((days) => ({ value: days, label: days === 0 ? t("platform.noExpiry") : t("platform.days", { count: days }) }))}
-          />
-        </Form.Item>
+        {expiryRange && (
+          <Form.Item label={t("expiry.label")} htmlFor="" name="expiry"
+            initialValue={defaultTokenExpiry(expiryRange)} rules={[tokenExpiryRule(expiryRange, t)]}
+          >
+            <TokenExpiryInput range={expiryRange} />
+          </Form.Item>
+        )}
       </Form>
     </Modal>
   );

@@ -98,9 +98,10 @@ function KeyPriorityDialog({ apiKey, classes, open, onClose, onSaved }: {
 // KeyPriorityCell shows a key's class and policy, with a button that opens
 // the binding dialog for an administrator. classes is the server's list; until
 // it loads the cell shows the raw names.
-export function KeyPriorityCell({ apiKey, classes, onChanged }: {
+export function KeyPriorityCell({ apiKey, classes, expirySupported, onChanged }: {
   apiKey: ApiKey;
   classes: PriorityClasses | null;
+  expirySupported?: boolean;
   onChanged: () => void;
 }) {
   const { t } = useTranslation("apikeys");
@@ -109,11 +110,12 @@ export function KeyPriorityCell({ apiKey, classes, onChanged }: {
   const p = apiKey.priority ?? { class: "", ceiling: "", policy: "" };
   const label = p.class ? nameOf(classes, p.class) : t("priority.defaultClass");
   const policy = p.policy || classes?.default_policy || "";
+  const canEdit = expirySupported ? apiKey.actions?.edit_priority : isAdmin && !apiKey.revoked_at;
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <span>{label}</span>
       {policy && <span className="text-label text-fg-muted">{t(`priority.policies.${policy}`, { defaultValue: policy })}</span>}
-      {isAdmin && !apiKey.revoked_at && classes && (
+      {canEdit && classes && (
         <>
           <Button size="sm" variant="ghost" aria-label={t("priority.editAria", { name: apiKey.name })} onClick={() => setOpen(true)}>
             {t("priority.edit")}

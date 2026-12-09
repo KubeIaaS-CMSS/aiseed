@@ -13,6 +13,41 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
+func TestPlatformTokenAbsoluteExpiryWire(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	const path = "/api/v1/platform-tokens"
+	deadline := time.Now().In(time.FixedZone("UTC+8", 8*60*60)).Truncate(time.Second).Add(24 * time.Hour)
+	for _, body := range []string{
+		`{"name":"invalid","expires_at":"2030-01-01"}`,
+		`{"name":"invalid","expires_at":"2000-01-01T00:00:00Z"}`,
+		`{"name":"invalid","expires_at":"9999-01-01T00:00:00Z"}`,
+		`{"name":"invalid","expires_at":7}`,
+		`{"name":"invalid","expires_at":"` + deadline.Format(time.RFC3339) + `","expires_in_days":0}`,
+		`{"name":"invalid","expires_at":null,"expires_in_days":null}`,
+	} {
+		rec := rig.do(rig.session, http.MethodPost, path, body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"PLATFORM_TOKEN_EXPIRY_INVALID"`) {
+			t.Fatalf("bad deadline %s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	created := rig.do(rig.session, http.MethodPost, path, `{"name":"calendar","expires_at":"`+deadline.Format(time.RFC3339)+`"}`)
+	want := `"expires_at":"` + deadline.UTC().Format(time.RFC3339) + `"`
+	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), want) {
+		t.Fatalf("create: %d %s", created.Code, created.Body)
+	}
+	list := rig.do(rig.session, http.MethodGet, path, "")
+	var out struct {
+		Total        int                  `json:"total"`
+		ExpiryPolicy map[string]time.Time `json:"expiry_policy"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &out); err != nil || list.Code != http.StatusOK ||
+		out.Total != 1 || !strings.Contains(list.Body.String(), want) || len(out.ExpiryPolicy) != 2 ||
+		out.ExpiryPolicy["max_inclusive"].Sub(out.ExpiryPolicy["min_exclusive"]) != 3650*24*time.Hour {
+		t.Fatalf("list: %d %s", list.Code, list.Body)
+	}
+}
+
 // tokenRig is a router over a real store with an admin, a login session for
 // them, and a helper that sends a request with any bearer value.
 type tokenRig struct {

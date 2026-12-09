@@ -12,13 +12,13 @@ const (
 // PlatformToken authenticates the management API and MCP as its user. Only
 // the SHA-256 of the token is kept; the clear prefix is for display.
 type PlatformToken struct {
-	ID         uint   `gorm:"primaryKey"`
-	UserID     uint   `gorm:"index"`
-	Name       string `gorm:"size:128"`
-	Prefix     string `gorm:"size:16"`
-	Hash       string `gorm:"uniqueIndex;size:64"`
-	Scope      string `gorm:"size:8"` // PlatformTokenRead | PlatformTokenWrite
-	ExpiresAt  *time.Time
+	ID         uint       `gorm:"primaryKey"`
+	UserID     uint       `gorm:"index"`
+	Name       string     `gorm:"size:128"`
+	Prefix     string     `gorm:"size:16"`
+	Hash       string     `gorm:"uniqueIndex;size:64"`
+	Scope      string     `gorm:"size:8"` // PlatformTokenRead | PlatformTokenWrite
+	ExpiresAt  *time.Time `gorm:"index"`
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
 }

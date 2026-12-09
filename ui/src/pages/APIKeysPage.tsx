@@ -16,7 +16,8 @@ import {
 } from "antd";
 import { EditOutlined, StopOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
-import { api, usePolling, type ApiKey, type List } from "../api";
+import { api, usePolling, type ApiKey, type ApiKeyExpiryPolicy, type ApiKeyScope } from "../api";
+import { apiErrorText } from "../apiError";
 import { analyticsApi, type KeyQualityList, type KeyUsageList, type UsageCounts } from "../analyticsApi";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
 import PageHeader from "../components/PageHeader";
@@ -26,8 +27,10 @@ import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { useTranslation } from "react-i18next";
 import { fmtCompact, fmtInt, fmtSeconds } from "./analytics/format";
 import PlatformTokensCard from "./apikeys/PlatformTokensCard";
+import TokenDeadline from "./apikeys/TokenDeadline";
 import { ALL_DEPLOYMENTS, KeyScopeCell, KeyScopeInput, KeyScopeModal, scopeRequest, scopeRule } from "./apikeys/KeyScope";
 import SecretModal from "./apikeys/SecretModal";
+import TokenExpiryInput, { defaultTokenExpiry, expiryTimestamp, tokenExpiryRange, tokenExpiryRule, type TokenExpiry } from "./apikeys/TokenExpiryInput";
 import { KeyPriorityCell, usePriorityClasses } from "./apikeys/KeyPriority";
 import { HelpTip } from "../ui-kit/HelpTip";
 
@@ -35,11 +38,13 @@ const { Paragraph, Text } = Typography;
 const RefreshIcon = ConsoleIcon.refresh;
 const ColumnsIcon = ConsoleIcon.settings;
 
+const keyStatus = (key: ApiKey) => key.status ?? (key.revoked_at ? "revoked" : "active");
+
 export default function APIKeysPage() {
   const { t, i18n } = useTranslation("apikeys");
   const { t: tc } = useTranslation("common");
   const language = i18n.resolvedLanguage ?? "en";
-  const { data, refetch, loading, error, updatedAt } = usePolling<List<ApiKey>>(api.apiKeys, 15000);
+  const { data, refetch, loading, error, updatedAt } = usePolling(api.apiKeys, 15000);
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
@@ -56,8 +61,9 @@ export default function APIKeysPage() {
   const usageByPrefix = new Map((usage.data?.items ?? []).map((u) => [u.prefix, u]));
   const qualityByPrefix = new Map((quality.data?.items ?? []).map((q) => [q.prefix, q]));
   const keys = data?.items ?? [];
-  const revokedCount = keys.filter((k) => k.revoked_at).length;
-  const shown = showRevoked ? keys : keys.filter((k) => !k.revoked_at);
+  const expiryPolicy = data?.expiry_policy;
+  const revokedCount = keys.filter((k) => keyStatus(k) === "revoked").length;
+  const shown = showRevoked ? keys : keys.filter((k) => keyStatus(k) !== "revoked");
 
   // tokensCell is a key's prompt + completion tokens over a period, linking to
   // that period's usage in Usage analytics; no record at all is a dash.
@@ -85,18 +91,24 @@ export default function APIKeysPage() {
       key: "status",
       title: t("table.status"),
       width: 160,
-      sortValue: (k) => (k.revoked_at ? 1 : 0),
-      render: (_: unknown, k: ApiKey) =>
-        k.revoked_at ? (
-          <Tooltip title={t("status.revokedAt", { time: formatTime(k.revoked_at) })}>
-            <Tag>{t("status.revoked")}</Tag>
-          </Tooltip>
-        ) : (
-          <Tag color="green">{t("status.active")}</Tag>
-        ),
+      sortValue: (k) => keyStatus(k),
+      render: (_: unknown, k: ApiKey) => {
+        const status = keyStatus(k);
+        const tag = <Tag color={status === "active" ? "green" : status === "expired" ? "orange" : undefined}>{t(`status.${status}`)}</Tag>;
+        return status === "revoked" && k.revoked_at
+          ? <Tooltip title={t("status.revokedAt", { time: formatTime(k.revoked_at) })}>{tag}</Tooltip>
+          : tag;
+      },
     },
+    ...(expiryPolicy ? [{
+      key: "expires_at",
+      title: t("expiry.expiresAt"),
+      width: 180,
+      sortValue: (k: ApiKey) => k.expires_at,
+      render: (_: unknown, k: ApiKey) => <TokenDeadline expiresAt={k.expires_at} seconds={k.remaining_seconds} />,
+    }] : []),
     { key: "scope", title: t("table.scope"), width: 240, render: (_: unknown, k: ApiKey) => <KeyScopeCell apiKey={k} /> },
-    { key: "priority", title: t("table.priority"), width: 220, render: (_: unknown, k: ApiKey) => <KeyPriorityCell apiKey={k} classes={priorityClasses} onChanged={refetch} /> },
+    { key: "priority", title: t("table.priority"), width: 220, render: (_: unknown, k: ApiKey) => <KeyPriorityCell apiKey={k} classes={priorityClasses} expirySupported={!!expiryPolicy} onChanged={refetch} /> },
     {
       key: "tokens_today",
       title: t("table.tokensToday"),
@@ -138,13 +150,15 @@ export default function APIKeysPage() {
       key: "action",
       role: "actions",
       width: 110,
-      render: (_: unknown, k: ApiKey) =>
-        k.revoked_at ? null : (
+      render: (_: unknown, k: ApiKey) => {
+        const canEditScope = expiryPolicy ? k.actions?.edit_scope : !k.revoked_at;
+        const canRevoke = expiryPolicy ? k.actions?.revoke : !k.revoked_at;
+        return (canEditScope || canRevoke) ? (
           <Space size={0}>
-            <Tooltip title={t("scope.edit")}>
+            {canEditScope && <Tooltip title={t("scope.edit")}>
               <Button type="text" size="small" icon={<EditOutlined />} aria-label={t("scope.editAria", { name: k.name })} onClick={() => setEditing(k)} />
-            </Tooltip>
-            <Popconfirm
+            </Tooltip>}
+            {canRevoke && <Popconfirm
               title={t("revoke.confirm", { name: k.name })}
               onConfirm={async () => {
                 try {
@@ -162,9 +176,10 @@ export default function APIKeysPage() {
               <Tooltip title={t("actions.revoke")}>
                 <Button type="text" size="small" danger icon={<StopOutlined />} aria-label={t("actions.revoke")} />
               </Tooltip>
-            </Popconfirm>
+            </Popconfirm>}
           </Space>
-        ),
+        ) : null;
+      },
     },
   ];
 
@@ -187,7 +202,7 @@ export default function APIKeysPage() {
               <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={refetch}><RefreshIcon /></ZButton>
               <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></ZButton>
             </div>
-            <Button type="primary" onClick={() => setCreateOpen(true)}>{t("create.button")}</Button>
+            <Button type="primary" disabled={!data} onClick={() => setCreateOpen(true)}>{t("create.button")}</Button>
           </div>
         }
       >
@@ -233,6 +248,7 @@ export default function APIKeysPage() {
 
       <CreateModal
         open={createOpen}
+        expiryPolicy={expiryPolicy}
         onClose={() => setCreateOpen(false)}
         onCreated={(key) => {
           setCreateOpen(false);
@@ -257,15 +273,19 @@ export default function APIKeysPage() {
 
 function CreateModal({
   open,
+  expiryPolicy,
   onClose,
   onCreated,
 }: {
   open: boolean;
+  expiryPolicy?: ApiKeyExpiryPolicy;
   onClose: () => void;
   onCreated: (key: string) => void;
 }) {
   const { t } = useTranslation("apikeys");
-  const [form] = Form.useForm();
+  const { t: tc } = useTranslation("common");
+  const [form] = Form.useForm<{ name: string; scope: ApiKeyScope; expiry?: TokenExpiry }>();
+  const expiryRange = tokenExpiryRange(expiryPolicy);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
@@ -280,12 +300,18 @@ function CreateModal({
         // Form.Item presents validation errors beside the corresponding field.
         return;
       }
+      // Ant Form preserves an unmounted field. Never drop a previously chosen
+      // lifetime if a list refresh stops advertising expiry support.
+      if (!expiryRange && form.getFieldValue("expiry")?.mode === "date") {
+        message.error(t("expiry.unavailable"));
+        return;
+      }
       setSubmitting(true);
-      const res = await api.createApiKey(v.name, scopeRequest(v.scope));
+      const res = await api.createApiKey(v.name, scopeRequest(v.scope), expiryTimestamp(v.expiry));
       form.resetFields();
       onCreated(res.key);
     } catch (e) {
-      message.error(t("create.failed", { detail: (e as Error).message }));
+      message.error(t("create.failed", { detail: apiErrorText(tc, e) }));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -306,13 +332,24 @@ function CreateModal({
       cancelText={t("actions.cancel")}
       destroyOnHidden
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" clearOnDestroy>
         <Form.Item label={t("table.name")} name="name" rules={[{ required: true, whitespace: true, message: t("create.nameRequired") }]}>
           <Input placeholder={t("create.namePlaceholder")} onPressEnter={() => void submit()} />
         </Form.Item>
         <Form.Item label={t("scope.label")} name="scope" initialValue={ALL_DEPLOYMENTS} rules={[scopeRule(t)]}>
           <KeyScopeInput />
         </Form.Item>
+        {expiryRange && (
+          <Form.Item
+            label={t("expiry.label")}
+            htmlFor=""
+            name="expiry"
+            initialValue={defaultTokenExpiry(expiryRange)}
+            rules={[tokenExpiryRule(expiryRange, t)]}
+          >
+            <TokenExpiryInput range={expiryRange} />
+          </Form.Item>
+        )}
       </Form>
     </Modal>
   );

@@ -13,6 +13,7 @@ import { storageTypeInfo } from "../storageTypes";
 import { formatLatencyText } from "./monitor/signalFormat";
 import PageHeader from "../components/PageHeader";
 import { Badge } from "../components/ui/badge";
+import { remainingTokenTime } from "./apikeys/TokenDeadline";
 import { storageDetailPath } from "./storage/storageLinks";
 import { AttentionBanner, Block, CardOccupancy, EmptyState, Figure, FocusStrip, Metric, ModelComposition, ModuleArrow, Panel, StatusCount, StorageCapacityRow, fmt, vendorGroups, type StorageRow } from "./dashboard/OverviewParts";
 
@@ -82,6 +83,7 @@ const pct = (value?: number) => value == null ? "—" : <>{Math.round(value)}<sm
 
 export default function DashboardPage() {
   const { t, i18n } = useTranslation("dashboard");
+  const { t: tKeys } = useTranslation("apikeys");
   const language = i18n.resolvedLanguage ?? "en";
   const [storagePage, setStoragePage] = useState(1);
   const [refreshState, setRefreshState] = useState<"idle" | "pending" | "finished" | "incomplete">("idle");
@@ -144,7 +146,9 @@ export default function DashboardPage() {
   const storageIncomplete = !!(storage.error || storage.data?.failedDetails || storage.data?.usageUnavailable);
   const storageRows = storage.data?.rows ?? [];
   const currentStoragePage = Math.min(storagePage, Math.max(1, Math.ceil(storageRows.length / STORAGE_PAGE_SIZE)));
+  const expiringTokens = fleet?.expiring_tokens ?? [];
   const attentionGroups: AttentionGroup[] = [
+    { label: t("overview.expiringTokensGroup", { count: fmt(expiringTokens.length) }), count: expiringTokens.length, to: "/apikeys" },
     { label: t("overview.offlineNodesGroup", { count: fmt(fleet?.nodes.offline ?? offlineNodes.data?.total ?? 0) }), count: fleet?.nodes.offline ?? offlineNodes.data?.total ?? 0, to: "/nodes" },
     { label: t("overview.unusableGpusGroup", { count: fmt(gpus.data?.overview.allocation?.unusable ?? unusableGpus.length) }), count: gpus.data?.overview.allocation?.unusable ?? unusableGpus.length, to: "/gpus" },
     { label: t("overview.failedServicesGroup", { count: fmt(failedServices.length) }), count: failedServices.length, to: "/monitor" },
@@ -155,6 +159,12 @@ export default function DashboardPage() {
   ].filter((group) => group.count > 0);
   const attentionCount = attentionGroups.reduce((sum, group) => sum + group.count, 0);
   const issues: Issue[] = attentionCount <= ATTENTION_DETAIL_LIMIT ? [
+    ...expiringTokens.map((token) => ({
+      kind: tKeys(token.kind === "platform" ? "platform.title" : "gateway.title"),
+      name: token.name || token.prefix,
+      reason: remainingTokenTime(tKeys, token.remaining_seconds),
+      to: "/apikeys",
+    })),
     ...(offlineNodes.data?.items ?? []).map((node) => ({ kind: t("overview.issueNode"), name: node.name || node.hostname, reason: t("overview.offline"), to: "/nodes" })),
     ...unusableGpus.map((gpu) => ({ kind: "GPU", name: gpu.name, reason: t("overview.unavailableGpu"), to: `/gpus?gpu=${encodeURIComponent(gpu.uuid)}` })),
     ...failedServices.map((service) => ({ kind: t("overview.issueService"), name: service.name, reason: t("overview.probeFailed"), to: `/monitor/d/${service.deployment_id}` })),

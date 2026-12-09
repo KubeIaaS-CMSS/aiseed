@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/proxy/storeplane"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -36,6 +38,14 @@ func newKeyScopeRig(t *testing.T) *keyScopeRig {
 		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop"}]}`)
 	}))
 	t.Cleanup(upstream.Close)
+	addr := strings.TrimPrefix(upstream.URL, "http://")
+	rig := newKeyScopeRigWithHub(t, dialTestHub{addr: addr})
+	rig.upstreamHits = &hits
+	return rig
+}
+
+func newKeyScopeRigWithHub(t *testing.T, hub Tunneler) *keyScopeRig {
+	t.Helper()
 	st, err := store.Open("file:proxy_key_scope_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +59,7 @@ func newKeyScopeRig(t *testing.T) *keyScopeRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig := &keyScopeRig{st: st, upstreamHits: &hits}
+	rig := &keyScopeRig{st: st}
 	for i, name := range []string{"alpha", "beta"} {
 		dep, err := st.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
 		if err != nil {
@@ -64,8 +74,7 @@ func newKeyScopeRig(t *testing.T) *keyScopeRig {
 			rig.beta = dep.ID
 		}
 	}
-	addr := strings.TrimPrefix(upstream.URL, "http://")
-	rig.p = New(storeplane.New(st), storeNetworks(st), dialTestHub{addr: addr}, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+	rig.p = New(storeplane.New(st), storeNetworks(st), hub, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
 	t.Cleanup(rig.p.Close)
 	return rig
 }
@@ -193,6 +202,43 @@ func TestInProcessRequestsKeepTheirKeyScope(t *testing.T) {
 	caller.APIKeyID = 9999
 	if r := send("alpha"); r.Err == nil || r.Status != 0 {
 		t.Fatalf("unknown key = %+v", r)
+	}
+}
+
+func TestGatewayExpiredKeyCannotAuthenticateButAcceptedWorkKeepsScope(t *testing.T) {
+	rig := newKeyScopeRig(t)
+	full, err := rig.st.CreateScopedAPIKey("expiring batch key", 7,
+		store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.alpha}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key store.APIKey
+	if err := rig.st.DB().Where("prefix = ?", auth.PrefixOf(full)).First(&key).Error; err != nil {
+		t.Fatal(err)
+	}
+	// The database fixture puts the credential beyond its deadline before
+	// the first external call. Internal work retains its accepted caller.
+	if err := rig.st.DB().Model(&key).Update("expires_at", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := rig.chat(t, full, "alpha"); status != http.StatusUnauthorized || !strings.Contains(body, "INVALID_API_KEY") {
+		t.Fatalf("expired key with open access: %d %s", status, body)
+	}
+	if rig.upstreamHits.Load() != 0 {
+		t.Fatal("expired key reached the inference engine")
+	}
+	if status, body := rig.chat(t, "", "alpha"); status != http.StatusOK {
+		t.Fatalf("open access did not accept keyless call: %d %s", status, body)
+	}
+	caller := uxrecord.Caller{APIKeyID: key.ID, UserID: key.UserID, Source: uxrecord.SourceBatch}
+	for model, want := range map[string]int{"alpha": http.StatusOK, "beta": http.StatusForbidden} {
+		out := rig.p.Do(context.Background(), caller, "/v1/chat/completions", []byte(`{"model":"`+model+`","messages":[]}`))
+		if out.Err != nil || out.Status != want {
+			t.Fatalf("accepted batch work for %s: %+v, want status %d", model, out, want)
+		}
 	}
 }
 

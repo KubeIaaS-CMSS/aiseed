@@ -386,35 +386,39 @@ def _token_enums(root, group):
     ui_file = "ui/src/pages/apikeys/PlatformTokensCard.tsx"
     ui = _text(root, ui_file)
     scopes = _select_options(ui, "scope")
-    days_match = re.search(r"\bconst\s+EXPIRY_DAYS\s*=\s*(\[[^;]+\])", ui)
-    try:
-        days = ast.literal_eval(days_match[1]) if days_match else []
-    except (ValueError, SyntaxError):
-        days = []
+    expiry_file = "ui/src/pages/apikeys/TokenExpiryInput.tsx"
+    modes = (re.findall(r'<RadioItem\b[^>]*\bvalue="([^"]+)"', _text(root, expiry_file))
+             if "<TokenExpiryInput " in ui else [])
     file = group[0]["test_file"]
     source = _text(root, file)
     cases = _literal_assignments(source).get("CASES", {})
-    markers = ["response.request.post_data_json == expected_body", 'item["scope"] == scope', "expiry does not match selected UTC days"]
+    markers = ["select_expiry(page, dialog, k[\"expiry\"], selected_date)",
+               "response.request.post_data_json == expected_body", 'item["scope"] == scope',
+               "expiry does not match midnight after the selected date", "zero expiry must persist null",
+               "check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)"]
     flow_valid = all(marker in source for marker in markers) and _source_flow(source, "token")
     selected, contract_map, valid_contracts = [], {}, []
     for contract in group:
         selection = contract.get("selection", {})
         params = selection.get("parameters", {})
-        pair = (params.get("scope"), params.get("days"))
-        if tuple(cases.get(selection.get("case"), ())) == pair and flow_valid:
-            key = str(pair[0]) + " × " + str(pair[1])
+        scope, offset = params.get("scope"), params.get("days")
+        if (flow_valid and type(offset) is int and offset >= 0
+                and tuple(cases.get(selection.get("case"), ())) == (scope, offset)):
+            pair = (scope, "date" if offset else "none")
+            key = " × ".join(pair)
             selected.append(pair)
-            valid_contracts.append(contract)
+            valid_contracts.append((pair, contract["id"]))
             contract_map.setdefault(key, []).append(contract["id"])
-    basis = f"完整选项来自 {ui_file} 的 scope options 与 EXPIRY_DAYS；登记参数必须同时对应 {file} CASES 和精确请求/持久化断言。不是实际到期行为覆盖。"
-    universe = [str(scope) + " × " + str(day) for scope in scopes for day in days] if scopes and days and flow_valid else None
+    basis = (f"权限范围来自 {ui_file}，有效期模式来自 {expiry_file}。"
+             f"{file} 的日历偏移是代表性样本，不是枚举值；此处只统计模式覆盖，不代表实际到期边界已验证。")
+    universe = [scope + " × " + mode for scope in scopes for mode in modes] if scopes and modes and flow_valid else None
     rows = [_metric(group, "scope-expiry", "平台令牌 scope × expiry 组合", universe,
-                    [str(scope) + " × " + str(day) for scope, day in selected], basis,
+                    [" × ".join(pair) for pair in selected], basis,
                     [file + ": " + marker for marker in markers], "combination", contract_map)]
-    for index, (name, full) in enumerate([("scope", scopes), ("expiry", days)]):
+    for index, (name, full) in enumerate([("scope", scopes), ("expiry", modes)]):
         rows.append(_metric(group, "options-" + name, "平台令牌 " + name + " 可选值", (full or None) if flow_valid else None,
                             [pair[index] for pair in selected], basis, rows[0]["assertions"], contract_map={
-                                str(value): [c["id"] for c in valid_contracts if c.get("selection", {}).get("parameters", {}).get("scope" if index == 0 else "days") == value]
+                                value: [ident for pair, ident in valid_contracts if pair[index] == value]
                                 for value in full}))
     return rows
 

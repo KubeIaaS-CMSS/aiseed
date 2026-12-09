@@ -113,7 +113,7 @@ def write_server_config(work: Path, storage_root: Path, listen: str, *, auto_che
 
 class LocalServer:
     def __init__(self, binary: Path, work: Path, *, env_overrides=None, auto_check_updates=None,
-                 session_idle_timeout=None):
+                 session_idle_timeout=None, victoria_bin_dir=None):
         # Resolved once: storage roots compare lexically cleaned paths, so cases
         # must build their paths from the same spelling the root uses.
         self.binary, self.work = binary.resolve(), work.resolve()
@@ -121,6 +121,7 @@ class LocalServer:
         self.auto_check_updates = auto_check_updates
         # None keeps the product's own 24h inactivity default and writes no key.
         self.session_idle_timeout = session_idle_timeout
+        self.victoria_bin_dir = victoria_bin_dir
         # The only storage root; cases put every storage path below it.
         self.storage_root = self.work / "storage"
         self.environment = {}
@@ -163,6 +164,14 @@ class LocalServer:
             raise RuntimeError("no available isolated server port (8800..8898, step 2)")
         data = self.work / "server-data"
         data.mkdir(mode=0o700)
+        if self.victoria_bin_dir is not None:
+            target = data / "victoria-bin"
+            target.mkdir(mode=0o700)
+            for name in ("victoria-metrics", "victoria-logs"):
+                source = (self.victoria_bin_dir / name).resolve()
+                if not source.is_file() or not os.access(source, os.X_OK):
+                    raise FileNotFoundError(f"{source} is missing or not executable; run make ensure-victoria")
+                (target / name).symlink_to(source)
         credentials = data / "initial-credentials"
         credentials.write_text(json.dumps({"user": "admin", "password": ADMIN_PASSWORD}))
         credentials.chmod(0o600)

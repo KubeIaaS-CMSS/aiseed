@@ -43,8 +43,8 @@ type NoticeList struct {
 	Unread  int      `json:"unread"`
 }
 
-// Notice is one of the publisher's messages for the console's notice bell:
-// Kind is security, release or event.
+// Notice is a publisher message (security, release, event) or a local
+// token_expiry reminder for the console's notice bell.
 type Notice struct {
 	ID       string `json:"id"`
 	Severity string `json:"severity"`
@@ -54,9 +54,10 @@ type Notice struct {
 	Title map[string]string `json:"title,omitempty"`
 	Body  map[string]string `json:"body,omitempty"`
 	// URL is an https link to read more.
-	URL         string    `json:"url,omitempty"`
-	PublishedAt time.Time `json:"published_at"`
-	Read        bool      `json:"read"`
+	URL         string             `json:"url,omitempty"`
+	PublishedAt time.Time          `json:"published_at"`
+	Read        bool               `json:"read"`
+	TokenExpiry *TokenExpiryNotice `json:"token_expiry,omitempty"`
 }
 
 // NoticesRead is POST /api/v1/notices/read: the notices the caller has read.

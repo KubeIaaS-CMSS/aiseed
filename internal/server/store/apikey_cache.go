@@ -36,7 +36,8 @@ var verifyAPIKeyHash = auth.VerifyPassword
 type verifiedAPIKey struct {
 	identity APIKeyIdentity
 	prefix   string
-	expires  time.Time
+	expires  time.Time // cache TTL, not the credential deadline
+	deadline *time.Time
 }
 
 // verifyCall is one slow check in progress; concurrent requests presenting
@@ -46,6 +47,7 @@ type verifiedAPIKey struct {
 type verifyCall struct {
 	done     chan struct{}
 	identity APIKeyIdentity
+	deadline *time.Time
 	ok       bool
 }
 
@@ -93,7 +95,7 @@ func (c *apiKeyCache) lookup(digest [sha256.Size]byte) (verifiedAPIKey, bool) {
 	return entry, true
 }
 
-func (c *apiKeyCache) remember(generation uint64, digest [sha256.Size]byte, identity APIKeyIdentity, prefix string) {
+func (c *apiKeyCache) remember(generation uint64, digest [sha256.Size]byte, entry verifiedAPIKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if generation != c.generation {
@@ -115,7 +117,8 @@ func (c *apiKeyCache) remember(generation uint64, digest [sha256.Size]byte, iden
 			clear(c.verified)
 		}
 	}
-	c.verified[digest] = verifiedAPIKey{identity: identity, prefix: prefix, expires: c.clock().Add(apiKeyCacheTTL)}
+	entry.expires = c.clock().Add(apiKeyCacheTTL)
+	c.verified[digest] = entry
 }
 
 // join returns the in-progress check for digest, and whether the caller is
@@ -167,20 +170,23 @@ func (c *apiKeyCache) forget(prefix string) {
 	clear(c.inflight)
 }
 
-// dueLastUsed reports whether key id's last_used should be written now, and
-// if so records the write time so concurrent callers skip it.
-func (c *apiKeyCache) dueLastUsed(id uint) (time.Time, bool) {
+// admit makes the deadline decision for this request and reserves a
+// throttled last_used write only if the credential is still valid.
+func (c *apiKeyCache) admit(id uint, deadline *time.Time) (accepted bool, now time.Time, writeLastUsed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := c.clock()
+	now = c.clock()
+	if apiKeyExpired(deadline, now) {
+		return false, now, false
+	}
 	if last, ok := c.lastUsed[id]; ok && now.Sub(last) < apiKeyLastUsedInterval {
-		return now, false
+		return true, now, false
 	}
 	if c.lastUsed == nil {
 		c.lastUsed = make(map[uint]time.Time)
 	}
 	c.lastUsed[id] = now
-	return now, true
+	return true, now, true
 }
 
 // changed records a key create: any verification that started before it must

@@ -1380,6 +1380,8 @@ var migrations = []migration{
 	{Version: 251, Name: "drop_committed_notifications", Apply: dropCommittedNotifications},
 	{Version: 252, Name: "drop_node_topology_raw", Apply: dropNodeTopologyRaw},
 	{Version: 253, Name: "node_duplicate_identity", Apply: addNodeDuplicateIdentity},
+	{Version: 254, Name: "api_key_expiry", Apply: addAPIKeyExpiry},
+	{Version: 255, Name: "token_expiry_indexes", Apply: addTokenExpiryIndexes},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

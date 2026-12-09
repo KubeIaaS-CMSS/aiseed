@@ -1,3 +1,5 @@
+import type { List } from "./http";
+
 /** A platform API token: authenticates the management API and MCP as its user. */
 export interface PlatformToken {
   id: number;
@@ -6,7 +8,16 @@ export interface PlatformToken {
   scope: "read" | "write";
   created_at: string;
   expires_at: string | null;
+  remaining_seconds?: number;
+  expired?: boolean;
   last_used_at: string | null;
+}
+
+export interface ExpiringToken {
+  kind: "inference" | "platform";
+  name: string;
+  prefix: string;
+  remaining_seconds: number;
 }
 
 /** Whether the MCP service serves and how to reach it. */
@@ -15,6 +26,20 @@ export interface MCPStatus {
   path: string;
   protocol_version: string;
   tools: string[];
+}
+
+export interface ApiKeyExpiryPolicy {
+  min_exclusive: string;
+  max_inclusive: string;
+}
+
+export interface PlatformTokenList extends List<PlatformToken> {
+  expiry_policy?: ApiKeyExpiryPolicy;
+}
+
+export interface ApiKeyList extends List<ApiKey> {
+  /** Omitted by servers that do not enforce inference token expiry. */
+  expiry_policy?: ApiKeyExpiryPolicy;
 }
 
 export interface ApiKey {
@@ -28,6 +53,11 @@ export interface ApiKey {
   created_at: string;
   /** When the key was revoked; a revoked key no longer authenticates. */
   revoked_at?: string;
+  /** Omitted on older servers; null denotes a token without a deadline. */
+  expires_at?: string | null;
+  remaining_seconds?: number;
+  status?: "active" | "expired" | "revoked";
+  actions?: { edit_scope: boolean; edit_priority: boolean; revoke: boolean };
   /** The key may call every deployment; otherwise only `deployments`. */
   all_deployments: boolean;
   /** Empty when all_deployments, or when every granted deployment is gone. */

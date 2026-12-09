@@ -4,7 +4,7 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 ## 认证
 
-`/v1` 默认要求 API key：请求不带 `Authorization: Bearer <key>`，或带的 key 不存在、已吊销，都返回 401。
+`/v1` 默认要求 API key：请求不带 `Authorization: Bearer <key>`，或带的 key 不存在、已吊销或已到期，都返回 401。控制台签发时可用日历选择最后有效日期，令牌在该日期之后的首个本地时刻失效，通常是浏览器时区的次日零点；也可以选择无期限。直接调用创建 API 时提交带时区的 `expires_at`，省略或传 `null` 表示无期限。到期只影响新的外部鉴权，不截断已开始的流或已建立的实时连接，也不会取消已接受的批处理和异步任务；到期后的新查询、取消或重连仍需有效凭证。
 
 唯一例外由管理员显式打开，开关是安全设置里的 `inference_open_access`（默认 `false`），在控制台**设置 → 安全**的「安全」卡片里改，也可以用 `PATCH /api/v1/security/settings` 修改，见 [REST API 全量路由](api.md#settings--network-presets)。
 

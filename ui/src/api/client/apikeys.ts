@@ -1,10 +1,10 @@
-import { getJSON, sendJSON, type List } from "../http";
-import type { ApiKey, ApiKeyPriority, ApiKeyScope, MCPStatus, PlatformToken, PriorityClass, PriorityClasses } from "../apikeys";
+import { getJSON, sendJSON } from "../http";
+import type { ApiKey, ApiKeyList, ApiKeyPriority, ApiKeyScope, MCPStatus, PlatformToken, PlatformTokenList, PriorityClass, PriorityClasses } from "../apikeys";
 
 export const apikeysApi = {
-  apiKeys: () => getJSON<List<ApiKey>>("/api/v1/apikeys"),
-  createApiKey: (name: string, scope?: ApiKeyScope) =>
-    sendJSON<{ key: string; name: string }>("POST", "/api/v1/apikeys", { name, ...scope }),
+  apiKeys: () => getJSON<ApiKeyList>("/api/v1/apikeys"),
+  createApiKey: (name: string, scope?: ApiKeyScope, expiresAt?: string) =>
+    sendJSON<{ key: string; name: string }>("POST", "/api/v1/apikeys", { name, ...scope, expires_at: expiresAt }),
   setApiKeyScope: (prefix: string, scope: ApiKeyScope) =>
     sendJSON<ApiKey>("PUT", `/api/v1/apikeys/${prefix}/scope`, scope),
   revokeApiKey: (prefix: string) =>
@@ -20,8 +20,8 @@ export const apikeysApi = {
     sendJSON<void>("DELETE", `/api/v1/priority-classes/${encodeURIComponent(name)}`),
   setDefaultPriorityClass: (name: string) =>
     sendJSON<PriorityClasses>("PUT", `/api/v1/priority-classes/${encodeURIComponent(name)}/default`),
-  platformTokens: () => getJSON<List<PlatformToken>>("/api/v1/platform-tokens"),
-  createPlatformToken: (body: { name: string; scope: PlatformToken["scope"]; expires_in_days?: number }) =>
+  platformTokens: () => getJSON<PlatformTokenList>("/api/v1/platform-tokens"),
+  createPlatformToken: (body: { name: string; scope: PlatformToken["scope"]; expires_at?: string }) =>
     sendJSON<{ token: string; item: PlatformToken }>("POST", "/api/v1/platform-tokens", body),
   deletePlatformToken: (id: number) => sendJSON<void>("DELETE", `/api/v1/platform-tokens/${id}`),
   mcpStatus: () => getJSON<MCPStatus>("/api/v1/mcp/status"),

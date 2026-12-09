@@ -14,7 +14,7 @@ func (s *Store) migrateSchemaOffline(ctx context.Context) error {
 	// Store holds mutexes, so the offline pass uses its own value instead of copying s.
 	initializing := &Store{db: s.schedulingWriter().WithContext(ctx)}
 	initializing.readDB = initializing.db
-	if err := checkKnownSchema(initializing.db); err != nil {
+	if err := checkKnownSchema(initializing.db, false); err != nil {
 		return err
 	}
 	var markerTable int

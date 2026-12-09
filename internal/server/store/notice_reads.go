@@ -8,6 +8,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// LocalTokenNoticePrefix cannot occur in a publisher notice ID.
+const LocalTokenNoticePrefix = "token-expiry:"
+
 // NoticeRead records that a user has read a notice of the console's notice
 // bell (a publisher's notice or the installation's own). It is the one fact
 // about notices kept: the notices themselves are fetched again from the
@@ -53,11 +56,18 @@ func (s *Store) MarkNoticesRead(userID uint, ids []string, at time.Time) error {
 // DeleteNoticeReadsExcept removes the read marks of every notice not in
 // keep, once the channel no longer serves it.
 func (s *Store) DeleteNoticeReadsExcept(keep []string) error {
-	q := s.db.Where("1 = 1")
+	q := s.db.Where("notice_id NOT LIKE ?", LocalTokenNoticePrefix+"%")
 	if len(keep) > 0 {
-		q = s.db.Where("notice_id NOT IN ?", keep)
+		q = q.Where("notice_id NOT IN ?", keep)
 	}
 	return q.Delete(&NoticeRead{}).Error
+}
+
+// PruneTokenNoticeReads removes read marks that can no longer match an
+// upcoming deadline. Only the caller's local marks are affected.
+func (s *Store) PruneTokenNoticeReads(userID uint, before time.Time) error {
+	return s.db.Where("user_id = ? AND notice_id LIKE ? AND read_at < ?", userID,
+		LocalTokenNoticePrefix+"%", before.UTC()).Delete(&NoticeRead{}).Error
 }
 
 // UsageReportLastDay is the UTC day (YYYY-MM-DD) of the last usage report

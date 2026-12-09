@@ -101,6 +101,7 @@
     "offlineNodesGroup": "Offline nodes {{count}}",
     "unusableGpusGroup": "Unavailable GPUs {{count}}",
     "failedServicesGroup": "Inference service issues {{count}}",
+    "expiringTokensGroup": "Expiring tokens {{count}}",
     "failedModelsGroup": "Model file issues {{count}}",
     "failedModelsGroupPartial": "Model file issues: at least {{count}}",
     "problemStoragesGroup": "Storage issues {{count}}",

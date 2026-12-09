@@ -41,7 +41,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/analytics/usage": "Token 用量。筛选：`deployment`（部署 id）、`key`（API key id，`none` 为没有 key 的请求）、`source`（`api` / `playground` / `batch` / `evaluation`，`batch` 是批处理任务发出的请求，`evaluation` 是从 server 发压的评测）。`totals` 与 `series[]` 是计数：`requests`、`no_usage`（没拿到 usage 的请求）、`prompt_tokens`（总输入）、`completion_tokens`、`reasoning_tokens`（`reasoning_reported` 个请求报了）、`cached_tokens`（`cache_reported` 个请求报了缓存命中，命中率 = `cached_tokens` ÷ `cache_reported_prompt`）；`rows[]` 每个「key × 用户 × 部署 × 来源」一行，带 `api_key_name`/`api_key_prefix`/`api_key_revoked`/`api_key_deleted`（吊销改为保留前就删掉的 key）、`user_name`、`deployment_name`/`served_name`/`deployment_deleted`、`source`、`first_ms`/`last_ms`（用到的第一个、最后一个桶）",
 
-	"/api/v1/apikeys": "API key 列表（管理员可见全部，普通用户仅自己拥有的 key），每项含只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
+	"/api/v1/apikeys": "API key 列表（管理员可见全部，普通用户仅自己拥有的 key），列表的 `expiry_policy` 给出创建时的 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含）。仍有效且有到期时间的令牌带 `remaining_seconds`（服务端计算的剩余整秒，最后不足一秒时为 0）。每项含 UTC `expires_at`（无期限为 `null`）、服务端计算的 `status`（`active`、`expired`、`revoked`）和可用 `actions`（`edit_scope`、`edit_priority`、`revoke`），以及只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
 
 	"/api/v1/auth/me": "返回当前用户与实时权限；不延长空闲期限",
 
@@ -165,7 +165,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/kube/defaults": "集群表单要用的字典：`{namespace, state_dir, engine_ports, idle_return_seconds, idle_return_keep(-1，即 idle_return_seconds 里表示不归还的值), agent_image, stalled_after_seconds, agent_image_source, agent_image_sources:[{id, image}], priority, priority_max, allow_preemption, check_codes:{precheck:[], verify:[]}}`；`check_codes` 是两个检查脚本（预检查、apply 之后的检查）会输出的状态码，按客户端解释它们的顺序排列：`OK`、`IMAGE_PULL_FAILED`、`SERVER_UNREACHABLE`（只有预检查）、`PULL_SECRET_MISSING`（只有预检查）、`NO_NODE_SELECTED`、`NOT_SCHEDULED`、`POD_CREATE_FAILED`、`CONTAINER_FAILED`、`STILL_STARTING`、`DAEMONSET_MISSING`（只有 apply 之后的检查）、`APPLY_FAILED`（只有预检查）、`KUBECTL_MISSING`、`KUBECTL_FAILED`；`priority` 是创建请求省略时的优先级（10000），取值 0 到 `priority_max`，`allow_preemption` 默认 false；`agent_image` 是默认仓库（`agent_image_source`，华为云 SWR）在当前运行环境版本的镜像，`agent_image_sources` 列出发布 agent 镜像的全部仓库（默认的在前）及各自的镜像；`namespace`、`state_dir`、`engine_ports`、`idle_return_seconds`、`agent_image` 是创建请求省略对应字段时 server 采用的值，客户端只当提示展示，留空即可；字典里没有厂商（条目没有厂商，RuntimeClass 只影响 NVIDIA 的实例 Pod，其他厂商的设备经 agent 自带的 device plugin 交给实例，不受它影响）",
 
-	"/api/v1/logs-storage": "日志存储设置状态：当前 VictoriaLogs 端点、headers 是否已配置与连接测试信息，不回显加密 header；VL 是唯一日志存储",
+	"/api/v1/logs-storage": "日志存储设置状态：`mode` 为 `local`、`external` 或 `config`（继承 `server.yaml`，只读显示）。`endpoint` 为已保存的外部基址；`config` 模式返回继承端点，`local` 模式不返回子进程 loopback 地址。响应另含 header 名称与连接测试信息，不回显加密 header；VL 是唯一日志存储",
 
 	"/api/v1/logs/context": "单条命中的上下文窗口（`instance`、`ts`、`id`、`before`/`after` 取值 0–1000），等价 grep -C。返回 `{\"items\": [日志行], \"match_index\"}`；`match_index` 是锚点行在 `items` 中的下标，锚点行不在该分区时（已被保留策略清理，或 `ts` 与 `id` 不同天）为 `-1`，此时 `items` 仍是该位置附近真实存在的行，接口仍返回 200。调用方必须判 `match_index >= 0` 再取值，或只用它做比较",
 
@@ -177,7 +177,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/mcp/status": "MCP 服务状态：`{enabled, path, protocol_version, tools}`",
 
-	"/api/v1/metrics-forward": "指标存储设置状态：当前 VictoriaMetrics 端点与写入状态，不回显加密 header；与 `/api/v1/metrics/query` 使用同一唯一存储",
+	"/api/v1/metrics-forward": "指标存储设置状态：`mode` 为 `local`（随包内置子进程）、`external`（设置页保存的外部端点）或 `config`（继承 `server.yaml`，只读显示）。`endpoint` 为已保存的外部基址；`config` 模式返回继承端点，`local` 模式不返回子进程 loopback 地址。响应另含 header 名称与写入状态，不回显加密 header；与 `/api/v1/metrics/query` 使用同一唯一存储",
 
 	"/api/v1/metrics/plugins": "已安装插件的 `aiseed_plugin_*` 指标，Prometheus 文本格式（`text/plain; version=0.0.4`），供外部 Prometheus 抓取，不写入内置时序库或历史指标目录；指标见[扩展点](../dev/extensions.md#健康横幅诊断检查与指标)",
 
@@ -247,11 +247,11 @@ var routeDocs = map[string]string{
 
 	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（kill switch、并发上限等）",
 
-	"/api/v1/notices": "页头通知铃铛 `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`：发布方签名发布的、适用于本安装的通知（`kind` 为 `security` / `release` / `event`，`title`/`body` 按语言给出纯文本）；按紧急程度、再按时间排序，`read` 与 `unread` 按调用者计算",
+	"/api/v1/notices": "页头通知铃铛 `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`：发布方签名发布的、适用于本安装的通知（`kind` 为 `security` / `release` / `event`，`title`/`body` 按语言给出纯文本）。登录会话还会收到 `kind: token_expiry` 的站内提醒，`token_expiry` 包含 `kind`（`inference` / `platform`）、`name`、`prefix`、`remaining_seconds`、`threshold_days`（5 / 3 / 1）；只显示当前档位，每档的已读独立记录。永久、已失效或已吊销的令牌不提醒；按紧急程度、再按时间排序，`read` 与 `unread` 按调用者计算",
 
 	"/api/v1/peer-transfers": "当前管理节点进程的 peer 传输观测；可选单个 `transfer_id`，返回有效中继预算、活动中继数、带宽额度等待数、累计结果及有界运行观测。无对应观测返回空列表，未接入观测能力返回 503；非法筛选返回 400。计数为内层 TLS 流字节，不代表文件校验进度。",
 
-	"/api/v1/platform-tokens": "当前用户的令牌：`{items:[{id,name,prefix,scope,created_at,expires_at,last_used_at}], total}`；`last_used_at` 每分钟最多更新一次",
+	"/api/v1/platform-tokens": "当前用户的令牌：`{items:[{id,name,prefix,scope,created_at,expires_at,last_used_at}], total, expiry_policy}`；`expiry_policy` 返回 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含）；有效且有限期的项带 `remaining_seconds`，已过期的项带 `expired: true`；`last_used_at` 每分钟最多更新一次",
 
 	"/api/v1/playground/models": "可在 Playground 调用的已部署模型列表，不包含全局设置中的 AI 助手外部模型；每项模型有 `request_priority`（为 true 时请求可带 `X-AISeed-Priority-Class` 指定任意请求优先级类，不带时用默认类，响应头写明实际使用的类）和 `priority_scheduling`（部署是否开启优先级调度；关闭时类只记录、不影响排队）；`html_preview.allow_network` 是 HTML 预览的网络策略（来自安全设置）；每项模型有 `sleeping`（布尔），休眠中且请求能唤醒它（部署可休眠、有一个休眠实例不是运维或定时计划下的保持休眠）时另有 `wakes_on_request: true`（否则省略）：这样的模型收到请求会由网关挂起、唤醒后放行，没有它的休眠模型请求回 503，须先唤醒；试验场据此提示",
 

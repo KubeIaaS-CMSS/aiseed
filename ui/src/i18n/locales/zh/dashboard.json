@@ -101,6 +101,7 @@
     "offlineNodesGroup": "离线节点 {{count}} 台",
     "unusableGpusGroup": "不可分配 GPU {{count}} 张",
     "failedServicesGroup": "推理服务异常 {{count}} 项",
+    "expiringTokensGroup": "即将到期的令牌 {{count}} 个",
     "failedModelsGroup": "模型文件异常 {{count}} 个",
     "failedModelsGroupPartial": "模型文件异常至少 {{count}} 个",
     "problemStoragesGroup": "存储异常 {{count}} 个",

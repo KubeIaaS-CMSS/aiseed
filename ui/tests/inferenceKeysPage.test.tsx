@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
@@ -12,8 +12,11 @@ const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { analyticsApi } = await import("../src/analyticsApi.ts");
+const { formatTime } = await import("../src/i18n/datetime.ts");
 const { default: APIKeysPage } = await import("../src/pages/APIKeysPage.tsx");
 const k = locale.apikeys;
+type ExpiryPolicy = import("../src/api.ts").ApiKeyExpiryPolicy;
+const expiryPolicy: ExpiryPolicy = { min_exclusive: "2000-01-01T00:00:00Z", max_inclusive: "2099-01-01T00:00:00Z" };
 const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, deployments: api.deployments };
 const all = { all_deployments: true, deployments: [] };
 // The server's scope rule (PUT /apikeys/{prefix}/scope, POST /apikeys):
@@ -27,8 +30,8 @@ const deployments = [
   { id: 7, name: "qwen", served_name: "qwen-chat" },
   { id: 9, name: "llama", served_name: "llama" },
 ] as unknown as import("../src/api.ts").Deployment[];
-function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: import("../src/analyticsApi.ts").KeyQuality[] = [], qualityError?: Error) {
-  api.apiKeys = async () => ({ items, total: items.length });
+function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: import("../src/analyticsApi.ts").KeyQuality[] = [], qualityError?: Error, policy?: ExpiryPolicy) {
+  api.apiKeys = async () => ({ items, total: items.length, expiry_policy: policy });
   api.platformTokens = async () => ({ items: [], total: 0 });
   analyticsApi.keyUsage = async () => ({ items: [], time_zone: "UTC" });
   analyticsApi.keyQuality = async () => {
@@ -42,7 +45,7 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: impor
     return { key: "gw-ONE_TIME_SECRET", name };
   };
   render(<MemoryRouter><I18nextProvider i18n={i18n}><APIKeysPage /></I18nextProvider></MemoryRouter>);
-  return { created, user: userEvent.setup() };
+  return { created, user: userEvent.setup(), setExpiryPolicy: (next?: ExpiryPolicy) => { policy = next; } };
 }
 afterEach(() => { cleanup(); Object.assign(api, original); analyticsApi.keyUsage = originalKeyUsage; analyticsApi.keyQuality = originalKeyQuality; });
 after(() => closeChannels());
@@ -103,6 +106,128 @@ test("keyboard creation remains single-flight and preserves the API name value",
   await waitFor(() => assert.equal(calls, 1));
   release();
   assert.ok(await screen.findByText("gw-ONE_TIME_SECRET"));
+});
+
+test("a legacy server keeps the existing creation form without an expiry field", async () => {
+  const { user } = setup();
+  await screen.findByText(k.empty);
+  await user.click(screen.getByRole("button", { name: k.create.button }));
+  const dialog = await screen.findByRole("dialog");
+  assert.equal(within(dialog).queryByRole("radio", { name: k.expiry.onDate }), null);
+});
+
+test("manually selecting no expiry hides the date and omits the deadline", async () => {
+  const { user } = setup([], [], undefined, expiryPolicy);
+  const sent: (string | undefined)[] = [];
+  api.createApiKey = async (name, scope, deadline) => {
+    checkScope(scope);
+    sent.push(deadline);
+    return { key: "gw-NO_EXPIRY_SECRET", name };
+  };
+  await screen.findByText(k.empty);
+  await user.click(screen.getByRole("button", { name: k.create.button }));
+  const dialog = await screen.findByRole("dialog");
+  const never = within(dialog).getByRole("radio", { name: k.expiry.noExpiry });
+  assert.equal(never.getAttribute("aria-checked"), "false");
+  await user.click(never);
+  assert.equal(never.getAttribute("aria-checked"), "true");
+  assert.equal(within(dialog).queryByLabelText(k.expiry.date), null);
+  await user.type(within(dialog).getByRole("textbox", { name: k.table.name }), "permanent");
+  await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+  assert.ok(await screen.findByText("gw-NO_EXPIRY_SECRET"));
+  assert.deepEqual(sent, [undefined]);
+});
+
+test("losing expiry support cannot silently turn a draft into a permanent token", async () => {
+  const { created, user, setExpiryPolicy } = setup([], [], undefined, expiryPolicy);
+  await screen.findByText(k.empty);
+  await user.click(screen.getByRole("button", { name: k.create.button }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByRole("textbox", { name: k.table.name }), "temporary");
+  assert.ok(await within(dialog).findByLabelText(k.expiry.date));
+  setExpiryPolicy(undefined);
+  Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  try {
+    fireEvent(document, new dom.window.Event("visibilitychange"));
+  } finally {
+    Reflect.deleteProperty(document, "hidden");
+  }
+  await waitFor(() => assert.ok(!within(dialog).queryByLabelText(k.expiry.date)));
+  await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+  assert.ok(await screen.findByText(k.expiry.unavailable));
+  assert.deepEqual(created, []);
+});
+
+test("the default date mode requires a value and submits the next local midnight as a UTC instant", async () => {
+  const selected = new Date(2030, 2, 10);
+  const deadline = new Date(2030, 2, 11);
+  const { user } = setup([], [], undefined, {
+    min_exclusive: new Date(2030, 2, 9).toISOString(),
+    max_inclusive: deadline.toISOString(),
+  });
+  const sent: { path: string; method: string | undefined; body: unknown }[] = [];
+  api.createApiKey = original.createApiKey;
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url !== "/api/v1/apikeys" || init?.method !== "POST") return fetch(url, init);
+    const body = JSON.parse(String(init.body));
+    sent.push({ path: String(url), method: init.method, body });
+    return Response.json({ key: "gw-EXPIRING_SECRET", name: body.name });
+  };
+  try {
+    await screen.findByText(k.empty);
+    await user.click(screen.getByRole("button", { name: k.create.button }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: k.table.name }), "temporary");
+    assert.equal(within(dialog).getByRole("radio", { name: k.expiry.onDate }).getAttribute("aria-checked"), "true");
+    const input = await within(dialog).findByLabelText(k.expiry.date);
+    assert.equal((input as HTMLInputElement).value, "2030-03-09");
+    assert.equal(input.getAttribute("type"), "date");
+    assert.equal(input.getAttribute("min"), "2030-03-09");
+    assert.equal(input.getAttribute("max"), "2030-03-10");
+    fireEvent.change(input, { target: { value: "" } });
+    await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+    assert.ok(await within(dialog).findByText(k.expiry.required));
+    assert.deepEqual(sent, []);
+    fireEvent.change(input, { target: { value: "2030-03-11" } });
+    await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+    assert.ok(await within(dialog).findByText(k.expiry.invalid));
+    assert.deepEqual(sent, []);
+    fireEvent.change(input, { target: { value: formatTime(selected).slice(0, 10) } });
+    assert.ok(await within(dialog).findByText(new RegExp(formatTime(deadline))));
+    await user.click(within(dialog).getByRole("radio", { name: k.expiry.onDate }));
+    assert.equal((input as HTMLInputElement).value, "2030-03-10");
+    await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+    assert.ok(await screen.findByText("gw-EXPIRING_SECRET"));
+    assert.deepEqual(sent, [{
+      path: "/api/v1/apikeys",
+      method: "POST",
+      body: { name: "temporary", all_deployments: true, deployment_ids: [], expires_at: deadline.toISOString() },
+    }]);
+  } finally {
+    globalThis.fetch = fetch;
+  }
+});
+
+test("expiry rows show server status, local time, and the allowed actions", async () => {
+  const deadline = "2000-01-02T12:34:00Z";
+  const actions = { edit_scope: false, edit_priority: false, revoke: true };
+  const base = { created_at: "2000-01-01T00:00:00Z", priority: { class: "", ceiling: "", policy: "" }, ...all };
+  setup([
+    { ...base, name: "still-active", prefix: "gw-active", expires_at: deadline, remaining_seconds: 4 * 86400 + 7200, status: "active", actions },
+    { ...base, name: "expired", prefix: "gw-expired", expires_at: deadline, status: "expired", actions },
+    { ...base, name: "permanent", prefix: "gw-permanent", expires_at: null, status: "active", actions },
+  ], [], undefined, expiryPolicy);
+  const active = within((await screen.findByText("still-active")).closest("tr")!);
+  assert.ok(active.getByText(k.status.active));
+  assert.ok(active.getByText(formatTime(deadline)));
+  assert.ok(active.getByText("4d 2h left"));
+  const expired = within(screen.getByText("gw-expired").closest("tr")!);
+  assert.ok(expired.getByText(k.status.expired));
+  assert.equal(expired.queryByText(/left/), null);
+  assert.ok(expired.getByRole("button", { name: k.actions.revoke }));
+  assert.equal(expired.queryByRole("button", { name: i18n.t("apikeys:scope.editAria", { name: "expired" }) }), null);
+  assert.ok(within(screen.getByText("permanent").closest("tr")!).getByText(k.expiry.noExpiry));
 });
 
 test("server refusal preserves the inference token draft and allows a corrected retry", async () => {

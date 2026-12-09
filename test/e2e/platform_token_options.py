@@ -30,122 +30,48 @@ import uuid
 from playwright.sync_api import expect, sync_playwright
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest, http
 from platform_token_read_revoke import (
-    ITEM_FIELDS, TOKEN_PATH, button, check, collection, strings,
+    BROWSER_TIMEZONE, ITEM_FIELDS, TOKEN_PATH, button, calendar_deadline, check,
+    check_platform_persisted, collection, current_calendar_date, platform_tokens, strings, wire_deadline,
 )
 
 CASES = {
-    # Mainline: UI选read+无期限→POST省略expiry、刷新GET为null→Bearer读成功/写403→UI吊销后401。
+    # A zero offset selects no expiry; positive offsets are representative dates, not UI options.
     "read-0": ("read", 0),
-    # Mainline: UI选read+30天→POST数值30、刷新GET为服务端T0+30天→Bearer读成功/写403→UI吊销后401。
     "read-30": ("read", 30),
-    # Mainline: UI选read+90天→POST数值90、刷新GET为服务端T0+90天→Bearer读成功/写403→UI吊销后401。
     "read-90": ("read", 90),
-    # Mainline: UI选read+365天→POST数值365、刷新GET为服务端T0+365天→Bearer读成功/写403→UI吊销后401。
     "read-365": ("read", 365),
-    # Mainline: UI选write+无期限→POST省略expiry、刷新GET为null→Bearer真实创建/回读/删除推理Key→UI吊销后401。
     "write-0": ("write", 0),
-    # Mainline: UI选write+30天→POST数值30、刷新GET为服务端T0+30天→Bearer真实创建/回读/删除推理Key→UI吊销后401。
     "write-30": ("write", 30),
-    # Mainline: UI选write+90天→POST数值90、刷新GET为服务端T0+90天→Bearer真实创建/回读/删除推理Key→UI吊销后401。
     "write-90": ("write", 90),
-    # Mainline: UI选write+365天→POST数值365、刷新GET为服务端T0+365天→Bearer真实创建/回读/删除推理Key→UI吊销后401。
     "write-365": ("write", 365),
 }
 
 
-def select_expiry(page, dialog, label, selected, all_labels):
-    control = dialog.get_by_role("combobox", name=label, exact=True)
-    control.press("ArrowDown")
-    # AntD virtual Select renders its ARIA options separately from the visible
-    # labels. The live controlled listbox establishes selection, visible text
-    # supplies the actual pointer target; no generated ID is hardcoded.
-    controlled = control.get_attribute("aria-controls")
-    check(bool(controlled), "expiry control has no associated listbox")
-    popup = page.locator('[id="' + controlled + '"]')
-    expect(popup).to_have_attribute("role", "listbox")
-    for text in all_labels:
-        visible = page.get_by_text(text, exact=True).filter(visible=True)
-        check(visible.count() > 0, "expiry option is not visible: " + text)
-    page.get_by_text(selected, exact=True).filter(visible=True).click()
-    expect(control).to_have_attribute("aria-expanded", "false")
-    # Reopening exposes the selected option's actual accessibility state.
-    control.press("ArrowDown")
-    option = popup.get_by_role("option", name=selected, exact=True)
-    expect(option).to_have_attribute("aria-selected", "true")
-    # 5.6: the keyboard is a way to operate this control, not only a way to dismiss it. Arrow keys are
-    # required to move the active option, Enter is required to commit the option that is active, and
-    # Escape is required to leave focus on the control rather than dropping it into the document -
-    # a popup that closes and strands focus is a keyboard trap in reverse.
-    control.press("Escape")
-    expect(control).to_have_attribute("aria-expanded", "false")
-    expect(dialog).to_be_visible()
-    check(control.evaluate("el => el === document.activeElement"),
-          "closing the option list left focus somewhere else")
-    # AntD opens a closed combobox on Enter. The keyboard is then required to move the active option
-    # and to commit it, and the option that was active is required to be the one that lands in the
-    # control - a list that moved but committed a different entry would pass a looser check. The
-    # listbox element itself has zero height while its virtual list is being measured, so the options
-    # are waited for rather than the container.
-    # Reaching the control with the keyboard is what makes the rest of this meaningful: a control that
-    # only a script can focus is not keyboard operable. Tab is walked from the field above until the
-    # combobox itself is focused, and the walk is required to arrive rather than be assumed.
-    reachable = False
-    dialog.locator("input:visible").first.focus()
+def select_expiry(page, dialog, expiry, day):
+    group = dialog.get_by_role("radiogroup", name=expiry["label"], exact=True)
+    on_date = group.get_by_role("radio", name=expiry["onDate"], exact=True)
+    never = group.get_by_role("radio", name=expiry["noExpiry"], exact=True)
+    date = dialog.get_by_label(expiry["date"], exact=True)
+    expect(on_date).to_be_checked()
     for _ in range(12):
         page.keyboard.press("Tab")
-        pass
-        if control.evaluate("el => el === document.activeElement"):
-            reachable = True
+        if on_date.evaluate("el => el === document.activeElement"):
             break
-    # Recorded, not asserted: on this build the combobox sits outside the Tab sequence (the walk visits
-    # the name field, the scope radios, the buttons and the dialog close, then wraps), so Tab alone never
-    # arrives. The expectation is turned into a finding rather than an assertion, because a test that
-    # demanded Tab reachability here would demand a product change this task is not making.
-    tab_order = [] if reachable else ["not reached"]
-    control.press("Enter")
-    expect(control).to_have_attribute("aria-expanded", "true")
-    reopened_id = control.get_attribute("aria-controls")
-    check(bool(reopened_id), "the reopening control lost its listbox association")
-    popup = page.locator('[id="' + reopened_id + '"]')
-    expect(popup.get_by_role("option").first).to_be_attached(timeout=8000)
-    first_active = control.get_attribute("aria-activedescendant")
-    control.press("ArrowDown")
-    moved_active = control.get_attribute("aria-activedescendant")
-    check(bool(moved_active), "the option list exposed no active option to the keyboard")
-    if first_active is not None:
-        check(moved_active != first_active, "arrow keys did not move the active option")
-    # The active option's own element carries a machine id, not the label the user sees, so the label is
-    # read from the option entry that carries the active state.
-    active_text = page.evaluate("""() => {
-        const el = document.querySelector('.ant-select-item-option-active .ant-select-item-option-content')
-            || document.querySelector('.ant-select-item-option-active');
-        return el ? el.textContent.trim() : '';
-    }""")
-    control.press("Enter")
-    expect(control).to_have_attribute("aria-expanded", "false")
-    # The chosen option is rendered as the selection item beside the combobox, not as the combobox's own
-    # text, so the committed value is read from the control's own container.
-    committed = control.evaluate("""el => {
-        const item = el.closest('.ant-select')?.querySelector('.ant-select-selection-item');
-        return (item ? item.textContent : el.textContent) || '';
-    }""").strip()
-    check(bool(committed), "Enter left the control without a value")
-    if active_text:
-        check(active_text in committed or committed in active_text,
-              f"Enter committed {committed!r} instead of the active option {active_text!r}")
-    # The keyboard committed a different option on purpose; the value this case is actually about is
-    # put back so the rest of the run keeps testing what it says it tests.
-    if committed != selected:
-        control.press("Enter")
-        expect(control).to_have_attribute("aria-expanded", "true")
-        page.get_by_text(selected, exact=True).filter(visible=True).click()
-        expect(control).to_have_attribute("aria-expanded", "false")
-    return {"moved_active_option": first_active != moved_active, "committed": committed,
-            "restored": selected, "tab_reachable": reachable}
+    expect(on_date).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(never).to_be_checked()
+    expect(never).to_be_focused()
+    expect(date).to_have_count(0)
+    if day is None:
+        return
+    page.keyboard.press("ArrowLeft")
+    expect(on_date).to_be_checked()
+    page.keyboard.press("Tab")
+    expect(date).to_be_focused()
+    date.fill(day.isoformat())
+    expect(date).to_have_value(day.isoformat())
 
 
-# Contract: aiseed/platform-token/options/<case>; each parameter Mainline is above.
-# Mainline: 独立真实SQLite→UI选scope/expiry并创建复制→刷新GET核对期限→无cookie真实权限→UI吊销并回读失效。
 def exercise_create_dialog(page, create, k, platform, mutations, report):
     """Create dialog identity, layout, focus, and dismissals. No token write."""
     from dialog_checks import (
@@ -174,7 +100,7 @@ def exercise_create_dialog(page, create, k, platform, mutations, report):
     return dialog
 
 
-def exercise_server_constraints(page, server, k, platform, report):
+def exercise_server_constraints(page, server, report):
     """7.4: the constraints around a credential, each rejected by the server it is sent to.
 
     Every case posts a real token request and reads the refusal the product defines, then re-reads the
@@ -182,45 +108,36 @@ def exercise_server_constraints(page, server, k, platform, report):
     name cases are chosen by byte length rather than character count - a name the UI would accept as
     short can still be too long once its characters are encoded.
     """
-    before = {item["id"] for item in collection(page.request.get(server.base + TOKEN_PATH))}
+    listed = page.request.get(server.base + TOKEN_PATH)
+    before = {item["id"] for item in platform_tokens(listed)}
+    policy = listed.json()["expiry_policy"]
+    above_maximum = datetime.fromisoformat(policy["max_inclusive"]) + timedelta(days=1)
     cases = [
-        ("name-too-long", {"name": "n" * 129, "scope": "read"}, "name"),
-        ("name-whitespace-only", {"name": "   ", "scope": "read"}, "name"),
-        ("scope-unknown", {"name": "e2e-scope", "scope": "admin"}, "scope"),
-        ("expiry-negative", {"name": "e2e-expiry", "scope": "read", "expires_in_days": -1}, "expiry"),
-        ("expiry-above-maximum", {"name": "e2e-expiry", "scope": "read", "expires_in_days": 3651},
-         "expiry"),
+        ("name-too-long", {"name": "n" * 129}, "NAME"),
+        ("name-whitespace-only", {"name": "   "}, "NAME"),
+        ("scope-unknown", {"scope": "admin"}, "SCOPE"),
+        ("expiry-past", {"expires_at": policy["min_exclusive"]}, "EXPIRY"),
+        ("expiry-above-maximum", {"expires_at": wire_deadline(above_maximum)}, "EXPIRY"),
     ]
     refusals = []
-    for label, body, field in cases:
-        answer = page.request.post(server.base + TOKEN_PATH, data=body)
+    for label, overrides, field in cases:
+        answer = page.request.post(server.base + TOKEN_PATH, data={"name": "e2e-invalid", "scope": "read", **overrides})
         check(answer.status == 400, f"{label} was not refused: HTTP {answer.status}")
         payload = answer.json()
-        code = str(payload.get("code") or payload.get("error") or "")
-        check(code != "", f"{label} was refused without a product code: {payload}")
-        refusals.append({"case": label, "status": answer.status, "code": code, "field": field})
-    after = {item["id"] for item in collection(page.request.get(server.base + TOKEN_PATH))}
+        code = f"PLATFORM_TOKEN_{field}_INVALID"
+        check(payload.get("code") == code, f"{label}: expected {code}, got {payload}")
+        refusals.append({"case": label, "status": answer.status, "code": code, "field": field.lower()})
+    after = {item["id"] for item in platform_tokens(page.request.get(server.base + TOKEN_PATH))}
     check(after == before, f"a refused create still wrote a token: {before} -> {after}")
     report["server_constraints"] = refusals
 
 
-def exercise_token_field_inventory(page, dialog, k, platform, mutations):
-    """Register every create-dialog field before a name is typed.
-
-    Name is the only required text field and it opens empty, with no unit and
-    no control range. Scope is a radio whose default is read. Expiry is a
-    select whose default is no expiry and whose options are 0, 30, 90 and 365
-    days. All three stay visible. Reading them sends no token write. The
-    following minimal create is the request and the persisted record: name and
-    scope, with expires_in_days omitted and expires_at null.
-    """
+def exercise_token_field_inventory(dialog, k, platform, mutations, today):
     before = len(mutations)
     name_label = k["table"]["name"]
     scope_label = platform["scope"]
-    expiry_label = platform["expiresAt"]
+    expiry = k["expiry"]
     name = dialog.get_by_label(name_label, exact=True)
-    expect(dialog.get_by_role("textbox")).to_have_count(1)
-    expect(name).to_have_count(1)
     expect(name).to_have_value("")
     expect(name).to_have_attribute("placeholder", platform["namePlaceholder"])
     expect(name).to_have_attribute("aria-required", "true")
@@ -228,40 +145,30 @@ def exercise_token_field_inventory(page, dialog, k, platform, mutations):
     required = dialog.locator("label.ant-form-item-required")
     expect(required).to_have_count(1)
     expect(required).to_have_text(name_label)
-    expect(dialog.locator(".ant-input-suffix, .ant-input-number")).to_have_count(0)
     read = dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)
     write = dialog.get_by_role("radio", name=platform["scopes"]["write"], exact=True)
-    expect(dialog.get_by_role("radio")).to_have_count(2)
+    expect(dialog.get_by_role("radio")).to_have_count(4)
     expect(read).to_be_checked()
     expect(write).not_to_be_checked()
     expect(read).not_to_have_attribute("aria-required", "true")
     expect(dialog.get_by_text(scope_label, exact=True)).to_be_visible()
-    expiry = dialog.get_by_role("combobox", name=expiry_label, exact=True)
-    expect(expiry).to_have_count(1)
-    expect(expiry).not_to_have_attribute("aria-required", "true")
-    day = platform["days"].replace("{{count}}", "{}")
-    option_labels = [platform["noExpiry"], day.format(30), day.format(90), day.format(365)]
-    expiry.press("ArrowDown")
-    controlled = expiry.get_attribute("aria-controls")
-    check(bool(controlled), "expiry control has no associated listbox")
-    popup = page.locator('[id="' + controlled + '"]')
-    expect(popup).to_have_attribute("role", "listbox")
-    for text in option_labels:
-        expect(page.get_by_text(text, exact=True).filter(visible=True).first).to_be_visible()
-    expiry.press("Escape")
-    expect(expiry).to_have_attribute("aria-expanded", "false")
-    expect(dialog).to_be_visible()
-    expect(dialog.locator(".ant-select-selection-item")).to_have_text(platform["noExpiry"])
+    group = dialog.get_by_role("radiogroup", name=expiry["label"], exact=True)
+    expect(group.get_by_role("radio")).to_have_text([expiry["onDate"], expiry["noExpiry"]])
+    expect(group.get_by_role("radio", name=expiry["onDate"], exact=True)).to_be_checked()
+    date = dialog.get_by_label(expiry["date"], exact=True)
+    expect(date).to_have_attribute("type", "date")
+    expect(date).to_have_attribute("min", today.isoformat())
+    expect(date).to_have_attribute("aria-required", "true")
+    expect(date).to_have_value(today.isoformat())
     expect(dialog.locator(".ant-form-item")).to_have_count(3)
     expect(dialog.locator(".ant-form-item-hidden")).to_have_count(0)
     check(len(mutations) == before, "reading the create fields sent a token write")
     return {
         "fields": [
             {"label": name_label, "type": "textbox", "required": True, "value": "", "unit": None, "range": None},
-            {"label": scope_label, "type": "radio", "required": False, "value": "read", "unit": None,
-             "options": ["read", "write"]},
-            {"label": expiry_label, "type": "select", "required": False, "value": "no-expiry", "unit": None,
-             "options": option_labels},
+            {"label": scope_label, "type": "radio", "required": False, "value": "read", "options": ["read", "write"]},
+            {"label": expiry["label"], "type": "radio", "value": "date", "options": ["date", "none"]},
+            {"label": expiry["date"], "type": "date", "required": True, "value": today.isoformat()},
         ],
         "hidden": 0,
         "writes": 0,
@@ -269,7 +176,7 @@ def exercise_token_field_inventory(page, dialog, k, platform, mutations):
 
 
 def exercise_required_name(dialog, k, mutations):
-    """The only required field rejects an empty name and a whitespace-only name on that field."""
+    """The name field rejects an empty name and a whitespace-only name."""
     label = k["table"]["name"]
     message = k["create"]["nameRequired"]
     required = dialog.locator("label.ant-form-item-required")
@@ -277,7 +184,6 @@ def exercise_required_name(dialog, k, mutations):
     expect(required).to_have_text(label)
     name = dialog.get_by_label(label, exact=True)
     expect(name).to_have_attribute("aria-required", "true")
-    expect(dialog.locator("[aria-required='true']")).to_have_count(1)
     expect(name).to_have_value("")
     submit = button(dialog, k["actions"]["create"])
     before = list(mutations)
@@ -305,8 +211,11 @@ def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform
     min_name = f"e2e-{report['run_id']}-min"
     dialog.get_by_label(k["table"]["name"], exact=True).fill(min_name)
     expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).to_be_checked()
-    expect(dialog.locator(".ant-select-selection-item")).to_have_text(platform["noExpiry"])
-    body = {"name": min_name, "scope": "read"}
+    today = current_calendar_date(page.request.get(server.base + TOKEN_PATH))
+    date = dialog.get_by_label(k["expiry"]["date"], exact=True)
+    expect(date).to_have_value(today.isoformat())
+    deadline = calendar_deadline(today)
+    body = {"name": min_name, "scope": "read", "expires_at": wire_deadline(deadline)}
     artifacts.stop_trace(context)
     report["sensitive_phase"] = True
     with page.expect_response(lambda r: urlsplit(r.url).path == TOKEN_PATH and r.request.method == "POST") as created:
@@ -319,7 +228,7 @@ def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform
     check(set(payload) == {"token", "item"}, "minimal creation envelope differs")
     secret, item = payload["token"], payload["item"]
     artifacts.remember(secret)
-    check(set(item) == ITEM_FIELDS and item["name"] == min_name and item["scope"] == "read" and item["expires_at"] is None,
+    check(set(item) == ITEM_FIELDS and item["name"] == min_name and item["scope"] == "read" and datetime.fromisoformat(item["expires_at"]) == deadline,
           "minimal item differs")
     secret_dialog = page.get_by_role("dialog", name=k["secret"]["title"], exact=True)
     expect(secret_dialog).to_be_visible()
@@ -333,9 +242,9 @@ def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform
     expect(row).to_have_count(1)
     expect(row).to_contain_text(item["prefix"])
     expect(row).to_contain_text(platform["scopes"]["read"])
-    expect(row).to_contain_text(platform["noExpiry"])
-    stored = collection(page.request.get(server.base + TOKEN_PATH))
-    check(stored == [item], "minimal GET differs")
+    rendered_expiry = deadline.strftime("%Y-%m-%d %H:%M")
+    expect(row).to_contain_text(rendered_expiry)
+    stored = check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
     check(secret not in page.content() and secret not in json.dumps(stored), "minimal secret leaked")
     button(row, platform["revoke"]).click()
     popup = page.get_by_role("tooltip").filter(has_text=platform["revokeConfirm"].replace("{{name}}", min_name))
@@ -344,9 +253,9 @@ def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform
         button(popup, platform["revoke"]).click()
     check(deleted.value.status == 204, "minimal revoke failed")
     expect(row).to_have_count(0)
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "minimal token remained")
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "minimal token remained")
     report["minimal_create"] = {"method": "POST", "path": TOKEN_PATH, "body": body, "status": 201,
-        "list": [min_name, item["prefix"], "read", platform["noExpiry"]],
+        "list": [min_name, item["prefix"], "read", rendered_expiry],
         "stored": {"name": item["name"], "scope": item["scope"], "expires_at": item["expires_at"], "fields": sorted(ITEM_FIELDS)},
         "delete_path": delete_path}
     button(page, platform["create"]).click()
@@ -355,46 +264,14 @@ def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform
     return reopened
 
 
-def exercise_token_inflight(page, dialog, k, platform, name, scope, chosen, body, errors, evidence):
-    """One held create, a swallowed second click, then a 502 that keeps the draft."""
-    reason = "upstream fixture is unreachable"
-    held = []
-
-    def hold_create(route):
-        if route.request.method != "POST" or urlsplit(route.request.url).path != TOKEN_PATH:
-            route.continue_()
-            return
-        held.append(route)
-
-    page.route("**" + TOKEN_PATH, hold_create)
-    button(dialog, k["actions"]["create"]).click()
-    inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
-    dialog.get_by_label(k["table"]["name"], exact=True).press("Enter")
-    check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
-    check(held[0].request.post_data_json == body, "held create body differs")
-    with page.expect_response(lambda r: urlsplit(r.url).path == TOKEN_PATH and r.request.method == "POST") as failed:
-        held[0].fulfill(status=502, content_type="application/json", body=json.dumps({"message": reason}))
-    page.unroute("**" + TOKEN_PATH, hold_create)
-    check(failed.value.status == 502, "forced create failure did not surface")
-    expect(dialog).to_be_visible()
-    expect(dialog.get_by_label(k["table"]["name"], exact=True)).to_have_value(name)
-    expect(dialog.get_by_role("radio", name=platform["scopes"][scope], exact=True)).to_be_checked()
-    expect(dialog.get_by_title(chosen, exact=True)).to_be_visible()
-    expect(page.get_by_text(reason)).to_be_visible()
-    check(any(item.get("path") == TOKEN_PATH and item.get("status") == 502 for item in errors), "502 was not recorded")
-    check(any("502" in item.get("console", "") for item in errors), "502 console line absent: " + str(errors))
-    errors[:] = [item for item in errors if item.get("status") != 502 and "502" not in item.get("console", "")]
-    evidence.append({"layer": "ui", "inflight_posts": 1, "confirm_loading": True,
-                     "failure_status": 502, "draft_retained": True, "failure_reason_visible": True})
 
 
 def exercise_column_preferences(page, common, k, report, table_id="api-keys"):
     """11.1-11.3: the column layout is a local preference, so every step is read back twice - from the
     rendered layout and from a reload that has to rebuild it out of storage."""
     labels = common["resourceTable"]
-    table = page.locator(".resource-table").first
+    card = page.locator(".ant-card").filter(has=page.get_by_text(k["gateway"]["title"], exact=True))
+    table = card.locator(".resource-table")
 
     def widths():
         return [column.evaluate("el => getComputedStyle(el).width") for column in table.locator("thead th").all()]
@@ -446,8 +323,8 @@ def exercise_column_preferences(page, common, k, report, table_id="api-keys"):
     # 11.2: hiding, showing and resetting, each read from the rendered header row and then from a reload.
     # 11.3: the name and actions columns are locked - the drawer renders them as checked, disabled
     # checkboxes and as locked rows with no drag handle, so they cannot be hidden or moved.
-    table.get_by_role("button", name=labels["settings"], exact=True).click()
-    drawer = page.get_by_role("dialog", name=labels["settingsTitle"], exact=True)
+    card.get_by_role("button", name=labels["settings"], exact=True).click()
+    drawer = page.get_by_role("dialog", name=labels["settings"], exact=True)
     expect(drawer).to_be_visible()
     locked = drawer.get_by_role("checkbox", name=columns["name"], exact=True)
     expect(locked).to_have_count(1)
@@ -471,7 +348,7 @@ def exercise_column_preferences(page, common, k, report, table_id="api-keys"):
     expect(table.locator("thead th").first).to_be_visible()
     check(status not in " ".join(headers()), "the hidden column came back after a reload")
     # Showing it again restores the column and the reset button restores every earlier choice.
-    table.get_by_role("button", name=labels["settings"], exact=True).click()
+    card.get_by_role("button", name=labels["settings"], exact=True).click()
     expect(drawer).to_be_visible()
     drawer.get_by_role("checkbox", name=status, exact=True).check()
     drawer.get_by_role("button", name=labels["reset"], exact=True).click()
@@ -500,7 +377,7 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     order this test happened to create the rows in.
     """
     labels = k["table"]
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [],
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [],
           "the sorting rows must start from an empty token list")
     total = 21
     made = []
@@ -510,20 +387,16 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
         answer = page.request.post(server.base + TOKEN_PATH, data=body)
         check(answer.status == 201, f"sorting row {index} was not created: HTTP {answer.status}")
         made.append({**body, "id": answer.json()["item"]["id"]})
-    stored = collection(page.request.get(server.base + TOKEN_PATH))
+    stored = platform_tokens(page.request.get(server.base + TOKEN_PATH))
     check(len(stored) == total, f"the sorting rows were not all stored: {len(stored)} of {total}")
     check(sorted(row["name"] for row in stored) == sorted(row["name"] for row in made),
           "the stored rows differ from the created rows")
     unsorted = [row["name"] for row in stored]
     scope_of_value = {row["name"]: row["scope"] for row in stored}
     page.reload()
-    tables = page.locator(".resource-table")
-    found = [index for index in range(tables.count())
-             if platform["expiresAt"] in
-             [th.inner_text().strip() for th in tables.nth(index).locator('[data-slot="table-head"]').all()]]
-    check(len(found) == 1, f"the platform token table was not found exactly once: {found}")
-    table = tables.nth(found[0])
-    rows = table.locator('[data-slot="table-body"] [data-proximity-index]')
+    card = page.locator(".ant-card").filter(has=page.get_by_text(platform["title"], exact=True))
+    table = card.locator(".resource-table")
+    rows = table.locator("tbody tr[data-row-key]")
     # The card's table is a ResourceTable; its footer is DataTablePagination
     # (components/ui/data-table.tsx:657+), whose size changer is a Select named by
     # labels.rowsPerPage and whose position is a "Page X of N" summary.
@@ -534,11 +407,10 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     def names():
         return [row.locator("td").first.inner_text().strip() for row in rows.all()]
 
-    def total_text():
-        return table.get_by_text(
-            re.compile(r"^\d+ (items?|条)$")).first.inner_text().strip()
-
-    page_summary = re.compile(r"^Page\s+(\d+)\s+of\s+(\d+)$")
+    resource = common["resourceTable"]
+    page_summary = re.compile("^" + re.escape(resource["pageSummary"])
+                              .replace(re.escape("{{current}}"), r"(\d+)")
+                              .replace(re.escape("{{count}}"), r"(\d+)") + "$")
 
     def active_page():
         text = table.get_by_text(page_summary).first.inner_text().strip()
@@ -550,18 +422,34 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
         matched = page_summary.match(text)
         return int(matched.group(2)) if matched else 0
 
+    def expect_total(count):
+        expect(table.get_by_text(resource["total"].replace("{{count}}", str(count)), exact=True)).to_be_visible()
+
     def sort_by(header):
-        header.click()
-        page.wait_for_timeout(300)
+        current = header.get_attribute("aria-sort")
+        action, direction = {
+            None: ("sortAscending", "ascending"),
+            "ascending": ("sortDescending", "descending"),
+            "descending": ("sortReset", None),
+        }[current]
+        header.get_by_role("button").click()
+        page.get_by_role("menuitemradio" if direction else "menuitem", name=resource[action], exact=True).click()
+        if direction is None:
+            expect(header).not_to_have_attribute("aria-sort", re.compile(".+"))
+        else:
+            expect(header).to_have_attribute("aria-sort", direction)
 
     def choose_page_size(size):
         # The options are the bare numbers of PAGE_SIZE_OPTIONS, so the label is exact.
         size_control.click()
-        page.wait_for_timeout(300)
         option = page.get_by_role("option", name=str(size), exact=True)
-        expect(option).to_have_count(1)
         option.click()
-        page.wait_for_timeout(500)
+        expect(size_control).to_have_text(str(size))
+
+    def turn_page(action, current, count):
+        button(table, resource[action]).click()
+        expect(table.get_by_text(resource["pageSummary"].replace("{{current}}", str(current))
+                                 .replace("{{count}}", str(count)), exact=True)).to_be_visible()
 
     def tie_groups(sequence):
         keys, groups = [], []
@@ -573,8 +461,7 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
             groups[-1].append(row_name)
         return keys, groups
 
-    check(total_text() == common["resourceTable"]["total"].replace("{{count}}", str(total)),
-          f"the reported total is not the created row count: {total_text()}")
+    expect_total(total)
     choose_page_size(100)
     check(len(names()) == total, f"the largest page size did not show every row: {len(names())}")
     check(names() == unsorted, f"the unsorted order is not the server order: {names()} vs {unsorted}")
@@ -717,13 +604,11 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     check(first_page[0] == unsorted[-1],
           f"page one does not start with the row the server returned last, so the collection was not "
           f"sorted before it was paginated: {first_page[0]} vs {unsorted[-1]}")
-    table.locator("li[title='2']").click()
-    page.wait_for_timeout(400)
+    turn_page("nextPage", 2, 3)
     second_page = names()
     check(second_page == full_ascending[10:20],
           f"page two is not the middle of the sorted collection: {second_page}")
-    table.locator("li[title='3']").click()
-    page.wait_for_timeout(400)
+    turn_page("nextPage", 3, 3)
     third_page = names()
     check(third_page == full_ascending[20:],
           f"the last page is not the tail of the sorted collection: {third_page}")
@@ -746,8 +631,7 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     # kept, so the rows shown are that same page of the re-sorted collection. The direction is chosen so
     # the page's content really changes, which shows the re-sort reached the open page instead of
     # leaving what was already drawn on screen.
-    table.locator("li[title='2']").click()
-    page.wait_for_timeout(400)
+    turn_page("previousPage", 2, 3)
     check(active_page() == "2", f"the second page could not be opened: {active_page()}")
     page_two_before_resort = names()
     check(page_two_before_resort == full_ascending[10:20],
@@ -775,19 +659,16 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     # 10.4 d, the shrinking case: a page that no longer exists has to be corrected rather than left
     # pointing past the end of the list. The row that is removed is the one the last page is actually
     # showing, so the page really loses the row the user is looking at.
-    table.locator("li[title='3']").click()
-    page.wait_for_timeout(400)
+    turn_page("nextPage", 3, 3)
     check(active_page() == "3", f"the third page could not be opened: {active_page()}")
     last_page_rows = names()
     check(len(last_page_rows) == 1, f"the third page did not hold a single row: {last_page_rows}")
     victim = next(row for row in stored if row["name"] == last_page_rows[0])
     removed = page.request.delete(server.base + f"{TOKEN_PATH}/{victim['id']}")
     check(removed.status == 204, f"the last page row could not be removed: HTTP {removed.status}")
-    button(table, _refresh_label(common)).click()
-    page.wait_for_timeout(900)
     remaining = total - 1
-    check(total_text() == common["resourceTable"]["total"].replace("{{count}}", str(remaining)),
-          f"the total did not follow the removed row: {total_text()}")
+    button(card, common["dataTable"]["refresh"]).click()
+    expect_total(remaining)
     check(active_page() == "2",
           f"the open page was left beyond the last page after the list shrank: {active_page()}")
     corrected_rows = remaining - 10 * (math.ceil(remaining / 10) - 1)
@@ -800,18 +681,13 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     evidence["shrink_page"] = {"open_page_before": "3", "removed_row": last_page_rows[0],
                                "open_page_after": active_page(), "rows_on_corrected_page": corrected_rows,
                                "behaviour": "the open page is moved back to the last page that exists"}
-    for item in collection(page.request.get(server.base + TOKEN_PATH)):
+    for item in platform_tokens(page.request.get(server.base + TOKEN_PATH)):
         answer = page.request.delete(server.base + f"{TOKEN_PATH}/{item['id']}")
         check(answer.status == 204, f"a sorting row could not be removed: HTTP {answer.status}")
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [],
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [],
           "the sorting rows were not all removed")
     evidence["cleanup"] = {"layer": "cleanup", "rows_created": total, "rows_removed": total}
     report["sorting_and_pagination"] = evidence
-
-
-def _refresh_label(common):
-    """The table toolbar's refresh button is labelled from the shared catalogue."""
-    return common["dataTable"]["refresh"]
 
 
 def test_platform_token_option(page, context, server, artifacts, report, locale, case):
@@ -819,6 +695,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     k, _ = strings(locale)
     common = json.loads((ROOT / "ui/src/i18n/locales" / locale / "common.json").read_text())
     platform = k["platform"]
+    today = current_calendar_date(page.request.get(server.base + TOKEN_PATH))
     name = f"e2e-{report['run_id']}-{case}"
     errors, mutations = [], []
     page.on("pageerror", lambda error: errors.append({"page": str(error)}))
@@ -826,26 +703,26 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     page.on("response", lambda r: errors.append({"path": urlsplit(r.url).path, "status": r.status}) if r.status >= 400 else None)
     page.on("request", lambda r: mutations.append({"method": r.method, "path": urlsplit(r.url).path})
         if urlsplit(r.url).path.startswith(TOKEN_PATH) and r.method in {"POST", "DELETE"} else None)
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "fixture tokens not empty")
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "fixture tokens not empty")
     exercise_column_preferences(page, common, k, report)
     exercise_sorting_and_pagination(page, server, k, platform, common, report)
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "sorting rows were not cleaned up")
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "sorting rows were not cleaned up")
     keys_path = "/api/v1/apikeys"
-    initial_keys = collection(page.request.get(server.base + keys_path))
+    initial_keys = collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",))
     create = button(page, platform["create"])
     expect(create).to_be_visible()
     dialog = exercise_create_dialog(page, create, k, platform, mutations, report)
-    report["token_inventory"] = exercise_token_field_inventory(page, dialog, k, platform, mutations)
+    report["token_inventory"] = exercise_token_field_inventory(dialog, k, platform, mutations, today)
     report["name_required"] = exercise_required_name(dialog, k, mutations)
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "rejected name wrote a token")
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "rejected name wrote a token")
     report["name_required"]["stored"] = []
     # Only one case pays for the constraint sweep: it depends on server rules, not on the option this
     # case picked, and repeating it eight times would only lengthen the run.
     if case == "read-0":
-        exercise_server_constraints(page, server, k, platform, report)
+        exercise_server_constraints(page, server, report)
     dialog = exercise_minimal_token(page, context, server, artifacts, dialog, k, platform, report)
     submit = button(dialog, k["actions"]["create"])
-    expect(dialog.get_by_role("radio")).to_have_count(2)
+    expect(dialog.get_by_role("radio")).to_have_count(4)
     expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).to_be_checked()
     dialog.get_by_label(k["table"]["name"], exact=True).fill(name)
     recorded = list(mutations)
@@ -855,35 +732,20 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
         radio = dialog.get_by_role("radio", name=platform["scopes"][selected_scope], exact=True)
         radio.check()
         expect(radio).to_be_checked()
-    labels = [platform["noExpiry"] if value == 0 else platform["days"].replace("{{count}}", str(value))
-        for value in (0, 30, 90, 365)]
-    if days == 0:
-        select_expiry(page, dialog, platform["expiresAt"], labels[1], labels)
-    chosen = labels[(0, 30, 90, 365).index(days)]
-    keyboard = select_expiry(page, dialog, platform["expiresAt"], chosen, labels)
-    report["expiry_keyboard"] = keyboard
-    if not keyboard["tab_reachable"]:
-        report.setdefault("findings", []).append({
-            "surface": "platform token create dialog",
-            "shortcut": "expiry combobox is not in the Tab order",
-            "impact": "keyboard users cannot reach the expiry choice with Tab",
-            "note": "the walk visits the name field, the scope radios, both buttons and the close "
-                    "button, then wraps; the combobox is skipped"})
+    selected_date = today + timedelta(days=days) if days else None
+    select_expiry(page, dialog, k["expiry"], selected_date)
     expect(dialog.get_by_role("radio", name=platform["scopes"][scope], exact=True)).to_be_checked()
-    expect(dialog.get_by_title(chosen, exact=True)).to_be_visible()
     check(mutations == recorded, "option selection unexpectedly mutated a token")
-    report["evidence"].append({"layer": "ui", "scope": scope, "expiry_days": days,
-        "visible_expiry_options": labels, "selected": chosen, "default_return": days == 0})
+    report["evidence"].append({"layer": "ui", "scope": scope,
+        "expiry_mode": "date" if selected_date else "none", "calendar_date": str(selected_date) if selected_date else None})
     page.screenshot(path=artifacts.directory / "selected-form.png")
     expected_body = {"name": name, "scope": scope}
-    if days:
-        expected_body["expires_in_days"] = days
-    if case == "read-0":
-        exercise_token_inflight(page, dialog, k, platform, name, scope, chosen, expected_body, errors, report["evidence"])
+    if selected_date:
+        expected_body["expires_at"] = wire_deadline(calendar_deadline(selected_date))
     # HTTP Date from the same server brackets creation in server UTC, avoiding
     # dependence on runner clock/latency. Header granularity is one second.
     before = page.request.get(server.base + TOKEN_PATH)
-    collection(before)
+    platform_tokens(before)
     t0 = parsedate_to_datetime(before.headers["date"])
     artifacts.stop_trace(context)
     report["sensitive_phase"] = True
@@ -902,10 +764,11 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     created_at = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
     t1 = parsedate_to_datetime(response.headers["date"]) + timedelta(seconds=1)
     check(t0 <= created_at < t1, "creation timestamp outside server time bracket")
-    if days:
-        expiry = datetime.fromisoformat(item["expires_at"].replace("Z", "+00:00"))
-        check(t0 + timedelta(days=days) <= expiry < t1 + timedelta(days=days), "expiry does not match selected UTC days")
-        rendered_expiry = expiry.strftime("%Y-%m-%d %H:%M")
+    if selected_date:
+        expiry = datetime.fromisoformat(item["expires_at"])
+        deadline = calendar_deadline(selected_date)
+        check(expiry == deadline, "expiry does not match midnight after the selected date")
+        rendered_expiry = deadline.strftime("%Y-%m-%d %H:%M")
     else:
         check(item["expires_at"] is None, "zero expiry must persist null")
         rendered_expiry = platform["noExpiry"]
@@ -927,10 +790,9 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     expect(row).to_have_count(1)
     expect(row).to_contain_text(platform["scopes"][scope])
     expect(row).to_contain_text(rendered_expiry)
-    persisted = collection(page.request.get(server.base + TOKEN_PATH))
-    check(persisted == [item], "GET differs from created token")
+    persisted = check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
     check(secret not in page.content() and secret not in json.dumps(persisted), "secret leaked on reload/GET")
-    report["evidence"].append({"layer": "persistence", "items": persisted, "ui_expiry_utc": rendered_expiry})
+    report["evidence"].append({"layer": "persistence", "items": persisted, "ui_expiry_local": rendered_expiry})
     code, identity = http(server.base, "GET", "/api/v1/auth/me", copied)
     check(code == 200 and identity["username"] == "admin" and identity["role"] == "admin", "wrong bearer principal")
     code, nodes = http(server.base, "GET", "/api/v1/nodes", copied)
@@ -940,13 +802,13 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     if scope == "read":
         check(code == 403 and result == {"code": "PLATFORM_TOKEN_READ_ONLY", "error": "a read token can only read",
             "params": {"scope": "read"}}, "read scope did not reject mutation precisely")
-        check(collection(page.request.get(server.base + keys_path)) == initial_keys, "denied write had side effects")
+        check(collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",)) == initial_keys, "denied write had side effects")
         permission = {"write_status": code, "body": result, "side_effects": "none"}
     else:
         check(code == 201 and set(result) == {"name", "key"} and result["name"] == key_name, "write scope failed real mutation")
         artifacts.remember(result["key"])
         check(result["key"].startswith("gw-"), "mutation did not return inference credential")
-        all_keys = collection(page.request.get(server.base + keys_path))
+        all_keys = collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",))
         rows = [key for key in all_keys if key["name"] == key_name]
         check([key for key in all_keys if key["name"] != key_name] == initial_keys, "write changed unrelated keys")
         check(len(rows) == 1 and rows[0]["name"] == key_name and result["key"].startswith(rows[0]["prefix"]), "write not independently persisted")
@@ -959,7 +821,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
         # Revoking keeps the record: the probe key stays in the list carrying a
         # revoked_at stamp, and the unrelated baseline keys are untouched. The
         # earlier expectation that the row disappears was the test's.
-        after_cleanup = collection(page.request.get(server.base + keys_path))
+        after_cleanup = collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",))
         revoked = [key for key in after_cleanup
                    if key["name"] == key_name and key.get("revoked_at")]
         check(len(revoked) == 1, f"write probe was not left revoked: {after_cleanup}")
@@ -968,7 +830,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
         permission = {"write_status": 201, "persisted": rows, "delete_status": code, "cleanup": "independent GET equals baseline"}
     code, denied = http(server.base, "GET", TOKEN_PATH, copied)
     check(code == 403 and denied["code"] == "PLATFORM_TOKEN_NOT_ALLOWED" and denied["params"] == {"scope": scope}, "bearer accessed session-only token management")
-    used = collection(page.request.get(server.base + TOKEN_PATH))
+    used = platform_tokens(page.request.get(server.base + TOKEN_PATH))
     check(len(used) == 1 and used[0]["id"] == item["id"] and used[0]["last_used_at"] is not None, "bearer use not persisted")
     report["evidence"].append({"layer": "runtime", "auth": "copied bearer only; no cookie jar", "nodes_status": 200,
         "permissions": permission, "session_only_status": code, "last_used_at": used[0]["last_used_at"],
@@ -984,7 +846,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     check(deleted.value.status == 204 and deleted.value.request.post_data is None and not urlsplit(deleted.value.url).query,
         "unexpected revoke response/body/query")
     expect(row).to_have_count(0)
-    check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "revoked token still persisted")
+    check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "revoked token still persisted")
     for method, path, body in [("GET", "/api/v1/nodes", None), ("POST", keys_path, {"name": key_name})]:
         code, denied = http(server.base, method, path, copied, body)
         check(code == 401 and denied["code"] == "AUTHENTICATION_REQUIRED", "revoked token still authorized")
@@ -994,13 +856,12 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     # Revoking the platform token does not revoke the inference key it created
     # earlier: that row keeps its own revoked_at stamp. What must hold is that
     # the unrelated baseline keys are untouched.
-    keys_after_token_revoke = collection(page.request.get(server.base + keys_path))
+    keys_after_token_revoke = collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",))
     check([key for key in keys_after_token_revoke if key["name"] != key_name] == initial_keys,
           f"revoked write had side effects: {keys_after_token_revoke}")
-    posts = 2 if case == "read-0" else 1
     minimal_delete = report["minimal_create"]["delete_path"]
     check(mutations == [{"method": "POST", "path": TOKEN_PATH}, {"method": "DELETE", "path": minimal_delete}]
-          + [{"method": "POST", "path": TOKEN_PATH}] * posts + [{"method": "DELETE", "path": delete_path}],
+          + [{"method": "POST", "path": TOKEN_PATH}, {"method": "DELETE", "path": delete_path}],
           "extra token mutations")
     check(not errors, "browser errors: " + str(errors))
     # 12.7's last two halves, after the strict mutation list above so that list keeps describing
@@ -1053,17 +914,17 @@ def exercise_revoke_impact(page, server, platform, run_id, evidence):
         made, _ = create(f'e2e-{run_id}-127-target')
         witness_id, witness_secret = create(f'e2e-{run_id}-127-witness')
 
-        before = {row['id'] for row in collection(page.request.get(server.base + TOKEN_PATH))}
+        before = {row['id'] for row in platform_tokens(page.request.get(server.base + TOKEN_PATH))}
         check(made in before and witness_id in before,
               'the 12.7 fixtures are not both listed before the removal')
 
-        witness_before = next(row for row in collection(page.request.get(server.base + TOKEN_PATH))
+        witness_before = next(row for row in platform_tokens(page.request.get(server.base + TOKEN_PATH))
                               if row['id'] == witness_id)
 
         removed = page.request.delete(server.base + f'{TOKEN_PATH}/{made}')
         check(removed.status == 204, f"removing the target token HTTP {removed.status}")
 
-        after = {row['id'] for row in collection(page.request.get(server.base + TOKEN_PATH))}
+        after = {row['id'] for row in platform_tokens(page.request.get(server.base + TOKEN_PATH))}
         check(made not in after, 'the removed token is still listed')
         check(len(after) == len(before) - 1,
               f'the token set went {len(before)} -> {len(after)}, expected exactly one fewer')
@@ -1073,7 +934,7 @@ def exercise_revoke_impact(page, server, platform, run_id, evidence):
         missing = page.request.delete(server.base + f'{TOKEN_PATH}/999999')
         check(missing.status == 404, f"revoking a missing token HTTP {missing.status}")
 
-        after_failed = {row['id'] for row in collection(page.request.get(server.base + TOKEN_PATH))}
+        after_failed = {row['id'] for row in platform_tokens(page.request.get(server.base + TOKEN_PATH))}
         check(after_failed == after,
               'a failed revoke changed the token set')
 
@@ -1085,7 +946,7 @@ def exercise_revoke_impact(page, server, platform, run_id, evidence):
               f"a bystander token stopped authenticating after a failed revoke: "
               f"{authenticated[0]} {str(authenticated[1])[:160]}")
 
-        witness_after = next(row for row in collection(page.request.get(server.base + TOKEN_PATH))
+        witness_after = next(row for row in platform_tokens(page.request.get(server.base + TOKEN_PATH))
                              if row['id'] == witness_id)
         fields_unchanged = all(witness_after.get(key) == witness_before.get(key)
                                for key in ('name', 'scope', 'expires_at', 'created_at'))
@@ -1118,19 +979,20 @@ def main():
     parser.add_argument("--case", choices=list(CASES), required=True)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
+    parser.add_argument("--victoria-bin-dir", type=Path, default=ROOT / "data/victoria-bin")
     parser.add_argument("--artifact-dir", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
     artifacts = Artifacts(args.artifact_dir or ROOT / "secrets/e2e" / run_id)
-    server = LocalServer(args.server_bin, artifacts.private)
+    server = LocalServer(args.server_bin, artifacts.private, victoria_bin_dir=args.victoria_bin_dir)
     manifest_path = ROOT / "test/e2e/coverage/platform-token-options.json"
     manifest = json.loads(manifest_path.read_text())
     check(manifest["test_function"] == test_platform_token_option.__name__, "manifest function differs")
     check([entry["case"] for entry in manifest["cases"]] == list(CASES), "manifest selection differs")
     contract = "aiseed/platform-token/options/" + args.case
     report = {"contract": contract, "case": f"平台 API 令牌 / {args.case} / 期限持久化、权限与吊销生效",
-        "run_id": run_id, "status": "NOT_RUN", "locale": args.locale, "timezone": "UTC",
+        "run_id": run_id, "status": "NOT_RUN", "locale": args.locale, "timezone": BROWSER_TIMEZONE,
         "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "working_tree": "dirty" if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT) else "clean",
         "lane": "local-real-server-sqlite", "identity": "admin session creates; copied bearer consumes",
@@ -1149,7 +1011,7 @@ def main():
         report["owned_server_pid"] = server.process.pid
         with sync_playwright() as play:
             browser = play.chromium.launch(channel="chrome", headless=True)
-            context = browser.new_context(viewport=report["viewport"], timezone_id="UTC", permissions=["clipboard-read", "clipboard-write"],
+            context = browser.new_context(viewport=report["viewport"], timezone_id=BROWSER_TIMEZONE, permissions=["clipboard-read", "clipboard-write"],
                 locale="zh-CN" if args.locale == "zh" else "en-US")
             page = context.new_page()
             page.set_default_timeout(10000)

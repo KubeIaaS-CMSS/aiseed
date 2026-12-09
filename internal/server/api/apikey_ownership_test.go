@@ -52,7 +52,11 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 		}
 		return created.Key
 	}
-	keyA := create(sessionA, fmt.Sprintf(`{"name":"a","user_id":%d}`, userB.ID))
+	override := rig.do(sessionA, http.MethodPost, "/api/v1/apikeys", fmt.Sprintf(`{"name":"a","user_id":%d}`, userB.ID))
+	if override.Code != http.StatusBadRequest {
+		t.Fatalf("owner override must be rejected: %d %s", override.Code, override.Body)
+	}
+	keyA := create(sessionA, `{"name":"a"}`)
 	keyB := create(sessionB, `{"name":"b"}`)
 	for _, row := range []struct {
 		key   string
@@ -95,7 +99,8 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 			}
 			for field := range item {
 				switch field {
-				case "id", "user_id", "name", "prefix", "last_used", "created_at", "revoked_at", "all_deployments", "deployments", "priority":
+				case "id", "user_id", "name", "prefix", "last_used", "created_at", "expires_at", "revoked_at",
+					"status", "actions", "all_deployments", "deployments", "priority":
 				default:
 					t.Errorf("unexpected key metadata field %q", field)
 				}

@@ -14,13 +14,46 @@ type APIKey struct {
 	Created  time.Time  `json:"created_at"`
 	// Revoked is when the key was revoked; a revoked key never authenticates
 	// and is listed so its past usage keeps a name.
-	Revoked *time.Time `json:"revoked_at,omitempty"`
+	Revoked          *time.Time    `json:"revoked_at,omitempty"`
+	ExpiresAt        *time.Time    `json:"expires_at"`
+	RemainingSeconds *int64        `json:"remaining_seconds,omitempty"`
+	Status           string        `json:"status"`
+	Actions          APIKeyActions `json:"actions"`
 	// AllDeployments: the key may call every deployment. Otherwise only
 	// Deployments, which may have become empty when they were all deleted.
 	AllDeployments bool               `json:"all_deployments"`
 	Deployments    []APIKeyDeployment `json:"deployments"`
 	// Priority is the key's request priority binding.
 	Priority APIKeyPriority `json:"priority"`
+}
+
+type APIKeyActions struct {
+	EditScope    bool `json:"edit_scope"`
+	EditPriority bool `json:"edit_priority"`
+	Revoke       bool `json:"revoke"`
+}
+
+type TokenExpiryPolicy struct {
+	MinExclusive time.Time `json:"min_exclusive"`
+	MaxInclusive time.Time `json:"max_inclusive"`
+}
+
+// ExpiringToken is the caller-visible metadata shared by overview and notices.
+type ExpiringToken struct {
+	Kind             string `json:"kind"`
+	Name             string `json:"name"`
+	Prefix           string `json:"prefix"`
+	RemainingSeconds int64  `json:"remaining_seconds"`
+}
+
+type TokenExpiryNotice struct {
+	ExpiringToken
+	ThresholdDays int `json:"threshold_days"`
+}
+
+type APIKeyList struct {
+	List[APIKey]
+	ExpiryPolicy TokenExpiryPolicy `json:"expiry_policy"`
 }
 
 // APIKeyDeployment is a deployment a restricted API key may call.

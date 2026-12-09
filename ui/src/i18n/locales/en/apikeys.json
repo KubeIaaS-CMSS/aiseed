@@ -18,7 +18,29 @@
   },
   "description": "Issue and manage two kinds of credential: inference tokens for calling deployed models, and platform API tokens for the management API and MCP",
   "empty": "No API tokens",
+  "expiry": {
+    "label": "Validity",
+    "onDate": "Choose an end date",
+    "date": "Last valid date",
+    "deadline": "Expires at {{time}}",
+    "required": "Choose the last valid date.",
+    "expiresAt": "Expires",
+    "noExpiry": "No expiry",
+    "invalid": "Choose a date within the allowed range.",
+    "unavailable": "Token expiry is unavailable. No token was created."
+  },
   "never": "Never",
+  "remaining": {
+    "daysHours": "{{days}}d {{hours}}h left",
+    "hoursMinutes": "{{hours}}h {{minutes}}m left",
+    "minutes": "{{minutes}}m left",
+    "lessThanMinute": "Less than 1 min left"
+  },
+  "expiryNotice": {
+    "kind": "Token expiry",
+    "threshold": "{{days}}-day expiry reminder",
+    "manage": "View API tokens"
+  },
   "secret": {
     "saved": "I have saved it",
     "title": "Save this API token now",
@@ -76,6 +98,7 @@
   },
   "status": {
     "active": "Active",
+    "expired": "Expired",
     "revoked": "Revoked",
     "revokedAt": "Revoked {{time}}"
   },

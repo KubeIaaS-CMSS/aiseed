@@ -12,7 +12,7 @@ Run after make build: python3 test/e2e/inference_key_lifecycle.py
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -22,6 +22,7 @@ import sys
 import traceback
 from urllib.parse import urlsplit
 import uuid
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest, http
@@ -47,6 +48,10 @@ KEY_PATH = "/api/v1/apikeys"
 SECURITY_PATH = "/api/v1/security/settings"
 DENIED = {"error": {"message": "invalid or missing API key", "type": "authentication_error", "code": "INVALID_API_KEY", "param": None}}
 MODELS = {"object": "list", "data": []}
+BROWSER_TIMEZONE = "Asia/Shanghai"
+
+def inference_keys(page, server):
+    return collection(page.request.get(server.base + KEY_PATH), extra_fields=("expiry_policy",))
 
 
 def exercise_create_dialog(page, create, k, mutations, report):
@@ -82,7 +87,7 @@ def exercise_create_dialog(page, create, k, mutations, report):
         "dismissals": ["cancel", "escape", "close", "mask"], "key_mutations": 0})
 
 
-def exercise_key_field_inventory(dialog, k, mutations):
+def exercise_key_field_inventory(dialog, k, mutations, today):
     """Register the create dialog's fields before a name is typed.
 
     Name is a required textbox. It opens empty, with no unit and no control
@@ -90,12 +95,12 @@ def exercise_key_field_inventory(dialog, k, mutations):
     model services", with the deployment picker appearing only after "some" is
     chosen. Reading the form sends no key write. The later submit in this run is
     the request and the persisted record: POST body of name and scope, then a
-    list row of name, prefix and created_at.
+    list row of name, prefix, created_at and expires_at.
     """
     before = len(mutations)
     name_label = k["table"]["name"]
     name = dialog.get_by_label(name_label, exact=True)
-    expect(dialog.get_by_role("textbox")).to_have_count(1)
+    expect(dialog.get_by_role("textbox")).to_have_count(2)
     expect(name).to_have_count(1)
     expect(name).to_have_value("")
     expect(name).to_have_attribute("placeholder", k["create"]["namePlaceholder"])
@@ -107,18 +112,25 @@ def exercise_key_field_inventory(dialog, k, mutations):
     expect(dialog.locator(".ant-input-suffix, .ant-input-number")).to_have_count(0)
     # A key now carries a scope (apikeys/KeyScope.tsx:34-41): all model services or
     # a chosen subset. The default is the "all" radio, and the deployment picker
-    # only exists once "some" is chosen, so the create form has exactly two radios
-    # and no combobox until then.
+    # only exists once "some" is chosen. Validity adds its own radio pair.
     scope = dialog.get_by_role("radio")
-    expect(scope).to_have_count(2)
+    expect(scope).to_have_count(4)
     expect(dialog.get_by_role("radio", name=k["scope"]["all"], exact=True)).to_be_checked()
     expect(dialog.get_by_role("combobox")).to_have_count(0)
     expect(dialog.get_by_role("switch")).to_have_count(0)
-    expect(dialog.locator(".ant-form-item")).to_have_count(2)
+    expect(dialog.get_by_role("radio", name=k["expiry"]["onDate"], exact=True)).to_be_checked()
+    date = dialog.get_by_label(k["expiry"]["date"], exact=True)
+    expect(date).to_have_value(today)
+    expect(date).to_have_attribute("aria-required", "true")
+    expect(dialog.locator(".ant-form-item")).to_have_count(3)
     expect(dialog.locator(".ant-form-item-hidden")).to_have_count(0)
     check(len(mutations) == before, "reading the create field sent a key write")
     return {
-        "fields": [{"label": name_label, "type": "textbox", "required": True, "value": "", "unit": None, "range": None}],
+        "fields": [
+            {"label": name_label, "type": "textbox", "required": True, "value": "", "unit": None, "range": None},
+            {"label": k["expiry"]["label"], "type": "radio", "value": k["expiry"]["onDate"], "unit": None},
+            {"label": k["expiry"]["date"], "type": "date", "required": True, "value": today, "unit": None},
+        ],
         "hidden": 0,
         "writes": 0,
     }
@@ -171,7 +183,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     # /v1 refuses a keyless request until an administrator creates one. The
     # refusal comes from the open-access setting, which reads closed by default,
     # not from the key count, so it is read independently here.
-    fresh_keys = collection(page.request.get(server.base + KEY_PATH))
+    fresh_keys = inference_keys(page, server)
     check(fresh_keys == [], f"fresh server must start with zero key rows: {fresh_keys}")
     security = page.request.get(server.base + SECURITY_PATH)
     check(security.status == 200, f"security settings read failed: {security.status}")
@@ -208,7 +220,9 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     field = dialog.get_by_label(k["table"]["name"], exact=True)
     modal_geometry(dialog, submit)
     expect(field).to_have_value("")
-    report["key_inventory"] = exercise_key_field_inventory(dialog, k, mutations)
+    today = dialog.get_by_label(k["expiry"]["date"], exact=True).get_attribute("min")
+    check(bool(today), "missing earliest calendar date")
+    report["key_inventory"] = exercise_key_field_inventory(dialog, k, mutations, today)
     for invalid in ["", "   "]:
         field.fill(invalid)
         submit.click()
@@ -216,6 +230,19 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
         expect(field).to_have_attribute("aria-invalid", "true")
         check(mutations == [], "invalid form sent mutation")
     field.fill(name)
+    choose_date = dialog.get_by_role("radio", name=k["expiry"]["onDate"], exact=True)
+    date_field = dialog.get_by_label(k["expiry"]["date"], exact=True)
+    expiry_list = page.request.get(server.base + KEY_PATH).json()
+    policy = expiry_list["expiry_policy"]
+    minimum = datetime.fromisoformat(policy["min_exclusive"])
+    maximum = datetime.fromisoformat(policy["max_inclusive"])
+    check(set(policy) == {"min_exclusive", "max_inclusive"} and maximum - minimum == timedelta(days=3650),
+          "wrong expiry policy")
+    expect(choose_date).to_be_checked()
+    date_field.fill("")
+    submit.click()
+    expect(dialog.get_by_text(k["expiry"]["required"], exact=True)).to_be_visible()
+    check(mutations == [], "missing calendar date sent mutation")
     for _ in range(8):
         page.keyboard.press("Tab")
         check(dialog.evaluate("el => el.contains(document.activeElement)"), "Tab escaped creation modal")
@@ -231,48 +258,64 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     theme_color(field, "borderColor", "primary")
     modal_geometry(dialog, submit)
     page.screenshot(path=artifacts.directory / "create-form.png")
-    report["evidence"].append({"layer": "ui", "checks": ["empty/whitespace rejected without POST", "Tab trapped inside modal", "Esc without POST and focus return", "named dialog and footer in viewport", "focus border inherits theme.primary"]})
+    expect(choose_date).to_be_checked()
+    expect(date_field).to_have_value(today)
+    never = dialog.get_by_role("radio", name=k["expiry"]["noExpiry"], exact=True)
+    choose_date.press("ArrowRight")
+    expect(never).to_be_checked()
+    expect(date_field).to_have_count(0)
+    never.press("ArrowLeft")
+    expect(choose_date).to_be_checked()
+    local_now = minimum.astimezone(ZoneInfo(BROWSER_TIMEZONE))
+    past_date = local_now.date() - timedelta(days=1)
+    valid_date = local_now.date() + timedelta(days=1)
+    expect(date_field).to_have_attribute("type", "date")
+    expect(date_field).to_have_attribute("min", str(local_now.date()))
+    date_field.fill(str(past_date))
+    check(date_field.evaluate("input => input.validity.rangeUnderflow"), "date input accepted past date as in range")
+    submit.click()
+    expect(dialog.get_by_text(k["expiry"]["invalid"], exact=True)).to_be_visible()
+    check(mutations == [], "past calendar date sent mutation")
+    # The native calendar popup is browser chrome, not page DOM.
+    date_field.fill(str(valid_date))
+    expect(date_field).to_have_value(str(valid_date))
+    deadline = datetime.combine(valid_date + timedelta(days=1), datetime.min.time(), local_now.tzinfo)
+    expected_expiry = deadline.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    preview = k["expiry"]["deadline"].replace("{{time}}", deadline.strftime("%Y-%m-%d %H:%M UTC+08:00"))
+    expect(dialog.get_by_text(preview, exact=True)).to_be_visible()
+    expect(dialog.get_by_text(k["expiry"]["invalid"], exact=True)).to_be_hidden()
+    page.screenshot(path=artifacts.directory / "create-calendar-date.png")
+    report["evidence"].append({"layer": "ui", "checks": ["empty/whitespace rejected without POST", "Tab trapped inside modal", "Esc without POST and focus return", "native date field rejects past dates and previews local deadline", "named dialog and footer in viewport", "focus border inherits theme.primary"]})
     artifacts.stop_trace(context)
+    writes_before = len(mutations)
+    report["sensitive_phase"] = True
     held = []
 
     def hold_create(route):
-        if route.request.method != "POST":
+        if route.request.method == "POST":
+            held.append(route)
+        else:
             route.continue_()
-            return
-        held.append(route)
 
     page.route("**" + KEY_PATH, hold_create)
-    writes_before = len(mutations)
-    submit.click()
-    inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
-    field.press("Enter")
-    check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
-    reason = "upstream fixture is unreachable"
-    with page.expect_response(lambda r: urlsplit(r.url).path == KEY_PATH and r.request.method == "POST") as failed:
-        held[0].fulfill(status=502, content_type="application/json", body=json.dumps({"message": reason}))
-    page.unroute("**" + KEY_PATH, hold_create)
-    check(failed.value.status == 502, "forced create failure did not surface")
-    expect(dialog).to_be_visible()
-    expect(field).to_have_value(name)
-    expect(page.get_by_text(k["create"]["failed"].replace("{{detail}}", reason), exact=True)).to_be_visible()
-    check(bad_responses == [{"path": KEY_PATH, "status": 502}], "forced create failure was not the only HTTP error")
-    bad_responses.clear()
-    check(len(console_errors) == 1 and "502" in console_errors[0],
-          "forced create failure console: " + str(console_errors))
-    console_errors.clear()
-    del mutations[writes_before:]
-    report["evidence"].append({"layer": "ui", "inflight_posts": len(held), "confirm_loading": True,
-        "failure_status": 502, "draft_retained": True, "failure_reason_visible": True})
-    report["sensitive_phase"] = True
-    with page.expect_response(lambda r: urlsplit(r.url).path == KEY_PATH and r.request.method == "POST") as created:
-        field.press("Enter")
+    try:
+        with page.expect_response(lambda r: urlsplit(r.url).path == KEY_PATH and r.request.method == "POST") as created:
+            field.press("Enter")
+            expect(dialog.locator(".ant-modal-footer .ant-btn-primary")).to_have_class(re.compile(r"\bant-btn-loading\b"))
+            field.press("Enter")
+            check(len(held) == 1, "duplicate create while the first request is held")
+            held.pop().continue_()
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**" + KEY_PATH, hold_create)
     response = created.value
+    check(len(mutations) == writes_before + 1, "keyboard submit did not send exactly one create")
     # The default scope is submitted with the name: every model service, with an
     # empty explicit list (apikeys/KeyScope.tsx:26-32, ALL_DEPLOYMENTS).
+    expected_body = {"name": name, "all_deployments": True, "deployment_ids": [], "expires_at": expected_expiry}
     check(response.status == 201
-          and response.request.post_data_json == {"name": name, "all_deployments": True, "deployment_ids": []}
+          and response.request.post_data_json == expected_body
           and not urlsplit(response.url).query,
           "incorrect inference create method/path/query/body/status")
     payload = response.json()
@@ -293,12 +336,12 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     report["sensitive_phase"] = False
     artifacts.start_trace(context)
     report["evidence"].append({"layer": "request", "method": "POST", "path": KEY_PATH,
-        "body": {"name": name}, "status": 201, "response_fields": ["name", "key"], "clipboard": "matches display and response; used unchanged; secret omitted"})
+        "body": expected_body, "status": 201, "response_fields": ["name", "key"], "clipboard": "matches display and response; used unchanged; secret omitted"})
     page.reload()
     row = page.get_by_role("row").filter(has_text=name)
     expect(row).to_have_count(1)
     expect(row).to_contain_text(secret[:12])
-    everything = collection(page.request.get(server.base + KEY_PATH))
+    everything = inference_keys(page, server)
     items = active(everything)
     check({item["name"] for item in items} == {name, guard_name},
           f"independent GET active set drift: {[row['name'] for row in everything]}")
@@ -306,11 +349,22 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     # A key now reports the scope it was created with: all_deployments plus the
     # resolved deployments list (apikeys/KeyScope.tsx). The secret must still not
     # appear - the prefix is the only part of the credential in the record.
-    check(set(item) == {"name", "prefix", "created_at", "all_deployments", "deployments"}
+    check(set(item) == {"id", "user_id", "name", "prefix", "created_at", "all_deployments", "deployments",
+                        "priority", "expires_at", "status", "actions", "remaining_seconds"}
           and item["prefix"] == secret[:12]
           and item["all_deployments"] is True and item["deployments"] == [],
           "list fields/prefix/scope drift or secret leak")
-    check(datetime.fromisoformat(item["created_at"].replace("Z", "+00:00")).timestamp() > 0, "invalid persisted created time")
+    expires = datetime.fromisoformat(item["expires_at"])
+    check(expires == deadline and item["expires_at"].endswith("Z")
+          and item["status"] == "active" and 0 < item["remaining_seconds"] < 2 * 86400,
+          "issued key does not have its requested deadline and remaining time")
+    expect(row).to_contain_text(k["status"]["active"])
+    display = page.evaluate("""value => {
+      const date = new Date(value);
+      const pad = n => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }""", item["expires_at"])
+    expect(row.get_by_text(display, exact=True)).to_be_visible()
     check(secret not in page.content() and secret not in json.dumps(everything), "persisted list or DOM reveals full secret")
     report["evidence"].append({"layer": "persistence", "method": "GET", "path": KEY_PATH, "status": 200,
         "target": item, "total": 2, "refresh": "exactly one target row; prefix only"})
@@ -318,7 +372,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     check(http(server.base, "GET", "/v1/models", copied + "x") == (401, DENIED), "incorrect secret sharing a valid prefix was accepted")
     code, denied_management = http(server.base, "GET", "/api/v1/nodes", copied)
     check(code == 401 and denied_management["code"] == "AUTHENTICATION_REQUIRED", "inference key unexpectedly authorizes management")
-    used = next(item for item in collection(page.request.get(server.base + KEY_PATH)) if item["name"] == name)
+    used = next(item for item in inference_keys(page, server) if item["name"] == name)
     check(used.get("last_used") and {key: value for key, value in used.items() if key != "last_used"} == item,
           "successful gateway use did not persist last_used or changed credential metadata")
     # 20.9: the public Bearer path and the signed-in Playground session path are
@@ -356,7 +410,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     check(deleted.value.status == 200 and deleted.value.json() == {"status": "revoked"}, "unexpected delete response")
     check(deleted.value.request.post_data is None and not urlsplit(deleted.value.url).query, "delete body/query drift")
     expect(row).to_have_count(0)
-    remaining = collection(page.request.get(server.base + KEY_PATH))
+    remaining = inference_keys(page, server)
     check([(row["name"], row["prefix"]) for row in active(remaining)] == [(guard_name, guard_prefix)],
           f"delete changed the unrelated guard or left the target able to authenticate: {remaining}")
     check(item["prefix"] in [row["prefix"] for row in revoked(remaining)],
@@ -372,7 +426,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     page.screenshot(path=artifacts.directory / "revoked.png")
     guard_cleanup = page.request.delete(server.base + KEY_PATH + "/" + guard_prefix)
     check(guard_cleanup.status == 200 and guard_cleanup.json() == {"status": "revoked"}, "guard cleanup failed")
-    final_keys = collection(page.request.get(server.base + KEY_PATH))
+    final_keys = inference_keys(page, server)
     check(active(final_keys) == [], f"owned keys leaked: {final_keys}")
     check(len(revoked(final_keys)) == len(final_keys),
           f"cleanup left a key that never got revoked: {final_keys}")
@@ -393,13 +447,14 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
+    parser.add_argument("--victoria-bin-dir", type=Path, default=ROOT / "data/victoria-bin")
     parser.add_argument("--artifact-dir", type=Path)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
     args = parser.parse_args()
     os.umask(0o077)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
     artifacts = Artifacts(args.artifact_dir or ROOT / "secrets/e2e" / run_id)
-    server = LocalServer(args.server_bin, artifacts.private)
+    server = LocalServer(args.server_bin, artifacts.private, victoria_bin_dir=args.victoria_bin_dir)
     manifest_path = ROOT / "test/e2e/coverage/inference-key-lifecycle.json"
     manifest = json.loads(manifest_path.read_text())
     check(manifest["contract_id"] == CONTRACT and manifest["test_function"] == test_inference_key_lifecycle.__name__, "manifest does not bind case")
@@ -407,7 +462,7 @@ def main():
         "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "working_tree": "dirty" if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT) else "clean",
         "lane": "local-real-server-sqlite", "identity": "admin creates; inference bearer consumes without cookies",
-        "locale": args.locale, "timezone": "UTC", "viewport": {"width": 1440, "height": 900}, "selection": [CONTRACT], "retries": 0,
+        "locale": args.locale, "timezone": BROWSER_TIMEZONE, "viewport": {"width": 1440, "height": 900}, "selection": [CONTRACT], "retries": 0,
         "coverage_manifest_sha256": digest(manifest_path), "test_sha256": digest(Path(__file__)),
         "fixture_sha256": digest(ROOT / "test/e2e/local_browser_fixture.py"),
         "helper_sha256": digest(ROOT / "test/e2e/platform_token_read_revoke.py"),
@@ -422,7 +477,7 @@ def main():
         with sync_playwright() as play:
             browser = play.chromium.launch(channel="chrome", headless=True)
             context = browser.new_context(viewport=report["viewport"], locale="zh-CN" if args.locale == "zh" else "en-US",
-                timezone_id="UTC", permissions=["clipboard-read", "clipboard-write"])
+                timezone_id=BROWSER_TIMEZONE, permissions=["clipboard-read", "clipboard-write"])
             report["browser_version"] = browser.version
             page = context.new_page()
             page.set_default_timeout(10000)

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/deployment"
@@ -31,6 +32,11 @@ func (a *apiHandlers) dashboardSummary(w http.ResponseWriter, r *http.Request) {
 	out.CurrentMetrics = a.dashboardCurrentMetrics(nodes)
 	out.Cards = a.dashboardCards()
 	out.Tasks = a.dashboardTasks(r)
+	out.ExpiringTokens, err = a.overviewExpiringTokens(r, time.Now().UTC())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	out.Deployments.Total = len(deps)
 	for i := range deps {
 		d := &deps[i]

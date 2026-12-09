@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -39,6 +40,15 @@ func (i APIKeyIdentity) Allows(id uint) bool {
 
 // CreateScopedAPIKey is CreateAPIKey limited to scope.
 func (s *Store) CreateScopedAPIKey(name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
+	return s.CreateScopedAPIKeyWithExpiry(name, userID, scope, nil)
+}
+
+// CreateScopedAPIKeyWithExpiry issues the key and stores its deadline in the
+// same transaction as the key and grants. A nil deadline means no expiry.
+func (s *Store) CreateScopedAPIKeyWithExpiry(name string, userID uint, scope APIKeyScope, deadline *time.Time) (string, error) {
+	if !validAPIKeyExpiry(deadline, s.apiKeys.clock()) {
+		return "", ErrAPIKeyExpiryInvalid
+	}
 	ids, err := normalizeAPIKeyScope(scope)
 	if err != nil {
 		return "", err
@@ -50,6 +60,14 @@ func (s *Store) CreateScopedAPIKey(name string, userID uint, scope APIKeyScope) 
 	}
 	k := &APIKey{Name: name, Prefix: prefix, Hash: hash, UserID: userID, Restricted: scope.Restricted}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		k.CreatedAt = s.apiKeys.clock().UTC()
+		if !validAPIKeyExpiry(deadline, k.CreatedAt) {
+			return ErrAPIKeyExpiryInvalid
+		}
+		if deadline != nil {
+			utc := deadline.UTC()
+			k.ExpiresAt = &utc
+		}
 		if err := tx.Create(k).Error; err != nil {
 			return err
 		}

@@ -18,6 +18,11 @@ const k = locale.apikeys as Record<string, any>;
 const p = k.platform as Record<string, any>;
 
 type Token = import("../src/api.ts").PlatformToken;
+const expiryPolicy = {
+  min_exclusive: new Date(2030, 2, 10, 12).toISOString(),
+  max_inclusive: new Date(2040, 2, 10).toISOString(),
+};
+const defaultDeadline = new Date(2030, 2, 11).toISOString();
 const original = { platformTokens: apiModule.api.platformTokens, createPlatformToken: apiModule.api.createPlatformToken, deletePlatformToken: apiModule.api.deletePlatformToken };
 const token = (over: Partial<Token>): Token => ({ id: 1, name: "ci", prefix: "gwp_abcdefgh", scope: "read", created_at: "2026-10-11T08:00:00Z", expires_at: null, last_used_at: null, ...over });
 
@@ -25,7 +30,7 @@ function stub(list: () => Promise<Token[]>) {
   const created: unknown[] = [];
   const deleted: number[] = [];
   let createError: Error | null = null;
-  apiModule.api.platformTokens = async () => { const items = await list(); return { items, total: items.length }; };
+  apiModule.api.platformTokens = async () => { const items = await list(); return { items, total: items.length, expiry_policy: expiryPolicy }; };
   apiModule.api.createPlatformToken = async (body) => {
     created.push(body);
     if (createError) throw createError;
@@ -56,10 +61,16 @@ test("with no tokens the card says so and explains what a platform token is", as
 });
 
 test("tokens list their scope, use and expiry", async () => {
-  stub(async () => [token({ id: 2, name: "ops", scope: "write", last_used_at: "2026-10-11T09:00:00Z", expires_at: "2027-01-01T00:00:00Z" }), token({})]);
+  stub(async () => [
+    token({ id: 2, name: "ops", scope: "write", last_used_at: "2026-10-11T09:00:00Z", expires_at: "2027-01-01T00:00:00Z", remaining_seconds: 5460 }),
+    token({ id: 3, name: "old-ci", expires_at: "2026-01-01T00:00:00Z", expired: true }),
+    token({}),
+  ]);
   renderCard();
   const ops = (await screen.findByText("ops")).closest("tr")!;
   assert.ok(within(ops).getByText(p.scopes.write));
+  assert.ok(within(ops).getByText("1h 31m left"));
+  assert.ok(within(screen.getByText("old-ci").closest("tr")!).getByText(k.status.expired));
   const ci = screen.getByText("ci").closest("tr")!;
   assert.ok(within(ci).getByText(p.scopes.read));
   assert.ok(within(ci).getByText(k.never));
@@ -75,8 +86,12 @@ test("a new token defaults to read and is shown once", async () => {
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox"), "claude-code");
   assert.equal((within(dialog).getByRole("radio", { name: p.scopes.read }) as HTMLInputElement).checked, true);
+  const modes = within(within(dialog).getByRole("radiogroup", { name: k.expiry.label })).getAllByRole("radio");
+  assert.deepEqual(modes.map((mode) => mode.getAttribute("aria-label")), [k.expiry.onDate, k.expiry.noExpiry]);
+  assert.equal(modes[0].getAttribute("aria-checked"), "true");
+  assert.equal((within(dialog).getByLabelText(k.expiry.date) as HTMLInputElement).value, "2030-03-10");
   await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
-  await waitFor(() => assert.deepEqual(api.created, [{ name: "claude-code", scope: "read", expires_in_days: undefined }]));
+  await waitFor(() => assert.deepEqual(api.created, [{ name: "claude-code", scope: "read", expires_at: defaultDeadline }]));
   assert.ok(await screen.findByText("gwp_FULLSECRETVALUE"));
   assert.ok(screen.getByText(k.secret.warning));
 });
@@ -89,10 +104,9 @@ test("a write token with a lifetime", async () => {
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox"), "ops");
   await user.click(within(dialog).getByRole("radio", { name: p.scopes.write }));
-  await user.click(within(dialog).getByRole("combobox", { name: p.expiresAt }));
-  await user.click(await screen.findByText(i18n.t("apikeys:platform.days", { count: 30 })));
+  fireEvent.change(within(dialog).getByLabelText(k.expiry.date), { target: { value: "2030-04-10" } });
   await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
-  await waitFor(() => assert.deepEqual(api.created, [{ name: "ops", scope: "write", expires_in_days: 30 }]));
+  await waitFor(() => assert.deepEqual(api.created, [{ name: "ops", scope: "write", expires_at: new Date(2030, 3, 11).toISOString() }]));
 });
 
 test("the dialog submits from the keyboard", async () => {
@@ -105,9 +119,12 @@ test("the dialog submits from the keyboard", async () => {
   within(dialog).getByRole("radio", { name: p.scopes.write }).focus();
   await user.keyboard(" ");
   assert.equal((within(dialog).getByRole("radio", { name: p.scopes.write }) as HTMLInputElement).checked, true);
+  within(dialog).getByRole("radio", { name: k.expiry.onDate }).focus();
+  await user.keyboard("{ArrowRight}");
+  assert.equal(within(dialog).queryByLabelText(k.expiry.date), null);
   within(dialog).getByRole("textbox").focus();
   await user.keyboard("{Enter}");
-  await waitFor(() => assert.deepEqual(api.created, [{ name: "kb", scope: "write", expires_in_days: undefined }]));
+  await waitFor(() => assert.deepEqual(api.created, [{ name: "kb", scope: "write", expires_at: undefined }]));
 });
 
 test("a refused create says why and keeps the dialog", async () => {
@@ -181,7 +198,7 @@ test("Chinese names use the trimmed UTF-8 byte limit, not character count", asyn
   const boundary = "中".repeat(42) + "ab";
   await user.type(input, `  ${boundary}  `);
   await user.click(within(dialog).getByRole("button", { name: /^创\s*建$/ }));
-  await waitFor(() => assert.deepEqual(api.created, [{ name: boundary, scope: "read", expires_in_days: undefined }]));
+  await waitFor(() => assert.deepEqual(api.created, [{ name: boundary, scope: "read", expires_at: defaultDeadline }]));
 });
 
 test("the one-time secret surface inherits theme colors and spacing", async () => {

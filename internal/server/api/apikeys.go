@@ -1,9 +1,14 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -46,6 +51,8 @@ func (req apiKeyScopeRequest) scope(w http.ResponseWriter) (store.APIKeyScope, b
 func writeAPIKeyScopeError(w http.ResponseWriter, err error) {
 	var unknown *store.UnknownDeploymentsError
 	switch {
+	case errors.Is(err, store.ErrAPIKeyExpiryInvalid):
+		writeAPIKeyExpiryError(w)
 	case errors.As(err, &unknown):
 		writeProductError(w, http.StatusBadRequest, ErrorAPIKeyDeploymentUnknown, err.Error(), map[string]any{"ids": unknown.IDs})
 	case errors.Is(err, store.ErrAPIKeyScopeEmpty):
@@ -55,6 +62,11 @@ func writeAPIKeyScopeError(w http.ResponseWriter, err error) {
 	default:
 		writeErr(w, http.StatusInternalServerError, err)
 	}
+}
+
+func writeAPIKeyExpiryError(w http.ResponseWriter) {
+	writeProductError(w, http.StatusBadRequest, ErrorAPIKeyExpiryInvalid,
+		"expires_at must be an RFC3339 timestamp in the allowed future range", nil)
 }
 
 func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
@@ -82,15 +94,33 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
 		names[c.ID] = c.Name
 	}
 	out := make([]dto.APIKey, 0, len(keys))
+	now := time.Now().UTC()
+	canWrite := tokenAllowsWrite(requestToken(r)) && !isAssistantRead(r)
 	for _, k := range keys {
 		deployments := make([]dto.APIKeyDeployment, 0, len(grants[k.ID]))
 		for _, g := range grants[k.ID] {
 			deployments = append(deployments, dto.APIKeyDeployment{ID: g.DeploymentID, Name: g.Name, ServedName: g.ServedName})
 		}
+		status := "active"
+		if k.RevokedAt != nil {
+			status = "revoked"
+		} else if k.ExpiredAt(now) {
+			status = "expired"
+		}
+		// Scope can still be changed for accepted batches after the key
+		// expires. Expiry does not add new restrictions to management.
+		unrevoked := k.RevokedAt == nil
+		canManage := canWrite && unrevoked
+		var remaining *int64
+		if unrevoked {
+			remaining = tokenRemaining(k.ExpiresAt, now)
+		}
 		out = append(out, dto.APIKey{
 			ID:     k.ID,
 			UserID: k.UserID,
 			Name:   k.Name, Prefix: k.Prefix, LastUsed: utcTimePtr(k.LastUsed), Created: utcTime(k.CreatedAt), Revoked: utcTimePtr(k.RevokedAt),
+			ExpiresAt: utcTimePtr(k.ExpiresAt), RemainingSeconds: remaining, Status: status,
+			Actions:        dto.APIKeyActions{EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage},
 			AllDeployments: !k.Restricted, Deployments: deployments, Priority: apiKeyPriorityDTO(k, names),
 		})
 	}
@@ -103,18 +133,27 @@ func (a *apiHandlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.NewList(out))
+	minimum, maximum := store.TokenExpiryBounds(time.Now().UTC())
+	writeJSON(w, http.StatusOK, dto.APIKeyList{List: dto.NewList(out),
+		ExpiryPolicy: dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
+	})
 }
 
 func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
 		apiKeyScopeRequest
+		ExpiresAt json.RawMessage `json:"expires_at"`
 		// Priority binds the new key's requests to a class; only an
 		// administrator may state it.
 		Priority *dto.APIKeyPriority `json:"priority"`
 	}
-	if !decodeJSONBody(w, r, &req) {
+	if !decodeStrictJSONBody(w, r, &req) {
+		return
+	}
+	var deadline *time.Time
+	if len(req.ExpiresAt) != 0 && json.Unmarshal(req.ExpiresAt, &deadline) != nil {
+		writeAPIKeyExpiryError(w)
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
@@ -164,7 +203,7 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		binding = &parsed
 	}
 	claims, _ := a.claimsFromRequest(r)
-	full, err := a.d.Store.CreateScopedAPIKey(req.Name, claims.UserID, scope)
+	full, err := a.d.Store.CreateScopedAPIKeyWithExpiry(req.Name, claims.UserID, scope, deadline)
 	if err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
@@ -251,4 +290,110 @@ func (a *apiHandlers) requireAPIKeyOwner(w http.ResponseWriter, r *http.Request,
 		return false
 	}
 	return true
+}
+
+const localTokenNoticePrefix = store.LocalTokenNoticePrefix
+
+const tokenNoticeDay = 24 * time.Hour
+const tokenNoticeWindow = 5 * tokenNoticeDay
+
+func tokenRemaining(deadline *time.Time, now time.Time) *int64 {
+	if deadline == nil || !deadline.After(now) {
+		return nil
+	}
+	seconds := int64(deadline.Sub(now) / time.Second)
+	return &seconds
+}
+
+func (a *apiHandlers) tokenDeadlines(r *http.Request, now time.Time) ([]store.TokenDeadline, error) {
+	claims, ok := a.claimsFromRequest(r)
+	// Do not surface session-only platform token metadata through dashboard,
+	// notices, or an assistant call made with a management API credential.
+	if !ok || requestToken(r) != nil || isAssistantRead(r) {
+		return nil, nil
+	}
+	return a.d.Store.UpcomingTokenDeadlines(claims.UserID, claims.Role == "admin", now, now.Add(tokenNoticeWindow))
+}
+
+func expiringToken(row store.TokenDeadline, now time.Time) dto.ExpiringToken {
+	return dto.ExpiringToken{Kind: row.Kind, Name: row.Name, Prefix: row.Prefix,
+		RemainingSeconds: int64(row.ExpiresAt.Sub(now) / time.Second)}
+}
+
+func (a *apiHandlers) overviewExpiringTokens(r *http.Request, now time.Time) ([]dto.ExpiringToken, error) {
+	rows, err := a.tokenDeadlines(r, now)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dto.ExpiringToken, 0, len(rows))
+	for _, row := range rows {
+		if row.ExpiresAt.Sub(now) < tokenNoticeWindow {
+			out = append(out, expiringToken(row, now))
+		}
+	}
+	return out, nil
+}
+
+func tokenExpiryNotice(row store.TokenDeadline, now time.Time) dto.Notice {
+	days := 5
+	switch remaining := row.ExpiresAt.Sub(now); {
+	case remaining <= tokenNoticeDay:
+		days = 1
+	case remaining <= 3*tokenNoticeDay:
+		days = 3
+	}
+	// The deadline is part of the identity, so a changed deadline cannot
+	// inherit the read mark from an earlier one. The prefix separates issuances.
+	id := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%s:%s:%d", row.Kind, row.ID, row.Prefix, row.ExpiresAt.UTC().Format(time.RFC3339Nano), days)))
+	published := row.ExpiresAt.UTC().Add(-time.Duration(days) * tokenNoticeDay)
+	if row.CreatedAt.After(published) {
+		published = row.CreatedAt.UTC()
+	}
+	return dto.Notice{
+		ID: localTokenNoticePrefix + fmt.Sprintf("%x", id[:16]), Severity: "important", Kind: "token_expiry",
+		PublishedAt: published, TokenExpiry: &dto.TokenExpiryNotice{ExpiringToken: expiringToken(row, now), ThresholdDays: days},
+	}
+}
+
+func appendTokenNotices(list *dto.NoticeList, rows []store.TokenDeadline, read map[string]bool, now time.Time) {
+	for _, row := range rows {
+		n := tokenExpiryNotice(row, now)
+		n.Read = read[n.ID]
+		if !n.Read {
+			list.Unread++
+		}
+		list.Notices = append(list.Notices, n)
+	}
+	rank := map[string]int{"critical": 0, "important": 1, "info": 2}
+	sort.SliceStable(list.Notices, func(i, j int) bool {
+		a, b := list.Notices[i], list.Notices[j]
+		if rank[a.Severity] != rank[b.Severity] {
+			return rank[a.Severity] < rank[b.Severity]
+		}
+		return a.PublishedAt.After(b.PublishedAt)
+	})
+}
+
+func (a *apiHandlers) markTokenNoticesRead(r *http.Request, userID uint, ids []string, now time.Time) error {
+	rows, err := a.tokenDeadlines(r, now)
+	if err != nil {
+		return err
+	}
+	current := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		current[tokenExpiryNotice(row, now).ID] = true
+	}
+	valid := ids[:0]
+	for _, id := range ids {
+		if current[id] {
+			valid = append(valid, id)
+		}
+	}
+	if len(valid) == 0 {
+		return nil
+	}
+	if err := a.d.Store.PruneTokenNoticeReads(userID, now.Add(-tokenNoticeWindow)); err != nil {
+		return err
+	}
+	return a.d.Store.MarkNoticesRead(userID, valid, now)
 }

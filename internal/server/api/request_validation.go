@@ -49,7 +49,18 @@ func containsControl(value string) bool {
 // decodeJSONBody bounds small management writes and rejects concatenated JSON
 // values rather than silently applying only the first one.
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
+	return decodeManagementJSON(w, r, dest, false)
+}
+
+func decodeStrictJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
+	return decodeManagementJSON(w, r, dest, true)
+}
+
+func decodeManagementJSON(w http.ResponseWriter, r *http.Request, dest any, strict bool) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	if err := dec.Decode(dest); err != nil {
 		writeJSONBodyError(w, err)
 		return false

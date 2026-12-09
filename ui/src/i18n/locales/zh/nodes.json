@@ -49,7 +49,7 @@
     "refresh": "刷新状态"
   },
   "page": {
-    "title": "计算节点",
+    "title": "智算节点",
     "description": "查看接入计算节点的硬件、健康状态和互联拓扑",
     "resourceBreadcrumb": "资源",
     "count": "{{filtered}}/{{total}} 个计算节点",
