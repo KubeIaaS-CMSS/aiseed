@@ -29,7 +29,7 @@ const idle = {
 };
 
 function stored(over: Partial<LogsStorage> = {}): LogsStorage {
-  return { endpoint: "", headers: [], status: idle, ...over };
+  return { mode: "external", endpoint: "", headers: [], status: idle, ...over };
 }
 
 function stub({ role = "admin", load }: { role?: string; load: () => Promise<LogsStorage> }) {
@@ -45,6 +45,7 @@ function stub({ role = "admin", load }: { role?: string; load: () => Promise<Log
     updates.push(body);
     if (saveError) throw saveError;
     return stored({
+      mode: body.mode ?? "external",
       endpoint: body.endpoint,
       headers: body.headers.map((header) => ({ name: header.name })),
       status: { ...idle, insert_url: body.endpoint ? `${body.endpoint}/insert/jsonline` : "" },
@@ -65,6 +66,8 @@ function renderCard() {
 
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save });
 const endpoint = () => screen.getByRole("textbox", { name: tl.endpoint }) as HTMLInputElement;
+const modeButton = (mode: "local" | "external") =>
+  screen.getByRole("tab", { name: (tl.mode as unknown as Record<string, string>)[mode] });
 
 afterEach(() => {
   cleanup();
@@ -72,7 +75,7 @@ afterEach(() => {
 });
 after(() => closeChannels());
 
-test("saving the address retargets the log store, keeping stored header secrets", async () => {
+test("saving an external address retargets the log store, keeping stored header secrets", async () => {
   const requests = stub({ load: async () => stored({ headers: [{ name: "Authorization" }] }) });
   const user = renderCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
@@ -81,12 +84,68 @@ test("saving the address retargets the log store, keeping stored header secrets"
   await user.click(saveButton());
   await waitFor(() => assert.equal(requests.updates.length, 1));
   assert.deepEqual(requests.updates[0], {
+    mode: "external",
     endpoint: "http://127.0.0.1:9428",
     headers: [{ name: "Authorization", value: null }],
   });
   assert.ok(await screen.findByText(tl.saved));
   assert.ok(await screen.findByText(tl.state.healthy));
   assert.ok(screen.getByText(/127\.0\.0\.1:9428\/insert\/jsonline/));
+});
+
+test("built-in mode switches without exposing or editing a loopback endpoint", async () => {
+  const requests = stub({ load: async () => stored({
+    mode: "external",
+    endpoint: "http://old-vlogs:9428",
+    status: { ...idle, insert_url: "http://old-vlogs:9428/insert/jsonline" },
+  }) });
+  const user = renderCard();
+  await waitFor(() => assert.equal(endpoint().disabled, false));
+  await user.click(modeButton("local"));
+  assert.ok(screen.getByText(tl.switchNotice));
+  assert.equal(screen.queryByRole("textbox", { name: tl.endpoint }), null);
+  assert.equal(screen.queryByText(/127\.0\.0\.1/), null);
+  await user.click(saveButton());
+  await waitFor(() => assert.equal(requests.updates.length, 1));
+  assert.equal(requests.updates[0].mode, "local");
+  assert.equal(requests.updates[0].endpoint, "http://old-vlogs:9428");
+});
+
+test("drafting an external switch from local mode does not expose the local status URL", async () => {
+  stub({ load: async () => stored({
+    mode: "local",
+    endpoint: "http://old-vlogs:9428",
+    status: { ...idle, insert_url: "http://127.0.0.1:19429/insert/jsonline" },
+  }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(screen.getByText(tl.modeStatus.replace("{{mode}}", tl.mode.local))));
+  await user.click(modeButton("external"));
+  assert.ok(screen.getByText(tl.modeStatus.replace("{{mode}}", tl.mode.external)));
+  assert.equal(screen.queryByText(/127\.0\.0\.1/), null);
+});
+
+test("server.yaml is shown as the inherited source and can be taken over", async () => {
+  const requests = stub({ load: async () => stored({
+    mode: "config",
+    endpoint: "http://config-vlogs:9428",
+    status: { ...idle, insert_url: "http://config-vlogs:9428/insert/jsonline" },
+  }) });
+  const user = renderCard();
+  assert.ok(await screen.findByText(tl.configSource));
+  assert.ok(screen.getByText(tl.configEndpoint.replace("{{url}}", "http://config-vlogs:9428")));
+  assert.ok(screen.getByText(tl.configTakeover));
+  assert.equal(screen.queryByRole("tab", { name: "server.yaml" }), null);
+  assert.equal(endpoint().value, "http://config-vlogs:9428");
+  assert.equal(endpoint().disabled, false);
+  assert.equal((saveButton() as HTMLButtonElement).disabled, false);
+  assert.ok(screen.getByText(tl.switchNotice));
+  await user.click(saveButton());
+  await waitFor(() => assert.equal(requests.updates.length, 1));
+  assert.deepEqual(requests.updates[0], {
+    mode: "external",
+    endpoint: "http://config-vlogs:9428",
+    headers: [],
+  });
 });
 
 test("a refused URL names the server's reason", async () => {

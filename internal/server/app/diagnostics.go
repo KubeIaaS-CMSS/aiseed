@@ -132,17 +132,33 @@ func CollectDiagnosticsOffline(ctx context.Context, in OfflineDiagnosticsRequest
 	// when the deployment configured it (ADR 0086); there is no logs.db to
 	// fall back to.
 	var logs logstore.Store
-	vlURL, vlHeaders := in.LogsVictoriaLogsURL, in.LogsVictoriaLogsHeaders
-	if vlURL == "" {
-		// The running server's setting wins over server.yaml (ADR 0086);
-		// an offline collection must find the same endpoint.
-		if stored, e := st.LogsStorage(); e == nil && stored.Endpoint != "" {
-			vlURL = stored.Endpoint
-			vlHeaders = make(map[string]string, len(stored.Headers))
-			for _, h := range stored.Headers {
-				vlHeaders[h.Name] = h.Value
-			}
+	vlURL, vlHeaders := "", map[string]string(nil)
+	stored, readErr := st.LogsStorage()
+	switch {
+	case readErr != nil:
+		vlURL, vlHeaders = in.LogsVictoriaLogsURL, in.LogsVictoriaLogsHeaders
+	case stored.Mode == store.StorageModeLocal:
+		// An offline collector cannot start the bundled child, and the old
+		// external endpoint is only retained for a later switch back.
+	case stored.Mode == store.StorageModeExternal:
+		if stored.Endpoint == "" {
+			return diagnostics.Bundle{}, "", errors.New("logs storage setting: external mode has no endpoint")
 		}
+		vlURL = stored.Endpoint
+		vlHeaders = make(map[string]string, len(stored.Headers))
+		for _, h := range stored.Headers {
+			vlHeaders[h.Name] = h.Value
+		}
+	case stored.Mode == "" && stored.Endpoint != "":
+		vlURL = stored.Endpoint
+		vlHeaders = make(map[string]string, len(stored.Headers))
+		for _, h := range stored.Headers {
+			vlHeaders[h.Name] = h.Value
+		}
+	case stored.Mode == "":
+		vlURL, vlHeaders = in.LogsVictoriaLogsURL, in.LogsVictoriaLogsHeaders
+	default:
+		return diagnostics.Bundle{}, "", errors.New("logs storage setting: the saved mode is invalid")
 	}
 	if vlURL != "" {
 		r := logsvl.New(logsvl.Options{

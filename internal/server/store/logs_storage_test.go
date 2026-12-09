@@ -14,6 +14,7 @@ func TestLogsStorageRoundTripsWithEncryptedHeaders(t *testing.T) {
 		t.Fatalf("no row = %+v, %v", got, err)
 	}
 	want := LogsStorage{
+		Mode:     StorageModeExternal,
 		Endpoint: "https://vlogs.example.com",
 		Headers:  []TelemetryHeader{{Name: "Authorization", Value: "Bearer s3cret-token"}, {Name: "X-Scope-OrgID", Value: "lab"}},
 	}
@@ -28,6 +29,18 @@ func TestLogsStorageRoundTripsWithEncryptedHeaders(t *testing.T) {
 	got, err := st.LogsStorage()
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("read back %+v, %v", got, err)
+	}
+	if !strings.Contains(raw, `"mode":"external"`) {
+		t.Fatalf("mode was not persisted: %s", raw)
+	}
+	// A row written before ADR 0087 has no mode; empty means legacy and
+	// callers infer it from the endpoint.
+	if err := st.SetSetting(SettingLogsStorage, `{"endpoint":"https://legacy.example.com"}`); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.LogsStorage()
+	if err != nil || got.Mode != "" || got.Endpoint != "https://legacy.example.com" {
+		t.Fatalf("legacy row = %+v, %v", got, err)
 	}
 	// Replacing the setting with no headers drops the old ones.
 	if err := st.SetLogsStorage(LogsStorage{Endpoint: "x"}); err != nil {

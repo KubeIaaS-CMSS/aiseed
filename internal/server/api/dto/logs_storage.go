@@ -1,13 +1,15 @@
 package dto
 
-// LogsStorage is GET /logs-storage: the log storage setting
-// (store.LogsStorage, ADR 0086) and what the log store's write side did
-// since the server started. VictoriaLogs is the only log store, so there
-// is no enabled switch — endpoint and auth headers are the whole setting.
-// Header values are secrets and never come back; a header is listed by
-// name only.
+// LogsStorage is GET /logs-storage: the effective log storage source
+// (store.LogsStorage or server.yaml, ADR 0086) and what the log store's
+// write side did since the server started. Header values are secrets and
+// never come back; a header is listed by name only.
 type LogsStorage struct {
-	// Endpoint is the VictoriaLogs address as entered.
+	// Mode is the effective source: "local" (bundled child process),
+	// "external" (saved endpoint), or "config" (server.yaml).
+	Mode string `json:"mode"`
+	// Endpoint is the external base address. In config mode it is inherited
+	// from server.yaml; local mode never exposes the child's loopback URL.
 	Endpoint string                `json:"endpoint"`
 	Headers  []TelemetryHeaderName `json:"headers"`
 	Status   LogsStorageStatus     `json:"status"`
@@ -42,6 +44,9 @@ type LogsStorageStatus struct {
 // keeps the value stored under its name; a stored header left out is
 // removed.
 type LogsStorageUpdate struct {
+	// Mode is absent for legacy clients. Explicit values are "local" and
+	// "external"; absent keeps the endpoint-only semantics.
+	Mode     *string                 `json:"mode,omitempty"`
 	Endpoint string                  `json:"endpoint"`
 	Headers  []TelemetryHeaderUpdate `json:"headers"`
 }

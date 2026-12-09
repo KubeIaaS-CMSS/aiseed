@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"aiseed.ai/aiseed/internal/server/api"
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -12,15 +14,15 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-// logsStorageService is api.LogsStorageService: the log storage setting is
-// the one source of the logsvl store's configuration (ADR 0086). There is
-// no enabled switch — VictoriaLogs is the only log store, so the setting is
-// the endpoint and auth headers alone. It is applied when the server starts
-// and whenever the API saves it; nothing else writes it (the generic
-// settings route refuses the key).
+// logsStorageService is api.LogsStorageService. VictoriaLogs is the only log
+// store (ADR 0086), so the setting selects its source: the bundled child
+// process or one external endpoint (ADR 0087).
 type logsStorageService struct {
-	store *store.Store
-	vl    *logsvl.Reader
+	cfg      Config
+	store    *store.Store
+	vl       *logsvl.Reader
+	victoria *victoriaManager
+	log      *slog.Logger
 
 	mu sync.Mutex // serializes updates
 	// settingErr is why the stored setting could not be applied; "" when
@@ -28,58 +30,98 @@ type logsStorageService struct {
 	settingErr string
 }
 
-// newLogsStorage applies the stored log storage setting to the logsvl
-// reader. A setting that does not decrypt or validate leaves the reader on
-// its startup configuration and is reported in the status rather than
-// failing the server.
-func newLogsStorage(st *store.Store, vl *logsvl.Reader) *logsStorageService {
-	m := &logsStorageService{store: st, vl: vl}
-	stored, err := st.LogsStorage()
-	if err == nil && stored.Endpoint != "" {
-		err = vl.Configure(stored.Endpoint, forwardHeaders(stored.Headers))
-	}
-	if err != nil {
+// newLogsStorage carries the startup-applied setting. App.New has already
+// started the bundled child when the resolved mode is local and configured
+// logsvl; this constructor only records a setting that could not be read.
+func newLogsStorage(cfg Config, st *store.Store, vl *logsvl.Reader, victoria *victoriaManager, log *slog.Logger) *logsStorageService {
+	m := &logsStorageService{cfg: cfg, store: st, vl: vl, victoria: victoria, log: log}
+	if _, err := st.LogsStorage(); err != nil {
 		m.settingErr = err.Error()
 	}
 	return m
 }
 
-// resolveLogsEndpointMode is the two-phase resolver for the log store
-// (ADR 0087 decision 1). See resolveMetricsEndpointMode for the modes.
+// resolveLogsEndpointMode is the pure first phase of log startup resolution.
+// See resolveMetricsEndpointMode for the precedence and legacy behavior.
 func resolveLogsEndpointMode(cfg *Config, st *store.Store) (string, map[string]string, endpointMode) {
 	stored, err := st.LogsStorage()
-	if err == nil && stored.Endpoint != "" {
-		return stored.Endpoint, forwardHeaders(stored.Headers), endpointModeStored
+	if err == nil {
+		switch stored.Mode {
+		case store.StorageModeLocal:
+			return "", nil, endpointModeLocal
+		case store.StorageModeExternal:
+			if stored.Endpoint != "" {
+				return stored.Endpoint, forwardHeaders(stored.Headers), endpointModeStored
+			}
+			return "", nil, endpointModeUnset
+		case "":
+			if stored.Endpoint != "" {
+				return stored.Endpoint, forwardHeaders(stored.Headers), endpointModeStored
+			}
+		default:
+			return "", nil, endpointModeUnset
+		}
 	}
 	if cfg.LogsVictoriaLogsURL != "" {
 		return cfg.LogsVictoriaLogsURL, cfg.LogsVictoriaLogsHeaders, endpointModeConfig
 	}
+	if err != nil {
+		return "", nil, endpointModeUnset
+	}
 	return "", nil, endpointModeLocal
 }
 
-// resolveLogsEndpoint picks the log store's startup configuration (ADR
-// 0086): the stored log storage setting wins when it carries an endpoint,
-// server.yaml's logs_victorialogs_url is the deployment default. Both
-// unset falls back to a local child process (ADR 0087); if no binary is
-// available either, the start fails.
 func resolveLogsEndpoint(cfg *Config, st *store.Store) (string, map[string]string, error) {
 	ep, headers, mode := resolveLogsEndpointMode(cfg, st)
-	if mode == endpointModeLocal {
-		bin := binaryPath(cfg.DataDir, "victoria-logs")
-		if bin == "" {
-			return "", nil, errors.New("logs_victorialogs_url: the log store endpoint is not configured — VictoriaLogs is the only log store (ADR 0086); set logs_victorialogs_url in server.yaml (e.g. http://127.0.0.1:9428) or save the Log storage setting, or install the bundled binary in <data_dir>/victoria-bin/")
-		}
-		return "", nil, nil
+	switch mode {
+	case endpointModeStored, endpointModeConfig, endpointModeLocal:
+		return ep, headers, nil
+	default:
+		return "", nil, errors.New("logs storage setting: the saved mode is invalid")
 	}
-	if ep == "" {
-		return "", nil, errors.New("logs_victorialogs_url: the log store endpoint is not configured — VictoriaLogs is the only log store (ADR 0086); set logs_victorialogs_url in server.yaml (e.g. http://127.0.0.1:9428) or save the Log storage setting")
+}
+
+type logsRuntime struct {
+	stored   store.LogsStorage
+	endpoint string
+	headers  map[string]string
+	mode     string
+}
+
+func (m *logsStorageService) runtime() logsRuntime {
+	stored, _ := m.store.LogsStorage()
+	out := logsRuntime{stored: stored}
+	switch {
+	case stored.Mode == store.StorageModeLocal:
+		out.mode = store.StorageModeLocal
+		out.endpoint = m.victoria.logsEndpoint()
+	case stored.Mode == store.StorageModeExternal:
+		out.mode = store.StorageModeExternal
+		out.endpoint = stored.Endpoint
+		out.headers = forwardHeaders(stored.Headers)
+	case stored.Endpoint != "":
+		out.mode = store.StorageModeExternal
+		out.endpoint = stored.Endpoint
+		out.headers = forwardHeaders(stored.Headers)
+	case m.cfg.LogsVictoriaLogsURL != "":
+		out.mode = storageModeConfig
+		out.endpoint = m.cfg.LogsVictoriaLogsURL
+		out.headers = m.cfg.LogsVictoriaLogsHeaders
+	default:
+		out.mode = store.StorageModeLocal
+		out.endpoint = m.victoria.logsEndpoint()
 	}
-	return ep, headers, nil
+	return out
 }
 
 func (m *logsStorageService) Forward() dto.LogsStorage {
 	stored, err := m.store.LogsStorage()
-	out := dto.LogsStorage{Endpoint: stored.Endpoint, Headers: []dto.TelemetryHeaderName{}}
+	runtime := m.runtime()
+	endpoint := stored.Endpoint
+	if runtime.mode == storageModeConfig {
+		endpoint = runtime.endpoint
+	}
+	out := dto.LogsStorage{Mode: runtime.mode, Endpoint: endpoint, Headers: []dto.TelemetryHeaderName{}}
 	for _, h := range stored.Headers {
 		out.Headers = append(out.Headers, dto.TelemetryHeaderName{Name: h.Name})
 	}
@@ -90,7 +132,7 @@ func (m *logsStorageService) Forward() dto.LogsStorage {
 		SpoolBytes: st.SpoolBytes, SpoolFiles: st.SpoolFiles,
 		Degraded: st.Degraded,
 	}
-	if u, e := logsvl.InsertURL(stored.Endpoint); e == nil {
+	if u, e := logsvl.InsertURL(runtime.endpoint); e == nil {
 		out.Status.InsertURL = u
 	}
 	m.mu.Lock()
@@ -102,18 +144,24 @@ func (m *logsStorageService) Forward() dto.LogsStorage {
 	return out
 }
 
-func (m *logsStorageService) UpdateForward(update dto.LogsStorageUpdate) (dto.LogsStorage, error) {
+func (m *logsStorageService) UpdateForward(ctx context.Context, update dto.LogsStorageUpdate) (dto.LogsStorage, error) {
 	m.mu.Lock()
-	next, err := m.resolve(update)
+	next, runtime, started, err := m.prepareUpdate(ctx, update)
 	if err == nil {
 		err = m.store.SetLogsStorage(next)
 	}
 	if err == nil {
-		// Validated above, so Configure takes it. Configure also wakes
-		// the spool's replay loop, so a repaired endpoint drains parked
-		// batches at once.
-		err = m.vl.Configure(next.Endpoint, forwardHeaders(next.Headers))
-		m.settingErr = ""
+		if err = m.vl.Configure(runtime.endpoint, runtime.headers); err == nil {
+			m.settingErr = ""
+		} else {
+			m.settingErr = err.Error()
+		}
+	}
+	if err != nil && started {
+		m.stopStartedLogs()
+	}
+	if err == nil && next.Mode == store.StorageModeExternal {
+		m.stopLocalLogs()
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -124,13 +172,24 @@ func (m *logsStorageService) UpdateForward(update dto.LogsStorageUpdate) (dto.Lo
 
 func (m *logsStorageService) TestForward(ctx context.Context, update dto.LogsStorageUpdate) (dto.LogsStorageTest, error) {
 	m.mu.Lock()
-	next, err := m.resolve(update)
+	next, err := m.draft(update)
 	m.mu.Unlock()
 	if err != nil {
 		return dto.LogsStorageTest{}, err
 	}
-	res := m.vl.Test(ctx, next.Endpoint, forwardHeaders(next.Headers))
-	u, _ := logsvl.InsertURL(next.Endpoint)
+	endpoint, headers := next.Endpoint, forwardHeaders(next.Headers)
+	if next.Mode == store.StorageModeLocal {
+		endpoint = m.victoria.logsEndpoint()
+		headers = nil
+		if endpoint == "" {
+			return dto.LogsStorageTest{}, &api.LogsStorageError{
+				Code:     api.ErrorLogsStorageLocalUnavailable,
+				Fallback: "the bundled victoria-logs process is not running",
+			}
+		}
+	}
+	res := m.vl.Test(ctx, endpoint, headers)
+	u, _ := logsvl.InsertURL(endpoint)
 	out := dto.LogsStorageTest{OK: res == nil, InsertURL: u}
 	if res != nil {
 		out.Error = res.Error()
@@ -138,15 +197,54 @@ func (m *logsStorageService) TestForward(ctx context.Context, update dto.LogsSto
 	return out, nil
 }
 
-// resolve turns an update into the setting to store, or a
-// *api.LogsStorageError. A header without a value takes the stored one of
-// that name. The caller holds m.mu.
-func (m *logsStorageService) resolve(update dto.LogsStorageUpdate) (store.LogsStorage, error) {
-	next := store.LogsStorage{Endpoint: strings.TrimSpace(update.Endpoint)}
-	var stored []store.TelemetryHeader
-	if current, err := m.store.LogsStorage(); err == nil {
-		stored = current.Headers
+// prepareUpdate resolves a PUT body, and starts the bundled child for an
+// explicit local switch. The caller holds m.mu.
+func (m *logsStorageService) prepareUpdate(ctx context.Context, update dto.LogsStorageUpdate) (store.LogsStorage, logsRuntime, bool, error) {
+	next, err := m.draft(update)
+	if err != nil {
+		return next, logsRuntime{}, false, err
 	}
+	if next.Mode != store.StorageModeLocal {
+		return next, logsRuntime{stored: next, endpoint: next.Endpoint, headers: forwardHeaders(next.Headers), mode: store.StorageModeExternal}, false, nil
+	}
+	endpoint, started, err := m.victoria.ensureLogsLocal(ctx)
+	if err != nil {
+		return next, logsRuntime{}, false, &api.LogsStorageError{
+			Code:     api.ErrorLogsStorageLocalUnavailable,
+			Fallback: err.Error(),
+		}
+	}
+	return next, logsRuntime{stored: next, endpoint: endpoint, mode: store.StorageModeLocal}, started, nil
+}
+
+// draft turns an update into the setting to store. Local keeps the old
+// external endpoint and headers so the operator can switch back later. The
+// caller holds m.mu.
+func (m *logsStorageService) draft(update dto.LogsStorageUpdate) (store.LogsStorage, error) {
+	current, err := m.store.LogsStorage()
+	if err != nil {
+		return store.LogsStorage{}, err
+	}
+	mode := store.StorageModeExternal
+	if update.Mode != nil {
+		mode = strings.TrimSpace(*update.Mode)
+		switch mode {
+		case store.StorageModeLocal:
+			return store.LogsStorage{
+				Mode:     store.StorageModeLocal,
+				Endpoint: current.Endpoint,
+				Headers:  current.Headers,
+			}, nil
+		case store.StorageModeExternal:
+		default:
+			return store.LogsStorage{}, &api.LogsStorageError{
+				Code:     api.ErrorLogsStorageModeInvalid,
+				Fallback: "mode must be local or external",
+			}
+		}
+	}
+
+	next := store.LogsStorage{Mode: mode, Endpoint: strings.TrimSpace(update.Endpoint)}
 	seen := map[string]bool{}
 	for _, h := range update.Headers {
 		name := strings.TrimSpace(h.Name)
@@ -158,7 +256,7 @@ func (m *logsStorageService) resolve(update dto.LogsStorageUpdate) (store.LogsSt
 		if h.Value != nil {
 			value, found = *h.Value, true
 		} else {
-			for _, s := range stored {
+			for _, s := range current.Headers {
 				if strings.EqualFold(s.Name, name) {
 					value, found = s.Value, true
 				}
@@ -186,9 +284,25 @@ func (m *logsStorageService) resolve(update dto.LogsStorageUpdate) (store.LogsSt
 	return next, nil
 }
 
+func (m *logsStorageService) stopStartedLogs() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.victoria.stopLogs(ctx); err != nil && m.log != nil {
+		m.log.Warn("newly started victoria-logs did not stop cleanly", "err", err)
+	}
+}
+
+func (m *logsStorageService) stopLocalLogs() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.victoria.stopLogs(ctx); err != nil && m.log != nil {
+		m.log.Warn("victoria-logs child did not stop cleanly after switching to the external endpoint", "err", err)
+	}
+}
+
 // startLogsStorage wires the log storage setting service to the one log
 // store (ADR 0086): the ingest pipeline already writes the store directly,
 // so the service only carries the setting and the write-side status.
 func (a *App) startLogsStorage() {
-	a.logsStorage = newLogsStorage(a.store, a.logsVL)
+	a.logsStorage = newLogsStorage(a.cfg, a.store, a.logsVL, a.victoria, a.log)
 }

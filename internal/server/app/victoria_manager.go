@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/store"
@@ -20,33 +22,92 @@ const (
 	defaultVLPort = 19429
 )
 
-// victoriaManager owns the zero or two child processes the server started
-// (ADR 0087). It is nil when both stores run on external endpoints — the
-// server never starts a local child alongside a configured external one.
+// victoriaManager owns the zero or two child processes (ADR 0087). It is
+// mutable at runtime: saving a storage mode may start or stop one child while
+// the other keeps running.
 type victoriaManager struct {
-	vm *victoriaproc.Proc
-	vl *victoriaproc.Proc
+	mu    sync.Mutex
+	cfg   Config
+	store *store.Store
+	log   *slog.Logger
+	vm    *victoriaproc.Proc
+	vl    *victoriaproc.Proc
 }
 
 // Endpoint returns the VM child's endpoint, or "" when none was started.
 func (m *victoriaManager) metricsEndpoint() string {
-	if m == nil || m.vm == nil {
+	if m == nil {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.vm == nil {
 		return ""
 	}
 	return m.vm.Endpoint()
 }
 
 func (m *victoriaManager) logsEndpoint() string {
-	if m == nil || m.vl == nil {
+	if m == nil {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.vl == nil {
 		return ""
 	}
 	return m.vl.Endpoint()
 }
 
+// ensureMetricsLocal starts the bundled VM when needed and reports whether
+// this call started it. An already-running child is reused.
+func (m *victoriaManager) ensureMetricsLocal(ctx context.Context) (string, bool, error) {
+	if m == nil {
+		return "", false, errors.New("the VictoriaMetrics manager is not configured")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.vm != nil {
+		if endpoint := m.vm.Endpoint(); endpoint != "" {
+			return endpoint, false, nil
+		}
+	}
+	proc, err := m.startMetrics(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	return proc.Endpoint(), true, nil
+}
+
+// ensureLogsLocal starts the bundled VL when needed and reports whether this
+// call started it. An already-running child is reused.
+func (m *victoriaManager) ensureLogsLocal(ctx context.Context) (string, bool, error) {
+	if m == nil {
+		return "", false, errors.New("the VictoriaLogs manager is not configured")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.vl != nil {
+		if endpoint := m.vl.Endpoint(); endpoint != "" {
+			return endpoint, false, nil
+		}
+	}
+	proc, err := m.startLogs(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	return proc.Endpoint(), true, nil
+}
+
 // RestartMetrics restarts the VM child with a new retention and disk space
 // floor. No-op when the store runs on an external endpoint.
 func (m *victoriaManager) restartMetrics(ctx context.Context, days int, minFreeDiskMB int) error {
-	if m == nil || m.vm == nil {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.vm == nil {
 		return nil
 	}
 	minFreeBytes := int64(minFreeDiskMB) << 20
@@ -56,11 +117,52 @@ func (m *victoriaManager) restartMetrics(ctx context.Context, days int, minFreeD
 // RestartLogs restarts the VL child with a new retention and disk space floor.
 // No-op when the store runs on an external endpoint.
 func (m *victoriaManager) restartLogs(ctx context.Context, days int, minFreeDiskMB int) error {
-	if m == nil || m.vl == nil {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.vl == nil {
 		return nil
 	}
 	minFreeBytes := int64(minFreeDiskMB) << 20
 	return m.vl.RestartWith(ctx, time.Duration(days)*24*time.Hour, minFreeBytes, m.vl.ExtraArgs())
+}
+
+// stopMetrics stops the VM child and forgets it. Switching to an external
+// endpoint calls this only after the new endpoint is active.
+func (m *victoriaManager) stopMetrics(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	proc := m.vm
+	if proc == nil {
+		return nil
+	}
+	if err := proc.Stop(ctx); err != nil {
+		return err
+	}
+	m.vm = nil
+	return nil
+}
+
+func (m *victoriaManager) stopLogs(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	proc := m.vl
+	if proc == nil {
+		return nil
+	}
+	if err := proc.Stop(ctx); err != nil {
+		return err
+	}
+	m.vl = nil
+	return nil
 }
 
 // Stop terminates both child processes in the order ADR 0087 prescribes:
@@ -69,15 +171,23 @@ func (m *victoriaManager) stop(ctx context.Context) {
 	if m == nil {
 		return
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.vm != nil {
 		if err := m.vm.Stop(ctx); err != nil {
-			slog.Warn("victoria-metrics child did not stop cleanly", "err", err)
+			if m.log != nil {
+				m.log.Warn("victoria-metrics child did not stop cleanly", "err", err)
+			}
 		}
+		m.vm = nil
 	}
 	if m.vl != nil {
 		if err := m.vl.Stop(ctx); err != nil {
-			slog.Warn("victoria-logs child did not stop cleanly", "err", err)
+			if m.log != nil {
+				m.log.Warn("victoria-logs child did not stop cleanly", "err", err)
+			}
 		}
+		m.vl = nil
 	}
 }
 
@@ -161,6 +271,68 @@ var vmExtraArgs = []string{
 	"-http.shutdownDelay=3s",
 }
 
+func (m *victoriaManager) startMetrics(ctx context.Context) (*victoriaproc.Proc, error) {
+	bin := binaryPath(m.cfg.DataDir, victoriaproc.Metrics)
+	if bin == "" {
+		return nil, fmt.Errorf("no bundled victoria-metrics binary found in %s/victoria-bin", m.cfg.DataDir)
+	}
+	port := m.cfg.VictoriaMetricsPort
+	if port <= 0 {
+		port = defaultVMPort
+	}
+	r := m.store.DataRetention(store.DefaultDataRetention(m.cfg.MetricsRetention, serverTimeZone()))
+	_, vmDays := retentionDays(r)
+	minFreeBytes := int64(r.MinFreeDiskSpaceMB) << 20
+	if minFreeBytes <= 0 {
+		minFreeBytes = 10 << 30
+	}
+	proc, err := victoriaproc.Start(ctx, victoriaproc.Options{
+		Kind: victoriaproc.Metrics, Binary: bin,
+		DataDir:   filepath.Join(m.cfg.DataDir, "victoria-data", "vm"),
+		Retention: time.Duration(vmDays) * 24 * time.Hour,
+		Port:      port, Logger: m.log,
+		MinFreeDiskSpaceBytes: minFreeBytes,
+		ExtraArgs:             vmExtraArgs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start bundled victoria-metrics: %w", err)
+	}
+	m.vm = proc
+	m.log.Info("started bundled victoria-metrics", "port", proc.Port(), "retention_days", vmDays)
+	return proc, nil
+}
+
+func (m *victoriaManager) startLogs(ctx context.Context) (*victoriaproc.Proc, error) {
+	bin := binaryPath(m.cfg.DataDir, victoriaproc.Logs)
+	if bin == "" {
+		return nil, fmt.Errorf("no bundled victoria-logs binary found in %s/victoria-bin", m.cfg.DataDir)
+	}
+	port := m.cfg.VictoriaLogsPort
+	if port <= 0 {
+		port = defaultVLPort
+	}
+	r := m.store.DataRetention(store.DefaultDataRetention(m.cfg.MetricsRetention, serverTimeZone()))
+	vlDays, _ := retentionDays(r)
+	minFreeBytes := int64(r.MinFreeDiskSpaceMB) << 20
+	if minFreeBytes <= 0 {
+		minFreeBytes = 10 << 30
+	}
+	proc, err := victoriaproc.Start(ctx, victoriaproc.Options{
+		Kind: victoriaproc.Logs, Binary: bin,
+		DataDir:   filepath.Join(m.cfg.DataDir, "victoria-data", "vl"),
+		Retention: time.Duration(vlDays) * 24 * time.Hour,
+		Port:      port, Logger: m.log,
+		MinFreeDiskSpaceBytes: minFreeBytes,
+		ExtraArgs:             vlExtraArgs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start bundled victoria-logs: %w", err)
+	}
+	m.vl = proc
+	m.log.Info("started bundled victoria-logs", "port", proc.Port(), "retention_days", vlDays)
+	return proc, nil
+}
+
 // startVictoriaProcesses starts the local VM and/or VL child processes when
 // neither an external endpoint (stored setting) nor server.yaml configures
 // one (ADR 0087 decision 1, phase B). It returns a manager the App owns and
@@ -170,84 +342,23 @@ var vmExtraArgs = []string{
 // the value the console shows; a zero or missing setting defaults to 30
 // days, matching monitorWindowMax.
 func startVictoriaProcesses(ctx context.Context, cfg Config, st *store.Store, log *slog.Logger) (*victoriaManager, error) {
-	vmEndpoint, _, vmMode := resolveMetricsEndpointMode(&cfg, st)
-	vlEndpoint, _, vlMode := resolveLogsEndpointMode(&cfg, st)
-
-	var mgr victoriaManager
+	_, _, vmMode := resolveMetricsEndpointMode(&cfg, st)
+	_, _, vlMode := resolveLogsEndpointMode(&cfg, st)
+	mgr := &victoriaManager{cfg: cfg, store: st, log: log}
 
 	if vmMode == endpointModeLocal {
-		bin := binaryPath(cfg.DataDir, victoriaproc.Metrics)
-		if bin == "" {
-			return nil, fmt.Errorf("no external metrics endpoint configured and no bundled victoria-metrics binary found in %s/victoria-bin — set metrics_victoriametrics_url in server.yaml or install the binary", cfg.DataDir)
+		if _, _, err := mgr.ensureMetricsLocal(ctx); err != nil {
+			mgr.stop(ctx)
+			return nil, fmt.Errorf("no external metrics endpoint configured and %w — set metrics_victoriametrics_url in server.yaml or install the binary", err)
 		}
-		port := cfg.VictoriaMetricsPort
-		if port <= 0 {
-			port = defaultVMPort
-		}
-		r := st.DataRetention(store.DefaultDataRetention(cfg.MetricsRetention, serverTimeZone()))
-		_, vmDays := retentionDays(r)
-		minFreeBytes := int64(r.MinFreeDiskSpaceMB) << 20
-		if minFreeBytes <= 0 {
-			minFreeBytes = 10 << 30 // 10 GB default
-		}
-		proc, err := victoriaproc.Start(ctx, victoriaproc.Options{
-			Kind: victoriaproc.Metrics, Binary: bin,
-			DataDir:               filepath.Join(cfg.DataDir, "victoria-data", "vm"),
-			Retention:             time.Duration(vmDays) * 24 * time.Hour,
-			Port:                  port, Logger: log,
-			MinFreeDiskSpaceBytes: minFreeBytes,
-			ExtraArgs:             vmExtraArgs,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("start bundled victoria-metrics: %w", err)
-		}
-		mgr.vm = proc
-		vmEndpoint = proc.Endpoint()
-		log.Info("started bundled victoria-metrics", "port", proc.Port(), "retention_days", vmDays)
 	}
 
 	if vlMode == endpointModeLocal {
-		bin := binaryPath(cfg.DataDir, victoriaproc.Logs)
-		if bin == "" {
-			if mgr.vm != nil {
-				_ = mgr.vm.Stop(ctx)
-			}
-			return nil, fmt.Errorf("no external log endpoint configured and no bundled victoria-logs binary found in %s/victoria-bin — set logs_victorialogs_url in server.yaml or install the binary", cfg.DataDir)
+		if _, _, err := mgr.ensureLogsLocal(ctx); err != nil {
+			mgr.stop(ctx)
+			return nil, fmt.Errorf("no external log endpoint configured and %w — set logs_victorialogs_url in server.yaml or install the binary", err)
 		}
-		port := cfg.VictoriaLogsPort
-		if port <= 0 {
-			port = defaultVLPort
-		}
-		r := st.DataRetention(store.DefaultDataRetention(cfg.MetricsRetention, serverTimeZone()))
-		vlDays, _ := retentionDays(r)
-		minFreeBytes := int64(r.MinFreeDiskSpaceMB) << 20
-		if minFreeBytes <= 0 {
-			minFreeBytes = 10 << 30 // 10 GB default
-		}
-		proc, err := victoriaproc.Start(ctx, victoriaproc.Options{
-			Kind: victoriaproc.Logs, Binary: bin,
-			DataDir:               filepath.Join(cfg.DataDir, "victoria-data", "vl"),
-			Retention:             time.Duration(vlDays) * 24 * time.Hour,
-			Port:                  port, Logger: log,
-			MinFreeDiskSpaceBytes: minFreeBytes,
-			ExtraArgs:             vlExtraArgs,
-		})
-		if err != nil {
-			if mgr.vm != nil {
-				_ = mgr.vm.Stop(ctx)
-			}
-			return nil, fmt.Errorf("start bundled victoria-logs: %w", err)
-		}
-		mgr.vl = proc
-		vlEndpoint = proc.Endpoint()
-		log.Info("started bundled victoria-logs", "port", proc.Port(), "retention_days", vlDays)
 	}
 
-	// When local processes were started, the endpoint is known here. When
-	// they were not (stored/config mode), vmEndpoint/vlEndpoint already
-	// hold the external URL. Either way, nothing more to do — the caller
-	// wires the endpoint into tsdbvm/logsvl.
-	_ = vmEndpoint
-	_ = vlEndpoint
-	return &mgr, nil
+	return mgr, nil
 }

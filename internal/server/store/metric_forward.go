@@ -6,6 +6,12 @@ import (
 	"fmt"
 )
 
+// Explicit storage modes persisted in metrics/log settings (ADR 0087).
+const (
+	StorageModeLocal    = "local"
+	StorageModeExternal = "external"
+)
+
 // MetricsForward is the metrics storage setting (ADR 0085): the
 // VictoriaMetrics instance every ingested sample is written to and every
 // monitor read is answered from — endpoint and the headers its import
@@ -15,6 +21,10 @@ import (
 // encrypted with the platform secretbox at rest and only ever in the clear
 // in this type.
 type MetricsForward struct {
+	// Mode is the explicit storage mode (ADR 0087): "local" uses the
+	// bundled child process, "external" uses Endpoint. Empty is a legacy
+	// row and callers infer the mode from Endpoint and server.yaml.
+	Mode     string
 	Endpoint string
 	Headers  []TelemetryHeader
 }
@@ -25,6 +35,7 @@ type MetricsForward struct {
 // but never written.
 type metricsForwardValue struct {
 	Enabled  bool                   `json:"enabled,omitempty"`
+	Mode     string                 `json:"mode,omitempty"`
 	Endpoint string                 `json:"endpoint"`
 	Headers  []telemetryHeaderValue `json:"headers,omitempty"`
 }
@@ -42,7 +53,7 @@ func (s *Store) MetricsForward() (MetricsForward, error) {
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
 		return MetricsForward{}, fmt.Errorf("metrics forward setting: %w", err)
 	}
-	out := MetricsForward{Endpoint: v.Endpoint}
+	out := MetricsForward{Mode: v.Mode, Endpoint: v.Endpoint}
 	for _, h := range v.Headers {
 		if s.secretbox == nil {
 			return MetricsForward{}, errors.New("metrics forward setting: header decryption is not configured")
@@ -60,7 +71,7 @@ func (s *Store) MetricsForward() (MetricsForward, error) {
 // Validation is the caller's (the metrics storage service knows what a
 // valid endpoint is).
 func (s *Store) SetMetricsForward(m MetricsForward) error {
-	v := metricsForwardValue{Endpoint: m.Endpoint}
+	v := metricsForwardValue{Mode: m.Mode, Endpoint: m.Endpoint}
 	for _, h := range m.Headers {
 		if s.secretbox == nil {
 			return errors.New("metrics forward header encryption is not configured")

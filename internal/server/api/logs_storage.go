@@ -18,7 +18,7 @@ type LogsStorageService interface {
 	Forward() dto.LogsStorage
 	// UpdateForward validates and stores the whole setting and applies it
 	// at once; a refused one is a *LogsStorageError.
-	UpdateForward(update dto.LogsStorageUpdate) (dto.LogsStorage, error)
+	UpdateForward(ctx context.Context, update dto.LogsStorageUpdate) (dto.LogsStorage, error)
 	// TestForward sends one test line with a draft setting; a draft that
 	// is not valid is a *LogsStorageError, a VL that refuses is a
 	// result.
@@ -55,7 +55,7 @@ func (a *apiHandlers) putLogsStorage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := a.d.LogsStorage.UpdateForward(update)
+	out, err := a.d.LogsStorage.UpdateForward(r.Context(), update)
 	if err != nil {
 		writeLogsStorageError(w, err)
 		return

@@ -18,7 +18,7 @@ Linux 发布包自带 VictoriaMetrics 与 VictoriaLogs 二进制（ADR 0087）�
 几点约束：
 
 - **本地内置模式仅 Linux**，macOS 发布包不带这两个二进制；Mac 上需按下面自备实例。
-- **配了外部端点就不起本地子进程**：设置页保存端点或 `server.yaml` 填了 URL 时，走「自备实例」路径，本地进程不启动，避免端口与数据目录冲突。当前版本不能通过清空设置页端点来切回本地模式；两种模式的数据也不迁移。
+- **本地内置与外部端点是显式模式**：设置页保存「内置」或「外部」后立即切换并跨重启生效；显式「内置」优先于 `server.yaml`，「外部」要求非空 http(s) 端点。`server.yaml` 是没有设置页记录时的继承来源，GET 返回 `mode:"config"` 和继承端点；设置页将其显示为只读来源提示，不能保存成这个值。切换时设置页会提示两种模式的历史数据不迁移。
 - **同一数据目录只支持一个 server 实例**（两个进程会争存储目录锁与端口）。HA 部署要么给每个实例独立数据目录，要么统一用外部端点。
 - 内置二进制的来源是 `victoria/manifest.txt` 固定的版本与 SHA-256（VM v1.157.0、VL v1.55.0）；随发布包分发，不进 git。自建发布包时用 `make fetch-victoria-all` 准备，`VICTORIA_MIRROR` 可指向离线镜像，详见[发布指南](../dev/release.md#内置-vmvl-二进制)。
 
@@ -48,7 +48,7 @@ HA 与多副本：平台的写路径按「接受即可删」的语义直写 VM�
 
 ## 2. 让 server 指向它
 
-两个途径，二选一即可；都配置时**控制台里保存的设置优先**：
+两个途径可以切换；没有设置页记录时使用 `server.yaml`，设置页保存的显式模式优先：
 
 - **server.yaml**（部署默认值，重启不丢）：
 
@@ -59,9 +59,9 @@ HA 与多副本：平台的写路径按「接受即可删」的语义直写 VM�
   #   Authorization: Bearer <token>
   ```
 
-- **控制台**：设置 → 集成 → 「指标存储（VictoriaMetrics）」，填 VM 基址（如 `http://127.0.0.1:8428`），保存后立即生效，也可以先用「测试」验证连通。设置页对应 API 是 `PUT /api/v1/metrics-forward`（历史命名，语义已是「指标存储端点」）。
+- **控制台**：设置 → 集成 → 「指标存储（VictoriaMetrics）」选择「内置」或「外部」。「外部」填 VM 基址（如 `http://vm.example.com:8428`），保存后立即生效，也可以先用「测试」验证连通；「内置」不显示或编辑本地 loopback 端点。设置页对应 API 是 `PUT /api/v1/metrics-forward`（历史命名，语义已是「指标存储端点」）。
 
-server 启动时读取两者：设置里有端点用设置，否则用 server.yaml；都为空时走[本地内置模式](#本地内置模式默认)，若内置二进制也不存在才拒绝启动并提示 `metrics_victoriametrics_url: the metrics store endpoint is not configured`。日志侧同理（`logs_victorialogs_url`）。
+server 启动时读取显式设置：设置页保存的 `local` 走[本地内置模式](#本地内置模式默认)，`external` 用其端点；没有设置页记录时用 server.yaml；两者都没有时走本地内置模式，若内置二进制也不存在才拒绝启动并提示 `metrics_victoriametrics_url: the metrics store endpoint is not configured`。日志侧同理（`logs_victorialogs_url`）。
 
 ## 3. 验证
 

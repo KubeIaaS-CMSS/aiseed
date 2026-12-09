@@ -179,11 +179,15 @@ const (
 	ErrorTelemetrySampleRatioInvalid  = "TELEMETRY_SAMPLE_RATIO_INVALID"
 	ErrorTelemetryTraceLinkInvalid    = "TELEMETRY_TRACE_LINK_INVALID"
 	// Metrics forward setting (metric_forward.go, ADR 0084).
-	ErrorMetricsForwardEndpointInvalid = "METRICS_FORWARD_ENDPOINT_INVALID"
-	ErrorMetricsForwardHeaderInvalid   = "METRICS_FORWARD_HEADER_INVALID"
+	ErrorMetricsForwardEndpointInvalid  = "METRICS_FORWARD_ENDPOINT_INVALID"
+	ErrorMetricsForwardHeaderInvalid    = "METRICS_FORWARD_HEADER_INVALID"
+	ErrorMetricsForwardModeInvalid      = "METRICS_FORWARD_MODE_INVALID"
+	ErrorMetricsForwardLocalUnavailable = "METRICS_FORWARD_LOCAL_UNAVAILABLE"
 	// Logs storage setting (logs_storage.go, ADR 0086).
 	ErrorLogsStorageEndpointInvalid       = "LOGS_STORAGE_ENDPOINT_INVALID"
 	ErrorLogsStorageHeaderInvalid         = "LOGS_STORAGE_HEADER_INVALID"
+	ErrorLogsStorageModeInvalid           = "LOGS_STORAGE_MODE_INVALID"
+	ErrorLogsStorageLocalUnavailable      = "LOGS_STORAGE_LOCAL_UNAVAILABLE"
 	ErrorNetworkNotFound                  = "NETWORK_NOT_FOUND"
 	ErrorNetworkDedicatedUnavailable      = "NETWORK_DEDICATED_UNAVAILABLE"
 	ErrorNetworkNameRequired              = "NETWORK_NAME_REQUIRED"

@@ -14,6 +14,10 @@ import (
 // values are secrets (tokens): they are encrypted with the platform
 // secretbox at rest and only ever in the clear in this type.
 type LogsStorage struct {
+	// Mode is the explicit storage mode (ADR 0087): "local" uses the
+	// bundled child process, "external" uses Endpoint. Empty is a legacy
+	// row and callers infer the mode from Endpoint and server.yaml.
+	Mode     string
 	Endpoint string
 	Headers  []TelemetryHeader
 }
@@ -21,6 +25,7 @@ type LogsStorage struct {
 // logsStorageValue is the setting's JSON (SettingLogsStorage): the same
 // fields, each header value as secretbox ciphertext.
 type logsStorageValue struct {
+	Mode     string                 `json:"mode,omitempty"`
 	Endpoint string                 `json:"endpoint"`
 	Headers  []telemetryHeaderValue `json:"headers,omitempty"`
 }
@@ -38,7 +43,7 @@ func (s *Store) LogsStorage() (LogsStorage, error) {
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
 		return LogsStorage{}, fmt.Errorf("logs storage setting: %w", err)
 	}
-	out := LogsStorage{Endpoint: v.Endpoint}
+	out := LogsStorage{Mode: v.Mode, Endpoint: v.Endpoint}
 	for _, h := range v.Headers {
 		if s.secretbox == nil {
 			return LogsStorage{}, errors.New("logs storage setting: header decryption is not configured")
@@ -56,7 +61,7 @@ func (s *Store) LogsStorage() (LogsStorage, error) {
 // Validation is the caller's (the logs storage service knows what a valid
 // endpoint is).
 func (s *Store) SetLogsStorage(m LogsStorage) error {
-	v := logsStorageValue{Endpoint: m.Endpoint}
+	v := logsStorageValue{Mode: m.Mode, Endpoint: m.Endpoint}
 	for _, h := range m.Headers {
 		if s.secretbox == nil {
 			return errors.New("logs storage header encryption is not configured")

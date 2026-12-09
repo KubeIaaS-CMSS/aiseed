@@ -19,7 +19,7 @@ type MetricsForwardService interface {
 	Forward() dto.MetricsForward
 	// UpdateForward validates and stores the whole setting and applies it
 	// at once; a refused one is a *MetricsForwardError.
-	UpdateForward(update dto.MetricsForwardUpdate) (dto.MetricsForward, error)
+	UpdateForward(ctx context.Context, update dto.MetricsForwardUpdate) (dto.MetricsForward, error)
 	// TestForward sends one test line with a draft setting; a draft that
 	// is not valid is a *MetricsForwardError, a VM that refuses is a
 	// result.
@@ -56,7 +56,7 @@ func (a *apiHandlers) putMetricsForward(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	out, err := a.d.MetricsForward.UpdateForward(update)
+	out, err := a.d.MetricsForward.UpdateForward(r.Context(), update)
 	if err != nil {
 		writeMetricsForwardError(w, err)
 		return

@@ -1,13 +1,15 @@
 package dto
 
-// MetricsForward is GET /metrics-forward: the metrics storage setting
-// (store.MetricsForward, ADR 0085) and what the metrics store's write side
-// did since the server started. VictoriaMetrics is the only metrics store,
-// so there is no enabled switch — endpoint and auth headers are the whole
-// setting. Header values are secrets and never come back; a header is
-// listed by name only.
+// MetricsForward is GET /metrics-forward: the effective metrics storage
+// source (store.MetricsForward or server.yaml, ADR 0085) and what the
+// metrics store's write side did since the server started. Header values
+// are secrets and never come back; a header is listed by name only.
 type MetricsForward struct {
-	// Endpoint is the VictoriaMetrics address as entered.
+	// Mode is the effective source: "local" (bundled child process),
+	// "external" (saved endpoint), or "config" (server.yaml).
+	Mode string `json:"mode"`
+	// Endpoint is the external base address. In config mode it is inherited
+	// from server.yaml; local mode never exposes the child's loopback URL.
 	Endpoint string                `json:"endpoint"`
 	Headers  []TelemetryHeaderName `json:"headers"`
 	Status   MetricsForwardStatus  `json:"status"`
@@ -39,6 +41,9 @@ type MetricsForwardStatus struct {
 // keeps the value stored under its name; a stored header left out is
 // removed.
 type MetricsForwardUpdate struct {
+	// Mode is absent for legacy clients. Explicit values are "local" and
+	// "external"; absent keeps the endpoint-only semantics.
+	Mode     *string                 `json:"mode,omitempty"`
 	Endpoint string                  `json:"endpoint"`
 	Headers  []TelemetryHeaderUpdate `json:"headers"`
 }

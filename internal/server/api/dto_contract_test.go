@@ -201,6 +201,50 @@ func TestAPIKeyDTOContractCannotExposeSecret(t *testing.T) {
 	}
 }
 
+func TestTelemetryStorageModeUsesAStableWireContract(t *testing.T) {
+	const metricsLocal = `{"mode":"local","endpoint":"","headers":[]}`
+	var explicitMetrics dto.MetricsForwardUpdate
+	if err := json.Unmarshal([]byte(metricsLocal), &explicitMetrics); err != nil {
+		t.Fatal(err)
+	}
+	if explicitMetrics.Mode == nil || *explicitMetrics.Mode != "local" {
+		t.Fatalf("metrics mode=%#v, want explicit local", explicitMetrics.Mode)
+	}
+	assertJSONValues(t, marshalJSONObject(t, explicitMetrics), map[string]any{"mode": "local"})
+
+	const legacyMetrics = `{"endpoint":"http://vm:8428","headers":[]}`
+	var legacy dto.MetricsForwardUpdate
+	if err := json.Unmarshal([]byte(legacyMetrics), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Mode != nil {
+		t.Fatalf("legacy metrics mode=%q, want absent", *legacy.Mode)
+	}
+	assertJSONKeysAbsent(t, marshalJSONObject(t, legacy), "mode")
+	assertJSONValues(t, marshalJSONObject(t, dto.MetricsForward{}), map[string]any{"mode": ""})
+
+	const logsLocal = `{"mode":"local","endpoint":"","headers":[]}`
+	var explicitLogs dto.LogsStorageUpdate
+	if err := json.Unmarshal([]byte(logsLocal), &explicitLogs); err != nil {
+		t.Fatal(err)
+	}
+	if explicitLogs.Mode == nil || *explicitLogs.Mode != "local" {
+		t.Fatalf("logs mode=%#v, want explicit local", explicitLogs.Mode)
+	}
+	assertJSONValues(t, marshalJSONObject(t, explicitLogs), map[string]any{"mode": "local"})
+
+	const legacyLogs = `{"endpoint":"http://vl:9428","headers":[]}`
+	var legacyLogsUpdate dto.LogsStorageUpdate
+	if err := json.Unmarshal([]byte(legacyLogs), &legacyLogsUpdate); err != nil {
+		t.Fatal(err)
+	}
+	if legacyLogsUpdate.Mode != nil {
+		t.Fatalf("legacy logs mode=%q, want absent", *legacyLogsUpdate.Mode)
+	}
+	assertJSONKeysAbsent(t, marshalJSONObject(t, legacyLogsUpdate), "mode")
+	assertJSONValues(t, marshalJSONObject(t, dto.LogsStorage{}), map[string]any{"mode": ""})
+}
+
 func TestFlatSpecAndMatchedByDTOUseLiteralWireJSON(t *testing.T) {
 	specWire := `{"id":7,"source":"upstream","name":"blackwell","display_name_zh_cn":"Blackwell · NVFP4","display_name_en":"Blackwell · NVFP4","engine":"vllm","image":"vllm:latest","weight_sources":[{"provider":"huggingface","repo_id":"org/model","revision":"commit","subfolder":"runtime"}],"weight_bytes":2000,"runtime_weight_bytes":1000,"shm_bytes":429496729600,"memlock_unlimited":true,"start_timeout_sec":5400,"docker_args":["--cap-add=SYS_PTRACE"],"gpus":{"vendor":"nvidia","cc":">=10.0"}}`
 	var spec dto.InferenceSpecDTO

@@ -31,7 +31,7 @@ const idle = {
 };
 
 function stored(over: Partial<MetricsForward> = {}): MetricsForward {
-  return { endpoint: "", headers: [], status: idle, ...over };
+  return { mode: "external", endpoint: "", headers: [], status: idle, ...over };
 }
 
 function stub({ role = "admin", load }: { role?: string; load: () => Promise<MetricsForward> }) {
@@ -47,6 +47,7 @@ function stub({ role = "admin", load }: { role?: string; load: () => Promise<Met
     updates.push(body);
     if (saveError) throw saveError;
     return stored({
+      mode: body.mode ?? "external",
       endpoint: body.endpoint,
       headers: body.headers.map((header) => ({ name: header.name })),
       status: { ...idle, import_url: body.endpoint ? `${body.endpoint}/api/v1/import` : "" },
@@ -67,6 +68,8 @@ function renderCard() {
 
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save });
 const endpoint = () => screen.getByRole("textbox", { name: tl.endpoint }) as HTMLInputElement;
+const modeButton = (mode: "local" | "external") =>
+  screen.getByRole("tab", { name: (tl.mode as unknown as Record<string, string>)[mode] });
 
 afterEach(() => {
   cleanup();
@@ -74,7 +77,7 @@ afterEach(() => {
 });
 after(() => closeChannels());
 
-test("saving the address retargets the metrics store, keeping stored header secrets", async () => {
+test("saving an external address retargets the metrics store, keeping stored header secrets", async () => {
   const requests = stub({ load: async () => stored({ headers: [{ name: "Authorization" }] }) });
   const user = renderCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
@@ -83,12 +86,68 @@ test("saving the address retargets the metrics store, keeping stored header secr
   await user.click(saveButton());
   await waitFor(() => assert.equal(requests.updates.length, 1));
   assert.deepEqual(requests.updates[0], {
+    mode: "external",
     endpoint: "http://127.0.0.1:8428",
     headers: [{ name: "Authorization", value: null }],
   });
   assert.ok(await screen.findByText(tl.saved));
   assert.ok(await screen.findByText(tl.state.healthy));
   assert.ok(screen.getByText(/127\.0\.0\.1:8428\/api\/v1\/import/));
+});
+
+test("built-in mode switches without exposing or editing a loopback endpoint", async () => {
+  const requests = stub({ load: async () => stored({
+    mode: "external",
+    endpoint: "http://old-vm:8428",
+    status: { ...idle, import_url: "http://old-vm:8428/api/v1/import" },
+  }) });
+  const user = renderCard();
+  await waitFor(() => assert.equal(endpoint().disabled, false));
+  await user.click(modeButton("local"));
+  assert.ok(screen.getByText(tl.switchNotice));
+  assert.equal(screen.queryByRole("textbox", { name: tl.endpoint }), null);
+  assert.equal(screen.queryByText(/127\.0\.0\.1/), null);
+  await user.click(saveButton());
+  await waitFor(() => assert.equal(requests.updates.length, 1));
+  assert.equal(requests.updates[0].mode, "local");
+  assert.equal(requests.updates[0].endpoint, "http://old-vm:8428");
+});
+
+test("drafting an external switch from local mode does not expose the local status URL", async () => {
+  stub({ load: async () => stored({
+    mode: "local",
+    endpoint: "http://old-vm:8428",
+    status: { ...idle, import_url: "http://127.0.0.1:19428/api/v1/import" },
+  }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(screen.getByText(tl.modeStatus.replace("{{mode}}", tl.mode.local))));
+  await user.click(modeButton("external"));
+  assert.ok(screen.getByText(tl.modeStatus.replace("{{mode}}", tl.mode.external)));
+  assert.equal(screen.queryByText(/127\.0\.0\.1/), null);
+});
+
+test("server.yaml is shown as the inherited source and can be taken over", async () => {
+  const requests = stub({ load: async () => stored({
+    mode: "config",
+    endpoint: "http://config-vm:8428",
+    status: { ...idle, import_url: "http://config-vm:8428/api/v1/import" },
+  }) });
+  const user = renderCard();
+  assert.ok(await screen.findByText(tl.configSource));
+  assert.ok(screen.getByText(tl.configEndpoint.replace("{{url}}", "http://config-vm:8428")));
+  assert.ok(screen.getByText(tl.configTakeover));
+  assert.equal(screen.queryByRole("tab", { name: "server.yaml" }), null);
+  assert.equal(endpoint().value, "http://config-vm:8428");
+  assert.equal(endpoint().disabled, false);
+  assert.equal((saveButton() as HTMLButtonElement).disabled, false);
+  assert.ok(screen.getByText(tl.switchNotice));
+  await user.click(saveButton());
+  await waitFor(() => assert.equal(requests.updates.length, 1));
+  assert.deepEqual(requests.updates[0], {
+    mode: "external",
+    endpoint: "http://config-vm:8428",
+    headers: [],
+  });
 });
 
 test("a refused URL names the server's reason", async () => {

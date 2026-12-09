@@ -2106,9 +2106,11 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/metrics-forward` | 指标存储设置状态：当前 VictoriaMetrics 端点与写入状态，不回显加密 header；与 `/api/v1/metrics/query` 使用同一唯一存储 | JWT |
+| GET | `/api/v1/metrics-forward` | 指标存储设置状态：`mode` 为 `local`（随包内置子进程）、`external`（设置页保存的外部端点）或 `config`（继承 `server.yaml`，只读显示）。`endpoint` 为已保存的外部基址；`config` 模式返回继承端点，`local` 模式不返回子进程 loopback 地址。响应另含 header 名称与写入状态，不回显加密 header；与 `/api/v1/metrics/query` 使用同一唯一存储 | JWT |
+| PUT | `/api/v1/metrics-forward` | 保存整份指标存储设置：`{"mode":"local"\|"external","endpoint":"…","headers":[…]}`。`local` 保留旧外部端点与 header 以便之后切回，但当前使用内置子进程，并优先于 `server.yaml`；`external` 要求非空 http(s) 端点；省略 `mode` 保持旧客户端的外部端点语义。`mode:"config"` 回 400 `METRICS_FORWARD_MODE_INVALID`；本地子进程不可用回 400 `METRICS_FORWARD_LOCAL_UNAVAILABLE`。切换不迁移历史数据 | JWT |
 | GET | `/api/v1/metrics/query` | 时序指标查询（`metric`、`range`、`step`、`node`/`gpu`/`gpu_uuid`/`instance`/`benchmark`/`point`/`iface`/`hca`/`role` matcher）。返回 `{"items": [{"labels": {…}, "points": [[unix_ms, value], …]}], "total"}`，每个 label 组合一条序列。没有数据且指标名不在指标目录（`GET /api/v1/monitor/metrics`）里时回 400 `METRIC_UNKNOWN`，`params.similar` 给出最接近的已登记名；目录里有但窗口内没有数据时正常返回空 | JWT |
-| GET | `/api/v1/logs-storage` | 日志存储设置状态：当前 VictoriaLogs 端点、headers 是否已配置与连接测试信息，不回显加密 header；VL 是唯一日志存储 | JWT |
+| GET | `/api/v1/logs-storage` | 日志存储设置状态：`mode` 为 `local`、`external` 或 `config`（继承 `server.yaml`，只读显示）。`endpoint` 为已保存的外部基址；`config` 模式返回继承端点，`local` 模式不返回子进程 loopback 地址。响应另含 header 名称与连接测试信息，不回显加密 header；VL 是唯一日志存储 | JWT |
+| PUT | `/api/v1/logs-storage` | 保存整份日志存储设置：`{"mode":"local"\|"external","endpoint":"…","headers":[…]}`。`local` 保留旧外部端点与 header 以便之后切回，但当前使用内置子进程，并优先于 `server.yaml`；`external` 要求非空 http(s) 端点；省略 `mode` 保持旧客户端的外部端点语义。`mode:"config"` 回 400 `LOGS_STORAGE_MODE_INVALID`；本地子进程不可用回 400 `LOGS_STORAGE_LOCAL_UNAVAILABLE`。切换不迁移历史数据 | JWT |
 | GET | `/api/v1/logs/search` | 日志检索/tail（`q`、`instance` 前缀、`instances`（逗号分隔 uuid 精确匹配集合，最多 64 个，与 `instance` 互斥）、`node`、`level`、`source`、`from`/`to`、`cursor_ts`/`cursor_id`、`limit`、`with_total`；按到达序倒序分页；未指定时间边界表示该方向不限制，均未指定时查询所有尚未清理的日志；列表与总数使用同一范围，页面默认显式传最近 24h）。返回 `{"items": [{"id", "instance", "node", "level", "source", "time_ms", "line"}], "total", "total_capped", "truncated"}`（后三项按需出现） | JWT |
 | GET | `/api/v1/logs/context` | 单条命中的上下文窗口（`instance`、`ts`、`id`、`before`/`after` 取值 0–1000），等价 grep -C。返回 `{"items": [日志行], "match_index"}`；`match_index` 是锚点行在 `items` 中的下标，锚点行不在该分区时（已被保留策略清理，或 `ts` 与 `id` 不同天）为 `-1`，此时 `items` 仍是该位置附近真实存在的行，接口仍返回 200。调用方必须判 `match_index >= 0` 再取值，或只用它做比较 | JWT |
 | GET | `/api/v1/logs/histogram` | 时间桶 × 级别计数（同 search 过滤参数，含 `instances`，+ `bucket` 毫秒，1s–24h）。返回 `{"items": [{"start_ms", "counts": {"error": N, …}}], "total"}`；桶按 UTC 对齐 | JWT |
