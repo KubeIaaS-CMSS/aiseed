@@ -26,11 +26,16 @@ type APIKey struct {
 	Deployments    []APIKeyDeployment `json:"deployments"`
 	// Priority is the key's request priority binding.
 	Priority APIKeyPriority `json:"priority"`
+	// MaxConcurrent is the per-token in-flight request limit; zero means no limit.
+	MaxConcurrent int `json:"max_concurrent"`
+	// MaxRPM is the per-token requests-per-minute limit; zero means no limit.
+	MaxRPM int `json:"max_rpm"`
 }
 
 type APIKeyActions struct {
 	EditScope    bool               `json:"edit_scope"`
 	EditPriority bool               `json:"edit_priority"`
+	EditAdmission bool              `json:"edit_admission"`
 	Revoke       bool               `json:"revoke"`
 	Suspend      bool               `json:"suspend"`
 	Resume       bool               `json:"resume"`

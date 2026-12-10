@@ -190,10 +190,12 @@ func TestAPIKeyDTOContractCannotExposeSecret(t *testing.T) {
 		"created_at":      "2026-08-29T08:00:00Z",
 		"expires_at":      nil,
 		"status":          "active",
-		"actions":         map[string]any{"edit_scope": true, "edit_priority": false, "revoke": true, "suspend": false, "resume": false},
+		"actions":         map[string]any{"edit_scope": true, "edit_priority": false, "edit_admission": false, "revoke": true, "suspend": false, "resume": false},
 		"all_deployments": true,
 		"deployments":     []any{},
 		"priority":        map[string]any{"class": "", "ceiling": "", "policy": ""},
+		"max_concurrent":  float64(0),
+		"max_rpm":         float64(0),
 	}
 	if !reflect.DeepEqual(object, want) {
 		t.Fatalf("API key response contract=%#v, want exactly %#v", object, want)

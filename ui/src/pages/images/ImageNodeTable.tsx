@@ -332,6 +332,8 @@ export default function ImageNodeTable({
     {
       title: t("nodeTable.column.actions"),
       key: "action",
+      align: "center" as const,
+      onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
       render: (_: unknown, row: ImageNode) => (
         <Space>
           {row.state === "pulling" || row.state === "syncing" ? (

@@ -4,7 +4,9 @@
     "close": "Close",
     "create": "Create",
     "revoke": "Revoke",
-    "save": "Save"
+    "save": "Save",
+    "details": "Usage details",
+    "detailsAria": "View usage details for {{name}}"
   },
   "breadcrumb": {
     "platform": "Platform"
@@ -67,6 +69,7 @@
   },
   "table": {
     "priority": "Priority",
+    "admission": "Admission",
     "createdAt": "Created",
     "lastUsed": "Last used",
     "name": "Name",
@@ -77,7 +80,9 @@
     "scope": "Scope",
     "requests7d": "Requests, last 7 days",
     "ttftP95": "TTFT p95",
-    "errors7d": "Errors, last 7 days"
+    "errors7d": "Errors, last 7 days",
+    "rejections7d": "Rejections, last 7 days",
+    "successRate": "Success rate"
   },
   "title": "API Tokens",
   "usage": "Usage",
@@ -148,5 +153,33 @@
     "saved": "Updated",
     "saveFailed": "Could not save: {{detail}}"
   },
-  "priority": {"title": "Request priority of {{name}}", "class": "Class", "useDefault": "Use the default class (now {{name}})", "policy": "What clients may ask for", "policyHelp": "Clients name a class with the X-AISeed-Priority-Class request header. Within ceiling: any class up to the ceiling, a higher one is lowered to it; Fixed: the header is ignored; Down only: only classes up to the key's own.", "policies": {"within_ceiling": "Within ceiling", "fixed": "Fixed", "down_only": "Down only"}, "ceiling": "Ceiling", "ownClass": "The key's own class", "save": "Save", "edit": "Edit", "editAria": "Edit the request priority of {{name}}", "defaultClass": "Default"}
+  "priority": {
+    "title": "Request priority of {{name}}",
+    "class": "Class",
+    "useDefault": "Use the default class (now {{name}})",
+    "policy": "What clients may ask for",
+    "policyHelp": "Clients name a class with the X-AISeed-Priority-Class request header. Within ceiling: any class up to the ceiling, a higher one is lowered to it; Fixed: the header is ignored; Down only: only classes up to the key's own.",
+    "policies": {
+      "within_ceiling": "Within ceiling",
+      "fixed": "Fixed",
+      "down_only": "Down only"
+    },
+    "ceiling": "Ceiling",
+    "ownClass": "The key's own class",
+    "save": "Save",
+    "edit": "Edit",
+    "editAria": "Edit the request priority of {{name}}",
+    "defaultClass": "Default"
+  },
+  "admission": {
+    "title": "Admission limits for {{name}}",
+    "maxConcurrent": "Max concurrent requests",
+    "maxRPM": "Max requests per minute",
+    "hint": "0 means no limit",
+    "save": "Save",
+    "saved": "Admission limits updated",
+    "invalid": "Enter valid non-negative integers",
+    "edit": "Edit admission",
+    "editAria": "Edit admission limits for {{name}}"
+  }
 }

@@ -296,7 +296,7 @@ export default function UpdatesCard() {
     { title: t("updates.current"), key: "current", render: (_, row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.current")}</span>{row.current || "—"}</> },
     { title: t("updates.channelLatest"), key: "latest", render: (_, row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.channelLatest")}</span>{row.latest ? <Text>{row.latest}</Text> : <Text type="secondary">—</Text>}</> },
     { title: t("updates.state"), key: "state", render: (_, row) => stateOf(row) },
-    { title: t("updates.actions"), key: "actions", render: (_, row) => actionsOf(row) },
+    { title: t("updates.actions"), key: "actions", align: "center", onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }), render: (_, row) => actionsOf(row) },
   ];
 
   const names = { server: t("updates.server"), images: t("updates.images"), templates: t("updates.templates") };

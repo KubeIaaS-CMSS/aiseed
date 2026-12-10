@@ -18,12 +18,16 @@ import (
 	"aiseed.ai/aiseed/internal/server/rollup"
 	"aiseed.ai/aiseed/internal/server/statsdb"
 	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/uxstore"
 )
 
 // Service answers the queries.
 type Service struct {
 	Store *store.Store
 	Stats *statsdb.Store
+	// UXStore reads pre-routing rejection detail from ux.db. May be nil on
+	// servers without the request log; KeyQuality reports zero rejections.
+	UXStore *uxstore.Store
 	// Retention is the data retention in effect (its time zone and hour
 	// retention shape every answer).
 	Retention   func() store.DataRetention

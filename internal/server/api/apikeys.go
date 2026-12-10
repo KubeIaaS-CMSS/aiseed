@@ -119,6 +119,7 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 		}
 		actions := dto.APIKeyActions{
 			EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage,
+			EditAdmission: canManage && claims.Role == "admin",
 			Suspend: canManage && status == "active",
 			Resume:  canManage && status == "suspended",
 		}
@@ -136,6 +137,7 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 			ExpiresAt:   utcTimePtr(k.ExpiresAt), RemainingSeconds: remaining, Status: status,
 			Actions:        actions,
 			AllDeployments: !k.Restricted, Deployments: deployments, Priority: apiKeyPriorityDTO(k, names),
+			MaxConcurrent: k.MaxConcurrent, MaxRPM: k.MaxRPM,
 		})
 	}
 	return out, nil
@@ -162,6 +164,10 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		// Priority binds the new key's requests to a class; only an
 		// administrator may state it.
 		Priority *dto.APIKeyPriority `json:"priority"`
+		// MaxConcurrent and MaxRPM are the key's admission limits; only an
+		// administrator may state them.
+		MaxConcurrent *int `json:"max_concurrent"`
+		MaxRPM        *int `json:"max_rpm"`
 	}
 	if !decodeStrictJSONBody(w, r, &req) {
 		return
@@ -217,11 +223,37 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		}
 		binding = &parsed
 	}
+	var admissionMc, admissionRpm int
+	if req.MaxConcurrent != nil || req.MaxRPM != nil {
+		if !a.requireManagementAdmin(w, r) {
+			return
+		}
+		if req.MaxConcurrent != nil {
+			admissionMc = *req.MaxConcurrent
+		}
+		if req.MaxRPM != nil {
+			admissionRpm = *req.MaxRPM
+		}
+		if admissionMc < 0 || admissionRpm < 0 {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid,
+				"rate limit values must be non-negative", map[string]any{"detail": "values must be >= 0"})
+			return
+		}
+	}
 	claims, _ := a.claimsFromRequest(r)
 	full, err := a.d.Store.CreateScopedAPIKeyWithExpiry(req.Name, claims.UserID, scope, deadline)
 	if err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
+	}
+	if admissionMc != 0 || admissionRpm != 0 {
+		if err := a.d.Store.SetAPIKeyAdmission(auth.PrefixOf(full), admissionMc, admissionRpm); err != nil {
+			// The key exists but runs unlimited: revoke it rather than hand
+			// out a key with limits other than the ones asked for.
+			_ = a.d.Store.RevokeAPIKey(auth.PrefixOf(full))
+			writeAPIKeyScopeError(w, err)
+			return
+		}
 	}
 	if binding != nil {
 		if err := a.d.Store.SetAPIKeyPriority(auth.PrefixOf(full), *binding); err != nil {
@@ -467,4 +499,33 @@ func (a *apiHandlers) markTokenNoticesRead(r *http.Request, userID uint, ids []s
 		return err
 	}
 	return a.d.Store.MarkNoticesRead(userID, valid, now)
+}
+
+func (a *apiHandlers) setAPIKeyAdmission(w http.ResponseWriter, r *http.Request) {
+	prefix := chi.URLParam(r, "prefix")
+	var req struct {
+		MaxConcurrent *int `json:"max_concurrent"`
+		MaxRPM        *int `json:"max_rpm"`
+	}
+	if !decodeStrictJSONBody(w, r, &req) {
+		return
+	}
+	if req.MaxConcurrent == nil || req.MaxRPM == nil {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid,
+			"max_concurrent and max_rpm are required", map[string]any{"detail": "both fields are required"})
+		return
+	}
+	if err := a.d.Store.SetAPIKeyAdmission(prefix, *req.MaxConcurrent, *req.MaxRPM); err != nil {
+		switch {
+		case errors.Is(err, store.ErrAPIKeyAdmissionInvalid):
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid,
+				"rate limit values must be non-negative", map[string]any{"detail": "values must be >= 0"})
+		case errors.Is(err, store.ErrNotFound):
+			writeProductError(w, http.StatusNotFound, ErrorAPIKeyNotFound, "no such API key", nil)
+		default:
+			writeErr(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

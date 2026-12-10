@@ -92,6 +92,8 @@ type Proxy struct {
 	// openAccess caches the security switch that lets /v1 accept a request
 	// with no API key (open_access.go); the zero value reads as closed.
 	openAccess inferenceOpenAccessCache
+	// admission enforces per-token concurrency and RPM limits (admission.go).
+	admission *admissionGate
 }
 
 // SetRequestSink wires where each forwarded request's record goes. It must
@@ -206,6 +208,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 	p.guard = &instanceGuard{store: st}
 	p.modalities = &modelModalities{store: st}
 	p.hold = newWakeHold()
+	p.admission = newAdmissionGate()
 	p.routes.setOnRebuild(func(active map[string]bool) {
 		p.hold.signal()
 		p.balancer.gc(active)
@@ -357,6 +360,16 @@ func (p *Proxy) Handler() http.HandlerFunc {
 		if !ok {
 			p.recordRejection(r, uxrecord.RejectionAuthentication, ErrorInvalidAPIKey)
 			return
+		}
+		// Admission protection: per-token concurrency and RPM limits.
+		if identity.MaxConcurrent > 0 || identity.MaxRPM > 0 {
+			release, ok := p.admission.acquire(identity.KeyID, identity.MaxConcurrent, identity.MaxRPM, time.Now())
+			if !ok {
+				p.recordRejection(r, uxrecord.RejectionAdmission, ErrorTooManyRequests)
+				writeAPIError(w, r, ErrorTooManyRequests, nil)
+				return
+			}
+			defer release()
 		}
 		r = r.WithContext(withPriorityBinding(withKeyScope(uxrecord.WithCaller(r.Context(), caller), identity), identity.Priority))
 		r.Header.Del(instanceHeader) // pinning is an internal-entry feature

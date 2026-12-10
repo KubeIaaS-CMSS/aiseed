@@ -13,6 +13,8 @@ const (
 	RejectionRequestInput RejectionStage = 2
 	// RejectionRouting is selecting a deployment and instance.
 	RejectionRouting RejectionStage = 3
+	// RejectionAdmission is the per-token concurrency or RPM limit.
+	RejectionAdmission RejectionStage = 4
 )
 
 // String is the stage's wire name.
@@ -26,6 +28,8 @@ func (s RejectionStage) String() string {
 		return "request_input"
 	case RejectionRouting:
 		return "routing"
+	case RejectionAdmission:
+		return "admission"
 	}
 	return ""
 }

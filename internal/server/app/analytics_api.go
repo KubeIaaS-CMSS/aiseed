@@ -12,6 +12,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/statsdb"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/server/uxrecord"
+	"aiseed.ai/aiseed/internal/server/uxstore"
 )
 
 // analyticsAPI serves usage analytics to the API (api.Analytics).
@@ -23,9 +24,10 @@ type analyticsAPI struct {
 	queries *analytics.Service
 }
 
-func newAnalyticsAPI(ops *opsStats, st *store.Store, obs *observability, dataDir string) *analyticsAPI {
+func newAnalyticsAPI(ops *opsStats, st *store.Store, obs *observability, dataDir string, ux *uxstore.Store) *analyticsAPI {
 	return &analyticsAPI{ops: ops, store: st, obs: obs, dataDir: dataDir, queries: &analytics.Service{
 		Store: st, Stats: ops.stats, Retention: ops.Retention, LiveSinceMS: ops.liveSinceMS,
+		UXStore: ux,
 		Now: func() time.Time { return ops.now() },
 	}}
 }

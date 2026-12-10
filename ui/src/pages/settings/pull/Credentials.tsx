@@ -100,6 +100,8 @@ export default function Credentials() {
     {
       title: t("pull.rules.actions"),
       key: "actions",
+      align: "center",
+      onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
       fixed: "right",
       width: 220,
       render: (_: unknown, credential) => (

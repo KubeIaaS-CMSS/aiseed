@@ -158,6 +158,8 @@ export default function DiagnosticsBundleCard() {
           { title: t("diagnostics.bundle.size"), render: (_, b) => (b.state === "ready" ? formatBytes(b.size_bytes) : b.error || "—") },
           {
             title: "",
+            align: "center",
+            onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
             render: (_, b) =>
               b.state === "ready" ? (
                 <Button icon={<DownloadOutlined />} href={diagnosticsBundleDownloadURL(b.id)} aria-label={t("diagnostics.bundle.download")}>

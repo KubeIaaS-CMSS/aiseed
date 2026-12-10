@@ -121,6 +121,8 @@ export default function PullProxies() {
     {
       title: t("pull.proxies.actions"),
       key: "actions",
+      align: "center",
+      onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
       fixed: "right",
       width: 140,
       render: (_: unknown, proxy) => (

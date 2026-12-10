@@ -51,6 +51,7 @@ import LinkSquare02 from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import MoreHorizontal from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 import Copy01 from "@hugeicons/core-free-icons/Copy01Icon";
 import GitBranch from "@hugeicons/core-free-icons/GitBranchIcon";
+import DashboardSpeed01 from "@hugeicons/core-free-icons/DashboardSpeed01Icon";
 
 /**
  * The console's own icons (side menu, top bar), drawn from the same
@@ -111,4 +112,6 @@ export const ConsoleIcon = {
   copy: createHugeIcon(Copy01),
   decision: createHugeIcon(GitBranch),
   locked: createHugeIcon(Locked),
+ chart: createHugeIcon(ChartLineData01),
+  admission: createHugeIcon(DashboardSpeed01),
 };

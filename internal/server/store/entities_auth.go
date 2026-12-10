@@ -47,6 +47,11 @@ type APIKey struct {
 	PriorityClassID        *uint  `gorm:"index"`
 	PriorityCeilingClassID *uint  `gorm:"index"`
 	PriorityPolicy         string `gorm:"size:16;not null;default:''"`
+	// MaxConcurrent is the maximum in-flight /v1 requests this key may have.
+	// Zero means no limit.
+	MaxConcurrent int `gorm:"not null;default:0"`
+	// MaxRPM is the maximum new /v1 requests per minute. Zero means no limit.
+	MaxRPM int `gorm:"not null;default:0"`
 }
 
 // APIKeyDeployment grants a restricted API key one deployment. Rows go with

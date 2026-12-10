@@ -62,6 +62,7 @@ export interface ApiKey {
   actions?: {
     edit_scope: boolean;
     edit_priority: boolean;
+    edit_admission?: boolean;
     revoke: boolean;
     suspend: boolean;
     resume: boolean;
@@ -73,6 +74,8 @@ export interface ApiKey {
   deployments: ApiKeyDeployment[];
   /** The key's request priority binding (PUT /apikeys/{prefix}/priority). */
   priority: ApiKeyPriority;
+  max_concurrent?: number;
+  max_rpm?: number;
 }
 
 /**

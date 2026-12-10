@@ -181,6 +181,10 @@ type APIKeyIdentity struct {
 	Deployments map[uint]struct{}
 	// Priority is the key's priority class binding (package priority).
 	Priority priority.Binding
+	// MaxConcurrent and MaxRPM are the key's admission limits; zero means
+	// no limit. The gateway checks them before routing.
+	MaxConcurrent int
+	MaxRPM         int
 }
 
 // VerifyAPIKey validates a presented key (prefix lookup + argon2id verify) and
@@ -217,6 +221,8 @@ func (s *Store) ResolveAPIKey(presented string) (APIKeyIdentity, bool) {
 		return APIKeyIdentity{}, false
 	}
 	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Restricted: k.Restricted, Priority: k.priorityBinding()}
+	identity.MaxConcurrent = k.MaxConcurrent
+	identity.MaxRPM = k.MaxRPM
 	if k.Restricted {
 		set, err := apiKeyDeploymentSet(s.db, k.ID)
 		if err != nil {

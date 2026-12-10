@@ -76,13 +76,26 @@ func (s *Service) KeyQuality(ctx context.Context) (dto.KeyQualityList, error) {
 	if err != nil {
 		return dto.KeyQualityList{}, err
 	}
+
+	// Pre-routing rejections over the same 7-day window, by API key ID.
+	// UXStore may be nil on servers without the request log.
+	var rejCounts map[uint]int64
+	if s.UXStore != nil {
+		weekStartMS, _ := weekStart.Bounds(loc)
+		_, weekEnd := today.Bounds(loc)
+		rejCounts, err = s.UXStore.RejectionCountsByKey(ctx, weekStartMS, weekEnd)
+		if err != nil {
+			return dto.KeyQualityList{}, err
+		}
+	}
+
 	out := dto.KeyQualityList{Items: []dto.KeyQuality{}, TimeZone: s.Retention().TimeZone}
 	for _, k := range keys {
 		q := acc[k.ID]
 		if q == nil {
 			continue
 		}
-		item := dto.KeyQuality{Prefix: k.Prefix, Requests: q.Requests, Error: q.Error}
+		item := dto.KeyQuality{Prefix: k.Prefix, Requests: q.Requests, Error: q.Error, Rejections: rejCounts[k.ID]}
 		if v, ok := q.TTFT.Quantile(0.95); ok {
 			item.TTFTP95MS = ptr(v)
 		}

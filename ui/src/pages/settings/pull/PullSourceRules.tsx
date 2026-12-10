@@ -159,6 +159,8 @@ export default function PullSourceRules() {
     {
       title: t("pull.rules.actions"),
       key: "actions",
+      align: "center",
+      onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
       fixed: "right",
       width: 140,
       render: (_: unknown, rule) => (

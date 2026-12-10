@@ -340,6 +340,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Put("/apikeys/{prefix}/suspension", a.setAPIKeySuspension)
 			r.Put("/apikeys/{prefix}/scope", a.setAPIKeyScope)
 			r.With(a.managementAdmin).Put("/apikeys/{prefix}/priority", a.setAPIKeyPriority)
+			r.With(a.managementAdmin).Put("/apikeys/{prefix}/admission", a.setAPIKeyAdmission)
 
 			// Request priority classes.
 			r.Get("/priority-classes", a.listPriorityClasses)

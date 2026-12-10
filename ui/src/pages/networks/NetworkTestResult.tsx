@@ -126,6 +126,8 @@ function PairResults({ network, run, onChanged }: { network: NetworkDetail; run:
                 {
                   title: t("table.actions"),
                   key: "actions",
+                  align: "center",
+                  onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
                   render: (_, p) => (p.hca && usesRails(network.type)
                     ? <RemoveHCAButton network={network} hca={p.hca} nodeUUID={p.nodeUUID} nodeName={p.node} onChanged={onChanged} label={t("rail.removeShort")} />
                     : null),
@@ -203,6 +205,8 @@ function PairDetail({ network, run, pair, open, onClose, afterClose, onChanged }
             {
               title: t("table.actions"),
               key: "actions",
+              align: "center",
+              onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
               render: (_, r) => {
                 if (r.passed || !usesRails(network.type)) return null;
                 const at = railAtFault(pair, r);

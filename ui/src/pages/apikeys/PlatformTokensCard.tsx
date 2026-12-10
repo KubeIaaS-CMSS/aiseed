@@ -46,6 +46,7 @@ export default function PlatformTokensCard() {
       key: "action",
       role: "actions",
       width: 80,
+      align: "center",
       render: (_: unknown, k: PlatformToken) => (
         <Popconfirm
           title={t("platform.revokeConfirm", { name: k.name })}

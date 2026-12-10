@@ -102,8 +102,8 @@ export default function InstanceRow({ inst, index, columns, indent, powering, on
       {columns.region && <TableCell className={`whitespace-nowrap ${WIDE_ONLY}`}>{inst.region || "—"}</TableCell>}
       {columns.type && <TableCell className="whitespace-nowrap">{type}</TableCell>}
       <TableCell className="whitespace-nowrap"><Connections inst={inst} /></TableCell>
-      <TableCell className="whitespace-nowrap">
-        <div className="flex items-center gap-2">
+      <TableCell className="whitespace-nowrap text-center">
+        <div className="flex items-center justify-center gap-2">
           {power === "off" && (
             // Powering off can be undone, so it is not drawn as a destructive action; it still asks first.
             <ConfirmPopover

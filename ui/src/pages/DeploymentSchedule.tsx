@@ -193,6 +193,8 @@ export default function ScheduleSection({ dep, schedules }: { dep: Deployment; s
           {
             title: "",
             key: "actions",
+            align: "center",
+            onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
             render: (_: unknown, row) => (
               <Space size={4}>
                 <Button size="small" onClick={() => setEditing(row)}>{t("automation.schedule.edit")}</Button>

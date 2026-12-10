@@ -123,12 +123,12 @@ export default function ProviderResources({ provider, kindInfo, refreshKey, entr
     // Said per instance only where the account's instances are not all of one kind.
     type: instanceResources.length !== 1,
   };
-  const titles: Array<{ title: string; className?: string }> = [
+  const titles: Array<{ title: string; className?: string; actions?: boolean }> = [
     { title: t("instances.column.instance") }, { title: t("instances.column.gpu") }, { title: t("instances.column.status") },
     ...(columns.price ? [{ title: t("instances.column.price") }] : []),
     ...(columns.region ? [{ title: t("instances.column.region"), className: WIDE_ONLY }] : []),
     ...(columns.type ? [{ title: t("instances.column.type") }] : []),
-    { title: t("instances.column.sshConnection") }, { title: tCommon("resourceTable.actions") },
+    { title: t("instances.column.sshConnection") }, { title: tCommon("resourceTable.actions"), actions: true },
   ];
   const colSpan = titles.length;
   const toggle = (group: string) => setFolded((current) => {
@@ -199,7 +199,7 @@ export default function ProviderResources({ provider, kindInfo, refreshKey, entr
       {hpc.loadError && <Notice tone="danger" title={t("hpc.loadFailed")} children={hpc.loadError} action={<Button variant="secondary" size="sm" onClick={() => hpc.load({ fresh: true })}>{t("instances.retry")}</Button>} />}
       <Table variant="bordered" size="md" aria-busy={instances === null || (hasClusters && clusters.clusters === null) || (hasHPC && hpc.clusters === null)}>
         <TableHeader>
-          <TableRow>{titles.map(({ title, className }) => <TableHead key={title} className={`whitespace-nowrap ${className ?? ""}`}>{title}</TableHead>)}</TableRow>
+          <TableRow>{titles.map(({ title, className, actions }) => <TableHead key={title} className={`whitespace-nowrap ${actions ? "text-center" : ""} ${className ?? ""}`} style={actions ? { backgroundColor: "var(--info-surface)" } : undefined}>{title}</TableHead>)}</TableRow>
         </TableHeader>
         {!grouped ? <TableBody>{instanceRows}</TableBody> : (
           <>

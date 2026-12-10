@@ -220,6 +220,8 @@ export interface KeyQuality {
   prefix: string;
   requests: number;
   error: number;
+  /** Pre-routing rejections over the same 7-day window. */
+  rejections: number;
   /** null when no request reported a first-token time. */
   ttft_p95_ms: number | null;
 }

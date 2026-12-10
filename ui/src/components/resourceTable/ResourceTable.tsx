@@ -298,7 +298,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
     : Math.max(widthOf(column, prefs), titleWidth(labelOf(column), !!table.getColumn(column.key)?.getCanSort(), !!column.filters)));
   const totalWidth = widths.reduce((sum, width) => sum + width, (rowSelection ? 48 : 0) + (expandable ? 36 : 0));
   const pinnedStyle = (column: ResourceColumn<T>, index: number): CSSProperties => ({
-    width: widths[index], minWidth: widths[index], textAlign: column.align,
+    width: widths[index], minWidth: widths[index], textAlign: column.align ?? (column.role === "actions" ? "center" : undefined),
     ...(column.role === "name" ? { position: "sticky", left: (rowSelection ? 48 : 0) + (expandable ? 36 : 0), zIndex: 1, backgroundColor: "var(--surface-floating)" } : {}),
     ...(column.role === "actions" ? { position: "sticky", right: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" } : {}),
   });
@@ -369,10 +369,10 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
           {expandable && <TableHead style={{ width: 36, position: "sticky", left: rowSelection ? 48 : 0, zIndex: 2, background: "var(--surface-raised)" }} />}
           {arranged.map((column, index) => {
             const control = table.getColumn(column.key)!;
-            return <TableHead key={column.key} className={column.role === "name" ? "resource-table-name" : undefined} style={{ ...pinnedStyle(column, index), ...(column.role === "name" || column.role === "actions" ? { backgroundColor: "var(--surface-raised)" } : {}) }} aria-label={labelOf(column)} aria-sort={control.getIsSorted() === "asc" ? "ascending" : control.getIsSorted() === "desc" ? "descending" : undefined}>
+            return <TableHead key={column.key} className={column.role === "name" ? "resource-table-name" : undefined} style={{ ...pinnedStyle(column, index), ...(column.role === "actions" ? { backgroundColor: "var(--info-surface)" } : column.role === "name" ? { backgroundColor: "var(--surface-raised)" } : {}) }} aria-label={labelOf(column)} aria-sort={control.getIsSorted() === "asc" ? "ascending" : control.getIsSorted() === "desc" ? "descending" : undefined}>
               {/* A title longer than its column is cut with an ellipsis (full text on hover), never drawn over the next one. */}
               {/* The header is a flex row, so text-align on <th> does not move it; keep it in step with the cell's align. */}
-              <div className="relative flex min-w-0 items-center gap-1" style={{ justifyContent: column.align === "right" ? "flex-end" : column.align === "center" ? "center" : undefined }}>
+              <div className="relative flex min-w-0 items-center gap-1" style={{ justifyContent: column.align === "right" ? "flex-end" : (column.align === "center" || column.role === "actions") ? "center" : undefined }}>
                 {/* Sortable titles carry Zeron's up/down mark and its sort menu, so they read as controls (ui-guidelines 3). */}
                 {control.getCanSort()
                   // A rich title (with a help tooltip) renders as-is; Zeron only places the label.

@@ -384,6 +384,9 @@ type KeyQuality struct {
 	Prefix    string   `json:"prefix"`
 	Requests  int64    `json:"requests"`
 	Error     int64    `json:"error"`
+	// Rejections is the count of pre-routing refusals (authentication,
+	// priority, request_input, routing) over the same 7-day window.
+	Rejections int64   `json:"rejections"`
 	TTFTP95MS *float64 `json:"ttft_p95_ms"`
 }
 

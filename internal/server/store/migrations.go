@@ -1383,6 +1383,7 @@ var migrations = []migration{
 	{Version: 254, Name: "api_key_expiry", Apply: addAPIKeyExpiry},
 	{Version: 255, Name: "token_expiry_indexes", Apply: addTokenExpiryIndexes},
 	{Version: 256, Name: "api_key_suspension", Apply: addAPIKeySuspension},
+	{Version: 257, Name: "api_key_admission_limits", Apply: addAPIKeyAdmissionLimits},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

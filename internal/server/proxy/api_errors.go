@@ -48,6 +48,7 @@ const (
 	ErrorUpstreamUnavailable         = "UPSTREAM_UNAVAILABLE"
 	ErrorDataLaneUnavailable         = "DATA_LANE_UNAVAILABLE"
 	ErrorInstanceUnavailable         = "INSTANCE_UNAVAILABLE"
+	ErrorTooManyRequests             = messages.ErrorTooManyRequests
 	ErrorUpstreamRejected            = "UPSTREAM_REJECTED"
 	ErrorExternalRouteUnsupported    = "EXTERNAL_ROUTE_UNSUPPORTED"
 	ErrorExternalModelInvalid        = "EXTERNAL_MODEL_INVALID"
@@ -82,6 +83,7 @@ type gatewayError struct {
 var gatewayErrors = map[string]gatewayError{
 	ErrorInvalidAPIKey:         {http.StatusUnauthorized, typeAuthentication, "", "invalid or missing API key"},
 	ErrorModelAccessDenied:     {http.StatusForbidden, typePermission, "model", "this API key may not call model {model}"},
+	ErrorTooManyRequests:       {http.StatusTooManyRequests, typeInvalidRequest, "", "the API key's admission limit is reached; retry later"},
 	ErrorModelRequired:         {http.StatusBadRequest, typeInvalidRequest, "model", "request body must specify a model"},
 	ErrorRequestTooLarge:       {http.StatusRequestEntityTooLarge, typeInvalidRequest, "", "request body exceeds {max_bytes} bytes"},
 	ErrorRequestBodyInvalid:    {http.StatusBadRequest, typeInvalidRequest, "", "{detail}"},

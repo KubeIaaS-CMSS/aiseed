@@ -21,7 +21,10 @@ import { analyticsApi, type KeyQualityList, type KeyUsageList, type UsageCounts 
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
 import PageHeader from "../components/PageHeader";
 import { Button as ZButton } from "../components/ui/button";
+import { Input as ZInput } from "../components/ui/input";
+import { toast } from "../components/ui/toast";
 import { Tooltip as ZTooltip } from "../components/ui/tooltip";
+import { useIsAdmin } from "../components/useIsAdmin";
 import { formatClock, formatTime } from "../i18n/datetime";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
@@ -30,6 +33,7 @@ import { fmtCompact, fmtInt, fmtSeconds } from "./analytics/format";
 import PlatformTokensCard from "./apikeys/PlatformTokensCard";
 import TokenDeadline from "./apikeys/TokenDeadline";
 import KeyRenewalModal from "./apikeys/KeyRenewalModal";
+import KeyAdmissionModal from "./apikeys/KeyAdmissionModal";
 import { ALL_DEPLOYMENTS, KeyScopeCell, KeyScopeInput, KeyScopeModal, scopeRequest, scopeRule } from "./apikeys/KeyScope";
 import SecretModal from "./apikeys/SecretModal";
 import TokenExpiryInput, { defaultTokenExpiry, expiryTimestamp, tokenExpiryRange, tokenExpiryRule, type TokenExpiry } from "./apikeys/TokenExpiryInput";
@@ -53,6 +57,7 @@ export default function APIKeysPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<ApiKey | null>(null);
   const [renewing, setRenewing] = useState<ApiKey | null>(null);
+  const [admissionEdit, setAdmissionEdit] = useState<ApiKey | null>(null);
   const [suspensionBusy, setSuspensionBusy] = useState<string | null>(null);
   // Token usage is a convenience beside the keys: while it loads, or if it
   // fails, its columns read as a dash and the table is unaffected.
@@ -99,15 +104,15 @@ export default function APIKeysPage() {
 
   // A token has no detail of its own, so its name is plain text rather than a link.
   const columns: ResourceColumn<ApiKey>[] = [
-    { key: "name", role: "name", title: t("table.name"), width: 220, sortValue: (k) => k.name, render: (_: unknown, k: ApiKey) => <span className="inline-flex items-center gap-1">
+    { key: "name", role: "name", title: t("table.name"), width: 180, sortValue: (k) => k.name, render: (_: unknown, k: ApiKey) => <span className="inline-flex items-center gap-1">
       {k.name || "—"}
       {k.user_id === 0 && <HelpTip label={t("ownership.legacyLabel")} content={t("ownership.legacyHelp")} />}
     </span> },
-    { key: "prefix", title: t("table.prefix"), width: 180, render: (_: unknown, k: ApiKey) => <Text code>{k.prefix}</Text> },
+    { key: "prefix", title: t("table.prefix"), width: 150, render: (_: unknown, k: ApiKey) => <Text code>{k.prefix}</Text> },
     {
       key: "status",
       title: t("table.status"),
-      width: 160,
+      width: 120,
       sortValue: (k) => keyStatus(k),
       render: (_: unknown, k: ApiKey) => {
         const status = keyStatus(k);
@@ -122,53 +127,96 @@ export default function APIKeysPage() {
     ...(expiryPolicy ? [{
       key: "expires_at",
       title: t("expiry.expiresAt"),
-      width: 180,
+      width: 160,
       sortValue: (k: ApiKey) => k.expires_at,
       render: (_: unknown, k: ApiKey) => <TokenDeadline expiresAt={k.expires_at} seconds={k.remaining_seconds} />,
     }] : []),
-    { key: "scope", title: t("table.scope"), width: 240, render: (_: unknown, k: ApiKey) => <KeyScopeCell apiKey={k} /> },
-    { key: "priority", title: t("table.priority"), width: 220, render: (_: unknown, k: ApiKey) => <KeyPriorityCell apiKey={k} classes={priorityClasses} expirySupported={!!expiryPolicy} onChanged={refetch} /> },
+    { key: "scope", title: t("table.scope"), width: 200, render: (_: unknown, k: ApiKey) => <KeyScopeCell apiKey={k} /> },
+    { key: "priority", title: t("table.priority"), width: 180, render: (_: unknown, k: ApiKey) => <KeyPriorityCell apiKey={k} classes={priorityClasses} expirySupported={!!expiryPolicy} onChanged={refetch} /> },
+    {
+      key: "admission",
+      title: t("table.admission"),
+      width: 130,
+      sortValue: (k) => (k.max_concurrent ?? 0) + (k.max_rpm ?? 0),
+      render: (_: unknown, k: ApiKey) => {
+        const mc = k.max_concurrent ?? 0;
+        const rpm = k.max_rpm ?? 0;
+        const canEdit = k.actions?.edit_admission === true;
+        const parts: string[] = [];
+        if (mc > 0) parts.push(`${mc}c`);
+        if (rpm > 0) parts.push(`${rpm}/m`);
+        const text = parts.length > 0 ? parts.join(", ") : "—";
+        if (!canEdit) return <span className={parts.length === 0 ? "text-fg-muted" : ""}>{text}</span>;
+        return <ZButton variant="ghost" size="sm" className="text-fg-muted" aria-label={t("admission.editAria", { name: k.name })} onClick={() => setAdmissionEdit(k)}>{text}</ZButton>;
+      },
+    },
     {
       key: "tokens_today",
       title: t("table.tokensToday"),
-      width: 130,
+      width: 110,
+      defaultHidden: true,
       sortValue: (k) => tokensOf(usageByPrefix.get(k.prefix)?.today),
       render: (_: unknown, k: ApiKey) => tokensCell(k, usageByPrefix.get(k.prefix)?.today, "today"),
     },
     {
       key: "tokens_7d",
       title: t("table.tokens7d"),
-      width: 150,
+      width: 120,
       sortValue: (k) => tokensOf(usageByPrefix.get(k.prefix)?.last_7_days),
       render: (_: unknown, k: ApiKey) => tokensCell(k, usageByPrefix.get(k.prefix)?.last_7_days, "7d"),
     },
     {
       key: "requests_7d",
       title: t("table.requests7d"),
-      width: 120,
+      width: 100,
       sortValue: (k) => qualityByPrefix.get(k.prefix)?.requests,
       render: (_: unknown, k: ApiKey) => fmtInt(qualityByPrefix.get(k.prefix)?.requests),
     },
     {
       key: "ttft_p95",
       title: t("table.ttftP95"),
-      width: 120,
+      width: 100,
+      defaultHidden: true,
       sortValue: (k) => qualityByPrefix.get(k.prefix)?.ttft_p95_ms,
       render: (_: unknown, k: ApiKey) => fmtSeconds(qualityByPrefix.get(k.prefix)?.ttft_p95_ms),
     },
     {
       key: "errors_7d",
       title: t("table.errors7d"),
-      width: 150,
+      width: 110,
       sortValue: (k) => qualityByPrefix.get(k.prefix)?.error,
       render: (_: unknown, k: ApiKey) => fmtInt(qualityByPrefix.get(k.prefix)?.error),
     },
-    { key: "last_used", title: t("table.lastUsed"), width: 180, sortValue: (k) => k.last_used, render: (_: unknown, k: ApiKey) => formatTime(k.last_used, t("never")) },
-    { key: "created_at", title: t("table.createdAt"), width: 180, sortValue: (k) => k.created_at, render: (_: unknown, k: ApiKey) => formatTime(k.created_at) },
+    {
+      key: "rejections_7d",
+      title: t("table.rejections7d"),
+      width: 110,
+      sortValue: (k) => qualityByPrefix.get(k.prefix)?.rejections,
+      render: (_: unknown, k: ApiKey) => fmtInt(qualityByPrefix.get(k.prefix)?.rejections),
+    },
+    {
+      key: "success_rate",
+      title: t("table.successRate"),
+      width: 100,
+      sortValue: (k) => {
+        const q = qualityByPrefix.get(k.prefix);
+        if (!q || q.requests === 0) return null;
+        return (q.requests - q.error) / q.requests;
+      },
+      render: (_: unknown, k: ApiKey) => {
+        const q = qualityByPrefix.get(k.prefix);
+        if (!q || q.requests === 0) return "—";
+        const rate = ((q.requests - q.error) / q.requests) * 100;
+        return `${rate.toFixed(1)}%`;
+      },
+    },
+    { key: "last_used", title: t("table.lastUsed"), width: 160, sortValue: (k) => k.last_used, render: (_: unknown, k: ApiKey) => formatTime(k.last_used, t("never")) },
+    { key: "created_at", title: t("table.createdAt"), width: 160, defaultHidden: true, sortValue: (k) => k.created_at, render: (_: unknown, k: ApiKey) => formatTime(k.created_at) },
     {
       key: "action",
       role: "actions",
-      width: 110,
+      width: 200,
+      align: "center",
       render: (_: unknown, k: ApiKey) => {
         const canEditScope = expiryPolicy ? k.actions?.edit_scope : !k.revoked_at;
         const canRevoke = expiryPolicy ? k.actions?.revoke : !k.revoked_at;
@@ -177,8 +225,16 @@ export default function APIKeysPage() {
         const renewal = k.actions?.renew_expiry;
         const renewalLabel = t(renewal?.requires_confirmation ? "renew.restore" : "renew.extend");
         const suspensionBusyForRow = suspensionBusy === k.prefix;
-        return (canEditScope || canRevoke || renewal || canSuspend || canResume) ? (
-          <Space size={0}>
+        return (
+          <div className="flex w-full items-center justify-between gap-1">
+            <ZTooltip content={t("actions.details")}>
+              <Link to={`/analytics/usage?keyPrefix=${encodeURIComponent(k.prefix)}&range=7d`} aria-label={t("actions.detailsAria", { name: k.name })}>
+                <ZButton variant="ghost" size="sm" iconOnly><ConsoleIcon.chart /></ZButton>
+              </Link>
+            </ZTooltip>
+            {k.actions?.edit_admission && <ZTooltip content={t("admission.edit")}>
+              <ZButton variant="ghost" size="sm" iconOnly aria-label={t("admission.editAria", { name: k.name })} onClick={() => setAdmissionEdit(k)}><ConsoleIcon.admission /></ZButton>
+            </ZTooltip>}
             {canEditScope && <Tooltip title={t("scope.edit")}>
               <Button type="text" size="small" icon={<ConsoleIcon.edit />} aria-label={t("scope.editAria", { name: k.name })} onClick={() => setEditing(k)} />
             </Tooltip>}
@@ -218,8 +274,8 @@ export default function APIKeysPage() {
                 <Button type="text" size="small" danger icon={<ConsoleIcon.delete />} aria-label={t("actions.revoke")} />
               </Tooltip>
             </Popconfirm>}
-          </Space>
-        ) : null;
+          </div>
+        );
       },
     },
   ];
@@ -299,6 +355,7 @@ export default function APIKeysPage() {
       />
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
       {renewing && <KeyRenewalModal apiKey={renewing} onClose={() => setRenewing(null)} onRefresh={refetch} />}
+      {admissionEdit && <KeyAdmissionModal apiKey={admissionEdit} onClose={() => setAdmissionEdit(null)} onRefresh={refetch} />}
       <KeyScopeModal
         apiKey={editing}
         onClose={() => setEditing(null)}
@@ -330,6 +387,9 @@ function CreateModal({
   const expiryRange = tokenExpiryRange(expiryPolicy);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const isAdmin = useIsAdmin();
+  const [admConcurrent, setAdmConcurrent] = useState("");
+  const [admRPM, setAdmRPM] = useState("");
 
   const submit = async () => {
     if (submittingRef.current) return;
@@ -348,9 +408,19 @@ function CreateModal({
         message.error(t("expiry.unavailable"));
         return;
       }
+      // Admission limits are optional; blank means no limit (0).
+      const mc = admConcurrent.trim() === "" ? 0 : Number(admConcurrent);
+      const rpm = admRPM.trim() === "" ? 0 : Number(admRPM);
+      if (!Number.isInteger(mc) || !Number.isInteger(rpm) || mc < 0 || rpm < 0) {
+        toast.error(t("admission.invalid"));
+        return;
+      }
       setSubmitting(true);
-      const res = await api.createApiKey(v.name, scopeRequest(v.scope), expiryTimestamp(v.expiry));
+      const admission = mc > 0 || rpm > 0 ? { max_concurrent: mc, max_rpm: rpm } : undefined;
+      const res = await api.createApiKey(v.name, scopeRequest(v.scope), expiryTimestamp(v.expiry), admission);
       form.resetFields();
+      setAdmConcurrent("");
+      setAdmRPM("");
       onCreated(res.key);
     } catch (e) {
       message.error(t("create.failed", { detail: apiErrorText(tc, e) }));
@@ -366,6 +436,8 @@ function CreateModal({
       open={open}
       onCancel={() => {
         form.resetFields();
+        setAdmConcurrent("");
+        setAdmRPM("");
         onClose();
       }}
       onOk={submit}
@@ -381,6 +453,22 @@ function CreateModal({
         <Form.Item label={t("scope.label")} name="scope" initialValue={ALL_DEPLOYMENTS} rules={[scopeRule(t)]}>
           <KeyScopeInput />
         </Form.Item>
+        {isAdmin && (
+          <div className="mb-6">
+            <div className="mb-2 text-body text-fg-default">{t("table.admission")}</div>
+            <div className="flex gap-3">
+              <label className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="text-caption text-fg-muted">{t("admission.maxConcurrent")}</span>
+                <ZInput type="number" min={0} value={admConcurrent} onChange={(e) => setAdmConcurrent(e.target.value)} placeholder="0" />
+              </label>
+              <label className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="text-caption text-fg-muted">{t("admission.maxRPM")}</span>
+                <ZInput type="number" min={0} value={admRPM} onChange={(e) => setAdmRPM(e.target.value)} placeholder="0" />
+              </label>
+            </div>
+            <p className="mt-1 text-caption text-fg-muted">{t("admission.hint")}</p>
+          </div>
+        )}
         {expiryRange && (
           <Form.Item
             label={t("expiry.label")}

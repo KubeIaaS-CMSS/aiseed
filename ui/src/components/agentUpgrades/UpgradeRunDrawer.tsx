@@ -97,7 +97,7 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
               <Typography.Text>{t("batchUpgrade.startedAt", { at: formatTimeSec(item.started_at) })}</Typography.Text>
               <Typography.Text>{t("batchUpgrade.finishedAt", { at: formatTimeSec(item.finished_at) })}</Typography.Text>
             </Space> },
-            { title: t("batchUpgrade.columns.action"), key: "action", width: 160, fixed: "right", hidden: !showActions, render: (_, item) => isAdmin && item.phase === "unconfirmed" && !item.verified_at ? <Button size="small" onClick={() => { setRelease(item); setNote(""); setNoteError(false); }}>{t("batchUpgrade.release")}</Button> : "—" },
+            { title: t("batchUpgrade.columns.action"), key: "action", align: "center", onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }), width: 160, fixed: "right", hidden: !showActions, render: (_, item) => isAdmin && item.phase === "unconfirmed" && !item.verified_at ? <Button size="small" onClick={() => { setRelease(item); setNote(""); setNoteError(false); }}>{t("batchUpgrade.release")}</Button> : "—" },
           ]} />
       </Space>
     </Drawer>

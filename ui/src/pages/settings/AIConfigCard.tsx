@@ -99,6 +99,8 @@ export default function AICard() {
     {
       title: "",
       key: "action",
+      align: "center",
+      onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
       width: 160,
       render: (_: unknown, c: AIConfig) => (
         <Space size={0}>

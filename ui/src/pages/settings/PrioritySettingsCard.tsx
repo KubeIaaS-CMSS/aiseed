@@ -162,7 +162,7 @@ export default function PrioritySettingsCard() {
               <TableHead>{t("priority.class")}</TableHead>
               <TableHead>{t("priority.value")}</TableHead>
               <TableHead>{t("priority.description")}</TableHead>
-              {isAdmin && <TableHead>{tc("resourceTable.actions")}</TableHead>}
+              {isAdmin && <TableHead className="text-center" style={{ backgroundColor: "var(--info-surface)" }}>{tc("resourceTable.actions")}</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -179,8 +179,8 @@ export default function PrioritySettingsCard() {
                 <TableCell>{c.value}</TableCell>
                 <TableCell>{c.description || "—"}</TableCell>
                 {isAdmin && (
-                  <TableCell>
-                    <span className="inline-flex flex-wrap gap-1">
+                  <TableCell className="text-center">
+                    <span className="inline-flex flex-wrap justify-center gap-1">
                       <Button size="sm" variant="ghost" onClick={() => setDialog({ open: true, editing: c })}>{t("priority.edit")}</Button>
                       {!c.default && (
                         <Button size="sm" variant="ghost" onClick={() => act(() => api.setDefaultPriorityClass(c.name), t("priority.defaultSet", { name: classLabel(c) }))}>

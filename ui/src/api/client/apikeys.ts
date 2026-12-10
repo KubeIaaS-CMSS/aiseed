@@ -3,8 +3,8 @@ import type { ApiKey, ApiKeyList, ApiKeyPriority, ApiKeyScope, MCPStatus, Platfo
 
 export const apikeysApi = {
   apiKeys: () => getJSON<ApiKeyList>("/api/v1/apikeys"),
-  createApiKey: (name: string, scope?: ApiKeyScope, expiresAt?: string) =>
-    sendJSON<{ key: string; name: string }>("POST", "/api/v1/apikeys", { name, ...scope, expires_at: expiresAt }),
+  createApiKey: (name: string, scope?: ApiKeyScope, expiresAt?: string, admission?: { max_concurrent: number; max_rpm: number }) =>
+    sendJSON<{ key: string; name: string }>("POST", "/api/v1/apikeys", { name, ...scope, expires_at: expiresAt, ...admission }),
   setApiKeyScope: (prefix: string, scope: ApiKeyScope) =>
     sendJSON<ApiKey>("PUT", `/api/v1/apikeys/${prefix}/scope`, scope),
   renewApiKey: (prefix: string, expiresAt: string, confirmExpired: boolean) =>
@@ -15,6 +15,8 @@ export const apikeysApi = {
     sendJSON<void>("DELETE", `/api/v1/apikeys/${prefix}`),
   setApiKeyPriority: (prefix: string, priority: ApiKeyPriority) =>
     sendJSON<ApiKey>("PUT", `/api/v1/apikeys/${prefix}/priority`, priority),
+  setApiKeyAdmission: (prefix: string, maxConcurrent: number, maxRPM: number) =>
+    sendJSON<void>("PUT", `/api/v1/apikeys/${prefix}/admission`, { max_concurrent: maxConcurrent, max_rpm: maxRPM }),
   priorityClasses: () => getJSON<PriorityClasses>("/api/v1/priority-classes"),
   createPriorityClass: (body: { name: string; display_name: string; description: string; value: number }) =>
     sendJSON<PriorityClass>("POST", "/api/v1/priority-classes", body),
