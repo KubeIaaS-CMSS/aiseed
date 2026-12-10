@@ -226,9 +226,40 @@ type MonitorRequestLookup struct {
 	// "default" (the last hour).
 	Window   string           `json:"window"`
 	Requests []MonitorRequest `json:"requests"`
+	// Rejections are the sampled requests the public /v1 gateway refused
+	// before it chose a route; only a request-id lookup can find them.
+	Rejections []MonitorRejection `json:"rejections"`
 	// Deployments name the deployments the requests went to; a deleted
 	// deployment is listed with an empty name.
 	Deployments []MonitorLookupDeployment `json:"deployments"`
+}
+
+// MonitorRejection is one pre-routing refusal of a request id: the API-key
+// check, priority binding, request input, or route choice, and the gateway's
+// stable refusal code.
+type MonitorRejection struct {
+	ID string `json:"id"`
+	// ReceivedMS is when the public gateway received the request, Unix
+	// milliseconds.
+	ReceivedMS int64 `json:"received_ms"`
+	// Stage is authentication, priority, request_input or routing.
+	Stage string `json:"stage"`
+	// Code is the gateway error code the client received.
+	Code string `json:"code"`
+	// Status is the HTTP status the client received.
+	Status int `json:"status"`
+	// APIKeyID and UserID are the confirmed caller; both zero when the
+	// API-key check failed.
+	APIKeyID uint `json:"api_key_id"`
+	// APIKeyName is the key's name; empty for none or a deleted key.
+	APIKeyName string `json:"api_key_name"`
+	UserID     uint   `json:"user_id"`
+	// Source is the gateway entry the request came through.
+	Source string `json:"source"`
+	// Path is the public API path, not the request body.
+	Path string `json:"path"`
+	// Weight is how many sampled refusals this detail row stands for.
+	Weight int32 `json:"weight"`
 }
 
 // MonitorLookupDeployment names one deployment of a lookup's requests: by

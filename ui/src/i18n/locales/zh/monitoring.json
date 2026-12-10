@@ -445,6 +445,26 @@
     },
     "found": "找到 {{count}} 个",
     "results": "查找结果",
+    "rejections": "路由前拒绝",
+    "rejection": {
+      "stage": {
+        "authentication": "认证",
+        "priority": "优先级",
+        "request_input": "请求输入",
+        "routing": "路由"
+      },
+      "source": {
+        "api": "API",
+        "playground": "试验场",
+        "batch": "批处理",
+        "evaluation": "评测"
+      },
+      "time": "{{time}}",
+      "caller": "{{key}} · 用户 {{user}}",
+      "unknownKey": "未知令牌",
+      "unknownUser": "未知",
+      "weight": "代表 {{count}} 次"
+    },
     "none": "没有找到",
     "noneHelp": "只查已结束的请求；查找有时间范围（最长 24 小时，保留 7 天）；请求很多时正常请求按比例保存，未保存的查不到，导出到追踪系统的仍然完整。",
     "widen": "扩大到最近 24 小时"

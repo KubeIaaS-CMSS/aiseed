@@ -454,7 +454,7 @@ test("a controlled switcher shows the value it is given and an unknown value fal
   assert.equal(screen.getByText("plain").closest("[aria-current]")?.getAttribute("aria-current"), "page");
 });
 
-test("a mouse click on the switcher, which a mouse reaches by hovering it first, leaves the menu open", { todo: "Zeron bug: BreadcrumbPage opens its resource menu on mouse pointerenter, and the click that follows toggles it shut again, so clicking the switcher with a mouse closes it" }, async () => {
+test("a mouse click on the switcher, which a mouse reaches by hovering it first, leaves the menu open", async () => {
   render(<BreadcrumbPage resources={[{ value: "a", label: "cluster-a" }, { value: "b", label: "cluster-b" }]} />);
   await userEvent.setup().click(screen.getByRole("button", { name: "cluster-a" }));
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -471,12 +471,19 @@ test("the switcher opens when a mouse hovers it and closes shortly after the mou
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(screen.queryByRole("menu"), null);
   fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+  fireEvent.mouseEnter(trigger);
   const menu = await screen.findByRole("menu");
   fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
-  fireEvent.pointerEnter(menu, { pointerType: "mouse" });
+  // safePolygon keeps the menu open while the cursor travels from the
+  // trigger to the popup. In jsdom both share a 400x400 box at the origin,
+  // so a mouseleave centered in that box stays inside the safe trough;
+  // a mousemove into the popup marks it landed, and a mousemove far
+  // outside both elements closes.
+  fireEvent.mouseLeave(trigger, { clientX: 200, clientY: 200 });
+  fireEvent.mouseMove(menu, { clientX: 200, clientY: 200 });
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.ok(screen.queryByRole("menu"), "moving from the trigger into the menu keeps it open");
-  fireEvent.pointerLeave(menu, { pointerType: "mouse" });
+  fireEvent.mouseMove(document.body, { clientX: 500, clientY: 500 });
   await gone(() => screen.queryByRole("menu"));
   assert.deepEqual(events, ["enter", "leave", "enter", "leave"]);
 });

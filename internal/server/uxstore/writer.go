@@ -38,15 +38,20 @@ type cntVal struct{ total, withUsage, withCache int64 }
 // starts); nothing else touches it.
 type writerState struct {
 	sampler sampler
+	// rejSampler is deliberately separate from sampler: a request storm and
+	// a refusal storm must not spend each other's detail-row budget.
+	rejSampler rejectionSampler
 	// ready memoizes days whose tables exist, so a flush runs no DDL for
 	// them. Filled from the file at Open, extended after a commit that
 	// created a day, pruned by retention.
 	ready map[string]struct{}
 
-	rows []uxrecord.Request
-	grid map[gridKey]int64
-	cnt  map[cntKey]cntVal
-	lat  map[cntKey]*uxrecord.LatencySums
+	rows       []uxrecord.Request
+	rejections []uxrecord.Rejection
+	grid       map[gridKey]int64
+	cnt        map[cntKey]cntVal
+	lat        map[cntKey]*uxrecord.LatencySums
+	rejCnt     map[rejectionCountKey]int64
 
 	lastRetain time.Time
 	// finalErr is the error of the flush Close ran.
@@ -73,10 +78,14 @@ func (s *Store) initWriter() error {
 	}
 	s.w = writerState{
 		sampler:    sampler{budget: s.opts.RowsPerSecond},
+		rejSampler: rejectionSampler{budget: s.opts.RejectionRowsPerSecond},
 		ready:      make(map[string]struct{}, len(days)),
+		rows:       []uxrecord.Request{},
+		rejections: []uxrecord.Rejection{},
 		grid:       map[gridKey]int64{},
 		cnt:        map[cntKey]cntVal{},
 		lat:        map[cntKey]*uxrecord.LatencySums{},
+		rejCnt:     map[rejectionCountKey]int64{},
 		lastRetain: s.opts.Now(),
 	}
 	for _, d := range days {
@@ -95,7 +104,12 @@ func (s *Store) run() {
 		select {
 		case r := <-s.queue:
 			s.handle(r)
-			if len(s.w.rows) >= maxPendingRows {
+			if len(s.w.rows)+len(s.w.rejections) >= maxPendingRows {
+				_ = s.flush()
+			}
+		case r := <-s.rejQueue:
+			s.handleRejection(r)
+			if len(s.w.rows)+len(s.w.rejections) >= maxPendingRows {
 				_ = s.flush()
 			}
 		case <-ticker.C:
@@ -122,6 +136,8 @@ func (s *Store) drainQueue() {
 		select {
 		case r := <-s.queue:
 			s.handle(r)
+		case r := <-s.rejQueue:
+			s.handleRejection(r)
 		default:
 			return
 		}
@@ -174,11 +190,29 @@ func (s *Store) handle(r uxrecord.Request) {
 	w.rows = append(w.rows, r)
 }
 
+// handleRejection counts every refusal that reached the writer and, when the
+// rejection sampler keeps it, adds its detail row.
+func (s *Store) handleRejection(r uxrecord.Rejection) {
+	if s.opts.beforeRecord != nil {
+		s.opts.beforeRecord()
+	}
+	w := &s.w
+	w.rejCnt[rejectionCountKey{bucket: floorBucket(r.ReceivedMS), stage: r.Stage, code: r.Code}]++
+	keep, weight := w.rejSampler.keep(r, s.opts.Now().Unix())
+	if !keep {
+		s.rejectionsSampledAway.Add(1)
+		return
+	}
+	r.Weight = weight
+	w.rejections = append(w.rejections, r)
+}
+
 // flush writes everything pending in one transaction. The pending data is
 // discarded either way; a failed transaction is counted, not retried.
 func (s *Store) flush() error {
 	w := &s.w
-	if len(w.rows) == 0 && len(w.grid) == 0 && len(w.cnt) == 0 && len(w.lat) == 0 {
+	if len(w.rows) == 0 && len(w.grid) == 0 && len(w.cnt) == 0 && len(w.lat) == 0 &&
+		len(w.rejections) == 0 && len(w.rejCnt) == 0 {
 		return nil
 	}
 	defer stallwatch.Begin("request store write")()
@@ -187,15 +221,18 @@ func (s *Store) flush() error {
 		s.flushErrors.Add(1)
 	} else {
 		s.rowsWritten.Add(uint64(len(w.rows)))
+		s.rejectionRowsWritten.Add(uint64(len(w.rejections)))
 		for _, d := range created {
 			w.ready[d] = struct{}{}
 		}
 		s.partitions.Add(int64(len(created)))
 	}
 	w.rows = w.rows[:0]
+	w.rejections = w.rejections[:0]
 	clear(w.grid)
 	clear(w.cnt)
 	clear(w.lat)
+	clear(w.rejCnt)
 	return err
 }
 
@@ -233,6 +270,12 @@ const upsertLatSQL = `INSERT INTO %s (bucket_ms, deployment_id, requests, e2e_ms
 	decode_speed_ms = decode_speed_ms + excluded.decode_speed_ms,
 	pd_prefill_ms = pd_prefill_ms + excluded.pd_prefill_ms`
 
+const insertRejectionSQL = `INSERT INTO %s (id, ts, stage, code, status, api_key_id, user_id, source, path, weight)
+	VALUES (?,?,?,?,?,?,?,?,?,?)`
+
+const upsertRejectionCountSQL = `INSERT INTO %s (bucket_ms, stage, code, total) VALUES (?,?,?,?)
+	ON CONFLICT (bucket_ms, stage, code) DO UPDATE SET total = total + excluded.total`
+
 // writeBatch is one transaction covering the request rows, the grid upserts,
 // the coverage upserts and the latency sums. It returns the days whose tables
 // it created.
@@ -243,6 +286,12 @@ func (s *Store) writeBatch() (created []string, err error) {
 		days[dayOf(w.rows[i].ReceivedMS)] = struct{}{}
 	}
 	for k := range w.cnt { // every grid key has a coverage key of the same bucket
+		days[dayOf(k.bucket)] = struct{}{}
+	}
+	for i := range w.rejections {
+		days[dayOf(w.rejections[i].ReceivedMS)] = struct{}{}
+	}
+	for k := range w.rejCnt {
 		days[dayOf(k.bucket)] = struct{}{}
 	}
 	order := make([]string, 0, len(days))
@@ -315,6 +364,26 @@ func (s *Store) writeBatch() (created []string, err error) {
 			seg[uxrecord.SegmentTail], l.PrefillTokens, l.PrefillMS, l.ThinkingTokens, l.ThinkingMS,
 			l.AnsweringTokens, l.AnsweringMS, l.DecodeTokens, l.DecodeMS, seg[uxrecord.SegmentPDPrefill]); err != nil {
 			return nil, fmt.Errorf("upsert latency: %w", err)
+		}
+	}
+	for i := range w.rejections {
+		r := &w.rejections[i]
+		st, err := stmts.get(insertRejectionSQL, rejPrefix+dayOf(r.ReceivedMS))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := st.Exec(r.ID, r.ReceivedMS, r.Stage.String(), r.Code, r.Status,
+			r.APIKeyID, r.UserID, int(r.Source), r.Path, r.Weight); err != nil {
+			return nil, fmt.Errorf("insert rejection: %w", err)
+		}
+	}
+	for k, n := range w.rejCnt {
+		st, err := stmts.get(upsertRejectionCountSQL, rejCntPrefix+dayOf(k.bucket))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := st.Exec(k.bucket, k.stage.String(), k.code, n); err != nil {
+			return nil, fmt.Errorf("upsert rejection count: %w", err)
 		}
 	}
 	if err := stmts.close(); err != nil {

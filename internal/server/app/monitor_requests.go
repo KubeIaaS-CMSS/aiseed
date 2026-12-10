@@ -77,6 +77,14 @@ func (s *requestSource) Lookup(ctx context.Context, q monitorapi.LookupQuery) ([
 	return records, err
 }
 
+func (s *requestSource) LookupRejections(ctx context.Context, q monitorapi.LookupQuery) ([]uxrecord.Rejection, error) {
+	records, err := s.ux.LookupRejections(ctx, uxstore.LookupQuery{TraceID: q.TraceID, RequestID: q.RequestID, FromMS: q.FromMS, ToMS: q.ToMS, Limit: q.Limit})
+	if errors.Is(err, uxstore.ErrBadQuery) {
+		return nil, fmt.Errorf("%w: %w", monitorapi.ErrBadHistoryQuery, err)
+	}
+	return records, err
+}
+
 // DeploymentNames names the deployments of a lookup's requests (a handful)
 // by their served name, in one read: a deleted one by the name it left. A
 // failed read names none, as for deployments deleted before names were
@@ -144,6 +152,7 @@ func (a *App) openRequestSinks(readPrivateHosts func() []string) error {
 		return err
 	}
 	a.proxy.SetRequestSink(requestSink(a.obs.UX().Observe, a.ops.observeRequest, a.telemetry.exporter))
+	a.proxy.SetRejectionSink(a.obs.UX().ObserveRejection)
 	// The metrics mirror opens after ops so the onSamples chain lists the
 	// long-term statistics first; both are non-blocking consumers.
 	a.startMetricsForward()

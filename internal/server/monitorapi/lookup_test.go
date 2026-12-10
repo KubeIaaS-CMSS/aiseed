@@ -23,6 +23,97 @@ func lookupRecord(id string, dep uint, trace tracecontext.TraceID) uxrecord.Requ
 		ReasoningTokens: uxrecord.Unknown, EngineQueueMS: uxrecord.Unknown, EnginePrefillMS: uxrecord.Unknown, EngineDecodeMS: uxrecord.Unknown, Weight: 1}
 }
 
+func lookupRejection(id string, ts int64) uxrecord.Rejection {
+	return uxrecord.Rejection{ID: id, ReceivedMS: ts, Path: "/v1/chat/completions",
+		Stage: uxrecord.RejectionRouting, Code: "MODEL_NOT_FOUND", Status: 404,
+		APIKeyID: 3, UserID: 4, Source: uxrecord.SourceAPI, Weight: 1}
+}
+
+// A request-id lookup may have only a refusal: that is a result, and the
+// answer's refusal list is never null.
+func TestLookupReturnsARequestRefusedBeforeRouting(t *testing.T) {
+	src := &fakeRequests{
+		rejectionLookups: [][]uxrecord.Rejection{{lookupRejection("gw-1", 4500)}},
+		names:            map[uint]string{3: "app"},
+	}
+	out, err := requestsService(src).LookupRequests(context.Background(),
+		dto.MonitorRequestLookupQuery{RequestID: "gw-1", FromMS: 1000, ToMS: 5000, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Window != "requested" || len(out.Requests) != 0 || len(out.Rejections) != 1 || len(out.Deployments) != 0 {
+		t.Fatalf("out = %+v", out)
+	}
+	got := out.Rejections[0]
+	if got.ID != "gw-1" || got.ReceivedMS != 4500 || got.Stage != "routing" || got.Code != "MODEL_NOT_FOUND" ||
+		got.Status != 404 || got.APIKeyID != 3 || got.APIKeyName != "app" || got.UserID != 4 || got.Source != "api" ||
+		got.Path != "/v1/chat/completions" || got.Weight != 1 {
+		t.Fatalf("rejection = %+v", got)
+	}
+	want := []LookupQuery{{RequestID: "gw-1", FromMS: 1000, ToMS: 5000, Limit: 20}}
+	if !reflect.DeepEqual(src.lookupArgs, want) || !reflect.DeepEqual(src.rejectionLookupArgs, want) {
+		t.Fatalf("asked requests %+v rejections %+v, want %+v", src.lookupArgs, src.rejectionLookupArgs, want)
+	}
+}
+
+// A trace id cannot name a refusal: the refusal happened before the gateway
+// had enough context to settle the trace.
+func TestLookupDoesNotAskForRejectionsByTraceID(t *testing.T) {
+	trace, _ := tracecontext.ParseTraceID(upstreamTrace)
+	src := &fakeRequests{lookups: [][]uxrecord.Request{{lookupRecord("r", 7, trace)}}}
+	out, err := requestsService(src).LookupRequests(context.Background(), dto.MonitorRequestLookupQuery{TraceID: upstreamTrace})
+	if err != nil || len(out.Requests) != 1 {
+		t.Fatalf("out = %+v, err = %v", out, err)
+	}
+	if len(src.rejectionLookupArgs) != 0 {
+		t.Fatalf("rejection lookups by trace id = %+v", src.rejectionLookupArgs)
+	}
+}
+
+func TestLookupLimitsRequestsAndRejectionsTogether(t *testing.T) {
+	trace := tracecontext.NewTraceID(requestsNow)
+	src := &fakeRequests{
+		lookups: [][]uxrecord.Request{{
+			func() uxrecord.Request {
+				r := lookupRecord("r-new", 7, trace)
+				r.ReceivedMS = 4000
+				return r
+			}(), func() uxrecord.Request {
+				r := lookupRecord("r-old", 7, trace)
+				r.ReceivedMS = 2000
+				return r
+			}(),
+		}},
+		rejectionLookups: [][]uxrecord.Rejection{{
+			lookupRejection("rej-new", 5000), lookupRejection("rej-old", 3000),
+		}},
+	}
+	out, err := requestsService(src).LookupRequests(context.Background(),
+		dto.MonitorRequestLookupQuery{RequestID: "gw-1", FromMS: 1000, ToMS: 5000, Limit: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := []string{out.Requests[0].ID, out.Rejections[0].ID, out.Rejections[1].ID}; ids[0] != "r-new" || ids[1] != "rej-new" || ids[2] != "rej-old" {
+		t.Fatalf("kept ids = %v", ids)
+	}
+	if len(out.Requests) != 1 || len(out.Rejections) != 2 {
+		t.Fatalf("requests = %+v rejections = %+v", out.Requests, out.Rejections)
+	}
+}
+
+func TestLookupPassesRejectionSourceErrors(t *testing.T) {
+	boom := errors.New("rejection disk on fire")
+	if _, err := requestsService(&fakeRequests{rejectionLookupErr: boom}).
+		LookupRequests(context.Background(), dto.MonitorRequestLookupQuery{RequestID: "x", FromMS: 1, ToMS: 2}); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	refused := fmt.Errorf("%w: request id", ErrBadHistoryQuery)
+	if _, err := requestsService(&fakeRequests{rejectionLookupErr: refused}).
+		LookupRequests(context.Background(), dto.MonitorRequestLookupQuery{RequestID: "x", FromMS: 1, ToMS: 2}); !errors.Is(err, errBadQuery) {
+		t.Fatalf("a query the store refuses: err = %v", err)
+	}
+}
+
 // A trace's requests come back across deployments with the deployments
 // named: a deleted one by the name it left, marked deleted; one deleted
 // before names were kept is listed without a name.

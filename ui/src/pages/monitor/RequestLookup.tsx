@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { TRACE_ID_PATTERN, type MonitorRequestLookup, type MonitorRequestLookupQuery } from "../../monitorRequestsApi";
+import RejectionList from "./RejectionList";
 import { Placeholder, RequestList } from "./RequestView";
 
 // The widest window a lookup asks for when the user widens it: the server's
@@ -49,6 +50,7 @@ export default function RequestLookup() {
   const names = useMemo(() => new Map((state?.result?.deployments ?? []).map((d) => [d.id, d])), [state?.result]);
   const result = state?.result;
   const kind = state?.query.traceId ? "trace" : "request";
+  const total = (result?.requests.length ?? 0) + (result?.rejections.length ?? 0);
   const widen = () => {
     if (!state) return;
     const now = Date.now();
@@ -81,10 +83,15 @@ export default function RequestLookup() {
               <>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   {t(`lookup.window.${result.window}`, { from: dayjs(result.from_ms).format("MM-DD HH:mm"), to: dayjs(result.to_ms).format("MM-DD HH:mm") })}
-                  {result.requests.length > 0 && ` · ${t("lookup.found", { count: result.requests.length })}`}
+                  {total > 0 && ` · ${t("lookup.found", { count: total })}`}
                 </Typography.Text>
-                {result.requests.length > 0 ? (
-                  <RequestList requests={result.requests} label={t("lookup.results")} replicas={new Map()} deploymentNames={names} />
+                {total > 0 ? (
+                  <>
+                    {result.requests.length > 0 && (
+                      <RequestList requests={result.requests} label={t("lookup.results")} replicas={new Map()} deploymentNames={names} />
+                    )}
+                    {result.rejections.length > 0 && <RejectionList rejections={result.rejections} label={t("lookup.rejections")} />}
+                  </>
                 ) : (
                   <Alert
                     type="info"

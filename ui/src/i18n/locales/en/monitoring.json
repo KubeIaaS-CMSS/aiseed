@@ -445,6 +445,26 @@
     },
     "found": "{{count}} found",
     "results": "Lookup results",
+    "rejections": "Pre-routing rejections",
+    "rejection": {
+      "stage": {
+        "authentication": "Authentication",
+        "priority": "Priority",
+        "request_input": "Request input",
+        "routing": "Routing"
+      },
+      "source": {
+        "api": "API",
+        "playground": "Playground",
+        "batch": "Batch",
+        "evaluation": "Evaluation"
+      },
+      "time": "{{time}}",
+      "caller": "{{key}} · user {{user}}",
+      "unknownKey": "Unknown key",
+      "unknownUser": "unknown",
+      "weight": "stands for {{count}}"
+    },
     "none": "Nothing found",
     "noneHelp": "Only finished requests are found; a lookup covers a time window (at most 24 hours, kept 7 days); under heavy traffic normal requests are kept by sampling and the ones not kept cannot be found here, while the tracing backend still has them all.",
     "widen": "Widen to the last 24 hours"

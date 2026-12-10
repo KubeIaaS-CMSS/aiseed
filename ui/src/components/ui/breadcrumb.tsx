@@ -1,7 +1,7 @@
 "use client";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type * as React from "react";
 import { DropdownContent, DropdownMenu, DropdownTrigger, } from "@/components/ui/dropdown";
 import { MenuItem } from "@/components/ui/menu-item";
@@ -51,7 +51,6 @@ interface BreadcrumbPageProps extends Omit<React.ComponentProps<"span">, "ref"> 
 function BreadcrumbPage({ children, className, icon, resources, value, defaultValue, onValueChange, onPointerEnter, onPointerLeave, ...props }: BreadcrumbPageProps) {
     const [internalValue, setInternalValue] = useState(defaultValue ?? resources?.[0]?.value ?? "");
     const [open, setOpen] = useState(false);
-    const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const hasResources = Boolean(resources?.length);
     const selectedValue = value ?? internalValue;
     const selectedResource = resources?.find((resource) => resource.value === selectedValue) ?? resources?.[0];
@@ -62,35 +61,18 @@ function BreadcrumbPage({ children, className, icon, resources, value, defaultVa
     const iconSlot = icon ? (<span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded [&>img]:size-full [&>img]:object-cover [&>svg]:size-full" data-slot="breadcrumb-page-icon">
       {icon}
     </span>) : null;
-    const cancelClose = () => {
-        if (closeTimerRef.current !== null) {
-            clearTimeout(closeTimerRef.current);
-            closeTimerRef.current = null;
-        }
-    };
-    const scheduleClose = () => {
-        cancelClose();
-        closeTimerRef.current = setTimeout(() => setOpen(false), 120);
-    };
-    useEffect(() => cancelClose, []);
     if (hasResources && resources && selectedResource) {
         return (<DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownTrigger render={<button type="button" aria-current="page" onPointerEnter={(event) => {
+        <DropdownTrigger closeDelay={120} delay={0} openOnHover render={<button type="button" aria-current="page" onPointerEnter={(event) => {
                     onPointerEnter?.(event as unknown as React.PointerEvent<HTMLSpanElement>);
-                    if (event.pointerType !== "mouse")
-                        return;
-                    cancelClose();
-                    setOpen(true);
                 }} onPointerLeave={(event) => {
                     onPointerLeave?.(event as unknown as React.PointerEvent<HTMLSpanElement>);
-                    if (event.pointerType === "mouse")
-                        scheduleClose();
                 }} className={cn("inline-flex min-w-0 items-center gap-1 rounded-lg font-medium text-fg-default outline-none transition-colors duration-fast hover:text-fg-brand focus-visible:ring-1 focus-visible:ring-focus-ring", className)} data-slot="breadcrumb-page" {...props}>
               {iconSlot}
               <span className="truncate">{label}</span>
               <span aria-hidden="true" className="size-0 shrink-0 border-x-[3.5px] border-x-transparent border-t-[5px] border-t-current"/>
             </button>}/>
-        <DropdownContent align="start" checkedIndex={selectedIndex} className="max-h-72 w-56 overflow-y-auto" onPointerEnter={cancelClose} onPointerLeave={scheduleClose}>
+        <DropdownContent align="start" checkedIndex={selectedIndex} className="max-h-72 w-56 overflow-y-auto">
           {resources.map((resource, index) => (<MenuItem key={resource.value} index={index} label={resource.label} checked={resource.value === selectedResource.value} disabled={resource.disabled} onSelect={() => {
                     if (value === undefined)
                         setInternalValue(resource.value);

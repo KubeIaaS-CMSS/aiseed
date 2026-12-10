@@ -29,6 +29,20 @@ type identityKeyType struct{}
 
 var identityKey identityKeyType
 
+// settledRequestIDKey holds the request id chosen at the gateway's entry.
+// It is separate from requestIdentity because an identity also starts a trace
+// and learns the model name, neither of which exists before routing.
+type settledRequestIDKeyType struct{}
+
+var settledRequestIDKey settledRequestIDKeyType
+
+// publicV1EntryKey marks handlers that accept public API traffic. Only their
+// pre-routing refusals are request diagnostics; internal callers already have
+// their own records.
+type publicV1EntryKeyType struct{}
+
+var publicV1EntryKey publicV1EntryKeyType
+
 // Trace context headers (W3C Trace Context).
 const (
 	traceparentHeader = "Traceparent"
@@ -83,10 +97,32 @@ func setTraceHeaders(ctx context.Context, h http.Header) {
 	}
 }
 
+// settleRequestID chooses the request id once at the gateway's entry. Later
+// body reads, rewrites and error writes therefore name the same request even
+// when routing never gets far enough to create a requestIdentity.
+func settleRequestID(r *http.Request) *http.Request {
+	if _, ok := r.Context().Value(settledRequestIDKey).(string); ok {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), settledRequestIDKey, requestID(r)))
+}
+
+func withPublicV1Entry(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), publicV1EntryKey, true))
+}
+
+func publicV1Entry(ctx context.Context) bool {
+	entry, _ := ctx.Value(publicV1EntryKey).(bool)
+	return entry
+}
+
 // requestID reuses the chi RequestID middleware value when the proxy is mounted
 // behind it, and otherwise mints one so every proxied request is traceable and
 // the X-Request-ID response header is always populated.
 func requestID(r *http.Request) string {
+	if id, ok := r.Context().Value(settledRequestIDKey).(string); ok {
+		return id
+	}
 	if id, ok := r.Context().Value(identityKey).(requestIdentity); ok {
 		return id.id
 	}

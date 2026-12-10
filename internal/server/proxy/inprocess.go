@@ -113,6 +113,7 @@ func (p *Proxy) Do(ctx context.Context, caller uxrecord.Caller, path string, bod
 		opt(req)
 	}
 	w := &replyWriter{header: http.Header{}, limit: inProcessReplyLimit}
+	req = settleRequestID(req)
 	p.serveAuthenticated(w, req)
 	out := InProcessReply{Status: w.status, Body: w.body.Bytes(), TooLarge: w.tooLarge, RequestID: w.header.Get("X-Request-ID")}
 	if out.Status == 0 && w.wrote {

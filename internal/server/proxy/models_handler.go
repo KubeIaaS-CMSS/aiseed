@@ -3,6 +3,8 @@ package proxy
 import (
 	"encoding/json"
 	"net/http"
+
+	"aiseed.ai/aiseed/internal/server/uxrecord"
 )
 
 // ModelsHandler serves GET /v1/models listing deployed served-names (OpenAI
@@ -15,8 +17,11 @@ import (
 // in name order so two polls with no change read the same.
 func (p *Proxy) ModelsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r = settleRequestID(r)
+		r = withPublicV1Entry(r)
 		_, identity, ok := p.authenticate(w, r)
 		if !ok {
+			p.recordRejection(r, uxrecord.RejectionAuthentication, ErrorInvalidAPIKey)
 			return
 		}
 		type model struct {

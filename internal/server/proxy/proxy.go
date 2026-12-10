@@ -82,6 +82,10 @@ type Proxy struct {
 	// they wake.
 	hold *wakeHold
 	sink func(uxrecord.Request)
+	// rejectionSink receives pre-routing refusals from public /v1 entry
+	// points. It is separate from sink so a refusal storm cannot spend the
+	// request store's request-row queue budget.
+	rejectionSink func(uxrecord.Rejection)
 	// sampleRoot decides whether a trace the gateway starts is sampled
 	// (request_identity.go); nil samples none.
 	sampleRoot func(tracecontext.TraceID) bool
@@ -95,6 +99,12 @@ type Proxy struct {
 // at most once, before the Proxy serves traffic.
 func (p *Proxy) SetRequestSink(sink func(uxrecord.Request)) {
 	p.sink = sink
+}
+
+// SetRejectionSink wires where public /v1 pre-routing refusals go. Like
+// SetRequestSink it must not block and must be called before traffic.
+func (p *Proxy) SetRejectionSink(sink func(uxrecord.Rejection)) {
+	p.rejectionSink = sink
 }
 
 // SetAccountant wires proxy request accounting. It is safe to call at most
@@ -341,8 +351,11 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 // Handler returns the /v1 handler with API-key auth.
 func (p *Proxy) Handler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r = settleRequestID(r)
+		r = withPublicV1Entry(r)
 		caller, identity, ok := p.authenticate(w, r)
 		if !ok {
+			p.recordRejection(r, uxrecord.RejectionAuthentication, ErrorInvalidAPIKey)
 			return
 		}
 		r = r.WithContext(withPriorityBinding(withKeyScope(uxrecord.WithCaller(r.Context(), caller), identity), identity.Priority))
@@ -362,6 +375,7 @@ func (p *Proxy) AuthenticatedHandler() http.HandlerFunc {
 }
 
 func (p *Proxy) serveAuthenticated(w http.ResponseWriter, r *http.Request) {
+	r = settleRequestID(r)
 	r, ok := p.decidePriority(w, r)
 	if !ok {
 		return
@@ -373,10 +387,13 @@ func (p *Proxy) serveAuthenticated(w http.ResponseWriter, r *http.Request) {
 	modelName, cleanup, err := extractModel(r, p.maxBodyBytes)
 	defer cleanup()
 	if err != nil {
-		writeRefusal(w, r, requestRefusal(err))
+		refusal := requestRefusal(err)
+		p.recordRejection(r, uxrecord.RejectionRequestInput, refusal.code)
+		writeRefusal(w, r, refusal)
 		return
 	}
 	if modelName == "" {
+		p.recordRejection(r, uxrecord.RejectionRequestInput, ErrorModelRequired)
 		writeAPIError(w, r, ErrorModelRequired, nil)
 		return
 	}
@@ -391,6 +408,7 @@ func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request, modelName str
 		dep, tgt, rejection, asleep = p.holdForWake(r.Context(), w, modelName, affinity, dep)
 	}
 	if rejection != nil {
+		p.recordRejection(r, uxrecord.RejectionRouting, rejection.code)
 		p.acct.RecordImmediate(deploymentIDOrZero(dep), rejection.status(), asleep)
 		writeRefusal(w, r, rejection)
 		return

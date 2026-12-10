@@ -4,7 +4,7 @@
 // small reader pool, WAL, per-UTC-day partition tables and retention by
 // dropping whole partitions.
 //
-// Each day has three tables:
+// Each day has six tables:
 //
 //   - req_YYYYMMDD: the request log, one typed column per record field plus
 //     the sampling weight. Under load the log is sampled (see sampler).
@@ -13,6 +13,10 @@
 //   - cnt_YYYYMMDD: per (5-minute bucket, deployment) how many requests there
 //     were and how many carried usage and a cache figure, from every request,
 //     so a distribution can say how much of the traffic it covers.
+//   - lat_YYYYMMDD: request latency sums.
+//   - rej_YYYYMMDD: sampled pre-routing rejection diagnostics.
+//   - rejcnt_YYYYMMDD: every pre-routing rejection that reached the writer,
+//     grouped by bucket, stage and code.
 //
 // Observe never blocks the gateway: records go through a bounded queue to one
 // background goroutine that aggregates them in memory and writes one
@@ -37,8 +41,12 @@ import (
 // Defaults for the zero fields of Options.
 const (
 	DefaultRowsPerSecond = 300
-	DefaultMaxAge        = 7 * 24 * time.Hour
-	DefaultMaxBytes      = 2 << 30
+	// DefaultRejectionRowsPerSecond is small because a refusal storm can be
+	// much larger than normal traffic. Rejections lost to a full or closed
+	// queue are counted only in Store.Stats.
+	DefaultRejectionRowsPerSecond = 10
+	DefaultMaxAge                 = 7 * 24 * time.Hour
+	DefaultMaxBytes               = 2 << 30
 	// DefaultQueue holds several seconds of records at the fleet's request
 	// rate (about 1300/s at 1000 nodes); the channel is allocated whole, so it
 	// is not larger than that.
@@ -53,9 +61,9 @@ const schemaVersion = 2
 // retainEvery is how often the writer checks retention.
 const retainEvery = time.Minute
 
-// maxPendingRows flushes early when this many request rows wait in memory, so
-// an anomaly storm (every request kept) cannot grow the buffer for a whole
-// flush interval.
+// maxPendingRows flushes early when this many pending detail rows (request
+// plus rejection) wait in memory, so an anomaly storm cannot grow the buffer
+// for a whole flush interval.
 const maxPendingRows = 4096
 
 // Options configures a Store. Zero fields take the defaults above.
@@ -63,6 +71,9 @@ type Options struct {
 	// RowsPerSecond is the request-log budget: rows kept per wall-clock second
 	// before normal requests start being sampled.
 	RowsPerSecond int
+	// RejectionRowsPerSecond is the rejection-detail budget. Rejection count
+	// rows are written from every record that reaches the writer.
+	RejectionRowsPerSecond int
 	// MaxAge drops a day's partitions once the whole day is older than this.
 	MaxAge time.Duration
 	// MaxBytes bounds the live database size; the oldest days are dropped
@@ -83,6 +94,9 @@ type Options struct {
 func (o Options) withDefaults() Options {
 	if o.RowsPerSecond <= 0 {
 		o.RowsPerSecond = DefaultRowsPerSecond
+	}
+	if o.RejectionRowsPerSecond <= 0 {
+		o.RejectionRowsPerSecond = DefaultRejectionRowsPerSecond
 	}
 	if o.MaxAge <= 0 {
 		o.MaxAge = DefaultMaxAge
@@ -114,6 +128,15 @@ type Stats struct {
 	// SampledAway counts normal requests the sampler did not keep a row for
 	// (they are still in the grids and the coverage counts).
 	SampledAway uint64
+	// RejectionsObserved counts rejections handed to ObserveRejection.
+	RejectionsObserved uint64
+	// RejectionsDropped counts rejections lost to a full or closed queue.
+	RejectionsDropped uint64
+	// RejectionRowsWritten counts committed rejection-detail rows.
+	RejectionRowsWritten uint64
+	// RejectionsSampledAway counts rejections handled by the writer without a
+	// detail row; their count rows are still written.
+	RejectionsSampledAway uint64
 	// FlushErrors counts failed write transactions; their data is lost.
 	FlushErrors uint64
 	// RetainErrors counts failed retention passes (retried a minute later).
@@ -134,16 +157,19 @@ type Store struct {
 	writer           *sql.DB // the single connection SQLite allows to write
 	reader           *sql.DB // searches do not queue behind the writer under WAL
 
-	queue chan uxrecord.Request
-	ctl   chan ctlReq
-	stop  chan struct{}
-	done  chan struct{}
+	queue    chan uxrecord.Request
+	rejQueue chan uxrecord.Rejection
+	ctl      chan ctlReq
+	stop     chan struct{}
+	done     chan struct{}
 
 	closed    atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
 
 	observed, dropped, rowsWritten, sampledAway atomic.Uint64
+	rejectionsObserved, rejectionsDropped       atomic.Uint64
+	rejectionRowsWritten, rejectionsSampledAway atomic.Uint64
 	flushErrors, retainErrors, partsDropped     atomic.Uint64
 	partitions                                  atomic.Int64
 
@@ -172,14 +198,15 @@ func Open(path string, opts Options) (result *Store, err error) {
 		return nil, err
 	}
 	s := &Store{
-		opts:   opts,
-		path:   path,
-		writer: writer,
-		reader: reader,
-		queue:  make(chan uxrecord.Request, opts.Queue),
-		ctl:    make(chan ctlReq),
-		stop:   make(chan struct{}),
-		done:   make(chan struct{}),
+		opts:     opts,
+		path:     path,
+		writer:   writer,
+		reader:   reader,
+		queue:    make(chan uxrecord.Request, opts.Queue),
+		rejQueue: make(chan uxrecord.Rejection, opts.Queue),
+		ctl:      make(chan ctlReq),
+		stop:     make(chan struct{}),
+		done:     make(chan struct{}),
 	}
 	s.maxAge.Store(int64(opts.MaxAge))
 	s.maxBytes.Store(opts.MaxBytes)
@@ -252,20 +279,40 @@ func (s *Store) Observe(r uxrecord.Request) {
 	}
 }
 
+// ObserveRejection hands a pre-routing refusal to the store. It never blocks:
+// when the rejection queue is full, or the store is closed, the whole record
+// is lost and the loss is counted.
+func (s *Store) ObserveRejection(r uxrecord.Rejection) {
+	s.rejectionsObserved.Add(1)
+	if s.closed.Load() {
+		s.rejectionsDropped.Add(1)
+		return
+	}
+	select {
+	case s.rejQueue <- r:
+	default:
+		s.rejectionsDropped.Add(1)
+	}
+}
+
 // Dropped is the number of records lost to a full queue or a closed store.
 func (s *Store) Dropped() uint64 { return s.dropped.Load() }
 
 // Stats returns the store's counters.
 func (s *Store) Stats() Stats {
 	return Stats{
-		Observed:          s.observed.Load(),
-		Dropped:           s.dropped.Load(),
-		RowsWritten:       s.rowsWritten.Load(),
-		SampledAway:       s.sampledAway.Load(),
-		FlushErrors:       s.flushErrors.Load(),
-		RetainErrors:      s.retainErrors.Load(),
-		Partitions:        s.partitions.Load(),
-		PartitionsDropped: s.partsDropped.Load(),
+		Observed:              s.observed.Load(),
+		Dropped:               s.dropped.Load(),
+		RowsWritten:           s.rowsWritten.Load(),
+		SampledAway:           s.sampledAway.Load(),
+		RejectionsObserved:    s.rejectionsObserved.Load(),
+		RejectionsDropped:     s.rejectionsDropped.Load(),
+		RejectionRowsWritten:  s.rejectionRowsWritten.Load(),
+		RejectionsSampledAway: s.rejectionsSampledAway.Load(),
+		FlushErrors:           s.flushErrors.Load(),
+		RetainErrors:          s.retainErrors.Load(),
+		Partitions:            s.partitions.Load(),
+		PartitionsDropped:     s.partsDropped.Load(),
 	}
 }
 
@@ -298,9 +345,13 @@ func (s *Store) Close() error {
 		<-s.done
 		// Records that raced in after the writer's last drain are counted
 		// as dropped, not lost silently.
-		for len(s.queue) > 0 {
-			<-s.queue
-			s.dropped.Add(1)
+		for len(s.queue) > 0 || len(s.rejQueue) > 0 {
+			select {
+			case <-s.queue:
+				s.dropped.Add(1)
+			case <-s.rejQueue:
+				s.rejectionsDropped.Add(1)
+			}
 		}
 		errW := s.writer.Close()
 		errR := s.reader.Close()

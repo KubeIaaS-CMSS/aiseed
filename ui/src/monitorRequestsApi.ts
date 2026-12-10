@@ -9,6 +9,7 @@ export type MonitorRequestOutcome = "" | "ok" | "client_closed" | "upstream_erro
 // How a finished request turned out, as history filters by it.
 export type MonitorRequestResult = "completed" | "length" | "client_closed" | "interrupted" | "error";
 export const MONITOR_REQUEST_RESULTS: MonitorRequestResult[] = ["completed", "length", "client_closed", "interrupted", "error"];
+export type MonitorRejectionStage = "authentication" | "priority" | "request_input" | "routing";
 
 // One request as the gateway saw it. Times are milliseconds since the gateway
 // received it; null is a moment that did not happen (yet) or was not
@@ -103,6 +104,23 @@ export interface MonitorRequestSegment {
   kind: SegmentKind;
   ms: number;
   stage: SegmentStage;
+}
+
+// A request the public /v1 gateway refused before it chose a route. It has
+// no request body, trace id, replica, or token usage: none of those exists
+// yet or belongs to a refusal.
+export interface MonitorRejection {
+  id: string;
+  received_ms: number;
+  stage: MonitorRejectionStage;
+  code: string;
+  status: number;
+  api_key_id: number;
+  api_key_name: string;
+  user_id: number;
+  source: "api" | "playground" | "batch" | "evaluation";
+  path: string;
+  weight: number;
 }
 
 // GET /api/v1/monitor/deployments/{id}/latency: where the time of the
@@ -249,6 +267,9 @@ export interface MonitorRequestLookup {
   to_ms: number;
   window: "requested" | "trace_time" | "default";
   requests: MonitorRequest[];
+  // Only a request-id lookup returns refusals; a trace id is settled after
+  // routing, so it cannot identify a pre-routing rejection.
+  rejections: MonitorRejection[];
   // The deployments of the requests by served name; a deleted one by the
   // name it left (deleted set), or an empty name when none was kept.
   deployments: MonitorLookupDeployment[];

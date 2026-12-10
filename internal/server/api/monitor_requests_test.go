@@ -347,6 +347,10 @@ func TestMonitorRequestLookupWireJSON(t *testing.T) {
 			ID: "r1", TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", DeploymentID: 7, ReceivedMS: 4000, Phase: "done",
 			Source: "api", Status: &status, Outcome: "ok", Result: "completed", Weight: 1, Segments: []dto.MonitorRequestSegment{},
 		}},
+		Rejections: []dto.MonitorRejection{{
+			ID: "gw-1", ReceivedMS: 4500, Stage: "routing", Code: "MODEL_NOT_FOUND", Status: 404,
+			APIKeyID: 3, APIKeyName: "app", UserID: 4, Source: "api", Path: "/v1/chat/completions", Weight: 1,
+		}},
 		Deployments: []dto.MonitorLookupDeployment{{ID: 7, Name: "qwen"}, {ID: 8, Name: "org/old", Deleted: true}},
 	}}
 	rec := monitorGet(t, Deps{Store: st, AuthSigner: signer, Monitor: fake}, token,
@@ -360,12 +364,17 @@ func TestMonitorRequestLookupWireJSON(t *testing.T) {
 		`"first_answer_ms":null,"last_chunk_ms":null,"end_ms":null,"events":0,"think_events":0,"max_gap_ms":null,"status":200,` +
 		`"outcome":"ok","finish_reason":"","result":"completed","prompt_tokens":null,"cached_tokens":null,"completion_tokens":null,` +
 		`"reasoning_tokens":null,"engine_queue_ms":null,"engine_prefill_ms":null,"engine_decode_ms":null,"ttft_ms":null,"tpot_ms":null,"prefill_tok_s":null,"decode_tok_s":null,"weight":1,"segments":[],"pd":null}],` +
+		`"rejections":[{"id":"gw-1","received_ms":4500,"stage":"routing","code":"MODEL_NOT_FOUND","status":404,"api_key_id":3,"api_key_name":"app",` +
+		`"user_id":4,"source":"api","path":"/v1/chat/completions","weight":1}],` +
 		`"deployments":[{"id":7,"name":"qwen","deleted":false},{"id":8,"name":"org/old","deleted":true}]}`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Fatalf("body =\n%s\nwant\n%s", got, want)
 	}
 	var back dto.MonitorRequestLookup
-	if err := json.Unmarshal(rec.Body.Bytes(), &back); err != nil || back.Requests[0].TraceID != "4bf92f3577b34da6a3ce929d0e0e4736" || back.Deployments[0].Name != "qwen" || !back.Deployments[1].Deleted {
+	if err := json.Unmarshal(rec.Body.Bytes(), &back); err != nil ||
+		back.Requests[0].TraceID != "4bf92f3577b34da6a3ce929d0e0e4736" ||
+		len(back.Rejections) != 1 || back.Rejections[0].ID != "gw-1" ||
+		back.Deployments[0].Name != "qwen" || !back.Deployments[1].Deleted {
 		t.Fatalf("round trip = %+v, %v", back, err)
 	}
 	// The trace id goes to the service as typed; it parses it.
@@ -377,6 +386,14 @@ func TestMonitorRequestLookupWireJSON(t *testing.T) {
 	rec = monitorGet(t, Deps{Store: st, AuthSigner: signer, Monitor: fake}, token, "/api/v1/monitor/requests/lookup?request_id=gw-1")
 	if rec.Code != http.StatusOK || !reflect.DeepEqual(fake.lookupArgs[1], dto.MonitorRequestLookupQuery{RequestID: "gw-1"}) {
 		t.Fatalf("status %d, called with %+v", rec.Code, fake.lookupArgs)
+	}
+	var requestAnswer dto.MonitorRequestLookup
+	if err := json.Unmarshal(rec.Body.Bytes(), &requestAnswer); err != nil || len(requestAnswer.Rejections) != 1 ||
+		requestAnswer.Rejections[0] != (dto.MonitorRejection{
+			ID: "gw-1", ReceivedMS: 4500, Stage: "routing", Code: "MODEL_NOT_FOUND", Status: 404,
+			APIKeyID: 3, APIKeyName: "app", UserID: 4, Source: "api", Path: "/v1/chat/completions", Weight: 1,
+		}) {
+		t.Fatalf("request-id answer = %+v, %v", requestAnswer, err)
 	}
 }
 

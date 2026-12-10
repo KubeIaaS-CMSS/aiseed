@@ -18,9 +18,10 @@ const { APIError } = await import("../src/apiError.ts");
 const { default: RequestLookup } = await import("../src/pages/monitor/RequestLookup.tsx");
 const { default: RequestDetailDrawer } = await import("../src/pages/monitor/RequestDetailDrawer.tsx");
 const { resetTraceLinkCache } = await import("../src/pages/monitor/useTraceLink.ts");
-import type { MonitorRequest, MonitorRequestLookup, MonitorRequestLookupQuery } from "../src/monitorRequestsApi";
+import type { MonitorRejection, MonitorRequest, MonitorRequestLookup, MonitorRequestLookupQuery } from "../src/monitorRequestsApi";
 
 const lk = locale.monitoring.lookup as Record<string, string>;
+const lkRejection = locale.monitoring.lookup.rejection as Record<string, Record<string, string>>;
 const original = { lookup: api.monitorRequestLookup, telemetry: api.telemetryExport };
 afterEach(() => {
   cleanup();
@@ -44,8 +45,15 @@ function request(over: Partial<MonitorRequest>): MonitorRequest {
   };
 }
 
+function rejection(over: Partial<MonitorRejection>): MonitorRejection {
+  return {
+    id: "gw/rej-1", received_ms: Date.UTC(2026, 9, 15, 7, 59, 58), stage: "authentication", code: "INVALID_API_KEY", status: 401,
+    api_key_id: 0, api_key_name: "", user_id: 0, source: "api", path: "/v1/chat/completions", weight: 3, ...over,
+  };
+}
+
 function answer(over: Partial<MonitorRequestLookup>): MonitorRequestLookup {
-  return { as_of: 1, from_ms: Date.UTC(2026, 9, 15, 7, 0), to_ms: Date.UTC(2026, 9, 15, 8, 0), window: "default", requests: [], deployments: [], ...over };
+  return { as_of: 1, from_ms: Date.UTC(2026, 9, 15, 7, 0), to_ms: Date.UTC(2026, 9, 15, 8, 0), window: "default", requests: [], rejections: [], deployments: [], ...over };
 }
 
 function stubLookup(answers: (q: MonitorRequestLookupQuery) => Promise<MonitorRequestLookup>) {
@@ -119,6 +127,27 @@ test("anything else is looked up as a request id", async () => {
   await user.type(box(), "gw/req-1{Enter}");
   await waitFor(() => assert.deepEqual(calls, [{ requestId: "gw/req-1" }]));
   assert.ok(await screen.findByText((locale.monitoring.lookup.title as Record<string, string>).request));
+});
+
+test("a request id can find a pre-routing rejection without inventing a request row", async () => {
+  const calls = stubLookup(async () => answer({ rejections: [rejection({})] }));
+  const user = renderLookup();
+  await user.type(box(), "gw/rej-1{Enter}");
+  await waitFor(() => assert.deepEqual(calls, [{ requestId: "gw/rej-1" }]));
+
+  const drawer = await screen.findByRole("dialog");
+  assert.ok(within(drawer).getByText(/1 found/));
+  assert.equal(within(drawer).queryByRole("list", { name: lk.results }), null);
+  const list = within(drawer).getByRole("list", { name: lk.rejections });
+  const rows = within(list).getAllByRole("listitem");
+  assert.equal(rows.length, 1);
+  assert.ok(within(rows[0]).getByText(lkRejection.stage.authentication));
+  assert.ok(within(rows[0]).getByText("HTTP 401"));
+  assert.ok(within(rows[0]).getByText("INVALID_API_KEY"));
+  assert.ok(within(rows[0]).getByText("/v1/chat/completions"));
+  assert.ok(within(rows[0]).getByText(lkRejection.source.api));
+  assert.ok(within(rows[0]).getByText(`${lkRejection.unknownKey} · user ${lkRejection.unknownUser}`));
+  assert.ok(within(rows[0]).getByText(lkRejection.weight.replace("{{count}}", "3")));
 });
 
 test("nothing found explains why and widens to the last day", async () => {

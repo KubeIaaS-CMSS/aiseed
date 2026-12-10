@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useId, useState, type ReactNode, } from "react";
+import { cloneElement, createContext, useContext, useId, useState, type ReactNode, } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
@@ -95,13 +95,14 @@ function Tooltip({ content, children, side = "top", sideOffset = 8, delayDuratio
     const fullscreenPortal = usePortalContainer();
     const hasAmbientProvider = useContext(TooltipGroupContext);
     const slideOffset = getSlideOffset(side);
+    const describedBy = [childProps["aria-describedby"], open ? contentId : undefined].filter(Boolean).join(" ") || undefined;
     const tooltip = (<TooltipPrimitive.Root open={open} triggerId={forceOpen !== undefined ? triggerId : undefined} onOpenChange={(v) => {
             setInternalOpen(v);
             onOpenChangeProp?.(v);
         }}>
       {/* An explicit delayDuration overrides the ambient provider's delay;
             left undefined, the trigger inherits it from the provider. */}
-      <TooltipPrimitive.Trigger id={triggerId} aria-describedby={[childProps["aria-describedby"], open ? contentId : undefined].filter(Boolean).join(" ") || undefined} render={children} delay={delayDuration}/>
+      <TooltipPrimitive.Trigger id={triggerId} render={(triggerProps) => cloneElement(children, { ...triggerProps, "aria-describedby": describedBy })} delay={delayDuration}/>
       <TooltipPrimitive.Portal container={portalContainer ?? fullscreenPortal ?? undefined}>
         <TooltipPrimitive.Positioner side={side} sideOffset={sideOffset} className="z-popover">
           <TooltipPrimitive.Popup role="tooltip" id={contentId} render={(props, state) => {

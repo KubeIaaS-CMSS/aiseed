@@ -44,6 +44,8 @@ const (
 	lookupWindowRequested = "requested"
 	lookupWindowTraceTime = "trace_time"
 	lookupWindowDefault   = "default"
+	lookupDefaultLimit    = 100
+	lookupMaxLimit        = 500
 )
 
 // LookupRequests serves GET /monitor/requests/lookup. A query it refuses (no
@@ -66,10 +68,18 @@ func (s *Service) LookupRequests(ctx context.Context, q dto.MonitorRequestLookup
 	if q.ToMS-q.FromMS > uxrecord.MaxLookupWindow.Milliseconds() {
 		return dto.MonitorRequestLookup{}, fmt.Errorf("%w: the window is longer than %s", s.badQuery(), uxrecord.MaxLookupWindow)
 	}
-	out := dto.MonitorRequestLookup{AsOf: now.UnixMilli(), Requests: []dto.MonitorRequest{}, Deployments: []dto.MonitorLookupDeployment{}}
+	out := dto.MonitorRequestLookup{
+		AsOf: now.UnixMilli(), Requests: []dto.MonitorRequest{}, Rejections: []dto.MonitorRejection{},
+		Deployments: []dto.MonitorLookupDeployment{},
+	}
 	if src == nil {
 		return out, nil
 	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = lookupDefaultLimit
+	}
+	limit = min(limit, lookupMaxLimit)
 
 	type window struct {
 		from, to int64
@@ -90,19 +100,33 @@ func (s *Service) LookupRequests(ctx context.Context, q dto.MonitorRequestLookup
 	}
 
 	var records []uxrecord.Request
+	var rejections []uxrecord.Rejection
 	used := windows[0]
 	for _, w := range windows {
-		found, err := src.Lookup(ctx, LookupQuery{TraceID: trace, RequestID: requestID, FromMS: w.from, ToMS: w.to, Limit: q.Limit})
+		found, err := src.Lookup(ctx, LookupQuery{TraceID: trace, RequestID: requestID, FromMS: w.from, ToMS: w.to, Limit: limit})
 		if errors.Is(err, ErrBadHistoryQuery) {
 			return dto.MonitorRequestLookup{}, fmt.Errorf("%w: %w", s.badQuery(), err)
 		}
 		if err != nil {
 			return dto.MonitorRequestLookup{}, err
 		}
-		used, records = w, found
-		if len(found) > 0 {
+		refused := []uxrecord.Rejection{}
+		if trace.IsZero() {
+			refused, err = src.LookupRejections(ctx, LookupQuery{RequestID: requestID, FromMS: w.from, ToMS: w.to, Limit: limit})
+			if errors.Is(err, ErrBadHistoryQuery) {
+				return dto.MonitorRequestLookup{}, fmt.Errorf("%w: %w", s.badQuery(), err)
+			}
+			if err != nil {
+				return dto.MonitorRequestLookup{}, err
+			}
+		}
+		used, records, rejections = w, found, refused
+		if len(found) > 0 || len(refused) > 0 {
 			break
 		}
+	}
+	if len(records)+len(rejections) > limit {
+		mergeAndLimitLookup(&records, &rejections, limit)
 	}
 	out.FromMS, out.ToMS, out.Window = used.from, used.to, used.source
 
@@ -114,12 +138,52 @@ func (s *Service) LookupRequests(ctx context.Context, q dto.MonitorRequestLookup
 			ids = append(ids, r.DeploymentID)
 		}
 	}
+	for _, r := range rejections {
+		out.Rejections = append(out.Rejections, rejectionDTO(r, names))
+	}
 	deployments := src.DeploymentNames(ids)
 	for _, id := range ids {
 		d := deployments[id]
 		out.Deployments = append(out.Deployments, dto.MonitorLookupDeployment{ID: id, Name: d.Name, Deleted: d.Deleted})
 	}
 	return out, nil
+}
+
+// mergeAndLimitLookup keeps one time-ordered answer under the lookup limit.
+// Requests and refusals have the same time field, so a stable two-way merge
+// needs no allocation-heavy sort of the combined view.
+func mergeAndLimitLookup(records *[]uxrecord.Request, rejections *[]uxrecord.Rejection, limit int) {
+	keptRequests, keptRejections := make([]uxrecord.Request, 0, limit), make([]uxrecord.Rejection, 0, limit)
+	i, j, total := 0, 0, 0
+	for total < limit {
+		switch {
+		case i == len(*records):
+			if j == len(*rejections) {
+				total = limit
+			} else {
+				keptRejections = append(keptRejections, (*rejections)[j])
+				j++
+				total++
+			}
+		case j == len(*rejections) || (*records)[i].ReceivedMS >= (*rejections)[j].ReceivedMS:
+			keptRequests = append(keptRequests, (*records)[i])
+			i++
+			total++
+		default:
+			keptRejections = append(keptRejections, (*rejections)[j])
+			j++
+			total++
+		}
+	}
+	*records, *rejections = keptRequests, keptRejections
+}
+
+func rejectionDTO(r uxrecord.Rejection, names map[uint]string) dto.MonitorRejection {
+	return dto.MonitorRejection{
+		ID: r.ID, ReceivedMS: r.ReceivedMS, Stage: r.Stage.String(), Code: r.Code, Status: r.Status,
+		APIKeyID: r.APIKeyID, APIKeyName: names[r.APIKeyID], UserID: r.UserID, Source: r.Source.String(),
+		Path: r.Path, Weight: max(r.Weight, 1),
+	}
 }
 
 // plausibleTraceTime reports whether a trace id's decoded time could be the

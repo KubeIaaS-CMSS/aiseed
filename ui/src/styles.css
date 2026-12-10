@@ -1276,6 +1276,56 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
   border-radius: 2px;
   outline: none;
 }
+
+/* Pre-routing refusals have no phase bar, so they get a compact fact row. */
+.monitor-rejection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.monitor-rejection-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  border-radius: 2px;
+  background: var(--surface-base);
+  line-height: 1.25;
+}
+.monitor-rejection-row + .monitor-rejection-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.monitor-rejection-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.monitor-rejection-head > span:first-child {
+  color: var(--fg-muted);
+}
+.monitor-rejection-code {
+  font-size: 12px;
+}
+.monitor-rejection-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 3px;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.monitor-rejection-path {
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  word-break: break-all;
+}
 .monitor-request-row:hover,
 .monitor-request-row:focus-visible {
   background: var(--ant-color-fill-tertiary, var(--surface-base));

@@ -8,16 +8,18 @@ import (
 	"time"
 )
 
-// A partition is one UTC day: req_, grid_, cnt_ and lat_ tables named after
-// the day (req_20261012), so name order is day order. They are created
-// together and dropped together; a day written before lat_ existed gets it
-// when the store opens (initWriter).
+// A partition is one UTC day: req_, grid_, cnt_, lat_, rej_ and rejcnt_
+// tables named after the day (req_20261012), so name order is day order. They
+// are created together and dropped together; a day written before a later
+// table existed gets it when the store opens (initWriter).
 
 const (
-	reqPrefix  = "req_"
-	gridPrefix = "grid_"
-	cntPrefix  = "cnt_"
-	latPrefix  = "lat_"
+	reqPrefix    = "req_"
+	gridPrefix   = "grid_"
+	cntPrefix    = "cnt_"
+	latPrefix    = "lat_"
+	rejPrefix    = "rej_"
+	rejCntPrefix = "rejcnt_"
 )
 
 const dayMS = 24 * int64(time.Hour/time.Millisecond)
@@ -58,6 +60,7 @@ type execer interface {
 // it is safe on an existing file.
 func partitionDDL(day string) []string {
 	req, grid, cnt, lat := reqPrefix+day, gridPrefix+day, cntPrefix+day, latPrefix+day
+	rej, rejcnt := rejPrefix+day, rejCntPrefix+day
 	return []string{
 		// seq is the insert sequence: an INTEGER PRIMARY KEY alias of the
 		// rowid, so VACUUM cannot renumber it under a pagination cursor.
@@ -157,6 +160,30 @@ func partitionDDL(day string) []string {
 			pd_prefill_ms REAL NOT NULL DEFAULT 0,
 			PRIMARY KEY (deployment_id, bucket_ms)
 		) WITHOUT ROWID`, lat),
+		// The pre-routing rejection detail is not indexed by its random request
+		// id, for the same insert-locality reason as req_. A request-id lookup
+		// walks the time index instead.
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			seq INTEGER PRIMARY KEY,
+			id TEXT NOT NULL,
+			ts INTEGER NOT NULL,
+			stage TEXT NOT NULL,
+			code TEXT NOT NULL,
+			status INTEGER NOT NULL,
+			api_key_id INTEGER NOT NULL,
+			user_id INTEGER NOT NULL,
+			source INTEGER NOT NULL,
+			path TEXT NOT NULL,
+			weight INTEGER NOT NULL
+		)`, rej),
+		fmt.Sprintf(`CREATE INDEX IF NOT EXISTS %[1]s_ts ON %[1]s(ts, seq)`, rej),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			bucket_ms INTEGER NOT NULL,
+			stage TEXT NOT NULL,
+			code TEXT NOT NULL,
+			total INTEGER NOT NULL,
+			PRIMARY KEY (bucket_ms, stage, code)
+		) WITHOUT ROWID`, rejcnt),
 	}
 }
 
@@ -249,7 +276,7 @@ func (s *Store) ensurePartition(e execer, day string) (created bool, err error) 
 
 // dropPartition removes a day's tables (indexes go with them).
 func dropPartition(e execer, day string) error {
-	for _, prefix := range []string{reqPrefix, gridPrefix, cntPrefix, latPrefix} {
+	for _, prefix := range []string{reqPrefix, gridPrefix, cntPrefix, latPrefix, rejPrefix, rejCntPrefix} {
 		if _, err := e.Exec(`DROP TABLE IF EXISTS ` + prefix + day); err != nil {
 			return fmt.Errorf("drop partition %s%s: %w", prefix, day, err)
 		}
@@ -266,7 +293,8 @@ type queryer interface {
 func listDays(db queryer) ([]string, error) {
 	const glob = `[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]`
 	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND
-		(name GLOB 'req_` + glob + `' OR name GLOB 'grid_` + glob + `' OR name GLOB 'cnt_` + glob + `')`)
+		(name GLOB 'req_` + glob + `' OR name GLOB 'grid_` + glob + `' OR name GLOB 'cnt_` + glob + `'
+		OR name GLOB 'lat_` + glob + `' OR name GLOB 'rej_` + glob + `' OR name GLOB 'rejcnt_` + glob + `')`)
 	if err != nil {
 		return nil, err
 	}

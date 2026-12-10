@@ -680,7 +680,11 @@ function DataTablePagination<TData>({ className, disabled = false, labels: provi
       <div className="flex w-full min-w-0 flex-nowrap items-center gap-1.5 sm:w-auto sm:gap-6 lg:gap-8">
         <div className="flex min-w-20 flex-1 items-center gap-2 whitespace-nowrap sm:flex-none">
           <span className="min-w-0 truncate text-label text-fg-default" title={labels.rowsPerPage}>{labels.rowsPerPage}</span>
-          <Select disabled={disabled} itemDensity="compact" onValueChange={(value) => table.setPageSize(Number(value))} size="sm" value={`${pageSize}`}>
+          <Select disabled={disabled} itemDensity="compact" onValueChange={(value) => {
+                const nextPageSize = Number(value);
+                if (Number.isFinite(nextPageSize) && nextPageSize > 0)
+                    table.setPageSize(nextPageSize);
+            }} size="sm" value={`${pageSize}`}>
             <SelectTrigger aria-label={labels.rowsPerPage} className="min-w-18 w-18 shrink-0 px-2 text-label" placeholder={`${pageSize}`}/>
             <SelectContent>
             {resolvedPageSizeOptions.map((option) => (<SelectItem key={option} value={`${option}`}>

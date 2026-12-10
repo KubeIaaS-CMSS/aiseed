@@ -76,6 +76,67 @@ func (s *Store) Lookup(ctx context.Context, q LookupQuery) ([]uxrecord.Request, 
 	return out, err
 }
 
+// LookupRejections returns the sampled pre-routing refusals matching a
+// request id, newest first. A trace id is deliberately invalid here: a
+// rejection happens before the gateway has enough of the request to settle
+// its trace identity.
+func (s *Store) LookupRejections(ctx context.Context, q LookupQuery) ([]uxrecord.Rejection, error) {
+	if !q.TraceID.IsZero() {
+		return nil, fmt.Errorf("%w: rejection lookup needs a request id", ErrBadQuery)
+	}
+	if strings.TrimSpace(q.RequestID) == "" {
+		return nil, fmt.Errorf("%w: rejection lookup needs a request id", ErrBadQuery)
+	}
+	if q.FromMS <= 0 || q.ToMS < q.FromMS {
+		return nil, fmt.Errorf("%w: lookup needs a time window", ErrBadQuery)
+	}
+	if q.ToMS-q.FromMS > uxrecord.MaxLookupWindow.Milliseconds() {
+		return nil, fmt.Errorf("%w: lookup window is longer than %s", ErrBadQuery, uxrecord.MaxLookupWindow)
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = DefaultLookupLimit
+	}
+	limit = min(limit, MaxLookupLimit)
+	id := strings.TrimSpace(q.RequestID)
+	var out []uxrecord.Rejection
+	err := s.eachDay(ctx, q.FromMS, q.ToMS, func(day string) (string, []any) {
+		return fmt.Sprintf(`SELECT id, ts, stage, code, status, api_key_id, user_id, source, path, weight
+			FROM %s WHERE id = ? AND ts >= ? AND ts <= ? ORDER BY ts DESC, seq DESC LIMIT ?`,
+			rejPrefix+day), []any{id, q.FromMS, q.ToMS, limit - len(out)}
+	}, func(rows *sql.Rows) error {
+		var r uxrecord.Rejection
+		var stage string
+		var source int
+		if err := rows.Scan(&r.ID, &r.ReceivedMS, &stage, &r.Code, &r.Status, &r.APIKeyID,
+			&r.UserID, &source, &r.Path, &r.Weight); err != nil {
+			return err
+		}
+		parsed, ok := parseRejectionStage(stage)
+		if !ok {
+			return fmt.Errorf("%w: unknown rejection stage %q", ErrBadQuery, stage)
+		}
+		r.Stage, r.Source = parsed, uxrecord.Source(source)
+		out = append(out, r)
+		return nil
+	})
+	return out, err
+}
+
+func parseRejectionStage(stage string) (uxrecord.RejectionStage, bool) {
+	switch stage {
+	case uxrecord.RejectionAuthentication.String():
+		return uxrecord.RejectionAuthentication, true
+	case uxrecord.RejectionPriority.String():
+		return uxrecord.RejectionPriority, true
+	case uxrecord.RejectionRequestInput.String():
+		return uxrecord.RejectionRequestInput, true
+	case uxrecord.RejectionRouting.String():
+		return uxrecord.RejectionRouting, true
+	}
+	return 0, false
+}
+
 // lookupSQL is one day's lookup: the deployments counted in the window, then
 // the _dep index walk of each over the window. The ORDER BY sorts only the
 // matching rows.

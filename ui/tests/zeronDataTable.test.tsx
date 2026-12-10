@@ -123,7 +123,7 @@ test("a non-standard current page size is offered alongside the standard ones", 
   assert.deepEqual(options, ["5", "10", "20", "30", "40", "50"]);
 });
 
-test("switching from a non-standard page size to a standard one keeps the chosen size", { todo: "Zeron bug: DataTablePagination drops the non-standard size from its options as soon as the new size applies; Base UI then reports the open select's value as null, Select maps it to \"\", and setPageSize(Number(\"\")) leaves the table at 1 row per page instead of 20" }, async () => {
+test("switching from a non-standard page size to a standard one keeps the chosen size", async () => {
   render(<Harness options={{ initialState: { pagination: { pageIndex: 0, pageSize: 5 } } }} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("combobox", { name: "Rows per page" }));

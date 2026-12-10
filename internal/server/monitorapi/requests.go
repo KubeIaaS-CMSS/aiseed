@@ -32,6 +32,10 @@ type RequestSource interface {
 	// Lookup finds finished requests by trace id or request id across
 	// deployments (lookup.go).
 	Lookup(ctx context.Context, q LookupQuery) ([]uxrecord.Request, error)
+	// LookupRejections finds the sampled pre-routing refusals of a request
+	// id. A trace id is not accepted: a refusal happens before trace
+	// identity exists.
+	LookupRejections(ctx context.Context, q LookupQuery) ([]uxrecord.Rejection, error)
 	// DeploymentNames names deployments by id, live or deleted (by the name
 	// a deleted one left); one neither knows is left out.
 	DeploymentNames(ids []uint) map[uint]DeploymentName

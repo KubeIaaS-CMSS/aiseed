@@ -404,7 +404,7 @@ test("tooltip appears on hover and on keyboard focus and describes its trigger",
   assert.deepEqual(changes, [true, false, true, false]);
 });
 
-test("an open tooltip keeps the trigger's own aria-describedby and appends itself", { todo: "Tooltip computes `${child aria-describedby} ${contentId}` but passes it to Trigger with render={children}; the child's own aria-describedby wins the prop merge, so the open tooltip is not announced" }, async () => {
+test("an open tooltip keeps the trigger's own aria-describedby and appends itself", async () => {
   render(<Tooltip content="Cluster health" delayDuration={0}><button type="button" aria-describedby="extra">Info</button></Tooltip>);
   const trigger = screen.getByRole("button", { name: "Info" });
   await userEvent.setup().hover(trigger);

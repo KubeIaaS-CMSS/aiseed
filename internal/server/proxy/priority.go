@@ -136,6 +136,7 @@ type priorityDecisionKey struct{}
 func (p *Proxy) decidePriority(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	decision, ok := p.requestPriority(r)
 	if !ok {
+		p.recordRejection(r, uxrecord.RejectionPriority, ErrorPriorityClassUnknown)
 		writeAPIError(w, r, ErrorPriorityClassUnknown, map[string]any{"header": priorityClassHeader})
 		return r, false
 	}

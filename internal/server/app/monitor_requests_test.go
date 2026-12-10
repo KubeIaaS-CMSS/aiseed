@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"testing"
 	"time"
@@ -54,6 +55,11 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 			EngineQueueMS: uxrecord.Unknown, EnginePrefillMS: uxrecord.Unknown, EngineDecodeMS: uxrecord.Unknown, Weight: 1,
 		})
 	}
+	ux.ObserveRejection(uxrecord.Rejection{
+		ID: "gw-1", ReceivedMS: now.Add(-2 * time.Minute).UnixMilli(), Path: "/v1/chat/completions",
+		Stage: uxrecord.RejectionRouting, Code: "MODEL_NOT_FOUND", Status: http.StatusNotFound,
+		APIKeyID: key.ID, UserID: 1, Source: uxrecord.SourceAPI, Weight: 1,
+	})
 	// Close flushes; reopen to read what was written.
 	if err := ux.Close(); err != nil {
 		t.Fatal(err)
@@ -103,6 +109,24 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	}
 	if _, err := src.Lookup(ctx, monitorapi.LookupQuery{RequestID: "r2"}); !errors.Is(err, monitorapi.ErrBadHistoryQuery) {
 		t.Fatalf("lookup without a window err = %v", err)
+	}
+	refused, err := src.LookupRejections(ctx, monitorapi.LookupQuery{RequestID: "gw-1", FromMS: from, ToMS: to})
+	if err != nil || len(refused) != 1 {
+		t.Fatalf("rejection lookup = %+v, %v", refused, err)
+	}
+	want := uxrecord.Rejection{
+		ID: "gw-1", ReceivedMS: now.Add(-2 * time.Minute).UnixMilli(), Path: "/v1/chat/completions",
+		Stage: uxrecord.RejectionRouting, Code: "MODEL_NOT_FOUND", Status: http.StatusNotFound,
+		APIKeyID: key.ID, UserID: 1, Source: uxrecord.SourceAPI, Weight: 1,
+	}
+	if refused[0] != want {
+		t.Fatalf("rejection round trip = %+v, want %+v", refused[0], want)
+	}
+	if _, err := src.LookupRejections(ctx, monitorapi.LookupQuery{TraceID: trace, FromMS: from, ToMS: to}); !errors.Is(err, monitorapi.ErrBadHistoryQuery) {
+		t.Fatalf("rejection trace lookup err = %v", err)
+	}
+	if _, err := src.LookupRejections(ctx, monitorapi.LookupQuery{RequestID: "gw-1"}); !errors.Is(err, monitorapi.ErrBadHistoryQuery) {
+		t.Fatalf("rejection lookup without a window err = %v", err)
 	}
 	// A live deployment by its served name, a deleted one by the name it
 	// left, marked deleted; one neither knows is left out.

@@ -36,7 +36,12 @@ type fakeRequests struct {
 	lookups    [][]uxrecord.Request
 	lookupErr  error
 	lookupArgs []LookupQuery
-	depNames   map[uint]DeploymentName
+	// rejectionLookups answers a rejection lookup by window index;
+	// rejectionLookupArgs records them.
+	rejectionLookups    [][]uxrecord.Rejection
+	rejectionLookupErr  error
+	rejectionLookupArgs []LookupQuery
+	depNames            map[uint]DeploymentName
 }
 
 func (f *fakeRequests) Lookup(_ context.Context, q LookupQuery) ([]uxrecord.Request, error) {
@@ -46,6 +51,15 @@ func (f *fakeRequests) Lookup(_ context.Context, q LookupQuery) ([]uxrecord.Requ
 		out = f.lookups[i]
 	}
 	return out, f.lookupErr
+}
+
+func (f *fakeRequests) LookupRejections(_ context.Context, q LookupQuery) ([]uxrecord.Rejection, error) {
+	f.rejectionLookupArgs = append(f.rejectionLookupArgs, q)
+	var out []uxrecord.Rejection
+	if i := len(f.rejectionLookupArgs) - 1; i < len(f.rejectionLookups) {
+		out = f.rejectionLookups[i]
+	}
+	return out, f.rejectionLookupErr
 }
 
 func (f *fakeRequests) DeploymentNames(ids []uint) map[uint]DeploymentName {
