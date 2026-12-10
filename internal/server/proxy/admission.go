@@ -18,9 +18,9 @@ type admissionGate struct {
 
 // slidingWindow tracks request counts per second over a 60-second window.
 type slidingWindow struct {
-	mu       sync.Mutex
-	slots    [60]int
-	lastSec  int64
+	mu      sync.Mutex
+	slots   [60]int
+	lastSec int64
 }
 
 func newAdmissionGate() *admissionGate {
@@ -33,11 +33,9 @@ func newAdmissionGate() *admissionGate {
 // exceeded the counters are not touched and ok is false.
 func (g *admissionGate) acquire(keyID uint, maxConcurrent, maxRPM int, now time.Time) (release func(), ok bool) {
 	if maxConcurrent > 0 {
-		c := g.counter(keyID)
-		if c.Load() >= int64(maxConcurrent) {
+		if !reserve(g.counter(keyID), int64(maxConcurrent)) {
 			return nil, false
 		}
-		c.Add(1)
 	}
 
 	if maxRPM > 0 {
@@ -56,6 +54,21 @@ func (g *admissionGate) acquire(keyID uint, maxConcurrent, maxRPM int, now time.
 		release = func() { c.Add(-1) }
 	}
 	return release, true
+}
+
+// reserve takes one slot from c while keeping it at or below max. A plain
+// Load-then-Add would let every concurrent caller read the same pre-limit
+// value and then all increment, admitting more than max at once.
+func reserve(c *atomic.Int64, max int64) bool {
+	for {
+		cur := c.Load()
+		if cur >= max {
+			return false
+		}
+		if c.CompareAndSwap(cur, cur+1) {
+			return true
+		}
+	}
 }
 
 func (g *admissionGate) counter(keyID uint) *atomic.Int64 {

@@ -451,7 +451,8 @@
         "authentication": "认证",
         "priority": "优先级",
         "request_input": "请求输入",
-        "routing": "路由"
+        "routing": "路由",
+        "admission": "准入限制"
       },
       "source": {
         "api": "API",

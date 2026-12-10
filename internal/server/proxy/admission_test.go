@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -78,6 +79,42 @@ func TestAdmissionGateConcurrencyAndRPM(t *testing.T) {
 	// RPM exhausted, concurrency is free.
 	if _, ok := g.acquire(1, 10, 3, now); ok {
 		t.Fatal("acquire should fail: RPM exhausted even though concurrency is free")
+	}
+}
+
+// The in-flight count never passes the limit, however many callers arrive at
+// once: acquiring is a compare-and-swap, not a read followed by an add.
+func TestAdmissionGateConcurrencyNeverOvershoots(t *testing.T) {
+	g := newAdmissionGate()
+	now := time.Now()
+	const limit = 4
+	var inFlight, peak atomic.Int64
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < 400; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			release, ok := g.acquire(1, limit, 0, now)
+			if !ok {
+				return
+			}
+			n := inFlight.Add(1)
+			for {
+				p := peak.Load()
+				if n <= p || peak.CompareAndSwap(p, n) {
+					break
+				}
+			}
+			inFlight.Add(-1)
+			release()
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if got := peak.Load(); got > limit {
+		t.Fatalf("peak in flight = %d, want at most %d", got, limit)
 	}
 }
 

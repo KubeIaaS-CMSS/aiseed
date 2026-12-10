@@ -9,7 +9,7 @@ export type MonitorRequestOutcome = "" | "ok" | "client_closed" | "upstream_erro
 // How a finished request turned out, as history filters by it.
 export type MonitorRequestResult = "completed" | "length" | "client_closed" | "interrupted" | "error";
 export const MONITOR_REQUEST_RESULTS: MonitorRequestResult[] = ["completed", "length", "client_closed", "interrupted", "error"];
-export type MonitorRejectionStage = "authentication" | "priority" | "request_input" | "routing";
+export type MonitorRejectionStage = "authentication" | "priority" | "request_input" | "routing" | "admission";
 
 // One request as the gateway saw it. Times are milliseconds since the gateway
 // received it; null is a moment that did not happen (yet) or was not

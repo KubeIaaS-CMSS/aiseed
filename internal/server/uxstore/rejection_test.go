@@ -187,6 +187,30 @@ func TestRejectionLookupQueryValidation(t *testing.T) {
 	}
 }
 
+// A refusal at any stage survives a request-id lookup. Admission is the
+// newest stage, and lookup's stage table is a second copy of the enum: a
+// stage missing from it turns every lookup of that refusal into an error.
+func TestRejectionLookupAcceptsEveryStage(t *testing.T) {
+	s, _ := openTest(t, testOpts(newClock(day0)))
+	stages := []uxrecord.RejectionStage{
+		uxrecord.RejectionAuthentication, uxrecord.RejectionPriority,
+		uxrecord.RejectionRequestInput, uxrecord.RejectionRouting,
+		uxrecord.RejectionAdmission,
+	}
+	for i, stage := range stages {
+		r := rejectionOf(fmt.Sprintf("stage-%d", i), ms(day0)+int64(i))
+		r.Stage = stage
+		s.ObserveRejection(r)
+	}
+	mustSync(t, s, false)
+	for i, stage := range stages {
+		got := mustLookupRejections(t, s, fmt.Sprintf("stage-%d", i))
+		if len(got) != 1 || got[0].Stage != stage {
+			t.Errorf("stage %q: got %+v", stage, got)
+		}
+	}
+}
+
 func TestRequestAndRejectionStatisticsStayIndependent(t *testing.T) {
 	s, _ := openTest(t, testOpts(newClock(day0)))
 	s.Observe(okReq("request", 1, ms(day0)))

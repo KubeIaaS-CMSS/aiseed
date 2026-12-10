@@ -451,7 +451,8 @@
         "authentication": "Authentication",
         "priority": "Priority",
         "request_input": "Request input",
-        "routing": "Routing"
+        "routing": "Routing",
+        "admission": "Admission limit"
       },
       "source": {
         "api": "API",

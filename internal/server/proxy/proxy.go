@@ -361,6 +361,11 @@ func (p *Proxy) Handler() http.HandlerFunc {
 			p.recordRejection(r, uxrecord.RejectionAuthentication, ErrorInvalidAPIKey)
 			return
 		}
+		// The caller's identity, key scope and priority binding go into the
+		// context before admission: a refusal there is already about *this*
+		// key, so its rejection record must name the key the token list
+		// counts the refusal against.
+		r = r.WithContext(withPriorityBinding(withKeyScope(uxrecord.WithCaller(r.Context(), caller), identity), identity.Priority))
 		// Admission protection: per-token concurrency and RPM limits.
 		if identity.MaxConcurrent > 0 || identity.MaxRPM > 0 {
 			release, ok := p.admission.acquire(identity.KeyID, identity.MaxConcurrent, identity.MaxRPM, time.Now())
@@ -371,7 +376,6 @@ func (p *Proxy) Handler() http.HandlerFunc {
 			}
 			defer release()
 		}
-		r = r.WithContext(withPriorityBinding(withKeyScope(uxrecord.WithCaller(r.Context(), caller), identity), identity.Priority))
 		r.Header.Del(instanceHeader) // pinning is an internal-entry feature
 		// Only an administrator's console entry may say it runs an
 		// evaluation; an API caller's claim goes no further.

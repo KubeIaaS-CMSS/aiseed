@@ -133,6 +133,8 @@ func parseRejectionStage(stage string) (uxrecord.RejectionStage, bool) {
 		return uxrecord.RejectionRequestInput, true
 	case uxrecord.RejectionRouting.String():
 		return uxrecord.RejectionRouting, true
+	case uxrecord.RejectionAdmission.String():
+		return uxrecord.RejectionAdmission, true
 	}
 	return 0, false
 }
