@@ -50,9 +50,9 @@
   },
   "page": {
     "title": "智算节点",
-    "description": "查看接入计算节点的硬件、健康状态和互联拓扑",
+    "description": "查看接入智算节点的硬件、健康状态和互联拓扑",
     "resourceBreadcrumb": "资源",
-    "count": "{{filtered}}/{{total}} 个计算节点",
+    "count": "{{filtered}}/{{total}} 个智算节点",
     "search": "按名称、主机名或 ID 搜索"
   },
   "source": {
