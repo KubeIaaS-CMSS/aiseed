@@ -164,10 +164,14 @@ test("an operator's order is worded with its scope and names the user who gave i
   assert.equal(words("SLEEP_ORDERED", { level: 1, mode: "abort", scope: "role", role: "prefill" }), "Sleep ordered (L1): the Prefill role; in-flight requests aborted");
   assert.equal(words("SLEEP_ORDERED", { level: 1, mode: "wait", scope: "replica", instances: ["abcdef0123456"] }), "Sleep ordered (L1): the replica of instance abcdef01");
   assert.equal(words("WAKE_ORDERED", { instances: ["abcdef0123456", "12345678aaaa"] }), "Wake ordered: instances abcdef01, 12345678");
+  // A served-name takeover is worded from the name and the other side's
+  // deployment name, on both the taker's and the giver's timeline (ADR 0094).
+  assert.equal(words("SERVED_NAME_TAKEN_OVER", { served_name: "qwen3", from_deployment: "qwen-old", actor: "alice" }), "Took over the served model name qwen3 from qwen-old (by alice)");
+  assert.equal(words("SERVED_NAME_HANDED_OVER", { served_name: "qwen3", to_deployment: "qwen-new" }), "Handed the served model name qwen3 over to qwen-new");
   // The existing restarts name their actor too.
   assert.match(words("DEPLOYMENT_RESTARTED", { instances: 2, actor: "alice" }), / \(by alice\)$/);
   for (const lang of ["en", "zh"]) {
     const events = bundle(lang, "deployments").instance.event;
-    for (const code of ["REPLICAS_CHANGED", "SLEEP_ORDERED", "WAKE_ORDERED"]) assert.ok(events[code], `${lang} has text for ${code}`);
+    for (const code of ["REPLICAS_CHANGED", "SLEEP_ORDERED", "WAKE_ORDERED", "SERVED_NAME_TAKEN_OVER", "SERVED_NAME_HANDED_OVER"]) assert.ok(events[code], `${lang} has text for ${code}`);
   }
 });

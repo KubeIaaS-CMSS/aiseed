@@ -52,6 +52,14 @@ const (
 	// EventSleepHoldReleased: an operator let requests wake the deployment's
 	// held sleepers without waking them. Params: instances, actor.
 	EventSleepHoldReleased = "SLEEP_HOLD_RELEASED"
+	// EventServedNameTakenOver: an operator moved a served name onto this
+	// deployment from another one (ADR 0094). Params: served_name,
+	// from_deployment, actor.
+	EventServedNameTakenOver = "SERVED_NAME_TAKEN_OVER"
+	// EventServedNameHandedOver: an operator moved this deployment's served
+	// name onto another one; this deployment keeps running without a name
+	// (ADR 0094). Params: served_name, to_deployment, actor.
+	EventServedNameHandedOver = "SERVED_NAME_HANDED_OVER"
 )
 
 // schedulingEventCodes is THE catalogue of the scheduling history: which
@@ -92,6 +100,8 @@ var schedulingEventCodes = []SchedulingEventCode{
 	{EventSleepOrdered, EventKindLifecycle, SchedulingManual},
 	{EventWakeOrdered, EventKindLifecycle, SchedulingManual},
 	{EventSleepHoldReleased, EventKindLifecycle, SchedulingManual},
+	{EventServedNameTakenOver, EventKindLifecycle, SchedulingManual},
+	{EventServedNameHandedOver, EventKindLifecycle, SchedulingManual},
 }
 
 // SchedulingEventKind is the row kind a scheduling history code is written

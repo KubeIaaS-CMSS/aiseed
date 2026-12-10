@@ -10,7 +10,7 @@ import { paramBool as bool, paramList as list, paramNumber as num, paramText as 
  * they are worded here rather than by the lifecycle mapping, whose from/to
  * are memory sizes.
  */
-export const operatorEventCodes = ["REPLICAS_CHANGED", "SLEEP_ORDERED", "WAKE_ORDERED", "SLEEP_HOLD_RELEASED"] as const;
+export const operatorEventCodes = ["REPLICAS_CHANGED", "SLEEP_ORDERED", "WAKE_ORDERED", "SLEEP_HOLD_RELEASED", "SERVED_NAME_TAKEN_OVER", "SERVED_NAME_HANDED_OVER"] as const;
 
 const known = new Set<string>(operatorEventCodes);
 
@@ -27,6 +27,9 @@ export function operatorEventText(t: TFunction<"deployments">, event: InstanceEv
   const rendered = t(`instance.event.${code}`, {
     from: num(event, "from") ?? "",
     to: num(event, "to") ?? "",
+    served_name: text(event, "served_name") ?? "",
+    from_deployment: text(event, "from_deployment") ?? "",
+    to_deployment: text(event, "to_deployment") ?? "",
     roleNote: roleLabel ? t("operator.roleNote", { role: roleLabel }) : "",
     level: num(event, "level") ?? "",
     scope: scope ? t(`operator.scope.${scope}`, { role: roleLabel, instances, defaultValue: scope }) : "",

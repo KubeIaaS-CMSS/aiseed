@@ -437,6 +437,21 @@ const (
 	ErrorDeploymentEditApplyInvalid = "DEPLOYMENT_EDIT_APPLY_INVALID"
 )
 
+// Served-name takeover codes (POST /deployments/{id}/takeover, ADR 0094).
+const (
+	// ErrorTakeoverSourceRequired: the request does not name the deployment
+	// the name is taken from ({field}).
+	ErrorTakeoverSourceRequired = "TAKEOVER_SOURCE_REQUIRED"
+	// ErrorTakeoverSelf: the deployment is named as its own source.
+	ErrorTakeoverSelf = "TAKEOVER_SELF"
+	// ErrorTakeoverTargetNotReady: the deployment taking over is not active
+	// or has no ready replica; it could not answer the name right now.
+	ErrorTakeoverTargetNotReady = "TAKEOVER_TARGET_NOT_READY"
+	// ErrorTakeoverSourceNoName: the source deployment has no served name to
+	// give ({deployment}).
+	ErrorTakeoverSourceNoName = "TAKEOVER_SOURCE_NO_NAME"
+)
+
 // dGPU quota codes: why a deployment's dGPU quota could not be changed
 // (PUT /deployments/{id}/dgpu).
 const (

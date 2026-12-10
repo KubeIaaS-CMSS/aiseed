@@ -46,6 +46,8 @@ func TestSchedulingCatalogueCoversTheRecordedCodes(t *testing.T) {
 		{store.EventDeploymentRollingRestarted, store.EventKindSchedule, store.SchedulingManual},
 		{store.EventSleepOrdered, store.EventKindLifecycle, store.SchedulingManual},
 		{store.EventWakeOrdered, store.EventKindLifecycle, store.SchedulingManual},
+		{store.EventServedNameTakenOver, store.EventKindLifecycle, store.SchedulingManual},
+		{store.EventServedNameHandedOver, store.EventKindLifecycle, store.SchedulingManual},
 	} {
 		entry, ok := have[want.code]
 		if !ok || entry.Kind != want.kind || entry.Category != want.category {

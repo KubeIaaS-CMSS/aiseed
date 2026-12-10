@@ -101,7 +101,9 @@ test("a legacy empty served name stays empty rather than copying the model name"
   const headers = screen.getAllByRole("columnheader");
   const index = headers.indexOf(screen.getByRole("columnheader", { name: "Served name" }));
   const cell = within(name.closest("tr")!).getAllByRole("cell")[index];
-  assert.equal(cell.textContent, "—");
+  // ADR 0094: a nameless deployment (its name was taken over, or a legacy row)
+  // gets an explicit marker, never a copy of the model name.
+  assert.equal(cell.textContent, "No served name");
   assert.equal(within(cell).queryByRole("button"), null);
 });
 

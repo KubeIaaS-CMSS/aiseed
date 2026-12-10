@@ -1,6 +1,7 @@
 import { Button as DialogButton } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../components/ui/select";
 import { Notice } from "../ui-kit/Notice";
 import { Skeleton } from "../components/ui/skeleton";
 import { Tabs, TabsList, TabItem, TabPanel } from "../components/ui/tabs";
@@ -18,7 +19,7 @@ import {
   Typography,
   message,
 } from "antd";
-import { ApiOutlined, CodeOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExperimentOutlined, FileAddOutlined, MessageOutlined, MoreOutlined, PlusOutlined } from "@ant-design/icons";
+import { ApiOutlined, CodeOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExperimentOutlined, FileAddOutlined, MessageOutlined, MoreOutlined, PlusOutlined, SwapOutlined } from "@ant-design/icons";
 import { api, useEventPayload, useEvents, usePolling, type ChangeEvent, type Deployment, type DeploymentListItem, type DeploymentRuntimeNode, type Instance, type RoutingPolicyOption } from "../api";
 import { ListPreparationAction, PreparationLabel } from "./DeploymentPreparation";
 import DetailDrawer from "../components/detail/DetailDrawer";
@@ -148,6 +149,7 @@ export default function DeploymentsPage() {
   };
   const [deleting, setDeleting] = useState<DeploymentListItem | null>(null);
   const [templating, setTemplating] = useState<number | null>(null);
+  const [takingOver, setTakingOver] = useState<DeploymentListItem | null>(null);
   const copyCurl = async (dep: DeploymentListItem) => { await copy(deploymentCurl(window.location.origin, dep), { success: t("page.curlCopied") }); };
 
   function deploymentDeleted(id: number) {
@@ -159,18 +161,21 @@ export default function DeploymentsPage() {
     const state = effectiveDeploymentState(d);
     const running = state === "running";
     const unavailable = asleepActionHint(d, t);
+    // A deployment whose served name was taken over keeps running but
+    // answers nothing: the gateway routes by served name alone (ADR 0094).
+    const nameless = !d.served_name;
     const playground = t("page.openPlayground");
     const curl = t("page.copyCurl");
     return {
       primary: [
         { key: "playground", label: playground, icon: <MessageOutlined />,
-          hint: running ? [playground, (d.operations ?? []).map(op => op.type).join(", ")].filter(Boolean).join(" · ") : unavailable,
-          disabled: !running || !d.operations?.length, onClick: () => {
+          hint: nameless ? t("page.noServedName") : running ? [playground, (d.operations ?? []).map(op => op.type).join(", ")].filter(Boolean).join(" · ") : unavailable,
+          disabled: !running || nameless || !d.operations?.length, onClick: () => {
             const op = d.operations?.[0];
-            if (op) navigate(playgroundRoute(op, d.served_name || d.model_name));
+            if (op) navigate(playgroundRoute(op, d.served_name));
           } },
-        { key: "curl", label: curl, icon: <ApiOutlined />, hint: running ? curl : unavailable,
-          disabled: !running, onClick: () => void copyCurl(d) },
+        { key: "curl", label: curl, icon: <ApiOutlined />, hint: nameless ? t("page.noServedName") : running ? curl : unavailable,
+          disabled: !running || nameless, onClick: () => void copyCurl(d) },
       ],
       terminal: { key: "terminal", label: t("instanceTerminal.open"), icon: <CodeOutlined />,
         disabled: !["starting", "optimizing", "running", "sleeping", "asleep"].includes(state), onClick: () => void openTerminal(d) },
@@ -180,6 +185,7 @@ export default function DeploymentsPage() {
         { key: "cloneModify", label: t("page.cloneModify"), icon: <CopyOutlined />, onClick: () => navigate(`/deploy?from=${d.id}`) },
         { key: "benchmark", label: t("page.benchmark"), icon: <ExperimentOutlined />, disabled: !running, onClick: () => void benchmark(d) },
         { key: "catalogTemplate", label: t("catalogTemplate.open"), icon: <FileAddOutlined />, disabled: !running, onClick: () => setTemplating(d.id) },
+        { key: "takeover", label: t("page.takeover"), icon: <SwapOutlined />, disabled: !running, onClick: () => setTakingOver(d) },
       ],
     };
   }
@@ -266,7 +272,7 @@ export default function DeploymentsPage() {
             <Typography.Text className="served-name-copy" copyable={{ text: d.served_name }} />
           </span>
         )
-        : "—",
+        : <Typography.Text type="secondary">{t("page.servedNameNone")}</Typography.Text>,
     },
     { key: "health", title: <Space size={0}>{t("page.column.health")}<HealthCheckHelp /></Space>, width: 140, render: (_: unknown, d: DeploymentListItem) => <HealthTag health={d.health} /> },
     // A list row carries the replica counts; the detail lists the instances.
@@ -334,6 +340,7 @@ export default function DeploymentsPage() {
       </Card>
       {deleting && <DeleteDeploymentDialog dep={deleting} onClose={() => setDeleting(null)} onDeleted={deploymentDeleted} />}
       {templating != null && <DeploymentCatalogTemplateModal deploymentID={templating} onClose={() => setTemplating(null)} />}
+      {takingOver && <TakeoverServedNameDialog target={takingOver} onClose={() => setTakingOver(null)} onDone={refetch} />}
       <DeploymentDetail
         id={detailId}
         focusInstance={searchParams.get("instance")}
@@ -400,6 +407,85 @@ function DeleteDeploymentDialog({ dep, onClose, onDeleted, trigger }: {
         <DialogFooter>
           <DialogButton type="button" variant="tertiary" disabled={deleting} onClick={close}>{t("delete.cancel")}</DialogButton>
           <DialogButton type="submit" variant="destructive" loading={deleting}>{t(force ? "delete.forceButton" : "delete.button")}</DialogButton>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
+
+// TakeoverServedNameDialog moves another deployment's served name onto the
+// target, so a replacement keeps the public model name and the keys scoped
+// to it (ADR 0094). The candidates are the deployments that still hold one;
+// the server re-checks every rule and answers a localized code.
+function TakeoverServedNameDialog({ target, onClose, onDone }: {
+  target: DeploymentListItem;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation("deployments");
+  const { t: tCommon } = useTranslation("common");
+  const [sources, setSources] = useState<DeploymentListItem[] | null>(null);
+  const [fromId, setFromId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    api.deployments()
+      .then((list) => {
+        if (stale) return;
+        setSources(list.items.filter((d) => d.id !== target.id && Boolean(d.served_name) && d.desired_state !== "deleting"));
+      })
+      .catch(() => { if (!stale) setSources([]); });
+    return () => { stale = true; };
+  }, [target.id]);
+
+  async function submit() {
+    if (busy || fromId == null) return;
+    setBusy(true);
+    try {
+      const updated = await api.takeoverServedName(target.id, fromId);
+      message.success(t("takeover.success", { servedName: updated.served_name }));
+      onDone();
+      onClose();
+    } catch (e) {
+      message.error(t("takeover.failed", { detail: apiErrorText(tCommon, e) }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Dialog open onOpenChange={(next, event) => {
+    if (!next) {
+      if (busy) event.cancel();
+      else onClose();
+    }
+  }}>
+    <DialogContent size="lg" nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy}>
+      <form className="flex max-h-[calc(100dvh-5rem)] flex-col" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <DialogHeader><DialogTitle>{t("takeover.title", { name: target.name })}</DialogTitle></DialogHeader>
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          <DialogDescription>{t("takeover.description")}</DialogDescription>
+          <Select
+            value={fromId == null ? "" : String(fromId)}
+            onValueChange={(value) => setFromId(Number(value))}
+            disabled={busy || !sources?.length}
+          >
+            <SelectTrigger
+              aria-label={t("takeover.sourceLabel")}
+              className="w-full"
+              placeholder={sources?.length ? t("takeover.sourcePlaceholder") : t("takeover.sourceEmpty")}
+            />
+            <SelectContent>
+              {(sources ?? []).map((d) => (
+                <SelectItem key={d.id} value={String(d.id)}>{d.name} ({d.served_name})</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Notice tone="warning" title={t("takeover.warningTitle")}>{t("takeover.warning")}</Notice>
+        </div>
+        <DialogFooter>
+          <DialogButton type="button" variant="tertiary" disabled={busy} onClick={onClose}>{t("takeover.cancel")}</DialogButton>
+          <DialogButton type="submit" variant="primary" loading={busy} disabled={fromId == null}>{t("takeover.confirm")}</DialogButton>
         </DialogFooter>
       </form>
     </DialogContent>

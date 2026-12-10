@@ -115,6 +115,11 @@ export const deploymentsApi = {
   // replica gets its retry budget back.
   restartDeployment: (id: number, strategy: "rolling" | "all" = "rolling") =>
     sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/restart`, { strategy }),
+  // takeoverServedName moves another deployment's served name (and the keys
+  // scoped to it) onto this one, so a replacement keeps the public model
+  // name; the source keeps running without a name (ADR 0094).
+  takeoverServedName: (id: number, fromDeploymentId: number) =>
+    sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/takeover`, { from_deployment_id: fromDeploymentId }),
   // retryDeploymentUnit gives one unit its retry budget back (its failed
   // attempts are retired) so the controller rebuilds it; other units are not
   // touched. role is empty outside PD.

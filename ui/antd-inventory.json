@@ -42,11 +42,11 @@
     "Tabs": 11,
     "Tag": 199,
     "Tooltip": 129,
-    "Typography": 770,
+    "Typography": 771,
     "Upload": 6,
     "antd/locale/en_US": 0,
     "antd/locale/zh_CN": 0,
-    "message": 260,
+    "message": 262,
     "theme": 1
   },
   "files": {
@@ -99,7 +99,7 @@
     "ui/src/pages/DeploymentSleepControls.tsx": {"components":{"Space":1,"Typography":1,"message":9},"icons":0,"imports":["Space","Typography","message"],"sites":11,"types":[]},
     "ui/src/pages/DeploymentTokenizeEditor.tsx": {"components":{"message":2},"icons":0,"imports":["message"],"sites":2,"types":[]},
     "ui/src/pages/DeploymentWakeWait.tsx": {"components":{"Alert":3,"Button":3,"Popconfirm":1,"Space":2,"Typography":2},"icons":0,"imports":["Alert","Button","Popconfirm","Space","Typography"],"sites":11,"types":[]},
-    "ui/src/pages/DeploymentsPage.tsx": {"components":{"Alert":1,"Badge":1,"Button":6,"Card":1,"Dropdown":1,"Input":1,"Space":3,"Tooltip":3,"Typography":7,"message":5},"icons":10,"imports":["Alert","Badge","Button","Card","Dropdown","Input","Space","Tooltip","Typography","message"],"sites":29,"types":[]},
+    "ui/src/pages/DeploymentsPage.tsx": {"components":{"Alert":1,"Badge":1,"Button":6,"Card":1,"Dropdown":1,"Input":1,"Space":3,"Tooltip":3,"Typography":8,"message":7},"icons":11,"imports":["Alert","Badge","Button","Card","Dropdown","Input","Space","Tooltip","Typography","message"],"sites":32,"types":[]},
     "ui/src/pages/EvaluationSupport.tsx": {"components":{"Button":1,"Card":1,"Col":1,"Collapse":1,"Descriptions":1,"Statistic":1,"Table":1},"icons":1,"imports":["Button","Card","Col","Collapse","Descriptions","Statistic","Table"],"sites":7,"types":[]},
     "ui/src/pages/EvaluationsPage.tsx": {"components":{"Alert":1,"Button":6,"Card":4,"Col":1,"Popconfirm":1,"Row":1,"Space":3,"Spin":1,"Tag":4,"Tooltip":2,"Typography":1,"message":2},"icons":4,"imports":["Alert","Button","Card","Col","Popconfirm","Row","Space","Spin","Tag","Tooltip","Typography","message"],"sites":27,"types":[]},
     "ui/src/pages/GPUPage.tsx": {"components":{"Alert":1,"Badge":2,"Button":7,"Card":4,"Input":1,"Progress":1,"Space":7,"Tabs":1,"Tag":3,"Tooltip":9,"Typography":5},"icons":6,"imports":["Alert","Badge","Button","Card","Input","Progress","Space","Tabs","Tag","Tooltip","Typography"],"sites":41,"types":["TablePaginationConfig"]},
@@ -366,5 +366,5 @@
     "ui/src/ui-kit/Spinner.tsx": {"components":{},"icons":1,"imports":[],"sites":0,"types":[]},
     "ui/src/ui-kit/feedback/index.tsx": {"components":{},"icons":1,"imports":[],"sites":0,"types":[]}
   },
-  "summary": {"antRules":181,"antdFiles":286,"cssFilesWithAntRules":12,"iconFiles":91,"iconImports":219,"sites":4207}
+  "summary": {"antRules":181,"antdFiles":286,"cssFilesWithAntRules":12,"iconFiles":91,"iconImports":220,"sites":4210}
 }

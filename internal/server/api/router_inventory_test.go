@@ -344,6 +344,7 @@ POST /api/v1/deployments/{id}/schedule
 POST /api/v1/deployments/{id}/sleep
 POST /api/v1/deployments/{id}/start
 POST /api/v1/deployments/{id}/stop
+POST /api/v1/deployments/{id}/takeover
 POST /api/v1/deployments/{id}/units/retry
 POST /api/v1/deployments/{id}/units/suggest
 POST /api/v1/deployments/{id}/wake
