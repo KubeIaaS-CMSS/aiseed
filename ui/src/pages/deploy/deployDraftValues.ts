@@ -1,6 +1,7 @@
 import type { EngineProfile } from "../../api";
 import { paramsOfValue } from "../yieldPolicy/model";
 import { visibleParamSpecs } from "./deployParamApplicability";
+import { chatTemplateKwargsKey, formatChatTemplateKwargs } from "./chatTemplateKwargsText";
 
 const NODE_KEY = "aiseed.ai/node";
 const SYSTEM_PREFIX = "aiseed.ai/";
@@ -185,11 +186,15 @@ export function draftToFormValues(
 
   // The launch configuration: one top-level field per dictionary key.
   const quick = isObject(request.quick_params) ? request.quick_params : {};
-  for (const [key, value] of Object.entries(quick)) values[key] = value;
+  for (const [key, value] of Object.entries(quick)) {
+    values[key] = key === chatTemplateKwargsKey && typeof value === "string"
+      ? formatChatTemplateKwargs(value)
+      : value;
+  }
   if (profile) {
     const engine = String(request.engine || profile.name || "");
     for (const spec of visibleParamSpecs(profile, engine, modalities))
-      if (!(spec.key in quick)) values[spec.key] = "";
+      if (spec.key !== chatTemplateKwargsKey && !(spec.key in quick)) values[spec.key] = "";
   }
   return values;
 }

@@ -80,7 +80,7 @@ func (c *evaluateFieldErrors) empty() bool { return len(c.items) == 0 }
 func launchErrorField(fallback string, productErr *messages.ProductError) string {
 	switch productErr.Code() {
 	case deploy.ErrorLaunchConfigConflict, deploy.ErrorLaunchConfigUnsetConflict,
-		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamPath,
+		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamJSONObject, deploy.ErrorQuickParamPath,
 		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor:
 		if key, ok := productErr.Params()["key"].(string); ok && key != "" {
 			return key

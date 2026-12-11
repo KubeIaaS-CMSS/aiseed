@@ -63,6 +63,10 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     return t("apiErrorDetail", { category, detail, defaultValue: `${category}: ${detail}` });
   }
   const params = { ...error.params };
+  if (error.code === "LAUNCH_CONFIG_CONFLICT" && params.reason === "raw_chat_template_arg") {
+    const conflict = params.source === "template_args" ? "templateConflict" : "customArgsConflict";
+    return t(`workbench.chatTemplateKwargs.${conflict}`, { ...params, ns: "deploy", defaultValue: error.fallback });
+  }
   if (error.code === "IMAGE_ARCHIVE_LOAD_FAILED") {
     const reason = String(params.reason ?? "load_failed");
     const fallback = t("apiError.IMAGE_ARCHIVE_LOAD_FAILED", {});

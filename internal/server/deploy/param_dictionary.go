@@ -217,6 +217,13 @@ func canonicalValue(spec engineParam, value any) (any, bool) {
 		number, ok := toFloat(value)
 		return number, ok
 	case "json":
+		if spec.Key == paramChatTemplateKwargs {
+			object, ok := chatTemplateObject(value)
+			if !ok {
+				return nil, false
+			}
+			return jsonText(object), true
+		}
 		text, isText := value.(string)
 		if !isText {
 			// Already decoded (a request body carries structured JSON).

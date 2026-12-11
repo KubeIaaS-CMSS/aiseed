@@ -47,8 +47,8 @@ export const deploymentsApi = {
     sendJSON<Deployment>("PUT", `/api/v1/deployments/${id}/health-check`, { enabled, threshold_sec }),
   setDeploymentTokenize: (id: number, enabled: boolean) =>
     sendJSON<Deployment>("PUT", `/api/v1/deployments/${id}/tokenize`, { enabled }),
-  deploymentDraft: (id: number) =>
-    getJSON<DeploymentDraft>(`/api/v1/deployments/${id}/draft`),
+  deploymentDraft: (id: number, clone = false) =>
+    getJSON<DeploymentDraft>(`/api/v1/deployments/${id}/draft${clone ? "?mode=clone" : ""}`),
   editDeployment,
   exportCatalogTemplate: (id: number, includeEnv: string[] = [], signal?: AbortSignal) =>
     sendJSON<CatalogTemplateExport>(

@@ -695,6 +695,18 @@
     "compatibilityScope": "Matches chips on the selected node or automatic-placement pool; assigned GPUs, memory and other deployment constraints still require deployment checks."
   },
   "workbench": {
+    "chatTemplateKwargs": {
+      "title": "Chat Template Params",
+      "hint": "These keys are passed as variables to the model’s Jinja chat template. Check that the selected model’s template supports them.",
+      "hintLabel": "About chat template parameters",
+      "enableThinking": "Enable Thinking",
+      "reasoningEffort": "Default Reasoning Effort",
+      "shortcutsNote": "Common examples. Check which keys and values the model’s template supports.",
+      "followModel": "Follow model default",
+      "invalidJson": "Enter a JSON object before using a shortcut",
+      "customArgsConflict": "Chat template parameters conflict with {{flag}} in Custom Arguments. Remove that option from Custom Arguments.",
+      "templateConflict": "Chat template parameters conflict with {{flag}} in the inference template. Use the template setting or choose a template without that option."
+    },
     "automatic": "Automatic",
     "enabled": "Enabled",
     "disabled": "Disabled",

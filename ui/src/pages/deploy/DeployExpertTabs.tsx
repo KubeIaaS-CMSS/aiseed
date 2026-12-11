@@ -85,6 +85,7 @@ export default function DeployExpertTabs({
                 profile={engineProfile}
                 engine={selectedEngine}
                 model={selectedModel}
+                chatTemplateKwargs={evalResult?.chat_template_kwargs}
               />
             ),
           },

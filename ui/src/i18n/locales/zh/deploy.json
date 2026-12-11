@@ -695,6 +695,18 @@
     "compatibilityScope": "仅匹配所选节点或自动放置范围内的芯片；指定 GPU、内存和其他部署条件仍需通过部署检查。"
   },
   "workbench": {
+    "chatTemplateKwargs": {
+      "title": "聊天模板参数",
+      "hint": "这里的键会作为变量传给模型的 Jinja 聊天模板。请确认所选模型的聊天模板支持这些变量。",
+      "hintLabel": "查看聊天模板参数说明",
+      "enableThinking": "开启思考",
+      "reasoningEffort": "默认思考强度",
+      "shortcutsNote": "快捷项为常见示例，请确认模型的聊天模板支持所选键和值。",
+      "followModel": "跟随模型默认",
+      "invalidJson": "使用快捷项前，请输入有效的 JSON 对象",
+      "customArgsConflict": "聊天模板参数与「自定义参数」中的 {{flag}} 冲突，请从「自定义参数」中删除这一项。",
+      "templateConflict": "聊天模板参数与推理模板中的 {{flag}} 冲突，请沿用模板设置，或选择未配置这一项的模板。"
+    },
     "automatic": "自动",
     "enabled": "已启用",
     "disabled": "已关闭",

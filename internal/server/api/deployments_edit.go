@@ -279,10 +279,8 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return bad(wrapProductError(ErrorExtraArgsInvalid, "extra_args cannot be parsed", map[string]any{"detail": err.Error()}, err))
 	}
-	if err := deploy.ValidateExtraArgsJSON(extra); err != nil {
-		return bad(err)
-	}
-	edited, removed, err := deploy.EditedParams(engine.Name(), base, req.QuickParams, req.QuickParamsUnset)
+	unset := deploy.ChatTemplateEditUnsets(engine.Name(), base, req.QuickParams, req.QuickParamsUnset, extra)
+	edited, removed, err := deploy.EditedParams(engine.Name(), base, req.QuickParams, unset)
 	if err != nil {
 		return bad(err)
 	}
@@ -305,7 +303,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		return bad(err)
 	}
 	launch, err := deploy.Materialize(deploy.MaterializeInput{
-		Engine: engine.Name(), Command: &command, Raw: req.QuickParams, Unset: req.QuickParamsUnset,
+		Engine: engine.Name(), Command: &command, Raw: req.QuickParams, Unset: unset,
 		TemplateArgs: snapshot.ExtraArgs, ExtraArgs: extra, Cards: deployment.DeployTargetCards(node, req.Placement), Base: &base,
 	})
 	if err != nil {
@@ -331,6 +329,15 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
 	next.ContainerOverrides = keepEquivalentJSON(dep.ContainerOverrides, jsonStr(req.ContainerOverrides))
+	if strings.TrimSpace(overrides.CmdDisplay) == "" {
+		snapshotJSON, err := launch.EditChatTemplateSnapshot(engine.Name(), snapshot)
+		if err != nil {
+			return internal(err)
+		}
+		if len(snapshotJSON) != 0 {
+			next.CatalogSelectionSnapshot = string(snapshotJSON)
+		}
+	}
 	if image := strings.TrimSpace(req.Image); image != "" {
 		// The snapshot keeps the template's image: its pull sources apply
 		// only while the deployment runs that image (ImageSourcesFor).
@@ -366,7 +373,8 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	next.StartTimeoutSec = req.StartTimeoutSec
 	next.RoutingPolicy = req.RoutingPolicy
 	launchChanged := next.QuickParams != dep.QuickParams || next.ExtraArgs != dep.ExtraArgs ||
-		next.ContainerOverrides != dep.ContainerOverrides || next.Image != dep.Image
+		next.ContainerOverrides != dep.ContainerOverrides || next.Image != dep.Image ||
+		next.CatalogSelectionSnapshot != dep.CatalogSelectionSnapshot
 	next.TemplateDeviated = dep.TemplateDeviated || launchChanged
 	// A single-node deployment no node could ever run is refused, as on
 	// create; a multi-node or PD one names its nodes and is judged there.

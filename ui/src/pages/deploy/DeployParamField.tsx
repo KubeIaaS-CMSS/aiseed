@@ -12,11 +12,12 @@ import {
   Typography,
 } from "antd";
 import { Button } from "../../components/ui/button";
-import type { EngineParamSpec } from "../../api";
+import type { EngineParamSpec, EvaluateResponse } from "../../api";
 import { localizedText } from "../../i18n/localizedText";
 import { useTranslation } from "react-i18next";
 import DeployMetricsField from "./DeployMetricsField";
 import DeployLogLevelField from "./DeployLogLevelField";
+import DeployChatTemplateKwargsShortcuts, { DeployChatTemplateKwargsHint } from "./DeployChatTemplateKwargsField";
 import { useEngineDecides } from "./deployParamApplicability";
 import type { Rule } from "antd/es/form";
 
@@ -130,12 +131,26 @@ function SliderControl({
   );
 }
 
+function ParamTextArea({ shortcuts, ...inputProps }: ComponentProps<typeof Input.TextArea> & { shortcuts?: ReactNode }) {
+  const input = <Input.TextArea {...inputProps} />;
+  return shortcuts ? (
+    <div className="deploy-chat-template-editor">
+      {shortcuts}
+      {input}
+    </div>
+  ) : input;
+}
+
 export default function DeployParamField({
   spec,
   rules: additionalRules,
+  chatTemplateKwargs,
+  hideLabel = false,
 }: {
   spec: EngineParamSpec;
   rules?: Rule[];
+  chatTemplateKwargs?: EvaluateResponse["chat_template_kwargs"];
+  hideLabel?: boolean;
 }) {
   const { t, i18n } = useTranslation("deploy");
   const form = Form.useFormInstance();
@@ -246,16 +261,26 @@ export default function DeployParamField({
     );
   } else if (spec.type === "json" || spec.control === "json") {
     control = (
-      <Input.TextArea
+      <ParamTextArea
         autoSize={{ minRows: 2, maxRows: 5 }}
+        aria-label={hideLabel ? label : undefined}
         disabled={manualCommand}
         placeholder={placeholder}
+        shortcuts={chatTemplateKwargs && (
+          <DeployChatTemplateKwargsShortcuts
+            controls={chatTemplateKwargs}
+            getValue={() => form.getFieldValue(spec.key)}
+            onChange={(next) => form.setFieldValue(spec.key, next)}
+            disabled={manualCommand}
+          />
+        )}
       />
     );
   }
   return (
     <Form.Item
-      label={label}
+      label={hideLabel ? undefined : label}
+      className={chatTemplateKwargs ? "deploy-chat-template-kwargs" : undefined}
       // An engine-decided boolean registers no field: its Segmented holds the
       // three positions itself and writes the form directly, because "auto" is
       // undefined and a registered field would fall back to a value.
@@ -263,7 +288,7 @@ export default function DeployParamField({
       // The server materializes dictionary defaults. This view displays the
       // effective position without writing it into the draft on mount.
       rules={rules.length ? rules : undefined}
-      extra={help}
+      extra={chatTemplateKwargs && help ? <>{help}<DeployChatTemplateKwargsHint /></> : help}
     >
       {control}
     </Form.Item>
