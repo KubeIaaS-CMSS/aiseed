@@ -102,7 +102,28 @@ function Tooltip({ content, children, side = "top", sideOffset = 8, delayDuratio
         }}>
       {/* An explicit delayDuration overrides the ambient provider's delay;
             left undefined, the trigger inherits it from the provider. */}
-      <TooltipPrimitive.Trigger id={triggerId} render={(triggerProps) => cloneElement(children, { ...triggerProps, "aria-describedby": describedBy } as HTMLAttributes<HTMLElement>)} delay={delayDuration}/>
+      <TooltipPrimitive.Trigger id={triggerId} render={(triggerProps) => {
+            // Base UI injects its own onClick to open the bubble (touch, keyboard).
+            // Spreading triggerProps over the child replaced the child's handler,
+            // which left every action button inside a tooltip dead on click:
+            // compose the two so the child's own action still runs first.
+            const childClick = (children.props as {
+                onClick?: (event: React.MouseEvent<HTMLElement>) => void;
+            }).onClick;
+            const triggerClick = (triggerProps as {
+                onClick?: (event: React.MouseEvent<HTMLElement>) => void;
+            }).onClick;
+            return cloneElement(children, {
+                ...triggerProps,
+                onClick: childClick || triggerClick
+                    ? (event: React.MouseEvent<HTMLElement>) => {
+                        childClick?.(event);
+                        triggerClick?.(event);
+                    }
+                    : undefined,
+                "aria-describedby": describedBy,
+            } as HTMLAttributes<HTMLElement>);
+        }} delay={delayDuration}/>
       <TooltipPrimitive.Portal container={portalContainer ?? fullscreenPortal ?? undefined}>
         <TooltipPrimitive.Positioner side={side} sideOffset={sideOffset} className="z-popover">
           <TooltipPrimitive.Popup role="tooltip" id={contentId} render={(props, state) => {
