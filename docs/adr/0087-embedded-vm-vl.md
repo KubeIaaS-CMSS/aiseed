@@ -1,6 +1,6 @@
 # ADR 0087: 随包内置 VM/VL 为本地子进程，保留期可在控制台配置
 
-日期：2026-12-03 · 状态：已接受（核心已实施）
+日期：2026-12-03 · 状态：已接受（已实施）
 关联：消解 [ADR 0085](0085-metrics-victoriametrics-only.md)（VM 是指标唯一存储）与 [ADR 0086](0086-logs-store-victorialogs-and-ui.md)（VL 是日志唯一存储）把"网络依赖"交给部署文档与用户的代价——单机形态不再要求用户自备 VM/VL 实例；与 [ADR 0083](0083-ha-via-external-store-and-leases.md) 阶段 1 的观测外置方向一致（观测存储仍是独立进程，只是由 server 自己拉起）；设置热切换沿用 [ADR 0084](0084-metrics-sidecar-forward-to-victoriametrics.md)（已退役）的 settings 三件套骨架与 `outbound.SafeTransport`；保留期配置落在 [ADR 0055](0055-long-term-statistics.md) 的 `DataRetention` 设置行里。
 
 ## 背景

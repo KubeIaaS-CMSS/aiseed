@@ -21,7 +21,7 @@ type logsStorageService struct {
 	cfg      Config
 	store    *store.Store
 	vl       *logsvl.Reader
-	victoria *victoriaManager
+	victoria victoriaHost
 	log      *slog.Logger
 
 	mu sync.Mutex // serializes updates
@@ -33,7 +33,7 @@ type logsStorageService struct {
 // newLogsStorage carries the startup-applied setting. App.New has already
 // started the bundled child when the resolved mode is local and configured
 // logsvl; this constructor only records a setting that could not be read.
-func newLogsStorage(cfg Config, st *store.Store, vl *logsvl.Reader, victoria *victoriaManager, log *slog.Logger) *logsStorageService {
+func newLogsStorage(cfg Config, st *store.Store, vl *logsvl.Reader, victoria victoriaHost, log *slog.Logger) *logsStorageService {
 	m := &logsStorageService{cfg: cfg, store: st, vl: vl, victoria: victoria, log: log}
 	if _, err := st.LogsStorage(); err != nil {
 		m.settingErr = err.Error()

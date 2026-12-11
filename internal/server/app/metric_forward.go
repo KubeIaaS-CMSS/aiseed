@@ -33,7 +33,7 @@ type metricsForwardService struct {
 	cfg      Config
 	store    *store.Store
 	vm       *tsdbvm.Store
-	victoria *victoriaManager
+	victoria victoriaHost
 	log      *slog.Logger
 
 	mu sync.Mutex // serializes updates
@@ -45,7 +45,7 @@ type metricsForwardService struct {
 // newMetricsForward carries the startup-applied setting. App.New has already
 // started the bundled child when the resolved mode is local and configured
 // tsdbvm; this constructor only records a setting that could not be read.
-func newMetricsForward(cfg Config, st *store.Store, vm *tsdbvm.Store, victoria *victoriaManager, log *slog.Logger) *metricsForwardService {
+func newMetricsForward(cfg Config, st *store.Store, vm *tsdbvm.Store, victoria victoriaHost, log *slog.Logger) *metricsForwardService {
 	m := &metricsForwardService{cfg: cfg, store: st, vm: vm, victoria: victoria, log: log}
 	if _, err := st.MetricsForward(); err != nil {
 		m.settingErr = err.Error()

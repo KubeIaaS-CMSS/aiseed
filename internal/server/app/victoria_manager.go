@@ -34,6 +34,19 @@ type victoriaManager struct {
 	vl    *victoriaproc.Proc
 }
 
+// victoriaHost is the child-process side a storage setting drives: start one
+// on an explicit local switch, stop it after an external one is active. The
+// manager below is the only production implementation; the settings services
+// hold this interface so a test can observe the order without a VM/VL binary.
+type victoriaHost interface {
+	metricsEndpoint() string
+	logsEndpoint() string
+	ensureMetricsLocal(ctx context.Context) (endpoint string, started bool, err error)
+	ensureLogsLocal(ctx context.Context) (endpoint string, started bool, err error)
+	stopMetrics(ctx context.Context) error
+	stopLogs(ctx context.Context) error
+}
+
 // Endpoint returns the VM child's endpoint, or "" when none was started.
 func (m *victoriaManager) metricsEndpoint() string {
 	if m == nil {
