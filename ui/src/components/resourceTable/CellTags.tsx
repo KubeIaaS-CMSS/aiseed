@@ -14,12 +14,12 @@ export interface CellTag {
  * lists the rest. A row stays one line high however many values it has.
  * badgeColor colours every tag; otherwise each takes its own colour, grey by default.
  */
-export default function CellTags({ tags, limit = 2, empty = "—", badgeColor }: { tags: CellTag[]; badgeColor?: BadgeColor; limit?: number; empty?: string }) {
+export default function CellTags({ tags, limit = 2, empty = "—", badgeColor, centered }: { tags: CellTag[]; badgeColor?: BadgeColor; limit?: number; empty?: string; centered?: boolean }) {
   if (tags.length === 0) return <>{empty}</>;
   const shown = tags.slice(0, limit);
   const rest = tags.slice(limit);
   return (
-    <span className="resource-cell-tags">
+    <span className={`resource-cell-tags${centered ? " justify-center" : ""}`}>
       {shown.map((tag) => (
         <Tooltip key={tag.key} content={tag.tooltip ?? tag.text}>
           <Badge size="sm" color={badgeColor ?? tag.color ?? "gray"} className="min-w-0 [&_[data-slot=badge-label]]:truncate">{tag.text}</Badge>

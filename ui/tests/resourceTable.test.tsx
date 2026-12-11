@@ -102,6 +102,34 @@ test("a client list sorts by the column's value and filters from the header", as
   await waitFor(() => assert.deepEqual(firstCells().sort(), ["node-01", "node-04"]));
 });
 
+test("the sort mark colours direction: two-tone unsorted, green up, red down", async () => {
+  renderTable({ data: rows.slice(0, 6) });
+  const mark = () => screen.getByRole("button", { name: "GPUs" }).querySelector('[data-slot="button-trailing-icon"]')!;
+  const strokes = () => Array.from(mark().querySelectorAll("path")).map((p) => p.getAttribute("stroke"));
+
+  // Unsorted: the up/down arrow splits by direction through HugeIcons'
+  // dual-colour props (down paths carry an opacity tag so secondaryColor
+  // reaches them), not through a CSS path-order selector.
+  const unsorted = mark();
+  assert.equal(unsorted.getAttribute("color"), "var(--fg-success)", "primary colour is green");
+  const unsortedStrokes = strokes();
+  assert.equal(unsortedStrokes.filter((s) => s === "var(--fg-success)").length, 2, "two up paths are green");
+  assert.equal(unsortedStrokes.filter((s) => s === "var(--fg-danger)").length, 2, "two down paths are red");
+  assert.equal(mark().querySelectorAll('path[opacity]').length, 0, "opacity tag does not leak into the DOM");
+
+  await sortColumn("GPUs", "Ascending");
+  assert.equal(mark().getAttribute("color"), "var(--fg-success)", "ascending mark is green");
+  assert.equal(strokes().filter((s) => s === "var(--fg-danger)").length, 0, "ascending has no red path");
+  await sortColumn("GPUs", "Descending");
+  assert.equal(mark().getAttribute("color"), "var(--fg-danger)", "descending mark is red");
+});
+
+test("antd table sort arrows use the same up-green/down-red direction", () => {
+  const css = fs.readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.ant-table-column-sorter-up(?:\.active)?\s*\{ color: var\(--fg-success\); \}/, "up arrow is green, including active");
+  assert.match(css, /\.ant-table-column-sorter-down(?:\.active)?\s*\{ color: var\(--fg-danger\); \}/, "down arrow is red, including active");
+});
+
 test("filters in effect are listed by column above the table and clear one by one", async () => {
   renderTable({ data: rows.slice(0, 6) });
   assert.equal(screen.queryByRole("group", { name: "Filtered" }), null, "no row while nothing is filtered");

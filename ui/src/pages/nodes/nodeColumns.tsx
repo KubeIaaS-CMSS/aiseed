@@ -66,6 +66,7 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
       key: "name",
       role: "name",
       title: t("column.name"),
+      align: "center",
       width: 220,
       serverSort: true,
       render: (_: unknown, n: Node) => (
@@ -79,6 +80,7 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
     {
       key: "state",
       title: t("column.status"),
+      align: "center",
       width: 130,
       serverSort: true,
       filters: NODE_CONNECTION_STATES.map((value) => ({ value, text: t(`state.${value}`) })),
@@ -99,23 +101,25 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
       key: "gpu_count",
       title: "GPU",
       label: "GPU",
+      align: "center",
       width: 200,
       serverSort: true,
       render: (_: unknown, n: Node) => (
-        <CellTags tags={summarizeGPUs(n.gpus).map((g) => ({ key: g, text: g, color: "blue" }))} empty={t("noGPU")} />
+        <CellTags centered tags={summarizeGPUs(n.gpus).map((g) => ({ key: g, text: g, color: "blue" }))} empty={t("noGPU")} />
       ),
     },
     {
       key: "agent_version",
       title: t("detail.agentVersion"),
       label: t("detail.agentVersion"),
+      align: "center",
       width: 180,
       serverSort: true,
       render: (_: unknown, n: Node) => {
         const offline = n.agent_eligibility === "offline" || n.state === "offline";
         const inBatch = n.agent_eligibility === "busy" || upgradePhase(n.uuid) === "waiting";
         return (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center justify-center gap-1">
             {n.agent_version ? <span>{n.agent_version}</span> : <Badge size="sm" status="neutral">{t("fleet.notReported")}</Badge>}
             {offline && n.agent_version && <Badge size="sm" status="neutral">{t("fleet.beforeOffline")}</Badge>}
             {!offline && n.agent_version === "dev" && <Badge size="sm" status="neutral">{t("batchUpgrade.eligibility.unknown_version")}</Badge>}
@@ -133,6 +137,7 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
       // the choices are every source the fleet has, and one the address names stays listed even with no node.
       key: "source",
       title: t("column.source"),
+      align: "center",
       width: 190,
       filters: [
         ...sourceOptions.map((option) => ({ value: option.value, text: sourceOptionText(t, option) })),
@@ -145,9 +150,11 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
     {
       key: "system_labels",
       title: t("systemLabels.title"),
+      align: "center",
       width: 240,
       render: (_: unknown, node: Node) => (
         <CellTags
+          centered
           tags={(node.system_labels ?? []).map((label) => ({
             key: `${label.key}=${label.value}`,
             text: `${systemLabelName(label.key, t)}: ${systemLabelValue(label, t)}`,
@@ -160,19 +167,21 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
     {
       key: "labels",
       title: t("labels.title"),
+      align: "center",
       width: 200,
       render: (_: unknown, node: Node) => (
-        <CellTags tags={Object.entries(node.labels ?? {}).map(([key, value]) => ({ key, text: `${key}=${value}` }))} />
+        <CellTags centered tags={Object.entries(node.labels ?? {}).map(([key, value]) => ({ key, text: `${key}=${value}` }))} />
       ),
     },
-    { key: "cpu_cores", title: "CPU", label: "CPU", width: 100, serverSort: true, render: (_: unknown, n: Node) => t("cpuCores", { count: n.cpu_cores }) },
-    { key: "mem_total", title: t("column.memory"), width: 110, serverSort: true, render: (_: unknown, n: Node) => `${n.mem_total_gib.toFixed(0)} GiB` },
-    { key: "driver", title: t("column.driver"), width: 150, render: (_: unknown, n: Node) => formatGPUDriver(n) },
-    { key: "framework", title: t("column.framework"), width: 150, render: (_: unknown, n: Node) => formatFramework(n) },
-    { key: "created_at", title: t("column.createdAt"), width: 180, serverSort: true, defaultHidden: true, render: (_: unknown, n: Node) => n.created_at ? formatTime(n.created_at) : "—" },
+    { key: "cpu_cores", title: "CPU", label: "CPU", align: "center", width: 100, serverSort: true, render: (_: unknown, n: Node) => t("cpuCores", { count: n.cpu_cores }) },
+    { key: "mem_total", title: t("column.memory"), align: "center", width: 110, serverSort: true, render: (_: unknown, n: Node) => `${n.mem_total_gib.toFixed(0)} GiB` },
+    { key: "driver", title: t("column.driver"), align: "center", width: 150, render: (_: unknown, n: Node) => formatGPUDriver(n) },
+    { key: "framework", title: t("column.framework"), align: "center", width: 150, render: (_: unknown, n: Node) => formatFramework(n) },
+    { key: "created_at", title: t("column.createdAt"), align: "center", width: 180, serverSort: true, defaultHidden: true, render: (_: unknown, n: Node) => n.created_at ? formatTime(n.created_at) : "—" },
     {
       key: "action",
       role: "actions",
+      align: "center",
       width: 110,
       render: (_: unknown, n: Node) => (
         <Space size={2}>

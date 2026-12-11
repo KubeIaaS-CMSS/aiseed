@@ -57,3 +57,10 @@ test("model capability badges keep the overflow tooltip accessible", async () =>
   await user.hover(screen.getByText("+2"));
   assert.ok(await screen.findByText("llama.cpp"));
 });
+
+test("centered flex row carries justify-center; default stays left", () => {
+  const { container, rerender } = render(<CellTags tags={tags} />);
+  assert.equal(container.querySelector(".resource-cell-tags")?.className, "resource-cell-tags");
+  rerender(<CellTags tags={tags} centered />);
+  assert.equal(container.querySelector(".resource-cell-tags")?.className, "resource-cell-tags justify-center");
+});

@@ -1051,6 +1051,13 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .resource-table-filters { min-width: 0; }
 @container resource-table (max-width: 640px) { .resource-table-toolbar { flex-wrap: wrap; } }
 .resource-table-updated { font-size: 12px; white-space: nowrap; }
+/* antd analytics tables: CaretUp/Down arrows carry no direction colour by
+   default (grey, or the active primary blue). Match the ResourceTable sort
+   marks: up green, down red, including the active state. */
+.ant-table-column-sorter-up,
+.ant-table-column-sorter-up.active { color: var(--fg-success); }
+.ant-table-column-sorter-down,
+.ant-table-column-sorter-down.active { color: var(--fg-danger); }
 .resource-table .ant-table-thead > tr > th { white-space: nowrap; }
 .resource-table .ant-table-placeholder > td { height: 204px; }
 /* rc-table 7.x rounds the empty wrapper width. Cap it at the cell's actual

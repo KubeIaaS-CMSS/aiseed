@@ -15,6 +15,7 @@ import { SortableCollection, type SortableCollectionItem, } from "@/components/u
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSkeletonBody, } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useIcon, type IconComponent } from "@/lib/icon-context";
+import { createHugeIcon } from "@/lib/huge-icon";
 export type DataTableColumnMeta = {
     /** Icon shown before the faceted-filter label and selected values. */
     filterIcon?: IconComponent;
@@ -488,23 +489,47 @@ export type DataTableColumnHeaderProps<TData, TValue> = React.ButtonHTMLAttribut
     /** Numeric columns: "right" puts the sort mark before the label and drops the trailing pad so both right edges line up; "center" keeps the mark trailing and centres the whole label+mark group in the column to match a centred cell value. */
     align?: "left" | "center" | "right";
 };
+// HugeIcons applies `secondaryColor` only to paths carrying an `opacity`
+// attribute; the stock ArrowUpDownIcon has none, so dual-colour props alone
+// cannot split it. Tag the down-arrow paths here, then let primaryColor /
+// secondaryColor do the colouring. disableSecondaryOpacity suppresses the
+// opacity side effect of the tag. This replaces per-path CSS that depended on
+// path order.
+const SORT_DIRECTION_ICON = [
+    ["path", { d: "M7 4V20", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.5", key: "up-stem" }],
+    ["path", { d: "M10 6.99998C10 6.99998 7.79053 4.00001 6.99998 4C6.20942 3.99999 4 7 4 7", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.5", key: "up-head" }],
+    ["path", { d: "M17 19L17 4", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.5", opacity: 1, key: "down-stem" }],
+    ["path", { d: "M20 17C20 17 17.7905 20 17 20C16.2094 20 14 17 14 17", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: "1.5", opacity: 1, key: "down-head" }],
+];
+const SortDirectionIcon = createHugeIcon(SORT_DIRECTION_ICON);
+const SORT_GREEN = "var(--fg-success)";
+const SORT_RED = "var(--fg-danger)";
+
 function DataTableColumnHeader<TData, TValue>({ className, align, column, label, labels, ...props }: DataTableColumnHeaderProps<TData, TValue>) {
     const [open, setOpen] = React.useState(false);
     const ChevronUp = useIcon("chevron-up");
     const ChevronDown = useIcon("chevron-down");
-    const ChevronsUpDown = useIcon("chevrons-up-down");
     const EyeOff = useIcon("eye-off");
     const X = useIcon("x");
     const sorted = column.getIsSorted();
     const canSort = column.getCanSort();
     const canHide = column.getCanHide();
-    const SortIcon = !canSort
+    // Direction reads at a glance: ascending green, descending red, and the
+    // unsorted mark green-above-red. All colours come from the icon's own
+    // dual-colour props, so no CSS path selectors are needed.
+    const sortColors = !canSort ? undefined
+        : sorted === "asc" ? { primaryColor: SORT_GREEN }
+            : sorted === "desc" ? { primaryColor: SORT_RED }
+                : { primaryColor: SORT_GREEN, secondaryColor: SORT_RED, disableSecondaryOpacity: true };
+    const RawSortIcon = !canSort
         ? ChevronDown
         : sorted === "asc"
             ? ChevronUp
             : sorted === "desc"
                 ? ChevronDown
-                : ChevronsUpDown;
+                : SortDirectionIcon;
+    const SortIcon = (iconProps: React.ComponentProps<IconComponent>) =>
+        <RawSortIcon {...iconProps} {...sortColors} />;
     if (!canSort && !canHide) {
         return <div className={cn(className)}>{label}</div>;
     }
