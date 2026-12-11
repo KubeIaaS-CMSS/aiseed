@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Form, Modal, Radio, Select, Space, Tag, Tooltip, Typography, message } from "antd";
+import { useEffect, useState } from "react";
+import { Radio, Select, Space, Tag, Tooltip, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type ApiKey, type ApiKeyScope, type Deployment } from "../../api";
 
@@ -101,61 +101,5 @@ export function KeyScopeCell({ apiKey }: { apiKey: ApiKey }) {
         </Tooltip>
       )}
     </Space>
-  );
-}
-
-/** KeyScopeModal edits a live key's scope; it applies on the key's next request. */
-export function KeyScopeModal({ apiKey, onClose, onSaved }: { apiKey: ApiKey | null; onClose: () => void; onSaved: () => void }) {
-  const { t } = useTranslation("apikeys");
-  const [form] = Form.useForm<{ scope: ApiKeyScope }>();
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-
-  const save = async () => {
-    if (!apiKey || savingRef.current) return;
-    savingRef.current = true;
-    try {
-      let v;
-      try {
-        v = await form.validateFields();
-      } catch {
-        return;
-      }
-      setSaving(true);
-      await api.setApiKeyScope(apiKey.prefix, scopeRequest(v.scope));
-      message.success(t("scope.saved"));
-      onSaved();
-    } catch (e) {
-      message.error(t("scope.saveFailed", { detail: (e as Error).message }));
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal
-      title={t("scope.editTitle", { name: apiKey?.name ?? "" })}
-      open={!!apiKey}
-      onCancel={onClose}
-      onOk={save}
-      confirmLoading={saving}
-      okText={t("actions.save")}
-      cancelText={t("actions.cancel")}
-      destroyOnHidden
-    >
-      {apiKey && (
-        <Form
-          form={form}
-          layout="vertical"
-          preserve={false}
-          initialValues={{ scope: { all_deployments: apiKey.all_deployments, deployment_ids: apiKey.deployments.map((d) => d.id) } }}
-        >
-          <Form.Item label={t("scope.label")} name="scope" rules={[scopeRule(t)]} extra={t("scope.editHelp")}>
-            <KeyScopeInput />
-          </Form.Item>
-        </Form>
-      )}
-    </Modal>
   );
 }

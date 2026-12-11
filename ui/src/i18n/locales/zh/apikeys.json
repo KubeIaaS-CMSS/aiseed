@@ -145,12 +145,14 @@
     "loadFailed": "模型服务列表加载失败：{{detail}}",
     "noneLeft": "无（已删除）",
     "noneLeftHelp": "所选模型服务都已删除，该令牌目前无法调用任何模型。",
-    "more": "+{{count}}",
-    "edit": "修改可调用范围",
-    "editAria": "修改“{{name}}”的可调用范围",
-    "editTitle": "修改“{{name}}”可调用的模型服务",
-    "editHelp": "保存后该令牌的下一次请求即按新范围生效。",
-    "saved": "已更新",
+    "more": "+{{count}}"
+  },
+  "config": {
+    "edit": "修改配置",
+    "editAria": "修改“{{name}}”的配置",
+    "title": "修改“{{name}}”的配置",
+    "help": "保存后该令牌的下一次请求即按新配置生效。",
+    "saved": "配置已保存",
     "saveFailed": "保存失败：{{detail}}"
   },
   "priority": {
@@ -172,14 +174,10 @@
     "defaultClass": "默认"
   },
   "admission": {
-    "title": "{{name}} 的准入限制",
     "maxConcurrent": "最大并发请求数",
     "maxRPM": "每分钟最大请求数",
     "hint": "0 表示不限制",
-    "save": "保存",
-    "saved": "准入限制已更新",
     "invalid": "请输入有效的非负整数",
-    "edit": "修改准入限制",
     "editAria": "修改 {{name}} 的准入限制"
   }
 }

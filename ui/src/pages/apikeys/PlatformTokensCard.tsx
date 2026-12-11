@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
-import { Alert, Button, Card, Form, Input, Modal, Popconfirm, Radio, Tag, Tooltip, Typography, message } from "antd";
-import { DeleteOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Form, Input, Modal, Radio, Tag, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type PlatformToken } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { Button as ZButton } from "../../components/ui/button";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import { formatClock, formatTime } from "../../i18n/datetime";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import SecretModal from "./SecretModal";
@@ -31,42 +31,41 @@ export default function PlatformTokensCard() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const columns: ResourceColumn<PlatformToken>[] = [
-    { key: "name", role: "name", title: t("table.name"), width: 200, sortValue: (k) => k.name, render: (_: unknown, k: PlatformToken) => <Text strong>{k.name}</Text> },
-    { key: "prefix", title: t("table.prefix"), width: 150, render: (_: unknown, k: PlatformToken) => <Text code>{k.prefix}</Text> },
+    { key: "name", role: "name", align: "center", title: t("table.name"), width: 200, sortValue: (k) => k.name, render: (_: unknown, k: PlatformToken) => <Text strong>{k.name}</Text> },
+    { key: "prefix", align: "center", title: t("table.prefix"), width: 150, render: (_: unknown, k: PlatformToken) => <Text code>{k.prefix}</Text> },
     {
-      key: "scope", title: t("platform.scope"), width: 110, sortValue: (k) => k.scope,
+      key: "scope",
+      align: "center",
+      title: t("platform.scope"), width: 110, sortValue: (k) => k.scope,
       render: (_: unknown, k: PlatformToken) => <Tag color={k.scope === "write" ? "orange" : "blue"}>{t(`platform.scopes.${k.scope}`)}</Tag>,
     },
-    { key: "last_used_at", title: t("table.lastUsed"), width: 170, sortValue: (k) => k.last_used_at ?? "", render: (_: unknown, k: PlatformToken) => formatTime(k.last_used_at ?? undefined, t("never")) },
-    { key: "expires_at", title: t("platform.expiresAt"), width: 180, sortValue: (k) => k.expires_at ?? "", render: (_: unknown, k: PlatformToken) => (
-      <TokenDeadline expiresAt={k.expires_at} seconds={k.remaining_seconds} inactive={k.expired ? "expired" : undefined} />
+    { key: "last_used_at", align: "center", title: t("table.lastUsed"), width: 170, sortValue: (k) => k.last_used_at ?? "", render: (_: unknown, k: PlatformToken) => formatTime(k.last_used_at ?? undefined, t("never")) },
+    { key: "expires_at", align: "center", title: t("platform.expiresAt"), width: 180, sortValue: (k) => k.expires_at ?? "", render: (_: unknown, k: PlatformToken) => (
+      <TokenDeadline centered expiresAt={k.expires_at} seconds={k.remaining_seconds} inactive={k.expired ? "expired" : undefined} />
     ) },
-    { key: "created_at", title: t("table.createdAt"), width: 170, sortValue: (k) => k.created_at, render: (_: unknown, k: PlatformToken) => formatTime(k.created_at) },
+    { key: "created_at", align: "center", title: t("table.createdAt"), width: 170, sortValue: (k) => k.created_at, render: (_: unknown, k: PlatformToken) => formatTime(k.created_at) },
     {
       key: "action",
       role: "actions",
       width: 80,
       align: "center",
       render: (_: unknown, k: PlatformToken) => (
-        <Popconfirm
+        <ConfirmPopover
           title={t("platform.revokeConfirm", { name: k.name })}
+          confirmText={t("platform.revoke")}
+          cancelText={t("actions.cancel")}
+          destructive
           onConfirm={async () => {
             try {
               await api.deletePlatformToken(k.id);
               message.success(t("platform.revoked"));
               refetch();
             } catch (e) {
-              message.error(apiErrorText(tCommon, e));
+              throw new Error(apiErrorText(tCommon, e));
             }
           }}
-          okText={t("platform.revoke")}
-          cancelText={t("actions.cancel")}
-          okButtonProps={{ danger: true }}
-        >
-          <Tooltip title={t("platform.revoke")}>
-            <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={t("platform.revoke")} />
-          </Tooltip>
-        </Popconfirm>
+          trigger={<ZButton variant="ghost" size="sm" iconOnly className="text-fg-danger hover:text-fg-danger" aria-label={t("platform.revoke")} title={t("platform.revoke")}><ConsoleIcon.delete /></ZButton>}
+        />
       ),
     },
   ];

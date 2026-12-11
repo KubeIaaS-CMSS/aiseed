@@ -12,15 +12,18 @@ export function remainingTokenTime(t: TFunction<"apikeys">, seconds: number): st
   return t("remaining.lessThanMinute");
 }
 
-export default function TokenDeadline({ expiresAt, seconds, inactive }: {
+export default function TokenDeadline({ expiresAt, seconds, inactive, centered }: {
   expiresAt?: string | null;
   seconds?: number;
   inactive?: "expired" | "revoked";
+  /** A column that centers its cells cannot move this block: a flex column
+   *  fills the cell width, so text-align never reaches its lines. */
+  centered?: boolean;
 }) {
   const { t } = useTranslation("apikeys");
   if (!expiresAt) return inactive ? t(`status.${inactive}`) : t("expiry.noExpiry");
   return (
-    <span className="flex flex-col">
+    <span className={centered ? "flex flex-col items-center" : "flex flex-col"}>
       <span>{formatTime(expiresAt)}</span>
       {seconds !== undefined && <span className="text-label text-fg-muted">{remainingTokenTime(t, seconds)}</span>}
       {inactive && <span className="text-label text-fg-muted">{t(`status.${inactive}`)}</span>}

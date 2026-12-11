@@ -6,7 +6,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Space,
   Switch,
   Tag,
@@ -33,8 +32,8 @@ import { fmtCompact, fmtInt, fmtSeconds } from "./analytics/format";
 import PlatformTokensCard from "./apikeys/PlatformTokensCard";
 import TokenDeadline from "./apikeys/TokenDeadline";
 import KeyRenewalModal from "./apikeys/KeyRenewalModal";
-import KeyAdmissionModal from "./apikeys/KeyAdmissionModal";
-import { ALL_DEPLOYMENTS, KeyScopeCell, KeyScopeInput, KeyScopeModal, scopeRequest, scopeRule } from "./apikeys/KeyScope";
+import { KeyConfigModal } from "./apikeys/KeyConfigModal";
+import { ALL_DEPLOYMENTS, KeyScopeCell, KeyScopeInput, scopeRequest, scopeRule } from "./apikeys/KeyScope";
 import SecretModal from "./apikeys/SecretModal";
 import TokenExpiryInput, { defaultTokenExpiry, expiryTimestamp, tokenExpiryRange, tokenExpiryRule, type TokenExpiry } from "./apikeys/TokenExpiryInput";
 import { KeyPriorityCell, usePriorityClasses } from "./apikeys/KeyPriority";
@@ -57,7 +56,6 @@ export default function APIKeysPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<ApiKey | null>(null);
   const [renewing, setRenewing] = useState<ApiKey | null>(null);
-  const [admissionEdit, setAdmissionEdit] = useState<ApiKey | null>(null);
   const [suspensionBusy, setSuspensionBusy] = useState<string | null>(null);
   // Token usage is a convenience beside the keys: while it loads, or if it
   // fails, its columns read as a dash and the table is unaffected.
@@ -104,13 +102,14 @@ export default function APIKeysPage() {
 
   // A token has no detail of its own, so its name is plain text rather than a link.
   const columns: ResourceColumn<ApiKey>[] = [
-    { key: "name", role: "name", title: t("table.name"), width: 180, sortValue: (k) => k.name, render: (_: unknown, k: ApiKey) => <span className="inline-flex items-center gap-1">
+    { key: "name", role: "name", align: "center", title: t("table.name"), width: 180, sortValue: (k) => k.name, render: (_: unknown, k: ApiKey) => <span className="inline-flex items-center gap-1">
       {k.name || "—"}
       {k.user_id === 0 && <HelpTip label={t("ownership.legacyLabel")} content={t("ownership.legacyHelp")} />}
     </span> },
-    { key: "prefix", title: t("table.prefix"), width: 150, render: (_: unknown, k: ApiKey) => <Text code>{k.prefix}</Text> },
+    { key: "prefix", align: "center", title: t("table.prefix"), width: 150, render: (_: unknown, k: ApiKey) => <Text code>{k.prefix}</Text> },
     {
       key: "status",
+      align: "center",
       title: t("table.status"),
       width: 120,
       sortValue: (k) => keyStatus(k),
@@ -126,15 +125,17 @@ export default function APIKeysPage() {
     },
     ...(expiryPolicy ? [{
       key: "expires_at",
+      align: "center" as const,
       title: t("expiry.expiresAt"),
       width: 160,
       sortValue: (k: ApiKey) => k.expires_at,
-      render: (_: unknown, k: ApiKey) => <TokenDeadline expiresAt={k.expires_at} seconds={k.remaining_seconds} />,
+      render: (_: unknown, k: ApiKey) => <TokenDeadline centered expiresAt={k.expires_at} seconds={k.remaining_seconds} />,
     }] : []),
-    { key: "scope", title: t("table.scope"), width: 200, render: (_: unknown, k: ApiKey) => <KeyScopeCell apiKey={k} /> },
-    { key: "priority", title: t("table.priority"), width: 180, render: (_: unknown, k: ApiKey) => <KeyPriorityCell apiKey={k} classes={priorityClasses} expirySupported={!!expiryPolicy} onChanged={refetch} /> },
+    { key: "scope", align: "center", title: t("table.scope"), width: 200, render: (_: unknown, k: ApiKey) => <KeyScopeCell apiKey={k} /> },
+    { key: "priority", align: "center", title: t("table.priority"), width: 180, render: (_: unknown, k: ApiKey) => <KeyPriorityCell apiKey={k} classes={priorityClasses} expirySupported={!!expiryPolicy} onChanged={refetch} /> },
     {
       key: "admission",
+      align: "center",
       title: t("table.admission"),
       width: 130,
       sortValue: (k) => (k.max_concurrent ?? 0) + (k.max_rpm ?? 0),
@@ -147,11 +148,12 @@ export default function APIKeysPage() {
         if (rpm > 0) parts.push(`${rpm}/m`);
         const text = parts.length > 0 ? parts.join(", ") : "—";
         if (!canEdit) return <span className={parts.length === 0 ? "text-fg-muted" : ""}>{text}</span>;
-        return <ZButton variant="ghost" size="sm" className="text-fg-muted" aria-label={t("admission.editAria", { name: k.name })} onClick={() => setAdmissionEdit(k)}>{text}</ZButton>;
+        return <ZButton variant="ghost" size="sm" className="text-fg-muted" aria-label={t("admission.editAria", { name: k.name })} onClick={() => setEditing(k)}>{text}</ZButton>;
       },
     },
     {
       key: "tokens_today",
+      align: "center",
       title: t("table.tokensToday"),
       width: 110,
       defaultHidden: true,
@@ -160,6 +162,7 @@ export default function APIKeysPage() {
     },
     {
       key: "tokens_7d",
+      align: "center",
       title: t("table.tokens7d"),
       width: 120,
       sortValue: (k) => tokensOf(usageByPrefix.get(k.prefix)?.last_7_days),
@@ -167,6 +170,7 @@ export default function APIKeysPage() {
     },
     {
       key: "requests_7d",
+      align: "center",
       title: t("table.requests7d"),
       width: 100,
       sortValue: (k) => qualityByPrefix.get(k.prefix)?.requests,
@@ -174,6 +178,7 @@ export default function APIKeysPage() {
     },
     {
       key: "ttft_p95",
+      align: "center",
       title: t("table.ttftP95"),
       width: 100,
       defaultHidden: true,
@@ -182,6 +187,7 @@ export default function APIKeysPage() {
     },
     {
       key: "errors_7d",
+      align: "center",
       title: t("table.errors7d"),
       width: 110,
       sortValue: (k) => qualityByPrefix.get(k.prefix)?.error,
@@ -189,6 +195,7 @@ export default function APIKeysPage() {
     },
     {
       key: "rejections_7d",
+      align: "center",
       title: t("table.rejections7d"),
       width: 110,
       sortValue: (k) => qualityByPrefix.get(k.prefix)?.rejections,
@@ -196,6 +203,7 @@ export default function APIKeysPage() {
     },
     {
       key: "success_rate",
+      align: "center",
       title: t("table.successRate"),
       width: 100,
       sortValue: (k) => {
@@ -210,8 +218,8 @@ export default function APIKeysPage() {
         return `${rate.toFixed(1)}%`;
       },
     },
-    { key: "last_used", title: t("table.lastUsed"), width: 160, sortValue: (k) => k.last_used, render: (_: unknown, k: ApiKey) => formatTime(k.last_used, t("never")) },
-    { key: "created_at", title: t("table.createdAt"), width: 160, defaultHidden: true, sortValue: (k) => k.created_at, render: (_: unknown, k: ApiKey) => formatTime(k.created_at) },
+    { key: "last_used", align: "center", title: t("table.lastUsed"), width: 160, sortValue: (k) => k.last_used, render: (_: unknown, k: ApiKey) => formatTime(k.last_used, t("never")) },
+    { key: "created_at", align: "center", title: t("table.createdAt"), width: 160, defaultHidden: true, sortValue: (k) => k.created_at, render: (_: unknown, k: ApiKey) => formatTime(k.created_at) },
     {
       key: "action",
       role: "actions",
@@ -232,12 +240,9 @@ export default function APIKeysPage() {
                 <ZButton variant="ghost" size="sm" iconOnly><ConsoleIcon.chart /></ZButton>
               </Link>
             </ZTooltip>
-            {k.actions?.edit_admission && <ZTooltip content={t("admission.edit")}>
-              <ZButton variant="ghost" size="sm" iconOnly aria-label={t("admission.editAria", { name: k.name })} onClick={() => setAdmissionEdit(k)}><ConsoleIcon.admission /></ZButton>
+            {(canEditScope || k.actions?.edit_admission) && <ZTooltip content={t("config.edit")}>
+              <ZButton variant="ghost" size="sm" iconOnly aria-label={t("config.editAria", { name: k.name })} onClick={() => setEditing(k)}><ConsoleIcon.edit /></ZButton>
             </ZTooltip>}
-            {canEditScope && <Tooltip title={t("scope.edit")}>
-              <Button type="text" size="small" icon={<ConsoleIcon.edit />} aria-label={t("scope.editAria", { name: k.name })} onClick={() => setEditing(k)} />
-            </Tooltip>}
             {renewal && <ZTooltip content={renewalLabel}>
               <ZButton variant="ghost" size="sm" iconOnly aria-label={renewalLabel} onClick={() => setRenewing(k)}><ConsoleIcon.scheduling /></ZButton>
             </ZTooltip>}
@@ -255,25 +260,22 @@ export default function APIKeysPage() {
               onConfirm={() => changeSuspension(k, false)}
               trigger={<ZButton variant="ghost" size="sm" iconOnly aria-label={t("suspension.resume")} loading={suspensionBusyForRow}><ConsoleIcon.play /></ZButton>}
             />}
-            {canRevoke && <Popconfirm
+            {canRevoke && <ConfirmPopover
               title={t("revoke.confirm", { name: k.name })}
+              confirmText={t("actions.revoke")}
+              cancelText={t("actions.cancel")}
+              destructive
               onConfirm={async () => {
                 try {
                   await api.revokeApiKey(k.prefix);
                   message.success(t("revoke.success"));
                   refetch();
                 } catch (e) {
-                  message.error(t("revoke.failed", { detail: (e as Error).message }));
+                  throw new Error(t("revoke.failed", { detail: (e as Error).message }));
                 }
               }}
-              okText={t("actions.revoke")}
-              cancelText={t("actions.cancel")}
-              okButtonProps={{ danger: true }}
-            >
-              <Tooltip title={t("actions.revoke")}>
-                <Button type="text" size="small" danger icon={<ConsoleIcon.delete />} aria-label={t("actions.revoke")} />
-              </Tooltip>
-            </Popconfirm>}
+              trigger={<ZButton variant="ghost" size="sm" iconOnly className="text-fg-danger hover:text-fg-danger" aria-label={t("actions.revoke")} title={t("actions.revoke")}><ConsoleIcon.delete /></ZButton>}
+            />}
           </div>
         );
       },
@@ -355,15 +357,14 @@ export default function APIKeysPage() {
       />
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
       {renewing && <KeyRenewalModal apiKey={renewing} onClose={() => setRenewing(null)} onRefresh={refetch} />}
-      {admissionEdit && <KeyAdmissionModal apiKey={admissionEdit} onClose={() => setAdmissionEdit(null)} onRefresh={refetch} />}
-      <KeyScopeModal
+      {editing && <KeyConfigModal
         apiKey={editing}
         onClose={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);
           refetch();
         }}
-      />
+      />}
       </Card>
       <PlatformTokensCard />
     </>

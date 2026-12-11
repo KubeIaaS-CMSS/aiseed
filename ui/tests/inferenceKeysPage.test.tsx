@@ -19,7 +19,7 @@ const { toast, Toaster } = await import("../src/components/ui/toast.tsx");
 const k = locale.apikeys;
 type ExpiryPolicy = import("../src/api.ts").ApiKeyExpiryPolicy;
 const expiryPolicy: ExpiryPolicy = { min_exclusive: "2000-01-01T00:00:00Z", max_inclusive: "2099-01-01T00:00:00Z" };
-const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, renewApiKey: api.renewApiKey, setApiKeySuspension: api.setApiKeySuspension, deployments: api.deployments };
+const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, renewApiKey: api.renewApiKey, setApiKeySuspension: api.setApiKeySuspension, setApiKeyAdmission: api.setApiKeyAdmission, deployments: api.deployments };
 const all = { all_deployments: true, deployments: [] };
 // The server's scope rule (PUT /apikeys/{prefix}/scope, POST /apikeys):
 // "all" with IDs, or "some" without, is a 400 API_KEY_SCOPE_INVALID.
@@ -402,7 +402,7 @@ test("expiry rows show server status, local time, and the allowed actions", asyn
   assert.ok(expired.getByText(k.status.expired));
   assert.equal(expired.queryByText(/left/), null);
   assert.ok(expired.getByRole("button", { name: k.actions.revoke }));
-  assert.equal(expired.queryByRole("button", { name: i18n.t("apikeys:scope.editAria", { name: "expired" }) }), null);
+  assert.equal(expired.queryByRole("button", { name: i18n.t("apikeys:config.editAria", { name: "expired" }) }), null);
   assert.ok(within(screen.getByText("permanent").closest("tr")!).getByText(k.expiry.noExpiry));
 });
 
@@ -613,7 +613,7 @@ test("editing a token's scope starts from its current one and saves the new one"
     return { name: "scoped-app", prefix, created_at: "2026-10-13T00:00:00Z", ...all };
   };
   const row = (await screen.findByText("scoped-app")).closest("tr")!;
-  await user.click(within(row).getByRole("button", { name: i18n.t("apikeys:scope.editAria", { name: "scoped-app" }) }));
+  await user.click(within(row).getByRole("button", { name: i18n.t("apikeys:config.editAria", { name: "scoped-app" }) }));
   const dialog = await screen.findByRole("dialog");
   assert.ok((within(dialog).getByRole("radio", { name: k.scope.some }) as HTMLInputElement).checked);
   assert.ok(await within(dialog).findByText("qwen (qwen-chat)"));
@@ -625,11 +625,58 @@ test("editing a token's scope starts from its current one and saves the new one"
   await user.click(within(dialog).getByRole("button", { name: k.actions.save }));
   // antd keeps a closing dialog mounted through its exit animation; the
   // success notice is what says the save went through.
-  assert.ok(await screen.findByText(k.scope.saved));
+  assert.ok(await screen.findByText(k.config.saved));
   assert.deepEqual(calls, [
     { prefix: "gw-scope0000", scope: { all_deployments: true, deployment_ids: [] } },
     { prefix: "gw-scope0000", scope: { all_deployments: true, deployment_ids: [] } },
   ]);
+});
+
+test("editing a token's configuration saves scope and admission limits from the one dialog", async () => {
+  const item: import("../src/api.ts").ApiKey = {
+    name: "tuned-app", prefix: "gw-tuned0000", created_at: "2026-10-13T00:00:00Z", ...all,
+    max_concurrent: 4, max_rpm: 60,
+    actions: { edit_scope: true, edit_priority: false, revoke: true, suspend: false, resume: false, edit_admission: true },
+  };
+  const { user } = setup([item]);
+  const calls: unknown[] = [];
+  api.setApiKeyScope = async (prefix, scope) => {
+    checkScope(scope);
+    calls.push({ prefix, scope });
+    return item;
+  };
+  api.setApiKeyAdmission = async (prefix, maxConcurrent, maxRPM) => {
+    calls.push({ prefix, maxConcurrent, maxRPM });
+    return item;
+  };
+  const row = (await screen.findByText("tuned-app")).closest("tr")!;
+  const actionsCell = row.lastElementChild!;
+  const labels = [...actionsCell.querySelectorAll("button")].map((button) => button.getAttribute("aria-label") ?? "");
+  const configLabel = i18n.t("apikeys:config.editAria", { name: "tuned-app" });
+  // One entry point: admission is not a second icon beside the config button.
+  assert.equal(labels.filter((label) => /admission/i.test(label)).length, 0);
+  const config = [...actionsCell.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === configLabel);
+  assert.ok(config, "the row keeps a single configuration button");
+  await user.click(config);
+  const dialog = await screen.findByRole("dialog");
+  const numbers = within(dialog).getAllByRole("spinbutton") as HTMLInputElement[];
+  assert.deepEqual(numbers.map((input) => input.value), ["4", "60"]);
+  fireEvent.change(numbers[1], { target: { value: "120" } });
+  await user.click(within(dialog).getByRole("button", { name: k.actions.save }));
+  assert.ok(await screen.findByText(k.config.saved));
+  assert.deepEqual(calls, [
+    { prefix: "gw-tuned0000", scope: { all_deployments: true, deployment_ids: [] } },
+    { prefix: "gw-tuned0000", maxConcurrent: 4, maxRPM: 120 },
+  ]);
+});
+
+test("a token without admission rights gets no admission fields in the same dialog", async () => {
+  const { user } = setup([{ name: "plain-app", prefix: "gw-plain0000", created_at: "2026-10-13T00:00:00Z", ...all }]);
+  const row = (await screen.findByText("plain-app")).closest("tr")!;
+  await user.click(within(row).getByRole("button", { name: i18n.t("apikeys:config.editAria", { name: "plain-app" }) }));
+  const dialog = await screen.findByRole("dialog");
+  assert.equal(within(dialog).queryByText(k.table.admission), null);
+  assert.equal(within(dialog).queryAllByRole("spinbutton").length, 0);
 });
 
 test("a failed service list keeps all-services usable and says why the list is empty", async () => {
@@ -690,6 +737,22 @@ test("token table shows per-key requests, TTFT p95 and errors when the quality f
   // A key with no quality record shows dashes in the three new columns, not
   // a zero (the other dash comes from its empty today-token column).
   assert.ok(screen.getAllByText("—").length >= 3);
+});
+
+test("every column centers its header and its cells", async () => {
+  setup([{ name: "ops", prefix: "gw-ops00001", created_at: "2026-10-01T00:00:00Z", ...all }],
+    [{ prefix: "gw-ops00001", requests: 18420, error: 0, ttft_p95_ms: 243 }]);
+  const heads = await screen.findAllByRole("columnheader");
+  assert.ok(heads.length > 5);
+  const off = heads.filter((head) => head.style.textAlign !== "center").map((head) => head.getAttribute("aria-label") ?? head.textContent ?? "");
+  assert.deepEqual(off, [], `off-center headers: ${off.join(" | ")}`);
+  for (const head of heads) {
+    // The header is a flex row, so text-align alone would not move its label.
+    const flex = head.firstElementChild as HTMLElement | null;
+    if (flex) assert.equal(flex.style.justifyContent, "center", head.getAttribute("aria-label") ?? "");
+  }
+  const cell = (await screen.findByText("18,420")).closest("td")!;
+  assert.equal(cell.style.textAlign, "center");
 });
 
 test("token table keeps other columns when the quality feed fails", async () => {

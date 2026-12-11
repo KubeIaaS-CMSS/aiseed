@@ -145,12 +145,14 @@
     "loadFailed": "Could not load model services: {{detail}}",
     "noneLeft": "None (deleted)",
     "noneLeftHelp": "Every chosen model service has been deleted, so this token cannot call any model now.",
-    "more": "+{{count}}",
-    "edit": "Change scope",
-    "editAria": "Change what “{{name}}” can call",
-    "editTitle": "Model services “{{name}}” can call",
-    "editHelp": "The token's next request uses the new scope.",
-    "saved": "Updated",
+    "more": "+{{count}}"
+  },
+  "config": {
+    "edit": "Edit configuration",
+    "editAria": "Edit the configuration of “{{name}}”",
+    "title": "Edit the configuration of “{{name}}”",
+    "help": "The token's next request uses the new configuration.",
+    "saved": "Configuration saved",
     "saveFailed": "Could not save: {{detail}}"
   },
   "priority": {
@@ -172,14 +174,10 @@
     "defaultClass": "Default"
   },
   "admission": {
-    "title": "Admission limits for {{name}}",
     "maxConcurrent": "Max concurrent requests",
     "maxRPM": "Max requests per minute",
     "hint": "0 means no limit",
-    "save": "Save",
-    "saved": "Admission limits updated",
     "invalid": "Enter valid non-negative integers",
-    "edit": "Edit admission",
     "editAria": "Edit admission limits for {{name}}"
   }
 }
