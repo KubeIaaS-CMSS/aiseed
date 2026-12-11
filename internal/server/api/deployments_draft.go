@@ -35,6 +35,9 @@ func (a *apiHandlers) getDeploymentDraft(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if r.URL.Query().Get("mode") == "clone" {
+		a.deployments().ProjectCloneChatTemplateArgs(&draft.Deployment)
+	}
 	writeJSON(w, http.StatusOK, draft)
 }
 

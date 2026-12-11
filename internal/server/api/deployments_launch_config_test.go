@@ -494,3 +494,418 @@ func TestEvaluateTemplateArgsReachEstimator(t *testing.T) {
 		t.Fatalf("snapshot extra_args=%v, want only the residual", snapshot.ExtraArgs)
 	}
 }
+
+func TestEditChatTemplatePreviewKeepsClearedValueOut(t *testing.T) {
+	st, err := store.Open("file:edit_chat_template_preview?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	launchConfigNode(t, st, "chat-template-node")
+	handler := &apiHandlers{d: Deps{Store: st}}
+	const key = "default_chat_template_kwargs"
+	const flag = "--default-chat-template-kwargs"
+	const initialValue = `{"enable_thinking":true}`
+	const replacement = `{"enable_thinking":false}`
+	const chat = `[{"type":"openai.chat"}]`
+	fixture := store.InferenceModel{
+		ModelID: "acme/chat-template", DisplayTitle: "Chat template", Source: "upstream",
+		Specs: []store.InferenceSpecRow{{
+			Name: "chat", Scenario: "balanced", Engine: "vllm", Image: "vllm/vllm-openai:v0.30.0", Quantization: "bf16", WeightBytes: 4 << 30,
+			WeightSources: `[{"provider":"huggingface","repo_id":"acme/chat-template"}]`,
+			GPUs:          `{"vendor":"nvidia","cc":">=9.0"}`,
+			Args:          `["--default-chat-template-kwargs.enable_thinking=true","--load-format","safetensors"]`,
+			APIContract:   `{"operations":` + chat + `}`,
+		}},
+	}
+	if err := st.ReconcileInferenceCatalog([]store.InferenceModel{fixture}); err != nil {
+		t.Fatal(err)
+	}
+	template, err := st.InferenceModelByModelID(fixture.ModelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := st.UpsertModel(&store.Model{
+		Source: "huggingface", SourceID: fixture.ModelID, Revision: "main",
+		Name: fixture.ModelID, WeightBytes: 4 << 30, Operations: chat,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := dto.DeployRequest{
+		Name: "chat-template", Engine: "vllm", ModelID: model.ID, TemplateID: template.ID,
+		TemplateSpecSource: "upstream", TemplateSpecName: "chat", NodeUUID: "chat-template-node",
+	}
+	checkPreview := func(req dto.DeployRequest, id uint, want string) {
+		t.Helper()
+		wire, err := json.Marshal(dto.EvaluateRequest{DeployRequest: req, DeploymentID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview := evaluatePD(t, handler, string(wire))
+		argv := append(preview.Entrypoint, preview.Argv...)
+		if got, found := flagValue(argv, flag); !preview.OK || got != want || found != (want != "") {
+			t.Fatalf("preview chat argument = %q, want %q, argv = %v, errors = %v", got, want, argv, preview.Errors)
+		}
+		if got, _ := flagValue(argv, "--load-format"); got != "safetensors" {
+			t.Fatalf("unrelated template argument = %q, argv = %v", got, argv)
+		}
+	}
+	checkPreview(request, 0, initialValue)
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
+	var created dto.Deployment
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.QuickParams[key] != initialValue {
+		t.Fatalf("create template deployment = %d %s, err=%v", rec.Code, rec.Body.String(), err)
+	}
+	save := func(draft dto.DeploymentDraft) dto.DeploymentDraft {
+		t.Helper()
+		status, body := putEdit(t, handler, created.ID, dto.DeploymentEditRequest{BaseRevision: draft.Revision, Deployment: draft.Deployment}, false)
+		if status != http.StatusOK {
+			t.Fatalf("save edit = %d %s", status, body)
+		}
+		saved, _ := getDraft(t, handler, created.ID)
+		return saved
+	}
+	draft, _ := getDraft(t, handler, created.ID)
+	delete(draft.Deployment.QuickParams, key)
+	draft.Deployment.QuickParamsUnset = []string{key}
+	cleared := save(draft)
+	if _, present := cleared.Deployment.QuickParams[key]; present {
+		t.Fatalf("chat value survived clearing: %+v", cleared.Deployment.QuickParams)
+	}
+	checkPreview(cleared.Deployment, created.ID, "")
+	cleared.Deployment.ExtraArgs = flag + " '" + replacement + "'"
+	checkPreview(cleared.Deployment, created.ID, replacement)
+	updated := save(cleared)
+	if updated.Deployment.QuickParams[key] != replacement {
+		t.Fatalf("re-added chat value was not saved: %+v", updated.Deployment.QuickParams)
+	}
+	checkPreview(updated.Deployment, created.ID, replacement)
+	checkPreview(request, 0, initialValue)
+}
+
+func TestDeployChatTemplateKwargsBackfillsOnlyWithChatCapability(t *testing.T) {
+	st, err := store.Open("file:explicit_chat_kwargs?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	launchConfigNode(t, st, "chat-kwargs-node")
+	handler := &apiHandlers{d: Deps{Store: st}}
+	nonChatModel, err := st.UpsertModel(&store.Model{
+		Name: "org/undeclared-chat", Source: "huggingface", SourceID: "org/undeclared-chat",
+		Revision: "main", WeightBytes: 4 << 30, Operations: `[]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatModel, err := st.UpsertModel(&store.Model{
+		Name: "org/chat", Source: "huggingface", SourceID: "org/chat",
+		Revision: "main", WeightBytes: 4 << 30, Operations: `[{"type":"openai.chat"}]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "default_chat_template_kwargs"
+	const flag = "--default-chat-template-kwargs"
+	const value = `{"enable_thinking":true}`
+	for _, tc := range []struct{ name, engine, image, entrypoint string }{
+		{"vllm", "vllm", "vllm/vllm-openai:v0.30.0", ""},
+		{"sglang-auto", "sglang", "lmsysorg/sglang:v0.5.21", `["sglang","serve"]`},
+		{"sglang-diffusion", "sglang", "lmsysorg/sglang:v0.5.21", `["sglang","serve","--model-type","diffusion"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := dto.DeployRequest{
+				Name: tc.name, ServedName: tc.name, Engine: tc.engine, Image: tc.image, ModelID: nonChatModel.ID, NodeUUID: "chat-kwargs-node",
+				ContainerOverrides: map[string]any{"entrypoint_display": tc.entrypoint},
+			}
+			encode := func(body any) string {
+				raw, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw)
+			}
+			request.ExtraArgs = flag + " '" + value + "'"
+			hidden := evaluatePD(t, handler, encode(request))
+			if !hidden.OK || hidden.ChatTemplateKwargs != nil || hidden.FormValues[key] != nil ||
+				hidden.FormValues["extra_args"] != request.ExtraArgs || hidden.EffectiveParams[key] != value ||
+				countFlag(append(hidden.Entrypoint, hidden.Argv...), flag) != 1 {
+				t.Fatalf("non-chat deployment lost its custom argument or showed the hidden field: %+v", hidden)
+			}
+			request.ModelID = chatModel.ID
+			preview := evaluatePD(t, handler, encode(request))
+			argv := append(preview.Entrypoint, preview.Argv...)
+			if got, _ := flagValue(argv, flag); !preview.OK || preview.ChatTemplateKwargs == nil ||
+				preview.FormValues[key] != value || preview.FormValues["extra_args"] != "" || countFlag(argv, flag) != 1 || got != value {
+				t.Fatalf("argument did not move to the form: %+v, argv=%v", preview, argv)
+			}
+			// Submit the backfilled form, then verify reopening keeps the same editor.
+			request.QuickParams = dto.DeployQuickParams{key: preview.FormValues[key]}
+			request.ExtraArgs = ""
+			rec := httptest.NewRecorder()
+			handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(encode(request))))
+			var created dto.Deployment
+			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.QuickParams[key] != value {
+				t.Fatalf("backfilled value not stored: %d %s, err=%v", rec.Code, rec.Body, err)
+			}
+			draft, _ := getDraft(t, handler, created.ID)
+			previewEdit := func() dto.EvaluateResponse {
+				return evaluatePD(t, handler, encode(dto.EvaluateRequest{DeployRequest: draft.Deployment, DeploymentID: created.ID}))
+			}
+			if reopened := previewEdit(); !reopened.OK || reopened.ChatTemplateKwargs == nil ||
+				reopened.FormValues[key] != value || reopened.FormValues["extra_args"] != "" {
+				t.Fatalf("reopened draft did not retain the structured field: %+v", reopened)
+			}
+			draft.Deployment.ExtraArgs = flag + ` '{"enable_thinking":false}' --trust-remote-code`
+			if edited := previewEdit(); !edited.OK || edited.FormValues[key] != `{"enable_thinking":false}` ||
+				edited.FormValues["extra_args"] != "--trust-remote-code" {
+				t.Fatalf("edit backfill did not preserve other custom arguments: %+v", edited)
+			}
+			draft.Deployment.ExtraArgs = ""
+			delete(draft.Deployment.QuickParams, key)
+			draft.Deployment.QuickParamsUnset = []string{key}
+			if cleared := previewEdit(); !cleared.OK || cleared.EffectiveParams[key] != nil || cleared.ChatTemplateKwargs == nil {
+				t.Fatalf("cleared value did not leave the form: %+v", cleared)
+			}
+			status, body := putEdit(t, handler, created.ID, dto.DeploymentEditRequest{BaseRevision: draft.Revision, Deployment: draft.Deployment}, false)
+			if status != http.StatusOK {
+				t.Fatalf("clear edit: %d %s", status, body)
+			}
+		})
+	}
+}
+
+func TestDeployChatTemplateKwargsWireAndPersistence(t *testing.T) {
+	st, err := store.Open("file:deploy_chat_template_kwargs?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	launchConfigNode(t, st, "chat-kwargs-node")
+	handler := &apiHandlers{d: Deps{Store: st}}
+	const chat = `[{"type":"openai.chat"}]`
+	const shortcuts = `{"thinking_keys":["enable_thinking"],"reasoning_effort_options":["low","medium","high"]}`
+	for _, tc := range []struct {
+		model, engine, image, operations, controls string
+	}{
+		{"Qwen/Qwen3-0.6B", "sglang", "lmsysorg/sglang:v0.5.21", chat, shortcuts},
+		{"deepseek-ai/DeepSeek-V4-Flash", "vllm", "vllm/vllm-openai:v0.30.0", chat, shortcuts},
+		{"Qwen/Qwen4-35B-A3B", "vllm", "vllm/vllm-openai:v0.30.0", chat, shortcuts},
+		{"org/custom", "vllm", "vllm/vllm-openai:latest", chat, shortcuts},
+		{"org/older-vllm", "vllm", "vllm/vllm-openai:v0.22.0", chat, shortcuts},
+		{"org/older-sglang", "sglang", "lmsysorg/sglang:v0.5.17", chat, shortcuts},
+		{"org/DeepSeek-V4-local", "vllm", "vllm/vllm-openai:v0.30.0", `[]`, ""},
+		{"org/embeddings", "vllm", "vllm/vllm-openai:v0.30.0", `[{"type":"openai.embeddings"}]`, ""},
+	} {
+		t.Run(tc.model+"/"+tc.image, func(t *testing.T) {
+			model, err := st.UpsertModel(&store.Model{
+				Name: tc.model, Source: "huggingface", SourceID: tc.model, Revision: "main",
+				WeightBytes: 4 << 30, Operations: tc.operations,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix := fmt.Sprintf(`{"name":"chat-kwargs-%d","model_id":%d,"node_uuid":"chat-kwargs-node","engine":%q,"image":%q`,
+				model.ID, model.ID, tc.engine, tc.image)
+			wire := evaluateWire(t, handler, prefix+"}")
+			if got := string(wire["chat_template_kwargs"]); got != tc.controls {
+				t.Fatalf("chat_template_kwargs = %s, want %s; response = %v", got, tc.controls, wire["errors"])
+			}
+			if tc.controls == "" {
+				return
+			}
+			const key = "default_chat_template_kwargs"
+			const flag = "--default-chat-template-kwargs"
+			const want = `{"custom":{"count":9007199254740993,"float":0.5},"thinking":false}`
+			const invalid = `,"quick_params":{"default_chat_template_kwargs":[]}}`
+			bad := evaluateWire(t, handler, prefix+invalid)
+			var fieldErrors []dto.FieldError
+			if err := json.Unmarshal(bad["errors"], &fieldErrors); err != nil || len(fieldErrors) != 1 ||
+				fieldErrors[0].Field != key || fieldErrors[0].Code != "QUICK_PARAM_JSON_OBJECT_REQUIRED" {
+				t.Fatalf("invalid object response = %s, err = %v", bad["errors"], err)
+			}
+			checkCreate := func(body string, status int) *httptest.ResponseRecorder {
+				t.Helper()
+				rec := httptest.NewRecorder()
+				handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+				if rec.Code != status {
+					t.Fatalf("create = %d, want %d: %s", rec.Code, status, rec.Body.String())
+				}
+				return rec
+			}
+			checkCreate(prefix+invalid, http.StatusBadRequest)
+			body := prefix + `,"quick_params":{"default_chat_template_kwargs":{"thinking":false,"custom":{"float":0.5,"count":9007199254740993}}},"extra_args":"--default-chat-template-kwargs '{\"custom\":{\"float\":0.5,\"count\":9007199254740993},\"thinking\":false}'"}`
+			preview := evaluatePD(t, handler, body)
+			argv := append(append([]string(nil), preview.Entrypoint...), preview.Argv...)
+			got, _ := flagValue(argv, flag)
+			if !preview.OK || got != want || countFlag(argv, flag) != 1 || preview.FormValues[key] != want {
+				t.Fatalf("preview=%+v, argv=%v", preview, argv)
+			}
+			rec := checkCreate(body, http.StatusCreated)
+			var created dto.Deployment
+			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := st.GetDeployment(created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if created.QuickParams[key] != want || stored.ExtraArgs != "" {
+				t.Fatalf("create=%s, stored extra_args=%q", rec.Body.String(), stored.ExtraArgs)
+			}
+			var storedParams map[string]any
+			if err := json.Unmarshal([]byte(stored.QuickParams), &storedParams); err != nil || storedParams[key] != want {
+				t.Fatalf("stored quick_params=%s, err=%v", stored.QuickParams, err)
+			}
+			draft, _ := getDraft(t, handler, created.ID)
+			edit := dto.DeploymentEditRequest{BaseRevision: draft.Revision, Deployment: draft.Deployment}
+			if status, response := putEdit(t, handler, created.ID, edit, false); status != http.StatusOK {
+				t.Fatalf("saving unchanged draft = %d %s", status, response)
+			} else if plan := decodeEditResult(t, response).Plan; plan.Restart || len(plan.Changes) != 0 {
+				t.Fatalf("unchanged draft planned changes: %s", response)
+			}
+			edit.Deployment.QuickParams[key] = nil
+			for _, dryRun := range []bool{true, false} {
+				status, response := putEdit(t, handler, created.ID, edit, dryRun)
+				if status != http.StatusBadRequest || !strings.Contains(response, `"code":"QUICK_PARAM_JSON_OBJECT_REQUIRED"`) {
+					t.Fatalf("edit dry_run=%t: %d %s", dryRun, status, response)
+				}
+			}
+			const edited = `{"custom":{"count":9007199254740995,"float":0.5},"thinking":true}`
+			edit.Deployment.QuickParams[key] = json.RawMessage(edited)
+			status, response := putEdit(t, handler, created.ID, edit, false)
+			if status != http.StatusOK {
+				t.Fatalf("edit = %d %s", status, response)
+			}
+			reopened, _ := getDraft(t, handler, created.ID)
+			if reopened.Deployment.QuickParams[key] != edited {
+				t.Fatalf("saved edit read back as %v", reopened.Deployment.QuickParams)
+			}
+		})
+	}
+}
+
+func TestEvaluateChatTemplateDraftFollowsModelCapability(t *testing.T) {
+	st, err := store.Open("file:unknown_image_chat_kwargs?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	launchConfigNode(t, st, "unknown-image-node")
+	handler := &apiHandlers{d: Deps{Store: st}}
+	model, err := st.UpsertModel(&store.Model{
+		Name: "org/chat", Source: "huggingface", SourceID: "org/chat",
+		Revision: "main", WeightBytes: 4 << 30, Operations: `[{"type":"openai.chat"}]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonChatModel, err := st.UpsertModel(&store.Model{
+		Name: "org/no-chat", Source: "huggingface", SourceID: "org/no-chat",
+		Revision: "main", WeightBytes: 4 << 30, Operations: `[]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "default_chat_template_kwargs"
+	const flag = "--default-chat-template-kwargs"
+	body := fmt.Sprintf(`{"name":"chat","model_id":%d,"node_uuid":"unknown-image-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{%q:"{"}}`, nonChatModel.ID, key)
+	invalid := evaluatePD(t, handler, body)
+	if value, clear := invalid.FormValues[key]; !invalid.OK || invalid.ChatTemplateKwargs != nil || !clear || value != nil {
+		t.Fatalf("unfinished input for a non-chat model should be cleared: %+v", invalid)
+	}
+	malformed := fmt.Sprintf(`{"name":"chat","model_id":%d,"node_uuid":"unknown-image-node","engine":"vllm","quick_params":{%q:"{"},"extra_args":%q}`,
+		nonChatModel.ID, key, "--foo '")
+	withError := evaluatePD(t, handler, malformed)
+	if value, clear := withError.FormValues[key]; withError.OK || withError.ChatTemplateKwargs != nil ||
+		len(withError.Errors) != 1 || withError.Errors[0].Field != "extra_args" ||
+		!clear || value != nil || len(withError.FormValues) != 1 {
+		t.Fatalf("independent argument error should still clear only the hidden draft: %+v", withError)
+	}
+
+	manual := evaluatePD(t, handler, fmt.Sprintf(`{"name":"manual-chat","model_id":%d,"node_uuid":"unknown-image-node","engine":"vllm","image":"vllm/vllm-openai:v0.30.0","container_overrides":{"command_mode":"manual","cmd_display":"exec vllm serve /model --port 8000"}}`, model.ID))
+	if _, clear := manual.FormValues[key]; !manual.OK || manual.ChatTemplateKwargs == nil || clear {
+		t.Fatalf("manual mode did not keep the disabled controls: %+v", manual)
+	}
+	badDockerArgs := evaluatePD(t, handler, fmt.Sprintf(`{"model_id":%d,"node_uuid":"unknown-image-node","engine":"vllm","container_overrides":{"docker_args":["--entrypoint=/bin/sh"]}}`, model.ID))
+	if badDockerArgs.OK || badDockerArgs.ChatTemplateKwargs == nil || len(badDockerArgs.Errors) == 0 {
+		t.Fatalf("an unrelated field error changed chat template controls: %+v", badDockerArgs)
+	}
+	earlyError := evaluatePD(t, handler, fmt.Sprintf(`{"model_id":%d,"node_uuid":"unknown-image-node","engine":"vllm","quick_params":{%q:"{"},"container_overrides":{"docker_args":["--entrypoint=/bin/sh"]}}`, nonChatModel.ID, key))
+	if value, clear := earlyError.FormValues[key]; earlyError.OK || earlyError.ChatTemplateKwargs != nil ||
+		len(earlyError.Errors) == 0 || !clear || value != nil || len(earlyError.FormValues) != 1 {
+		t.Fatalf("an early container argument error should still clear only the hidden draft: %+v", earlyError)
+	}
+
+	for _, tc := range []struct {
+		name, engine, image, entrypoint, extra string
+	}{
+		{name: "vLLM malformed args", engine: "vllm", image: "vllm/vllm-openai:v0.30.0", extra: "--foo '"},
+		{name: "SGLang LLM malformed args", engine: "sglang", image: "lmsysorg/sglang:v0.5.21", extra: "--foo '"},
+		{name: "SGLang serve malformed args", engine: "sglang", image: "lmsysorg/sglang:v0.5.21", entrypoint: `["sglang","serve"]`, extra: "--model-type llm --foo '"},
+		{name: "SGLang serve unknown version", engine: "sglang", image: "lmsysorg/sglang:latest", entrypoint: `["sglang","serve"]`, extra: "--foo '"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf(`{"name":"chat","model_id":%d,"node_uuid":"unknown-image-node","engine":%q,"image":%q,"extra_args":%q,"container_overrides":{"entrypoint_display":%q}}`,
+				model.ID, tc.engine, tc.image, tc.extra, tc.entrypoint)
+			preview := evaluatePD(t, handler, body)
+			if preview.ChatTemplateKwargs == nil {
+				t.Fatalf("unexpected chat template availability: %+v", preview)
+			}
+			if preview.OK || len(preview.Errors) != 1 || preview.Errors[0].Field != "extra_args" {
+				t.Fatalf("expected an error on custom arguments: %+v", preview)
+			}
+		})
+	}
+
+	create := func(name, image, args string) (uint, dto.DeploymentDraft) {
+		t.Helper()
+		body := fmt.Sprintf(`{"name":%q,"served_name":%q,"model_id":%d,"node_uuid":"unknown-image-node","engine":"vllm","image":%q,"extra_args":%q}`,
+			name, name, model.ID, image, args)
+		rec := httptest.NewRecorder()
+		handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		var created dto.Deployment
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
+			t.Fatalf("create = %d %s, err=%v", rec.Code, rec.Body.String(), err)
+		}
+		draft, _ := getDraft(t, handler, created.ID)
+		return created.ID, draft
+	}
+	const unknownImage = "vllm/vllm-openai:latest"
+	const savedValue = `{"enable_thinking":true}`
+	const savedArgs = flag + ` '{"enable_thinking":true}'`
+	previewEdit := func(id uint, draft dto.DeploymentDraft) dto.EvaluateResponse {
+		t.Helper()
+		body, err := json.Marshal(dto.EvaluateRequest{DeployRequest: draft.Deployment, DeploymentID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return evaluatePD(t, handler, string(body))
+	}
+	existingID, existing := create("existing-unknown-chat", unknownImage, savedArgs)
+	if preview := previewEdit(existingID, existing); !preview.OK || preview.ChatTemplateKwargs == nil || preview.FormValues[key] != savedValue || preview.FormValues["extra_args"] != "" {
+		t.Fatalf("opening existing deployment lost saved args: %+v", preview)
+	}
+	switchedID, switched := create("switched-unknown-chat", "vllm/vllm-openai:v0.30.0", savedArgs)
+	switched.Deployment.Image = unknownImage
+	switched.Deployment.QuickParams[key] = "{"
+	if preview := previewEdit(switchedID, switched); preview.OK || preview.ChatTemplateKwargs == nil ||
+		len(preview.Errors) != 1 || preview.Errors[0].Field != key {
+		t.Fatalf("image switch hid the draft or suppressed its error: %+v", preview)
+	}
+	switched.Deployment.QuickParams[key] = savedValue
+	status, response := putEdit(t, handler, switchedID, dto.DeploymentEditRequest{BaseRevision: switched.Revision, Deployment: switched.Deployment}, false)
+	if status != http.StatusOK {
+		t.Fatalf("save switched draft = %d %s", status, response)
+	}
+	saved, _ := getDraft(t, handler, switchedID)
+	if saved.Deployment.QuickParams[key] != savedValue || saved.Deployment.Image != unknownImage {
+		t.Fatalf("saved edit = %+v", saved.Deployment)
+	}
+}

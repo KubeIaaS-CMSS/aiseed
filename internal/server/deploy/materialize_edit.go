@@ -2,6 +2,18 @@ package deploy
 
 import "slices"
 
+// ChatTemplateEditUnsets lets a draft replace the stored structured value
+// through extra_args after moving it out of a hidden form field.
+func ChatTemplateEditUnsets(engine string, base LaunchConfig, raw map[string]any, unset []string, extra []string) []string {
+	if base.DefaultChatTemplateKwargs == "" || !slices.Contains(unset, paramChatTemplateKwargs) || residualChatTemplateFlag(engine, extra) == "" {
+		return unset
+	}
+	if _, present := raw[paramChatTemplateKwargs]; present {
+		return unset
+	}
+	return slices.DeleteFunc(slices.Clone(unset), func(key string) bool { return key == paramChatTemplateKwargs })
+}
+
 // EditedParams is what an edit of a stored configuration states beyond it:
 // the request's quick_params whose value differs from base, and the unset
 // keys base actually has. A field that restates its stored value is the
@@ -20,6 +32,9 @@ func EditedParams(engine string, base LaunchConfig, raw map[string]any, unset []
 	edited := map[string]any{}
 	for key, value := range raw {
 		if value == nil {
+			if key == paramChatTemplateKwargs {
+				edited[key] = value
+			}
 			continue
 		}
 		spec, known := params[key]

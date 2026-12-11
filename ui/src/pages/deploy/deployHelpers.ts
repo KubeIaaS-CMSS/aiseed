@@ -16,6 +16,7 @@ import {
 import { visibleParamSpecs } from "./deployParamApplicability";
 import { buildPdPlacement, pdActive, unitsPlacementAuto } from "./deployPd";
 import { paramsOfValue } from "../yieldPolicy/model";
+import { chatTemplateKwargsKey } from "./chatTemplateKwargsText";
 
 export { pdActive, unitsPlacementAuto } from "./deployPd";
 
@@ -133,6 +134,7 @@ export function projectDraft(
   const unset = new Set<string>();
   for (const spec of published) {
     const { key } = spec;
+    if (key === chatTemplateKwargsKey && v.command_mode === "manual") continue;
     if (key === memoryTierKey && !memoryOn) continue;
     if ((key === diskTierKey || companions.has(key)) && !diskOn) continue;
     const value = v[key];

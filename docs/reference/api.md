@@ -1087,6 +1087,7 @@ const importBody = {
 `GET /api/v1/deployments/{id}/draft` 返回 `{"deployment": {...}, "revision": "...", "locked": [...]}`：
 
 - `deployment` 与 `POST /api/v1/deployments` 的请求同形。`quick_params` 是部署保存的完整启动配置；单机部署的手动放置写成 `placement_mode: "manual"` 加 `node_uuid`，厂商写在 `target_vendor`，二者不出现在 `node_requirements` 里。
+- 克隆表单通过 `?mode=clone` 读取草稿。模型未声明对话接口时，克隆草稿会把已保存的聊天模板参数放入 `extra_args`。
 - 模板部署的 `model_source.provider` 是部署挂载的权重来源，前提是模板规格声明了它。规格可以由任何就绪的同仓库副本满足，导入到存储里的模型来源是 `local`，这不是规格提供的选择：这时 draft 不写 `provider`，评估重新选出就绪副本（写了会被评估以 `ACQUISITION_CANDIDATE_STALE` 拒绝，而这个字段在编辑里不能改）。
 - `revision` 标识读出 draft 时的配置，编辑时作为 `base_revision` 送回。
 - `locked` 是该部署不能编辑的请求字段：模型、模板、引擎、厂商、名称与对外模型名、权重来源、节点数；多机与 PD 部署另有按 rank 给出的节点、副本数、dGPU 配额等（用[普通部署的副本调整](#普通部署的副本调整)与 PD 接口修改），PD 部署的 `placement` 也不可编辑。要改这些字段，克隆部署。
@@ -1701,10 +1702,25 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 服务端按当前引擎字典填充参数默认值（含引擎专用默认），依赖未启用的参数不填默认。
 `/engines` 的 `layout`（`quick`、`expert`、`hidden`，空串按 `expert`）与 `order` 供客户端安排参数表单。
 
+部署 vLLM 或 SGLang 时，模型声明对话接口才返回 `chat_template_kwargs`。
+切到手写命令后，这些控件置灰，表单保留草稿供切回引擎模式时继续编辑。
+`thinking_keys` 包含 `enable_thinking`，`reasoning_effort_options` 提供思考强度选项。
+显示聊天模板参数时，这两个快捷项都可用，填写的键和值由实际聊天模板解释。部署字段
+`quick_params.default_chat_template_kwargs` 接受 JSON 对象或包含该对象的字符串。
+列表、标量和 `null` 返回字段错误 `QUICK_PARAM_JSON_OBJECT_REQUIRED`。要整项清除，使用
+`quick_params_unset`。
+聊天模板输入框可见时，评估会把自定义参数里可解析的
+`--default-chat-template-kwargs` 回填为 `form_values.default_chat_template_kwargs`，
+并在 `form_values.extra_args` 中移除已回填的参数。`sglang serve` 的回填规则适用于各种服务类型。
+模型未声明对话接口时，手写的参数仍由 `form_values.extra_args` 返回。
+评估用 `form_values.default_chat_template_kwargs: null` 清除已隐藏的字段。
+
 `quick_params_unset` 只能包含当前引擎字典里的 key。若同一请求又在
 `quick_params` 或 `extra_args` 为该 key 提供值，返回清除冲突；原有 `null`
 语义保持不变，不能用 `null` 替代明确清除。复合引擎参数只有在适配器能无损识别、
 且完整关闭对应配置时才能从模板移除；未知 connector 或混合配置返回冲突，避免误删其他能力。
+编辑已有聊天模板配置时，表单省略该结构化字段并通过 `extra_args` 提供替换值，
+`quick_params_unset` 中对应的项只表示移除旧的结构化值。
 
 自动模式评估返回 `selected_node`、逐节点 `candidates` 与选中节点的 `plan`。放不下时 `plan` 和各候选的 `reason` 说的与控制器一致：占卡者让卡后就能放下时是 `waiting_for_yield`，只因休眠者留着卡放不下时是 `reserved_for_sleepers`（按草稿的出让策略算），不再一律是放不下。占卡的部署都睡下就能放下、但出让策略让草稿等不到它们时，评估另外说明：草稿不自动出让时是 `does_not_wait_for_yield`，有占卡者不自动出让时是 `held_by_non_yielding`，参数 `node`、`gpus`、`holders`、`blockers`（见[新部署怎样放到共用的卡上](../how-to/scheduling-center.md#新部署怎样放到共用的卡上)）；这两个原因只出现在评估里。
 

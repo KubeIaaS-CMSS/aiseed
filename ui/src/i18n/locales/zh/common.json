@@ -745,6 +745,7 @@
     "MOUNT_TARGET_NESTED": "挂载的容器目标路径不能互相嵌套：{{parent}} 与 {{child}}。",
     "MOUNT_TARGET_RESERVED": "容器目标路径 {{target}} 与平台保留的 {{reserved}} 重叠，请换一个容器路径。",
     "QUICK_PARAM_JSON_INVALID": "{{key}} 必须是合法 JSON。",
+    "QUICK_PARAM_JSON_OBJECT_REQUIRED": "聊天模板参数必须是 JSON 对象。",
     "QUICK_PARAM_PATH_INVALID": "{{key}} 必须是容器内的绝对非根路径。",
     "NETWORK_NOT_FOUND": "网络不存在。",
     "NETWORK_DEDICATED_UNAVAILABLE": "当前未启用自定义网络，所有流量都经管理网。",
