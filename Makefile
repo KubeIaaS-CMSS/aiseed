@@ -485,8 +485,8 @@ check-architecture:
 	./scripts/check_architecture.sh
 
 ## check-change-record: a contract or decision path in the diff needs a record.
-## Contract means docs/ in the same diff. Decision means a same-named
-## aiseed-artifacts branch whose plan.md has decision and rejected.
+## Contract means docs/ in the same committed diff. Decision means an added or
+## updated numbered docs/adr/ record with explicit decision and rejected fields.
 ## The path list is scripts/change-record-rules.txt. No N/A flag.
 .PHONY: check-change-record
 check-change-record:

@@ -1,21 +1,14 @@
 // Command changerecord fails a diff that changes a contract or decision
 // path without the matching record. The path list is scripts/change-record-rules.txt.
-// Contract records live in docs/ of the same diff. Decision records live in a
-// same-named branch of aiseed-artifacts, in a plan.md frontmatter. This
-// command never writes an artifacts path into product docs.
+// Contract records live in docs/ of the same committed diff. Decision records
+// live in numbered docs/adr/ documents with decision and rejected frontmatter.
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"time"
 )
 
 func main() {
@@ -26,8 +19,8 @@ func main() {
 }
 
 func run(args []string) error {
-	// Companion MRs may already be merged when the default-branch or release
-	// pipeline starts. Enforce this gate before merging, not after it.
+	// The feature diff is checked before merging. Default-branch and release
+	// pipelines do not recheck an already merged feature against a moving base.
 	if os.Getenv("CI") != "" && os.Getenv("CI_PIPELINE_SOURCE") != "merge_request_event" && !githubPullRequest() {
 		fmt.Println("change-record: non-MR CI pipeline; checked by the merge-request gate")
 		return nil
@@ -36,15 +29,19 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	rulesText, err := os.ReadFile(filepath.Join(root, "scripts", "change-record-rules.txt"))
+	head, err := gitRevision(root, "HEAD")
 	if err != nil {
 		return err
 	}
-	rules, err := parseRules(string(rulesText))
+	rulesText, err := gitFile(root, head, "scripts/change-record-rules.txt")
 	if err != nil {
 		return err
 	}
-	base, err := diffBase(root)
+	rules, err := parseRules(rulesText)
+	if err != nil {
+		return err
+	}
+	base, err := diffBase(root, head)
 	if err != nil {
 		if os.Getenv("CI_PIPELINE_SOURCE") == "merge_request_event" || githubPullRequest() {
 			return err
@@ -52,7 +49,7 @@ func run(args []string) error {
 		fmt.Printf("NOTE: change-record: %v; skipped\n", err)
 		return nil
 	}
-	files, err := diffNames(root, base)
+	files, err := diffNames(root, base, head)
 	if err != nil {
 		return err
 	}
@@ -63,7 +60,7 @@ func run(args []string) error {
 	contract, decision := classify(rules, files)
 	var problems []string
 	if len(contract) > 0 {
-		records, err := diffNames(root, base, "--diff-filter=AM", "--", "docs/")
+		records, err := diffNames(root, base, head, "--diff-filter=AM", "--", "docs/")
 		if err != nil {
 			return err
 		}
@@ -71,18 +68,13 @@ func run(args []string) error {
 			problems = append(problems, fmt.Sprintf("contract paths changed without added/updated docs/ or docs/adr/:\n  %s", strings.Join(contract, "\n  ")))
 		}
 	}
-	if len(decision) > 0 && githubPullRequest() {
-		// The record repository and its companion MRs are read through GitLab.
-		// A GitHub pull request says so instead of reporting a check it did
-		// not make; the GitLab merge-request gate verifies the record.
-		fmt.Printf("NOTE: change-record: decision paths changed; the record is NOT verified on GitHub (the GitLab merge-request gate checks it):\n  %s\n", strings.Join(decision, "\n  "))
-	} else if len(decision) > 0 {
-		branch := sourceBranch()
-		bodies, lookErr := decisionPlans(root, branch)
-		if lookErr != nil {
-			problems = append(problems, fmt.Sprintf("decision paths changed, record not verified (%v):\n  %s", lookErr, strings.Join(decision, "\n  ")))
-		} else if !decisionRecorded(bodies) {
-			problems = append(problems, fmt.Sprintf("decision paths changed, but no plan.md on branch %s has decision and rejected:\n  %s", branch, strings.Join(decision, "\n  ")))
+	if len(decision) > 0 {
+		recorded, err := adrDecisionRecorded(root, base, head)
+		if err != nil {
+			return err
+		}
+		if !recorded {
+			problems = append(problems, fmt.Sprintf("decision paths changed without an added/updated numbered docs/adr/ record with a new explicit decision and rejected alternatives:\n  %s", strings.Join(decision, "\n  ")))
 		}
 	}
 	if len(problems) > 0 {
@@ -100,53 +92,60 @@ func repoRoot() (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// githubPullRequest reports a GitHub Actions run for a pull request. Contract
-// records are checked there from the diff alone; decision records are not.
+// githubPullRequest reports a GitHub Actions run for a pull request. Both
+// record classes are checked from its committed diff against its own base.
 func githubPullRequest() bool {
 	return os.Getenv("GITHUB_ACTIONS") == "true" && strings.HasPrefix(os.Getenv("GITHUB_EVENT_NAME"), "pull_request")
 }
 
-func diffBase(root string) (string, error) {
-	if base := os.Getenv("CI_MERGE_REQUEST_DIFF_BASE_SHA"); base != "" {
-		return base, nil
+func gitRevision(root, ref string) (string, error) {
+	out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", ref+"^{commit}").Output()
+	if err != nil {
+		return "", fmt.Errorf("commit %s unavailable: %w", ref, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func mergeBase(root, head, ref string) (string, error) {
+	out, err := exec.Command("git", "-C", root, "merge-base", head, ref).Output()
+	if err != nil {
+		return "", fmt.Errorf("no merge base with %s (the checkout needs full comparison history)", ref)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func diffBase(root, head string) (string, error) {
+	if os.Getenv("CI_PIPELINE_SOURCE") == "merge_request_event" {
+		base := os.Getenv("CI_MERGE_REQUEST_DIFF_BASE_SHA")
+		if base == "" {
+			return "", fmt.Errorf("GitLab MR requires CI_MERGE_REQUEST_DIFF_BASE_SHA")
+		}
+		return mergeBase(root, head, base)
 	}
 	if githubPullRequest() {
-		// actions/checkout leaves the base branch at origin/<base> when the
-		// history is fetched (fetch-depth: 0). The pull request's own base is
-		// the only accepted one: falling back to another ref would check a
-		// different diff.
-		ref := "origin/" + os.Getenv("GITHUB_BASE_REF")
-		out, err := exec.Command("git", "-C", root, "merge-base", "HEAD", ref).Output()
-		if err != nil {
-			return "", fmt.Errorf("no merge base with %s (the checkout needs fetch-depth: 0)", ref)
+		// Use the pull request's own base: another ref would check a different diff.
+		baseRef := os.Getenv("GITHUB_BASE_REF")
+		if baseRef == "" {
+			return "", fmt.Errorf("GitHub pull request requires GITHUB_BASE_REF")
 		}
-		return strings.TrimSpace(string(out)), nil
+		return mergeBase(root, head, "origin/"+baseRef)
 	}
 	if base := os.Getenv("CHANGE_RECORD_BASE"); base != "" {
-		return base, nil
+		return mergeBase(root, head, base)
 	}
 	for _, ref := range []string{"wei/master", "origin/master"} {
-		if exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", ref).Run() != nil {
-			continue
+		if base, err := mergeBase(root, head, ref); err == nil {
+			return base, nil
 		}
-		out, err := exec.Command("git", "-C", root, "merge-base", "HEAD", ref).Output()
-		if err != nil {
-			continue
-		}
-		return strings.TrimSpace(string(out)), nil
 	}
 	return "", fmt.Errorf("no merge base")
 }
 
-func diffNames(root, base string, filters ...string) ([]string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root, "diff", "--no-renames", "--name-only", "-z", base + "...HEAD"}, filters...)...)
+func diffNames(root, base, head string, filters ...string) ([]string, error) {
+	cmd := exec.Command("git", append([]string{"-C", root, "diff", "--no-renames", "--name-only", "-z", base, head}, filters...)...)
 	out, err := cmd.Output()
 	if err != nil {
-		cmd = exec.Command("git", append([]string{"-C", root, "diff", "--no-renames", "--name-only", "-z", base, "HEAD"}, filters...)...)
-		out, err = cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("git diff: %w", err)
-		}
+		return nil, fmt.Errorf("git diff: %w", err)
 	}
 	var files []string
 	for _, line := range strings.Split(string(out), "\x00") {
@@ -157,174 +156,10 @@ func diffNames(root, base string, filters ...string) ([]string, error) {
 	return files, nil
 }
 
-func sourceBranch() string {
-	if b := os.Getenv("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"); b != "" {
-		return b
-	}
-	if b := os.Getenv("CHANGE_RECORD_BRANCH"); b != "" {
-		return b
-	}
-	out, err := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD").Output()
+func gitFile(root, revision, name string) (string, error) {
+	out, err := exec.Command("git", "-C", root, "show", revision+":"+name).Output()
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("read committed %s at %s: %w", name, revision, err)
 	}
-	b := strings.TrimSpace(string(out))
-	if b == "HEAD" {
-		return ""
-	}
-	return b
-}
-
-func decisionPlans(root, branch string) ([]string, error) {
-	if branch == "" || branch == "master" {
-		return nil, fmt.Errorf("no feature branch name")
-	}
-	if os.Getenv("CI_PIPELINE_SOURCE") == "merge_request_event" {
-		return gitlabArtifactPlans(branch)
-	}
-	if bodies, err := localArtifactPlans(root, branch); err == nil {
-		return bodies, nil
-	}
-	return gitlabArtifactPlans(branch)
-}
-
-func localArtifactPlans(root, branch string) ([]string, error) {
-	dir := filepath.Join(root, "artifacts")
-	top, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
-	realDir, pathErr := filepath.EvalSymlinks(dir)
-	if err != nil || pathErr != nil || strings.TrimSpace(string(top)) != realDir {
-		return nil, fmt.Errorf("independent artifacts checkout missing")
-	}
-	if exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet", branch).Run() != nil {
-		return nil, fmt.Errorf("artifacts branch %s missing", branch)
-	}
-	var base string
-	for _, ref := range []string{"origin/master", "wei/master", "master"} {
-		out, err := exec.Command("git", "-C", dir, "merge-base", branch, ref).Output()
-		if err == nil {
-			base = strings.TrimSpace(string(out))
-			break
-		}
-	}
-	if base == "" {
-		return nil, fmt.Errorf("no artifacts merge base for %s", branch)
-	}
-	out, err := exec.Command("git", "-C", dir, "diff", "--name-only", "--diff-filter=AM", "-z", base+"..."+branch).Output()
-	if err != nil {
-		return nil, err
-	}
-	var bodies []string
-	for _, name := range strings.Split(string(out), "\x00") {
-		if filepath.Base(name) != "plan.md" {
-			continue
-		}
-		raw, err := exec.Command("git", "-C", dir, "show", branch+":"+name).Output()
-		if err != nil {
-			continue
-		}
-		bodies = append(bodies, string(raw))
-	}
-	if len(bodies) == 0 {
-		return nil, fmt.Errorf("no plan.md on artifacts branch %s", branch)
-	}
-	return bodies, nil
-}
-
-func gitlabArtifactPlans(branch string) ([]string, error) {
-	token := os.Getenv("CHANGE_RECORD_ARTIFACTS_TOKEN")
-	if token == "" {
-		token = os.Getenv("GITLAB_TOKEN")
-	}
-	if token == "" {
-		return nil, fmt.Errorf("set CHANGE_RECORD_ARTIFACTS_TOKEN with read_api access to the artifacts project (GitLab 14 CI_JOB_TOKEN does not support MR changes)")
-	}
-	api := os.Getenv("CI_API_V4_URL")
-	if api == "" {
-		api = "http://dev.zstack.io:9080/api/v4"
-	}
-	project := os.Getenv("CHANGE_RECORD_ARTIFACTS_PROJECT")
-	if project == "" {
-		project = "wei.wang/aiseed-artifacts"
-	}
-	client := &http.Client{Timeout: 20 * time.Second}
-	mrs, err := gitlabGet(client, token, api+"/projects/"+url.PathEscape(project)+"/merge_requests?source_branch="+url.QueryEscape(branch)+"&state=opened")
-	if err != nil {
-		return nil, err
-	}
-	var list []struct {
-		IID int `json:"iid"`
-	}
-	if err := json.Unmarshal(mrs, &list); err != nil {
-		return nil, err
-	}
-	if len(list) == 0 {
-		return nil, fmt.Errorf("no open aiseed-artifacts MR for branch %s", branch)
-	}
-	var bodies []string
-	for _, mr := range list {
-		changes, err := gitlabGet(client, token, fmt.Sprintf("%s/projects/%s/merge_requests/%d/changes", api, url.PathEscape(project), mr.IID))
-		if err != nil {
-			return nil, err
-		}
-		var payload struct {
-			SourceProjectID int `json:"source_project_id"`
-			DiffRefs        struct {
-				HeadSHA string `json:"head_sha"`
-			} `json:"diff_refs"`
-			Overflow bool `json:"overflow"`
-			Changes  []struct {
-				NewPath     string `json:"new_path"`
-				DeletedFile bool   `json:"deleted_file"`
-				Diff        string `json:"diff"`
-			} `json:"changes"`
-		}
-		if err := json.Unmarshal(changes, &payload); err != nil {
-			return nil, err
-		}
-		if payload.Overflow {
-			return nil, fmt.Errorf("artifacts MR %d diff is truncated; record not verified", mr.IID)
-		}
-		if payload.DiffRefs.HeadSHA == "" {
-			return nil, fmt.Errorf("artifacts MR %d has no verified head revision", mr.IID)
-		}
-		sourceProject := project
-		if payload.SourceProjectID > 0 {
-			sourceProject = fmt.Sprint(payload.SourceProjectID)
-		}
-		for _, ch := range payload.Changes {
-			if ch.DeletedFile || filepath.Base(ch.NewPath) != "plan.md" {
-				continue
-			}
-			raw, err := gitlabGet(client, token, fmt.Sprintf("%s/projects/%s/repository/files/%s/raw?ref=%s", api, url.PathEscape(sourceProject), url.PathEscape(ch.NewPath), url.QueryEscape(payload.DiffRefs.HeadSHA)))
-			if err != nil {
-				return nil, err
-			}
-			bodies = append(bodies, string(raw))
-		}
-	}
-	if len(bodies) == 0 {
-		return nil, fmt.Errorf("artifacts MR for %s changes no plan.md", branch)
-	}
-	return bodies, nil
-}
-
-func gitlabGet(client *http.Client, token, rawURL string) ([]byte, error) {
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("PRIVATE-TOKEN", token)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("gitlab %s; check read_api credential and artifacts project access", resp.Status)
-	}
-	return body, nil
+	return string(out), nil
 }

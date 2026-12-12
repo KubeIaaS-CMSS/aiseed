@@ -1,15 +1,10 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 )
 
@@ -96,23 +91,6 @@ func runCLI(t *testing.T, root, base string, extra ...string) (string, int) {
 	return "", -1
 }
 
-func TestCLIDecisionRejectsHistoricalPlan(t *testing.T) {
-	root, base := newCLIRepo(t)
-	artifacts := filepath.Join(root, "artifacts")
-	if err := os.Mkdir(artifacts, 0755); err != nil {
-		t.Fatal(err)
-	}
-	gitCLI(t, artifacts, "init", "-b", "master")
-	writeCLI(t, artifacts, "archive/old/plan.md", "---\ndecision: historical choice\nrejected: historical alternative\n---\n")
-	gitCLI(t, artifacts, "add", ".")
-	gitCLI(t, artifacts, "commit", "-m", "historical record")
-	gitCLI(t, artifacts, "switch", "-c", "work/record")
-	out, code := runCLI(t, root, base)
-	if code == 0 {
-		t.Fatalf("historical plan must not satisfy this decision change: %s", out)
-	}
-}
-
 func TestCLIRenameKeepsControlledSourcePath(t *testing.T) {
 	root, base := newCLIRepo(t)
 	gitCLI(t, root, "reset", "--hard", base)
@@ -127,119 +105,114 @@ func TestCLIRenameKeepsControlledSourcePath(t *testing.T) {
 	}
 }
 
-func addCurrentLocalPlan(t *testing.T, root string) {
+const validADR = "---\ndecision: Keep direct node-to-node sync to avoid server relay bandwidth.\nrejected: Relay all payloads through the server because it becomes a bottleneck.\n---\n\n# ADR 0001: Sync transport\n"
+
+func commitCLI(t *testing.T, root, message string) {
 	t.Helper()
-	dir := filepath.Join(root, "artifacts")
-	if err := os.Mkdir(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	gitCLI(t, dir, "init", "-b", "master")
-	writeCLI(t, dir, "README.md", "artifact repository\n")
-	gitCLI(t, dir, "add", ".")
-	gitCLI(t, dir, "commit", "-m", "base")
-	gitCLI(t, dir, "switch", "-c", "work/record")
-	writeCLI(t, dir, "work/current/plan.md", "---\ndecision: explicit current choice\nrejected: explicit alternative\n---\n")
-	gitCLI(t, dir, "add", ".")
-	gitCLI(t, dir, "commit", "-m", "current record")
+	gitCLI(t, root, "add", ".")
+	gitCLI(t, root, "commit", "-m", message)
 }
 
-func TestCLICIMustVerifyCompanionMR(t *testing.T) {
+func TestCLIDecisionRecordUsesSameCommittedDiffInEveryEnvironment(t *testing.T) {
+	for _, environment := range []string{"local", "gitlab", "github"} {
+		for _, record := range []string{"missing", "valid", "uncommitted", "staged", "deleted", "historical", "unchanged decision", "whitespace only", "updated decision", "translation", "index", "outside ADR", "placeholder", "malformed"} {
+			t.Run(environment+"/"+record, func(t *testing.T) {
+				root, base := newCLIRepo(t)
+				name := "docs/adr/0001-sync-transport.md"
+				if record == "historical" || record == "deleted" || record == "unchanged decision" || record == "whitespace only" || record == "updated decision" {
+					gitCLI(t, root, "reset", "--hard", base)
+					writeCLI(t, root, name, validADR)
+					commitCLI(t, root, "historical record")
+					base = gitCLI(t, root, "rev-parse", "HEAD")
+					writeCLI(t, root, "internal/agent/modelsync/payload.go", "changed\n")
+					commitCLI(t, root, "decision change")
+				}
+				switch record {
+				case "valid", "uncommitted", "staged":
+					writeCLI(t, root, name, validADR)
+				case "deleted":
+					gitCLI(t, root, "rm", name)
+				case "unchanged decision":
+					writeCLI(t, root, name, validADR+"\nCorrected a typo.\n")
+				case "whitespace only":
+					writeCLI(t, root, name, strings.Replace(validADR, "Keep direct", "Keep   direct", 1))
+				case "updated decision":
+					writeCLI(t, root, name, strings.Replace(validADR, "Keep direct", "Prefer authenticated direct", 1))
+				case "translation":
+					writeCLI(t, root, "docs-en/adr/0001-sync-transport.md", validADR)
+				case "index":
+					writeCLI(t, root, "docs/adr/README.md", validADR)
+				case "outside ADR":
+					writeCLI(t, root, "docs/reference/0001-sync-transport.md", validADR)
+				case "placeholder":
+					writeCLI(t, root, name, "---\ndecision: TBD\nrejected: TODO\n---\n")
+				case "malformed":
+					writeCLI(t, root, name, "---\ndecision: [unfinished\nrejected: server relay\n---\n")
+				}
+				if record == "staged" {
+					gitCLI(t, root, "add", ".")
+				}
+				if record != "missing" && record != "historical" && record != "uncommitted" && record != "staged" {
+					commitCLI(t, root, "record update")
+				}
+				var env []string
+				switch environment {
+				case "gitlab":
+					env = []string{"CI=true", "CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_DIFF_BASE_SHA=" + base}
+				case "github":
+					gitCLI(t, root, "update-ref", "refs/remotes/origin/main", base)
+					env = []string{"CI=true", "GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=main"}
+				}
+				out, code := runCLI(t, root, base, env...)
+				wantOK := record == "valid" || record == "updated decision"
+				if (code == 0) != wantOK {
+					t.Fatalf("exit %d, wantOK %v: %s", code, wantOK, out)
+				}
+				if !wantOK && !strings.Contains(out, "decision paths changed") {
+					t.Fatalf("failure must explain missing decision record: %s", out)
+				}
+			})
+		}
+	}
+}
+
+func TestCLIDecisionRecordReadsCommittedContent(t *testing.T) {
 	root, base := newCLIRepo(t)
-	addCurrentLocalPlan(t, root)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, "[]")
-	}))
-	defer server.Close()
-	out, code := runCLI(t, root, base, "CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_IID=1024", "CI_API_V4_URL="+server.URL, "GITLAB_TOKEN=fixture-token")
-	if code == 0 {
-		t.Fatalf("local checkout must not replace CI companion MR verification: %s", out)
+	name := "docs/adr/0001-sync-transport.md"
+	writeCLI(t, root, name, "---\ndecision: TBD\nrejected: TODO\n---\n")
+	commitCLI(t, root, "incomplete record")
+	writeCLI(t, root, name, validADR)
+	if out, code := runCLI(t, root, base); code == 0 {
+		t.Fatalf("uncommitted valid fields cannot replace committed placeholders: %s", out)
 	}
 }
 
-func TestCLICIDecisionRecord(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		plans  string
-		body   string
-		wantOK bool
-	}{
-		{"valid", 200, "work/current/plan.md", "---\ndecision: keep direct sync\nrejected: server relay\n---\n", true},
-		{"delete old and add valid", 200, "work/current/plan.md", "---\ndecision: keep direct sync\nrejected: server relay\n---\n", true},
-		{"missing fields", 200, "work/current/plan.md", "---\ntitle: incomplete\n---\n", false},
-		{"unchanged historical plan", 200, "README.md", "", false},
-		{"forbidden", 403, "", "", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root, base := newCLIRepo(t)
-			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				requests.Add(1)
-				if r.Header.Get("PRIVATE-TOKEN") != "fixture-token" || r.Header.Get("JOB-TOKEN") != "" {
-					http.Error(w, "wrong authentication", 401)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				if tc.status != 200 {
-					w.WriteHeader(tc.status)
-					fmt.Fprint(w, `{"message":"Forbidden"}`)
-					return
-				}
-				switch {
-				case strings.HasSuffix(r.URL.Path, "/merge_requests"):
-					if r.URL.Query().Get("source_branch") != "work/record" || r.URL.Query().Get("state") != "opened" {
-						http.Error(w, "wrong MR query", 400)
-						return
-					}
-					fmt.Fprint(w, `[{"iid":7}]`)
-				case strings.HasSuffix(r.URL.Path, "/merge_requests/7/changes"):
-					changes := []map[string]any{{"new_path": tc.plans}}
-					if tc.name == "delete old and add valid" {
-						changes = append([]map[string]any{{"new_path": "archive/deleted/plan.md", "deleted_file": true}}, changes...)
-					}
-					json.NewEncoder(w).Encode(map[string]any{"changes": changes, "diff_refs": map[string]string{"head_sha": "1111111111111111111111111111111111111111"}, "source_project_id": 42})
-				case strings.Contains(r.URL.Path, "/repository/files/"):
-					if strings.Contains(r.URL.Path, "archive/deleted/plan.md") {
-						http.NotFound(w, r)
-						return
-					}
-					if !strings.Contains(r.URL.Path, "/projects/42/") || r.URL.Query().Get("ref") != "1111111111111111111111111111111111111111" {
-						http.Error(w, "must read companion source project at verified revision", 400)
-						return
-					}
-					fmt.Fprint(w, tc.body)
-				default:
-					http.NotFound(w, r)
-				}
-			}))
-			defer server.Close()
-			out, code := runCLI(t, root, base, "CI=true", "CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_IID=1024", "CI_API_V4_URL="+server.URL, "CHANGE_RECORD_ARTIFACTS_TOKEN=fixture-token")
-			if (code == 0) != tc.wantOK {
-				t.Fatalf("exit %d, wantOK %v: %s", code, tc.wantOK, out)
-			}
-			if requests.Load() == 0 {
-				t.Fatal("decision verification must contact GitLab")
+func TestCLIUncommittedRulesCannotHideTrigger(t *testing.T) {
+	root, base := newCLIRepo(t)
+	writeCLI(t, root, "scripts/change-record-rules.txt", "# no triggers\n")
+	if out, code := runCLI(t, root, base); code == 0 {
+		t.Fatalf("uncommitted rules cannot bypass gate: %s", out)
+	}
+}
+
+func TestCLIGitLabMissingMergeBaseFails(t *testing.T) {
+	root, base := newCLIRepo(t)
+	for _, ref := range []string{"", "1111111111111111111111111111111111111111"} {
+		t.Run(ref, func(t *testing.T) {
+			out, code := runCLI(t, root, base, "CI=true", "CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_DIFF_BASE_SHA="+ref)
+			if code == 0 {
+				t.Fatalf("unknown GitLab MR diff must fail: %s", out)
 			}
 		})
 	}
 }
 
-func TestCLILocalCurrentPlanWorksOffline(t *testing.T) {
-	root, base := newCLIRepo(t)
-	addCurrentLocalPlan(t, root)
-	out, code := runCLI(t, root, base)
-	if code != 0 {
-		t.Fatalf("current local plan should permit offline preflight: %s", out)
-	}
-}
-
-func TestCLIMergedPipelineDoesNotRequireOpenCompanion(t *testing.T) {
+func TestCLIMergedPipelineDoesNotRecheckFeatureDiff(t *testing.T) {
 	root, base := newCLIRepo(t)
 	for _, source := range []string{"push", "schedule", "web"} {
 		out, code := runCLI(t, root, base, "CI=true", "CI_PIPELINE_SOURCE="+source)
 		if code != 0 || !strings.Contains(out, "non-MR") {
-			t.Fatalf("%s pipeline must not re-require open MR: %d %s", source, code, out)
+			t.Fatalf("%s pipeline must not recheck merged feature diff: %d %s", source, code, out)
 		}
 	}
 }
@@ -259,7 +232,15 @@ func TestCLIContractNeedsUpdatedSourceDocs(t *testing.T) {
 	if out, code := runCLI(t, root, base); code == 0 {
 		t.Fatalf("a page outside docs must fail: %s", out)
 	}
+	writeCLI(t, root, "docs-en/reference/api.md", "translated contract\n")
+	commitCLI(t, root, "translation only")
+	if out, code := runCLI(t, root, base); code == 0 {
+		t.Fatalf("translation-only record must fail: %s", out)
+	}
 	writeCLI(t, root, "docs/reference/api.md", "new contract\n")
+	if out, code := runCLI(t, root, base); code == 0 {
+		t.Fatalf("uncommitted source docs must fail: %s", out)
+	}
 	gitCLI(t, root, "add", ".")
 	gitCLI(t, root, "commit", "-m", "source record")
 	if out, code := runCLI(t, root, base); code != 0 {
@@ -301,17 +282,6 @@ func TestCLIGitHubPullRequestChecksContractRecords(t *testing.T) {
 	gitCLI(t, root, "commit", "-m", "source record")
 	if out, code := runCLI(t, root, head, github...); code != 0 || !strings.Contains(out, "contract 1") {
 		t.Fatalf("updated source docs must pass: %d %s", code, out)
-	}
-}
-
-// Decision records live behind the GitLab API. The GitHub run passes, and
-// says in so many words that it did not check them.
-func TestCLIGitHubPullRequestSaysDecisionRecordIsUnverified(t *testing.T) {
-	root, base := newCLIRepo(t)
-	gitCLI(t, root, "update-ref", "refs/remotes/origin/main", base)
-	out, code := runCLI(t, root, base, "CI=true", "GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=main")
-	if code != 0 || !strings.Contains(out, "NOT verified on GitHub") || !strings.Contains(out, "internal/agent/modelsync/payload.go") {
-		t.Fatalf("decision change on a GitHub pull request: %d %s", code, out)
 	}
 }
 
