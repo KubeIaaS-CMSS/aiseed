@@ -23,10 +23,12 @@ identical decision/alternative text, and malformed YAML fail validation. Review
 still checks whether these statements explain the actual change and why the
 alternatives were rejected; syntax checks cannot prove that relationship.
 
-An existing ADR only counts if its normalized `decision`/`rejected` pair changes
-from the comparison base. Unmodified historical ADRs, prose-only edits, deleted
-ADRs, the ADR index, and translations outside `docs/adr/` do not count. A new ADR
-must record the current choice, rather than copy an unrelated historical record.
+An added or updated ADR only counts if its normalized `decision`/`rejected`
+pair differs from every numbered ADR at the comparison base. Renaming or copying
+a historical ADR cannot reuse its old decision, including when only prose or
+whitespace changes. A renamed or copied record with a changed decision pair can
+qualify. Unmodified historical ADRs, deleted ADRs, the ADR index, and translations
+outside `docs/adr/` do not count.
 
 Local preflight, GitHub pull requests and GitLab merge requests run the same
 offline validation. Rules, changed paths and record contents are read from the

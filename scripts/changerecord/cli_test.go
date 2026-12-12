@@ -115,11 +115,11 @@ func commitCLI(t *testing.T, root, message string) {
 
 func TestCLIDecisionRecordUsesSameCommittedDiffInEveryEnvironment(t *testing.T) {
 	for _, environment := range []string{"local", "gitlab", "github"} {
-		for _, record := range []string{"missing", "valid", "uncommitted", "staged", "deleted", "historical", "unchanged decision", "whitespace only", "updated decision", "translation", "index", "outside ADR", "placeholder", "malformed"} {
+		for _, record := range []string{"missing", "valid", "uncommitted", "staged", "deleted", "historical", "unchanged decision", "whitespace only", "updated decision", "renamed", "copied", "renamed prose", "copied whitespace", "renamed changed decision", "copied changed decision", "translation", "index", "outside ADR", "placeholder", "malformed"} {
 			t.Run(environment+"/"+record, func(t *testing.T) {
 				root, base := newCLIRepo(t)
 				name := "docs/adr/0001-sync-transport.md"
-				if record == "historical" || record == "deleted" || record == "unchanged decision" || record == "whitespace only" || record == "updated decision" {
+				if record == "historical" || record == "deleted" || record == "unchanged decision" || record == "whitespace only" || record == "updated decision" || strings.HasPrefix(record, "renamed") || strings.HasPrefix(record, "copied") {
 					gitCLI(t, root, "reset", "--hard", base)
 					writeCLI(t, root, name, validADR)
 					commitCLI(t, root, "historical record")
@@ -138,6 +138,22 @@ func TestCLIDecisionRecordUsesSameCommittedDiffInEveryEnvironment(t *testing.T) 
 					writeCLI(t, root, name, strings.Replace(validADR, "Keep direct", "Keep   direct", 1))
 				case "updated decision":
 					writeCLI(t, root, name, strings.Replace(validADR, "Keep direct", "Prefer authenticated direct", 1))
+				case "renamed", "copied", "renamed prose", "copied whitespace", "renamed changed decision", "copied changed decision":
+					newName := "docs/adr/0002-renamed-sync-transport.md"
+					body := validADR
+					if strings.HasPrefix(record, "renamed") {
+						gitCLI(t, root, "mv", name, newName)
+					}
+					if strings.Contains(record, "changed decision") {
+						body = strings.Replace(body, "Keep direct", "Prefer authenticated direct", 1)
+					}
+					if record == "copied whitespace" {
+						body = strings.Replace(body, "Keep direct", "Keep   direct", 1)
+					}
+					if record == "renamed prose" {
+						body += "\nCorrected an explanation without changing the choice.\n"
+					}
+					writeCLI(t, root, newName, body)
 				case "translation":
 					writeCLI(t, root, "docs-en/adr/0001-sync-transport.md", validADR)
 				case "index":
@@ -164,7 +180,7 @@ func TestCLIDecisionRecordUsesSameCommittedDiffInEveryEnvironment(t *testing.T) 
 					env = []string{"CI=true", "GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=main"}
 				}
 				out, code := runCLI(t, root, base, env...)
-				wantOK := record == "valid" || record == "updated decision"
+				wantOK := record == "valid" || record == "updated decision" || record == "renamed changed decision" || record == "copied changed decision"
 				if (code == 0) != wantOK {
 					t.Fatalf("exit %d, wantOK %v: %s", code, wantOK, out)
 				}

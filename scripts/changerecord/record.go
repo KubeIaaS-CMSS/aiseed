@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"os/exec"
 	"regexp"
 	"strings"
 	"unicode"
@@ -71,31 +73,42 @@ func decisionRecorded(bodies []string) bool {
 	return false
 }
 
-// adrDecisionRecorded reads only committed source ADRs changed in this feature
-// diff. An existing record needs a changed decision pair; a prose-only edit
-// cannot recycle a historical choice to authorize unrelated code.
-func adrDecisionRecorded(root, base, head string) (bool, error) {
-	added, err := diffNames(root, base, head, "--diff-filter=A", "--", "docs/adr/")
+// historicalDecisions indexes the baseline independently of filenames and Git's
+// rename heuristics, so moving or copying an old ADR cannot create a new choice.
+func historicalDecisions(root, base string) (map[decisionFrontmatter]struct{}, error) {
+	out, err := exec.Command("git", "-C", root, "ls-tree", "-r", "--name-only", "-z", base, "--", "docs/adr/").Output()
 	if err != nil {
-		return false, err
+		return nil, fmt.Errorf("list committed ADRs at %s: %w", base, err)
 	}
-	modified, err := diffNames(root, base, head, "--diff-filter=M", "--", "docs/adr/")
-	if err != nil {
-		return false, err
-	}
-	for _, name := range added {
+	decisions := make(map[decisionFrontmatter]struct{})
+	for _, name := range strings.Split(string(out), "\x00") {
 		if !adrPath.MatchString(name) {
 			continue
 		}
-		body, err := gitFile(root, head, name)
+		body, err := gitFile(root, base, name)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if _, ok := parseDecision(body); ok {
-			return true, nil
+		if decision, ok := parseDecision(body); ok {
+			decisions[decision] = struct{}{}
 		}
 	}
-	for _, name := range modified {
+	return decisions, nil
+}
+
+// adrDecisionRecorded reads only committed source ADRs changed in this feature
+// diff. The pair must differ from every historical record, including records
+// under a different path; prose-only edits, renames and copies do not qualify.
+func adrDecisionRecorded(root, base, head string) (bool, error) {
+	records, err := diffNames(root, base, head, "--diff-filter=AM", "--", "docs/adr/")
+	if err != nil {
+		return false, err
+	}
+	historical, err := historicalDecisions(root, base)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range records {
 		if !adrPath.MatchString(name) {
 			continue
 		}
@@ -107,12 +120,7 @@ func adrDecisionRecorded(root, base, head string) (bool, error) {
 		if !ok {
 			continue
 		}
-		oldBody, err := gitFile(root, base, name)
-		if err != nil {
-			return false, err
-		}
-		previous, _ := parseDecision(oldBody)
-		if current != previous {
+		if _, reused := historical[current]; !reused {
 			return true, nil
 		}
 	}
