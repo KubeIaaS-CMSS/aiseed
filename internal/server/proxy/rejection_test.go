@@ -99,6 +99,24 @@ func TestModelsHandlerRecordsAuthenticationRejections(t *testing.T) {
 	}
 }
 
+func TestKeyInformationRecordsAuthenticationRejectionsWithResponseIdentity(t *testing.T) {
+	p, _, _, _, closeUpstream := newAccountingProxy(t, http.NotFoundHandler())
+	defer closeUpstream()
+	var got []uxrecord.Rejection
+	p.SetRejectionSink(func(r uxrecord.Rejection) { got = append(got, r) })
+	req := httptest.NewRequest(http.MethodGet, KeyPath, nil)
+	req.Header.Set("Authorization", "Bearer invalid-key")
+	rec := httptest.NewRecorder()
+	p.KeyHandler()(rec, req)
+	if rec.Code != http.StatusUnauthorized || len(got) != 1 {
+		t.Fatalf("status = %d, rejections = %+v", rec.Code, got)
+	}
+	if got[0].ID == "" || got[0].ID != rec.Header().Get("X-Request-ID") || got[0].Path != KeyPath ||
+		got[0].Stage != uxrecord.RejectionAuthentication || got[0].Code != ErrorInvalidAPIKey || got[0].APIKeyID != 0 || got[0].UserID != 0 {
+		t.Fatalf("rejection = %+v, response id = %q", got[0], rec.Header().Get("X-Request-ID"))
+	}
+}
+
 func TestInternalRoutingFailuresAndUpstreamErrorsAreNotRejections(t *testing.T) {
 	upstream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)

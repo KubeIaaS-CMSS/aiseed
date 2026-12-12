@@ -33,6 +33,7 @@ func (p *Proxy) serveAuxiliary(w http.ResponseWriter, r *http.Request, route inf
 		writeAPIError(w, r, ErrorModelRequired, nil)
 		return
 	}
+	r = r.WithContext(withAuxiliaryAdmission(r.Context()))
 	dep, tgt, rejection, _ := p.selectForRequest(r.Context(), modelName, p.affinityKey(modelName, r))
 	if rejection != nil {
 		writeRefusal(w, r, rejection)

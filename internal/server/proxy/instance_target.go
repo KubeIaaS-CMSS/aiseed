@@ -59,5 +59,12 @@ func (p *Proxy) pinnedTarget(r *http.Request, modelName string) (dep *store.Depl
 	if err != nil || !p.hub.Online(node.UUID) {
 		return dep, target{}, true, refuse(ErrorInstanceOffline, map[string]any{"instance": uuid}), false
 	}
-	return dep, target{nodeUUID: node.UUID, port: inst.APIPort, modelName: instanceModelName(dep, inst, planning.HostTranslatesModelPaths(node.RuntimeDriver)), instanceUUID: inst.UUID}, true, nil, false
+	name, slots := instanceLaunchFacts(dep, inst, planning.HostTranslatesModelPaths(node.RuntimeDriver))
+	c := candidate{instanceID: inst.ID, instanceUUID: inst.UUID, nodeUUID: node.UUID, port: inst.APIPort, modelName: name, slots: slots, prioritized: runsPriority(dep, inst)}
+	// Pinned internal requests bypass balancing, but generation still occupies
+	// the same engine slots as public requests for this replica.
+	p.balancer.mu.Lock()
+	l := p.balancer.take(c, admissionFrom(r.Context()))
+	p.balancer.mu.Unlock()
+	return dep, target{nodeUUID: node.UUID, port: inst.APIPort, modelName: name, instanceUUID: inst.UUID, lease: l}, true, nil, false
 }

@@ -81,6 +81,20 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 部署开启了请求优先级时，网关把类的数值按引擎方向写进请求体的 `priority`；否则把已有的 `priority` 改为 `0`。客户端自带的 `priority` 字段和 `X-Vllm-Priority` 请求头都不会到达引擎，无论模型写在请求体、`?model=` 还是 `X-AISeed-Model` 里，也无论请求体声明的 Content-Type；声明为 JSON 或文本的请求体须为 UTF-8 编码，否则返回 400。详见[请求优先级](../explanation/request-priority.md)。
 
+## 令牌信息与忙时拒绝
+
+上游网关可以用同一把推理 API 令牌请求 `GET /v1/key`，查询该令牌的优先级与可调用模型。接口沿用 `/v1/models` 的鉴权、期限、暂停和部署范围；不返回密钥，不产生推理用量。非 GET 方法返回 405。
+
+答复包含 `object: "key"`、`features`、`priority` 和 `models`。`priority` 给出自身类 `own`、上限类 `ceiling` 与可请求的类 `reachable`；管理员显式开启匿名推理时，不带令牌请求的该字段为 `null`。每个模型包含 `id`、实际启用优先级调度的副本覆盖情况 `priority_scheduling`（`all`、`some`、`none`），以及是否支持忙时拒绝的 `busy_reject`。
+
+发起生成请求时带 `X-AISeed-If-Busy: reject`，表示接不了时立即拒绝。模型支持该行为且所有可选副本都没有空余运行位时，返回 HTTP 429、`MODEL_BUSY` 和 `Retry-After: 1`，调用方可以稍后重试或改投其他入口。省略该头、值不是 `reject` 或容量未知时，保持原转发行为；该头不会到达推理引擎。
+
+运行位来自实例实际启动参数显式给出的并发序列上限，不猜引擎默认值。实际启用了优先级调度的副本只计算同级及更高优先级的在途请求，其他副本计算全部请求；判断与占用原子完成。只要该部署任一运行中副本的容量未知，就不因本次候选恰好已知而拒绝。PD、多机及为唤醒而等待的请求不作这种拒绝。
+
+生成响应的 `X-AISeed-Priority-Scheduling: on|off` 表示这次选中的副本是否实际按该请求的类调度；这与 `X-AISeed-Priority-Class` 的类名不同。`features` 中的 `priority_scheduling_header`、`busy_reject` 表示本服务器支持这两个协作能力。
+
+忙时拒绝不联系引擎、不产生 token 用量，也不更新部署最近请求时间；计入网关 429 统计。现有 API 令牌并发/RPM 准入限制仍然独立生效，其拒绝不等同于模型运行位已满。
+
 ## Trace context
 
 追踪上下文用于把**同一次调用在不同系统中的记录关联起来**。例如，请求经过上游网关、AISeed 和推理引擎时，可以据此查出哪一段耗时或失败。AISeed 会为每个转发请求自动建立追踪上下文；普通推理调用不需要手工填写这些信息。

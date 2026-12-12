@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"aiseed.ai/aiseed/internal/server/inferenceapi"
 )
 
 // A probe is the server's own request to a deployment (the health check,
@@ -60,7 +62,8 @@ const probeMessageMax = 300
 // path on one of the deployment's replicas, as a client request would go
 // but unaccounted. ctx bounds it.
 func (p *Proxy) Probe(ctx context.Context, deploymentID uint, path string, payload map[string]any) ProbeReply {
-	servedName, tgt, ok := p.probeTarget(deploymentID)
+	ctx = probeAdmission(ctx, path)
+	servedName, tgt, ok := p.probeTarget(ctx, deploymentID)
 	if !ok {
 		return ProbeReply{NoReplica: true}
 	}
@@ -71,6 +74,7 @@ func (p *Proxy) Probe(ctx context.Context, deploymentID uint, path string, paylo
 // The existing pinned-target checks enforce deployment ownership, readiness,
 // sleep and node liveness. Its target has no alternate-replica retry attempt.
 func (p *Proxy) ProbeForInstance(ctx context.Context, deploymentID uint, instanceUUID, path string, payload map[string]any) ProbeReply {
+	ctx = probeAdmission(ctx, path)
 	dep, err := p.store.GetDeployment(deploymentID)
 	if err != nil {
 		return ProbeReply{NoReplica: true}
@@ -82,6 +86,7 @@ func (p *Proxy) ProbeForInstance(ctx context.Context, deploymentID uint, instanc
 	req.Header.Set(instanceHeader, instanceUUID)
 	selected, tgt, pinned, rejection, _ := p.pinnedTarget(req, dep.ServedName)
 	if !pinned || rejection != nil || selected == nil || selected.ID != deploymentID {
+		p.releaseTarget(tgt)
 		return ProbeReply{NoReplica: true, HTTPStatus: rejection.status(), Message: rejection.message()}
 	}
 	return p.probeSelected(ctx, deploymentID, path, payload, dep.ServedName, tgt)
@@ -131,10 +136,10 @@ func (p *Proxy) probeSelected(ctx context.Context, deploymentID uint, path strin
 // probeTarget picks the replica a probe of the deployment goes to: from the
 // route snapshot when it has one ready, else from the store, as a request
 // whose snapshot has none would.
-func (p *Proxy) probeTarget(id uint) (servedName string, tgt target, ok bool) {
+func (p *Proxy) probeTarget(ctx context.Context, id uint) (servedName string, tgt target, ok bool) {
 	if p.routes != nil {
 		if rd := p.routes.deployment(id); rd != nil {
-			if tgt, ok := p.pickRouted(rd, rd.servedName, "", p.hold.drainingOf(id)); ok {
+			if tgt, ok, _ := p.pickRouted(rd, rd.servedName, "", p.hold.drainingOf(id), admissionFrom(ctx)); ok {
 				return rd.servedName, tgt, true
 			}
 		}
@@ -143,11 +148,18 @@ func (p *Proxy) probeTarget(id uint) (servedName string, tgt target, ok bool) {
 	if err != nil || dep == nil {
 		return "", target{}, false
 	}
-	tgt, rejection, _ := p.selectDeploymentInstances(dep, dep.ServedName, "")
+	tgt, rejection, _ := p.selectDeploymentInstances(dep, dep.ServedName, "", admissionFrom(ctx))
 	if rejection != nil {
 		return "", target{}, false
 	}
 	return dep.ServedName, tgt, true
+}
+
+func probeAdmission(ctx context.Context, path string) context.Context {
+	if _, ok := inferenceapi.AuxiliaryRouteFor(path); ok {
+		return withAuxiliaryAdmission(ctx)
+	}
+	return ctx
 }
 
 // probeWriter keeps a probe's reply status and the start of its body.
