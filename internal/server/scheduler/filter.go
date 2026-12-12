@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"aiseed.ai/aiseed/internal/accelerator"
+	"aiseed.ai/aiseed/internal/engines"
 )
 
 // runFilters applies the hard admission filters in order. Returns the first
@@ -18,6 +19,11 @@ func runFilters(req Request, node NodeSnapshot) (bool, Reason) {
 	}
 	if req.StorageRefusal != nil {
 		return false, *req.StorageRefusal
+	}
+	if req.KVDiskMinKernel != "" {
+		if below, known := engines.KernelBelow(node.Kernel, req.KVDiskMinKernel); known && below {
+			return false, Reason{Code: ReasonKVDiskKernelTooOld, Params: map[string]any{"kernel": node.Kernel, "min_kernel": req.KVDiskMinKernel}}
+		}
 	}
 	if !node.DtypeSupported {
 		if node.DtypeReason != "" {

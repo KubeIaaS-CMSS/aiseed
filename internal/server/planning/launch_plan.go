@@ -113,6 +113,13 @@ type LaunchRequest struct {
 	VRAMLimitBytes     int64
 	PartitionBackend   string
 	RuntimeImageCached *bool
+	// ImageKV is what the launch's image declares about the engine's native
+	// KV offload (ADR 0096). PlanLaunch reads it from the image catalog.
+	ImageKV deploy.ImageKVOffload
+	// catalogImage is the launch's image as the catalog has it, nil when the
+	// catalog has no such row. PlanLaunch reads it once (catalogImageLookup)
+	// for every fact of the image the plan needs.
+	catalogImage *catalogImageLookup
 	// APIContract is the contract the resolved launch advertises, already
 	// reduced by the caller's rule for model operations versus the snapshot.
 	APIContract json.RawMessage
@@ -209,6 +216,14 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 	if st != nil {
 		req.SiteResources = SiteResourceDefault(st.ContainerResourcePolicy())
 	}
+	req.catalogImage = &catalogImageLookup{}
+	if st != nil {
+		req.catalogImage = lookupCatalogImage(st, req.Source.Image)
+	}
+	if req.catalogImage.err != nil {
+		return LaunchPlan{}, req.catalogImage.err
+	}
+	req.ImageKV = req.catalogImage.kvOffload()
 	if req.Preview && req.NeedsMetricsPort() {
 		req.MetricsPort = PreviewMetricsPort
 	}
@@ -298,6 +313,7 @@ func launchParams(req LaunchRequest, gpu store.GPU, assigned int, parallel paral
 		Host:               deploy.RuntimeBindHost(req.Node.RuntimeDriver),
 		ImplicitServedName: req.ImplicitServedName,
 		RuntimeDriver:      req.Node.RuntimeDriver, VRAMLimitBytes: req.VRAMLimitBytes, Partitioned: req.PartitionBackend != "", PartitionBackend: req.PartitionBackend,
+		ImageKV: req.ImageKV, ImageCapabilities: req.catalogImage.capabilities(),
 	}
 	if params.PD != nil && LoadConfig(req.Model).HasRecurrentLayers() {
 		// A copy: the PD launch is the rank's, shared with the request.
@@ -354,6 +370,12 @@ func previewRequestedFeatures(req LaunchRequest) (*proto.RequestedFeatures, erro
 // for the preview and the controller by construction: both spend the catalog's
 // spec and runtime weights, its measured KV cost, and the node's cache fact.
 func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
+	if req.catalogImage == nil && st != nil {
+		req.catalogImage = lookupCatalogImage(st, req.Source.Image)
+	}
+	if req.catalogImage != nil && req.catalogImage.err != nil {
+		return Input{}, req.catalogImage.err
+	}
 	componentWeightBytes, componentArtifacts := componentSum(req.Selection.Components, req.Topology.NodeRank)
 	validator, err := TemplateGPUValidator(req.Selection)
 	if err != nil {
@@ -367,15 +389,20 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 	parallel := req.Placement.Parallelism(req.Topology.NNodes)
 	parallel.DP = dp
 	weightModel, weightRanks := rankWeightModel(req.Selection, req.Model, req.Topology.NodeRank)
+	var kvDiskMinKernel string
+	if features != nil && features.KVDiskTier {
+		kvDiskMinKernel = req.ImageKV.DiskMinKernel
+	}
 	return Input{
-		Model: req.Model, Node: req.Node, Engine: req.Engine, Quick: req.Quick,
+		KVDiskMinKernel: kvDiskMinKernel,
+		Model:           req.Model, Node: req.Node, Engine: req.Engine, Quick: req.Quick,
 		WeightModel: weightModel, WeightRanks: weightRanks,
 		SpecWeightBytes:      req.Selection.WeightBytes,
 		RuntimeWeightBytes:   req.Selection.RuntimeWeightBytes,
 		ComponentWeightBytes: componentWeightBytes,
 		ComponentArtifacts:   componentArtifacts,
 		KVBytesPerToken:      catalogKVBytesPerTokenForSelection(st, req.Selection.TemplateID, req.Selection.ModelID, req.Model, req.Engine),
-		RuntimeImageBytes:    CatalogImageBytes(st, req.Source.Image),
+		RuntimeImageBytes:    req.catalogImage.sizeBytes(),
 		RuntimeImageCached:   runtimeImageCached(st, req),
 		ManagedDirBytes:      deploy.ManagedDirBytes(req.Selection.Dirs),
 		Unloaded:             req.Unloaded,
@@ -407,8 +434,8 @@ func runtimeImageCached(st *store.Store, req LaunchRequest) *bool {
 	if st == nil || strings.TrimSpace(req.Source.Image) == "" {
 		return nil
 	}
-	image, err := st.ResolveImageRef(req.Source.Image)
-	if err != nil {
+	image := req.catalogImage.row()
+	if image == nil {
 		return nil
 	}
 	node, err := st.ImageNode(image.ID, req.Node.ID)

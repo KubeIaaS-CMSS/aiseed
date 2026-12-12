@@ -165,6 +165,9 @@ type NodeSnapshot struct {
 	// ServingUnavailable marks a node with no network that may carry serving
 	// traffic: no serving network, and the management network may not.
 	ServingUnavailable bool
+	// Kernel is the node's kernel release as uname -r printed it; empty when
+	// the node has not reported one.
+	Kernel string
 }
 
 // Consent is what a placement request itself says about the cards: the zero
@@ -202,8 +205,12 @@ type Request struct {
 	// StorageRefusal is set when no storage the deployment may use can serve
 	// the node; planning works it out because the scheduler knows no storages.
 	StorageRefusal *Reason
-	HeadCount      int   // attention heads (tp must divide this)
-	AllowedTPs     []int // default powers of two up to the node's healthy GPU count
+	// KVDiskMinKernel is the lowest kernel the launch's KV disk tier runs on,
+	// as its image declares it (ADR 0096); empty when the launch has no disk
+	// tier or the image states no floor.
+	KVDiskMinKernel string
+	HeadCount       int   // attention heads (tp must divide this)
+	AllowedTPs      []int // default powers of two up to the node's healthy GPU count
 	// Parallel is the deployment's parallelism. When its TP is stated, the
 	// group on this node is its per-node GPU count, the weights are spread
 	// over all TP×PP GPUs of the deployment, and the head count must divide
@@ -294,7 +301,10 @@ const (
 	// ReasonKVBackendUnsupportedOnNode: the node's vendor cannot run the
 	// deployment's KV offload backend (ADR 0069).
 	ReasonKVBackendUnsupportedOnNode = "kv_backend_unsupported_on_node"
-	ReasonInsufficientRuntimeDisk    = "insufficient_runtime_disk"
+	ReasonDGPUQuotaImageUnsupported  = "dgpu_quota_image_unsupported"
+	// ReasonKVDiskKernelTooOld names an image-declared kernel floor (ADR 0096).
+	ReasonKVDiskKernelTooOld      = "kv_disk_kernel_too_old"
+	ReasonInsufficientRuntimeDisk = "insufficient_runtime_disk"
 	// ReasonInsufficientManagedDirDisk: the disk the node keeps managed
 	// directories on cannot hold the template's declared directories on top
 	// of the disk reserve (and the image and weights when they share it).

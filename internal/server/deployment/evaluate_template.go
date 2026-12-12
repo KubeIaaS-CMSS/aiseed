@@ -45,6 +45,14 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.out.fail(err)
 		return false
 	}
+	if r.req.VRAMLimitGiB > 0 && r.req.Image != "" {
+		image, err := planning.ImageCapabilitiesOf(r.s.d.Store, r.req.Image)
+		if err != nil {
+			r.out.err = internal(err)
+			return false
+		}
+		r.errs.add("", deploy.ValidateImageDGPUMemoryQuota(r.req.Image, image, requestVRAMLimitBytes(r.req)))
+	}
 	r.errs.add(fieldPDPlacement, checkPDSpec(r.selection, placementPD(r.req)))
 	preserveEngineModelName(r.req)
 	// The mounts the request states are judged against the assembled launch's

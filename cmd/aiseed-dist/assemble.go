@@ -181,13 +181,36 @@ func assemble(in assembleInput) (distribution.Index, error) {
 	if err != nil {
 		return distribution.Index{}, fmt.Errorf("image catalog: %w", err)
 	}
-	imageFile, err := writeBlob(in.OutDir, "catalog/images/"+sha256Hex(in.ImageCatalog)+".json", in.ImageCatalog)
+	full, err := writeImageCatalog(in.OutDir, in.ImageCatalog)
 	if err != nil {
 		return distribution.Index{}, err
 	}
-	index.ImageCatalog = &distribution.CatalogFile{Version: images.CatalogVersion, File: imageFile}
-	if images.SchemaVersion == manifest.RunnerSchema {
-		index.ImageCatalogV4 = index.ImageCatalog
+	index.ImageCatalog = full
+	if images.SchemaVersion >= manifest.CapabilitiesSchema {
+		index.ImageCatalogV7 = full
+	}
+	for _, projection := range []struct {
+		schema  int
+		project func([]byte) ([]byte, error)
+		target  **distribution.CatalogFile
+	}{
+		{manifest.OmniSchema, manifest.OmniCatalog, &index.ImageCatalogV6},
+		{manifest.KVOffloadSchema, manifest.KVOffloadCatalog, &index.ImageCatalogV5},
+		{manifest.SelectionSchema, manifest.SelectionCatalog, &index.ImageCatalogV4},
+	} {
+		if images.SchemaVersion < projection.schema {
+			continue
+		}
+		body, err := projection.project(in.ImageCatalog)
+		if err != nil {
+			return distribution.Index{}, err
+		}
+		*projection.target, err = writeImageCatalog(in.OutDir, body)
+		if err != nil {
+			return distribution.Index{}, err
+		}
+	}
+	if images.SchemaVersion >= manifest.SelectionSchema {
 		legacy, err := manifest.LegacyCatalog(in.ImageCatalog)
 		if err != nil {
 			return distribution.Index{}, err
@@ -337,4 +360,17 @@ func envOr(name, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// writeImageCatalog seals the file address to the exact catalog bytes.
+func writeImageCatalog(outDir string, body []byte) (*distribution.CatalogFile, error) {
+	catalog, err := manifest.Parse(body)
+	if err != nil {
+		return nil, err
+	}
+	file, err := writeBlob(outDir, "catalog/images/"+sha256Hex(body)+".json", body)
+	if err != nil {
+		return nil, err
+	}
+	return &distribution.CatalogFile{Version: catalog.CatalogVersion, File: file}, nil
 }

@@ -415,6 +415,12 @@ type Params struct {
 	Peers []proto.PeerRank
 	// PD is set on a PD disaggregated instance (ADR 0028).
 	PD *PDLaunch
+	// ImageKV is what the launch's image declares about the engine's native
+	// KV offload (ADR 0096); the zero value declares nothing.
+	ImageKV ImageKVOffload
+
+	// ImageCapabilities are declared by the catalog for the selected image.
+	ImageCapabilities ImageCapabilities
 	// RuntimeDriver is the container runtime the target node reports
 	// ("docker", "udocker", "host", ...); empty when no node is known.
 	RuntimeDriver string

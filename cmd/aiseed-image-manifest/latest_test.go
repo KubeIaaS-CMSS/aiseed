@@ -57,3 +57,22 @@ func TestManualReleaseDoesNotDisplaceAutomaticWinner(t *testing.T) {
 		t.Fatalf("selection %+v: %v", got, err)
 	}
 }
+
+func TestSupersededReleaseKeepsItsDGPUQuotaDeclaration(t *testing.T) {
+	old := manifest.ManifestVersion{Name: "cann9.2-910b-vllm0.32.0-r1", Arch: "multi", Capabilities: manifest.ImageCapabilities{DGPU: new(false)}}
+	current := manifest.ManifestVersion{Name: "cann9.2-910b-vllm0.32.0-r2", Arch: "multi"}
+	got, err := latestPlatformVersions([]manifest.ManifestVersion{old, current}, nil)
+	if err != nil || len(got) != 2 || got[0].Name != old.Name || got[0].AutoSelect != "manual" ||
+		got[0].Capabilities.DGPU == nil || *got[0].Capabilities.DGPU || got[1].AutoSelect != "" {
+		t.Fatalf("catalog = %+v, err=%v", got, err)
+	}
+}
+
+func TestSupersededReleaseKeepsItsKVRestriction(t *testing.T) {
+	old := manifest.ManifestVersion{Name: "cuda13.0-vllm0.34.0-r1", Arch: "amd64", KVOffload: &manifest.KVOffload{MemoryTier: "unsupported"}}
+	current := manifest.ManifestVersion{Name: "cuda13.0-vllm0.34.0-r2", Arch: "amd64"}
+	got, err := latestPlatformVersions([]manifest.ManifestVersion{old, current}, nil)
+	if err != nil || len(got) != 2 || got[0].Name != old.Name || got[0].AutoSelect != "manual" || got[0].KVOffload == nil || got[0].KVOffload.MemoryTier != "unsupported" {
+		t.Fatalf("catalog lost the retired image's restriction: %+v, err=%v", got, err)
+	}
+}

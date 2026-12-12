@@ -1146,7 +1146,10 @@
     "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "Mounting the host path {{host_path}} gives the container the node's {{protected}}, which the platform refuses by default. Mount another directory, or ask a platform administrator to allow host access for containers under Settings → Security.",
     "ENV_HOST_ACCESS_REFUSED": "{{key}} hands devices of the node beyond the granted cards to the container, which the platform refuses by default. Remove it, or ask a platform administrator to allow host access for containers under Settings → Security.",
     "ENV_PLATFORM_OWNED_REFUSED": "{{key}} lets the container runtime change the node or what it mounts, which only the platform sets. Remove it.",
-    "MODEL_BUSY": "All replicas of {{model}} are busy. Retry later or send to another endpoint."
+    "MODEL_BUSY": "All replicas of {{model}} are busy. Retry later or send to another endpoint.",
+    "KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE": "The engine in {{image}} has no $t(deploy:kvTier.{{tier}}). Turn it off, or choose another image.",
+    "KV_OFFLOAD_NEEDS_HMA_OFF": "{{image}} runs KV offload only with the hybrid KV cache manager off, and $t(deploy:hmaSource.{{source}}) keeps it on. Turn KV offload off, or choose another image.",
+    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

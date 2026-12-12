@@ -221,7 +221,9 @@
     "runtime_unreported": "{{vendor}} 需要 {{required}}；此节点尚未上报完整的运行时信息。",
     "accelerator_feature_unsupported": "{{vendor}} 不支持{{feature}}。请调整启动选项或选择其他加速卡。",
     "accelerator_device_selection_required": "{{vendor}} 启动前必须明确分配 GPU。",
-    "launch_features_unknown": "无法检查 {{vendor}} 的启动命令功能，请提供可识别的引擎入口或结构化启动参数。"
+    "launch_features_unknown": "无法检查 {{vendor}} 的启动命令功能，请提供可识别的引擎入口或结构化启动参数。",
+    "kv_disk_kernel_too_old": "镜像的 KV 磁盘层要求内核 {{min_kernel}} 及以上，该节点为 {{kernel}}；请关闭 KV 磁盘层，或改选其他节点。",
+    "dgpu_quota_image_unsupported": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。"
   },
   "placementReason": {
     "node_cordoned": "该节点已停止调度。请恢复它的调度或选择其他节点。",
@@ -1246,5 +1248,15 @@
     "next": "下次启动上限",
     "values": "CPU：{{cpu}} · 内存：{{memory}}",
     "cores": "{{count}} 核"
+  },
+  "kvTier": {
+    "memory": "KV 内存层",
+    "disk": "KV 磁盘层"
+  },
+  "hmaSource": {
+    "user": "自定义参数",
+    "template": "推理模板",
+    "pd": "含循环层模型的 PD 部署",
+    "command": "启动命令"
   }
 }

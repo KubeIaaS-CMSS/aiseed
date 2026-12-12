@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"errors"
 	"fmt"
 
 	"aiseed.ai/aiseed/internal/server/deploy"
@@ -12,6 +13,19 @@ import (
 // evaluate shows it and create persists it.
 type rankImageResolver func(*store.Node) string
 
+// imageCapabilitiesResolver applies the selected image's own declarations to each rank.
+type imageCapabilitiesResolver func(image string) (deploy.ImageCapabilities, error)
+
+// launchPreflightFailure keeps explicitly classified storage failures internal;
+// unclassified launch validation errors still describe an invalid request.
+func launchPreflightFailure(err error) error {
+	var classified *kindError
+	if errors.As(err, &classified) {
+		return err
+	}
+	return invalid(err)
+}
+
 // preflightCreateRuntimes replays the launch of every rank on its own node
 // before any model, image or deployment write, with the image that rank
 // resolves to. The controller still performs its own authoritative per-rank
@@ -19,7 +33,7 @@ type rankImageResolver func(*store.Node) string
 // avoid fail the create atomically. Warnings are for evaluate and are dropped
 // here. An unpinned node (automatic placement) has no runtime yet, so the
 // checks that depend on one wait for the controller.
-func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[string]any, components []deploy.ComponentBinding, modelMount string, pinned *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver) error {
+func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[string]any, components []deploy.ComponentBinding, modelMount string, pinned *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver, capabilities imageCapabilitiesResolver) error {
 	resolve := func(input deploy.ResolveLaunchInput, node *store.Node, context string) error {
 		if node != nil {
 			input.Params.RuntimeDriver = node.RuntimeDriver
@@ -30,6 +44,14 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 			if image := imageFor(node); image != "" {
 				input.Image = image
 			}
+		}
+		if capabilities != nil {
+			var err error
+			input.Params.ImageCapabilities, err = capabilities(input.Image)
+			if err != nil {
+				return internal(err)
+			}
+			input.Params.ImageKV = input.Params.ImageCapabilities.KVOffload
 		}
 		if _, _, err := resolveRequestLaunch(input, rawOverrides, components, modelMount); err != nil {
 			if context == "" {

@@ -7,6 +7,8 @@ import "aiseed.ai/aiseed/internal/proto"
 // storage checks they run. The API package aliases the ones its own handlers
 // answer with too.
 const (
+	// ErrorDGPUQuotaImageUnsupported: the image build cannot enforce a dGPU quota.
+	ErrorDGPUQuotaImageUnsupported = "DGPU_QUOTA_IMAGE_UNSUPPORTED"
 	// ErrorServedNameInUse: another deployment serves under the name.
 	ErrorServedNameInUse                        = "SERVED_NAME_IN_USE"
 	ErrorNodeOffline                            = "NODE_OFFLINE"

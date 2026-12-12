@@ -108,6 +108,7 @@ func VerifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	request.MetricsPort = desired.MetricsPort
 	request.Selection = selection
 	request.SiteResources = site
+	request.ImageKV = deploy.SnapshotImageKV(in.Engine, desired.ResolvedLaunch)
 	// Rebuild with the naming the captured launch used. An alias-less launch
 	// carries no --served-model-name when it predates naming such launches
 	// after the model mount, or when its host agent would have translated

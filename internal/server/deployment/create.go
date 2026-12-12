@@ -126,6 +126,10 @@ func (s *Service) createOnce(ctx context.Context, req dto.DeployRequest) (*Creat
 		c.startDownloads,
 	} {
 		if err := step(); err != nil {
+			var readFailure *planning.ImageCatalogReadError
+			if errors.As(err, &readFailure) {
+				return nil, internal(err)
+			}
 			return nil, err
 		}
 	}
@@ -230,7 +234,7 @@ func (c *createState) persist() error {
 		HealthCheckThresholdSec: c.healthThreshold,
 		TokenizeDisabled:        c.req.TokenizeEnabled != nil && !*c.req.TokenizeEnabled,
 		PriorityScheduling:      c.priorityScheduling,
-		VRAMLimitBytes:          int64(c.req.VRAMLimitGiB * (1 << 30)),
+		VRAMLimitBytes:          requestVRAMLimitBytes(c.req),
 		StartTimeoutSec:         c.req.StartTimeoutSec,
 		CPULimitMillis:          RequestResourceLayer(c.req).CPUMillis,
 		MemoryLimitBytes:        RequestResourceLayer(c.req).MemoryBytes,

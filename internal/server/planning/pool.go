@@ -140,7 +140,7 @@ func freeHealthyGPUs(node *store.Node, held map[int]bool, allowed []int) int {
 
 // HardwareShape names what a node permanently is, as far as placing a
 // replica goes: its vendor and CPU architecture, each card's model, memory,
-// compute capability and ready dGPU backends, and whether it may serve. Two
+// compute capability and ready dGPU backends, its kernel, and whether it may serve. Two
 // nodes of one shape answer an unloaded plan the same way, so a pool is judged
 // once per shape. The ready backends are the scheduler's own fact
 // (nodeSnapshot reads the same partitioncap reports), decoded from the node
@@ -161,7 +161,7 @@ func HardwareShape(node *store.Node, canServe bool) string {
 		cards = append(cards, fmt.Sprintf("%s/%s/%d/%s/%s/%s", accelerator.NormalizeVendor(node.VendorOf(*gpu)), accelerator.NormalizeGPUName(gpu.Name), gpu.MemoryTotal, gpu.ComputeCapability, gpu.ArchID, strings.Join(ready, "+")))
 	}
 	sort.Strings(cards)
-	return fmt.Sprintf("%s|%s|%s|%s|%t|%s", accelerator.NormalizeVendor(node.GPUVendor), node.OS, node.Arch, node.RuntimeDriver, canServe, strings.Join(cards, ","))
+	return fmt.Sprintf("%s|%s|%s|%s|%s|%t|%s", accelerator.NormalizeVendor(node.GPUVendor), node.OS, node.Arch, node.RuntimeDriver, node.Kernel, canServe, strings.Join(cards, ","))
 }
 
 // PoolStatus is the first check a node fails for one of a deployment's

@@ -104,7 +104,7 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
   `UPDATE_SOURCES_UNAVAILABLE`，索引可用但没有源提供与索引一致的目录文件时返回 502 `UPDATE_DOWNLOAD_FAILED`
   （`detail` 都列出每个源的原因），渠道没有发布镜像目录时返回 404 `UPDATE_NOT_PUBLISHED`，库都不动。
 - **上传 manifest**：`POST /api/v1/images/import`，请求体就是 manifest JSON 本身。服务器不能访问公网时用它：
-  在能联网的机器上下载签名渠道索引中 `image_catalog_v4.path` 对应的文件，旧版 schema 3 服务使用 `<channel>/manifest.json`。
+  在能联网的机器上下载签名渠道索引中 `image_catalog_v7.path` 对应的文件，旧版 schema 3 服务使用 `<channel>/manifest.json`。
   正式发布的兼容目录版本形如 `2026-11-26.0123abcd-schema3`。上传到新版服务时返回 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`，当前目录和更新来源保持原值。按响应中的 `params.path` 在签名索引中找到新版目录，再下载并上传。
 
 两条路径都把本次的 `catalog_version` 记为当前目录版本，设置页「版本与更新」据此显示是否有更新。
@@ -134,12 +134,12 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
 
 ### manifest 格式
 
-内嵌种子使用 schema 4，服务端兼容导入 schema 2、3。遇到不支持的 schema 返回 HTTP 400
+内嵌种子使用 schema 7，服务端兼容读取 schema 2–6 的完整目录；签名渠道同时发布 schema 3–6 投影，供旧版服务使用。当前服务拒绝用丢失能力事实的兼容投影覆盖完整目录。遇到不支持的 schema 返回 HTTP 400
 `IMAGE_MANIFEST_INVALID`。`catalog_version` 必填，形如 `<日期>.<内容 hash 前 8 位>`，日期为 `YYYY-MM-DD`（生成器拒绝其他格式），用于展示、日志与更新时的等值比较；可选的 `sha256` 是正文完整性哈希（按 `sha256` 字段置空后的规范 JSON 计算），存在时不匹配即拒绝。
 
 ```json
 {
-  "schema_version": 4,
+  "schema_version": 7,
   "catalog_version": "2026-10-09.f085e40b",
   "sha256": "<正文 sha256，可选>",
   "series": [
@@ -249,3 +249,10 @@ runveil（`udocker` driver）对所有容器都会创建 canonical ROOT loopback
 泄漏的宿主机路径）；仅 NVIDIA 容器会额外设置 TRITON_LIBCUDA_PATH、FLASHINFER_DISABLE_VERSION_CHECK、
 SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK。这些变量只解决库发现/版本检查，不绕过 NCCL 安全检查。完整
 runtime 解释见架构说明。
+
+
+## 镜像版本的能力声明
+
+系统目录随镜像版本保存原生 KV 内存层、磁盘层、HMA 与最低内核要求，以及可选的 dGPU 显存限额支持声明。`false` 和未声明不同：明确不支持在评估、创建及重启前拒绝，节点探针成功不能覆盖这一限制；未声明继续按节点与厂商能力判断。运行中实例不因目录更新自动重启，后续新实例应用新规则。
+
+矩阵中的初始限制来自 gpuworks 上游验证：海光 dtk26.04/vLLM 0.21.0 的两类 KV 层均不支持，0.18.1 的内存层要求关闭 HMA；PPU hggc13.0/vLLM 0.23.0 的磁盘层要求 Linux 5.14；指定的 Ascend 910B/vLLM 0.32.0rc1 构建不支持 dGPU 显存限额。证据范围与来源见 [ADR 0096](../adr/0096-image-version-capabilities.md)，这些声明不代表本地重新完成了对应硬件验收。

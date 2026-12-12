@@ -1146,7 +1146,10 @@
     "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "挂载宿主路径 {{host_path}} 会把节点的 {{protected}} 交给容器，平台默认拒绝。请换一个目录，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
     "ENV_HOST_ACCESS_REFUSED": "{{key}} 会把授予的卡之外的节点设备交给容器，平台默认拒绝。请去掉这一项，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
     "ENV_PLATFORM_OWNED_REFUSED": "{{key}} 会让容器运行时改变节点或挂载的内容，只能由平台设置。请去掉这一项。",
-    "MODEL_BUSY": "模型 {{model}} 的所有副本都在忙，请稍后重试或改用其他入口。"
+    "MODEL_BUSY": "模型 {{model}} 的所有副本都在忙，请稍后重试或改用其他入口。",
+    "KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE": "镜像 {{image}} 的引擎不支持 $t(deploy:kvTier.{{tier}})。请关闭它，或换用其他镜像。",
+    "KV_OFFLOAD_NEEDS_HMA_OFF": "镜像 {{image}} 开 KV 卸载需关闭 hybrid KV cache manager，而$t(deploy:hmaSource.{{source}})要求开启。请关闭 KV 卸载，或换用其他镜像。",
+    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

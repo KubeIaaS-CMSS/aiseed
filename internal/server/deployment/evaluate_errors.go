@@ -12,6 +12,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/messages"
+	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -32,7 +33,8 @@ const FieldContainerShm = "container_shm_gib"
 // Rules are not invented here - every error comes from a validation that
 // already existed on the create path; this type only carries it with a Field.
 type evaluateFieldErrors struct {
-	items []dto.FieldError
+	items   []dto.FieldError
+	failure error
 }
 
 // add maps one error onto a field. A ProductError keeps its stable code and
@@ -44,6 +46,11 @@ type evaluateFieldErrors struct {
 func (c *evaluateFieldErrors) add(field string, err error) bool {
 	if err == nil {
 		return false
+	}
+	var readFailure *planning.ImageCatalogReadError
+	if errors.As(err, &readFailure) {
+		c.failure = err
+		return true
 	}
 	var productErr *messages.ProductError
 	var item dto.FieldError
@@ -74,7 +81,7 @@ func sameErrorParams(left, right map[string]any) bool {
 	return true
 }
 
-func (c *evaluateFieldErrors) empty() bool { return len(c.items) == 0 }
+func (c *evaluateFieldErrors) empty() bool { return len(c.items) == 0 && c.failure == nil }
 
 // launchErrorField answers the form field a launch ProductError belongs to.
 // The launch conflict family names the dictionary key it judged, and that key
@@ -83,7 +90,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 	switch productErr.Code() {
 	case deploy.ErrorLaunchConfigConflict, deploy.ErrorLaunchConfigUnsetConflict,
 		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamPath,
-		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor:
+		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor,
+		messages.ErrorKVOffloadTierUnsupportedByImage, messages.ErrorKVOffloadNeedsHMAOff:
 		if key, ok := productErr.Params()["key"].(string); ok && key != "" {
 			return key
 		}
@@ -92,6 +100,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerDocker
 	case deploy.ErrorShmSizeWithHostIPC, messages.ErrorShmBelowKVCPUTier:
 		return FieldContainerShm
+	case messages.ErrorDGPUQuotaImageUnsupported:
+		return "vram_limit_gib"
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
 	}

@@ -221,7 +221,9 @@
     "runtime_unreported": "{{vendor}} requires {{required}}; this node has not reported all required runtime facts.",
     "accelerator_feature_unsupported": "{{vendor}} does not support {{feature}}. Change the launch options or select another accelerator.",
     "accelerator_device_selection_required": "{{vendor}} requires an explicit GPU assignment before launch.",
-    "launch_features_unknown": "The launch command could not be inspected for {{vendor}}. Use a recognized engine entrypoint or structured launch parameters."
+    "launch_features_unknown": "The launch command could not be inspected for {{vendor}}. Use a recognized engine entrypoint or structured launch parameters.",
+    "kv_disk_kernel_too_old": "The image's KV disk tier needs kernel {{min_kernel}} or later; this node runs {{kernel}}. Turn off the KV disk tier or select another node.",
+    "dgpu_quota_image_unsupported": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota."
   },
   "placementReason": {
     "node_cordoned": "The node is cordoned. Resume scheduling on it or choose another node.",
@@ -1246,5 +1248,15 @@
     "next": "Limits on next start",
     "values": "CPU: {{cpu}} · Memory: {{memory}}",
     "cores": "{{count}} cores"
+  },
+  "kvTier": {
+    "memory": "KV memory tier",
+    "disk": "KV disk tier"
+  },
+  "hmaSource": {
+    "user": "your arguments",
+    "template": "the inference template",
+    "pd": "PD for this model with recurrent layers",
+    "command": "the launch command"
   }
 }

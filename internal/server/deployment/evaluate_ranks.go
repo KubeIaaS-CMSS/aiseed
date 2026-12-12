@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"errors"
 
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 
@@ -91,11 +92,16 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 			ModelMount: modelMount, ComponentMounts: componentMounts,
 			ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy),
 			MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
-			VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: req.PartitionBackend,
+			VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 			RuntimeImageCached: nodeImageCached, APIContract: rankSelection.APIContract,
 			ModelRules: store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, rankNode)},
 		})
 		if planErr != nil {
+			var readFailure *planning.ImageCatalogReadError
+			if errors.As(planErr, &readFailure) {
+				out.err = internal(planErr)
+				return false
+			}
 			env.errs.add("", planErr)
 			out.fieldErrors(resp, env.errs)
 			return false
@@ -172,11 +178,17 @@ func (s *Service) evaluateRankFallback(env evaluateRankEnv) bool {
 		// is not held to the count of one nobody chose.
 		perNode, parallel.TP = 0, 0
 	}
+	imageKV, err := planning.ImageKVOffloadOf(s.d.Store, env.rankSelection.Image)
+	if err != nil {
+		out.err = internal(err)
+		return false
+	}
 	params := deploy.Params{
 		ModelPath: modelMount, ServedName: servedName, APIPort: planning.PreviewAPIPort, MetricsPort: planning.PreviewMetricsPort, MetricsPortSeparate: inferenceapi.SeparateMetricsPort(selection.APIContract),
 		AssignedGPUs: perNode, TensorParallel: parallel.TP, PipelineParallel: parallel.PP, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), Quick: quick, TemplateArgs: templateArgs,
 		TemplateEnv: templateEnv, ExtraArgs: userExtraArgs,
 		Arch: arch, ArchID: archID, Vendor: vendor, ModelType: model.Arch,
+		ImageKV: imageKV,
 	}
 	res, launchWarnings, resolveErr := resolveRequestLaunch(deploy.ResolveLaunchInput{
 		StartTimeoutSec: req.StartTimeoutSec, DefaultStartTimeoutSec: s.d.Store.DeploymentPolicy().StartTimeoutSec, TemplateStartTimeoutSec: selection.startTimeoutSec(),
