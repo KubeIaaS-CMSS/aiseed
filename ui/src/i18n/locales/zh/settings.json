@@ -531,7 +531,9 @@
     "inferenceOpenAccess": "接受不带令牌的 /v1 推理请求",
     "inferenceOpenAccessHelp": "关闭时：每个 /v1 请求都必须带推理令牌，不带令牌的请求一律拒绝。开启后：不带令牌的请求会被匿名放行，任何能访问本服务的人都能调用已部署模型、占用其 GPU；带了令牌的请求仍然照常校验。吊销最后一个令牌不再开放网关，开放与否只由这个开关决定。",
     "adminOnly": "只有管理员可以修改安全设置。",
-    "saved": "安全设置已保存"
+    "saved": "安全设置已保存",
+    "containerHostAccess": "允许部署的容器参数取得宿主访问",
+    "containerHostAccessHelp": "关闭时：部署自己写的 docker 参数不能用 --privileged、宿主命名空间、额外能力、放宽的安全配置或宿主设备，挂载也不能用 /etc、/var/run 这类宿主系统目录；模板自带的参数照常生效。开启后：能创建部署的人都能让容器拿到节点的 root 权限。已在运行的部署不受影响。"
   },
   "telemetry": {
     "title": "请求 Trace 导出（OpenTelemetry）",
@@ -946,5 +948,13 @@
     "save": "保存",
     "delete": "删除",
     "edit": "编辑"
+  },
+  "containerResources": {
+    "title": "容器资源默认值",
+    "help": "按卡设置，部署与模板均沿用时生效；0 表示不限。修改在下次创建容器时生效。",
+    "cpu": "每卡 CPU（核）",
+    "memory": "每卡内存（GiB）",
+    "loading": "正在加载资源默认值…",
+    "saved": "资源默认值已保存"
   }
 }

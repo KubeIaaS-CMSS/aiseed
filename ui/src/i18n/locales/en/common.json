@@ -1133,7 +1133,20 @@
     "PROVIDER_HTTP_UNREACHABLE": "The endpoint did not answer the request.",
     "PROVIDER_KIND_UNKNOWN": "Unknown external platform type.",
     "PROVIDER_AUTH_FAILED": "The platform rejected the credentials.",
-    "PROVIDER_TEST_UNAVAILABLE": "The connection test could not be completed. Try again later."
+    "PROVIDER_TEST_UNAVAILABLE": "The connection test could not be completed. Try again later.",
+    "CONTAINER_LIMIT_INVALID": "The {{resource}} {{value}} is not valid. Use 0 to inherit, -1 for no limit, or a positive amount.",
+    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "The memory limit of {{limit_gib}} GiB is below the {{need_gib}} GiB the engine writes in full (CPU memory tier {{tier_gib}} GiB, CPU offload {{offload_gib}} GiB), so the container would be killed while loading. Raise the limit to at least {{need_gib}} GiB.",
+    "RESOURCE_LIMITS_RUNTIME_UNSUPPORTED": "The node's {{runtime}} runtime cannot limit a container's CPU or memory. Deploy to a node that runs docker, nerdctl or Kubernetes, or set no limit.",
+    "RESOURCE_LIMITS_CGROUP_UNAVAILABLE": "The node's {{runtime}} runtime cannot apply CPU or memory limits: its cgroup controllers are missing, or the check got no answer. A rootless runtime needs the cpu and memory controllers delegated.",
+    "DOCKER_ARG_USE_RESOURCE_FIELD": "{{arg}} cannot be set in Docker arguments. CPU and memory limits are set in the deployment's or the template's limit fields.",
+    "CATALOG_CPU_LIMIT_INVALID": "Spec “{{spec}}” of {{model}} states cpu_limit_millis {{value}}. Use 0 to inherit, -1 for no limit, or a positive amount.",
+    "CATALOG_MEMORY_LIMIT_INVALID": "Spec “{{spec}}” of {{model}} states memory_limit_bytes {{value}}. Use 0 to inherit, -1 for no limit, or a positive amount.",
+    "SLEEP_MEMORY_LIMIT_INSUFFICIENT": "An instance on {{node}} runs under a {{limit_gib}} GiB memory limit, but L1 sleep would hold {{need_gib}} GiB in it. Use deep sleep (L2), or raise the deployment's memory limit.",
+    "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}} gives the container access to the node itself ({{option}}), which the platform refuses by default. Remove it, or ask a platform administrator to allow host access for containers under Settings → Security.",
+    "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "Mounting the host path {{host_path}} gives the container the node's {{protected}}, which the platform refuses by default. Mount another directory, or ask a platform administrator to allow host access for containers under Settings → Security.",
+    "ENV_HOST_ACCESS_REFUSED": "{{key}} hands devices of the node beyond the granted cards to the container, which the platform refuses by default. Remove it, or ask a platform administrator to allow host access for containers under Settings → Security.",
+    "ENV_PLATFORM_OWNED_REFUSED": "{{key}} lets the container runtime change the node or what it mounts, which only the platform sets. Remove it.",
+    "MODEL_BUSY": "All replicas of {{model}} are busy. Retry later or send to another endpoint."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

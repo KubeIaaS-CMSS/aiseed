@@ -140,7 +140,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 			continue
 		}
 		attempts := match.Failed[slot.Key]
-		if len(planning.ChargedAttempts(attempts)) >= c.maxAttempts {
+		if planning.AttemptsExhausted(attempts, c.maxAttempts) {
 			if done, err := c.finalizeFailedAttempts(ctx, dep, attempts); err != nil || !done {
 				return err
 			}

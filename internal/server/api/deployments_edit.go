@@ -220,6 +220,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err := deployment.ValidateStartTimeout(req); err != nil {
 		return bad(err)
 	}
+	deployment.KeepStoredContainerResources(req, dep)
+	if err := deployment.ValidateContainerResources(req); err != nil {
+		return bad(err)
+	}
 	if err := deployment.ValidateHealthCheckThreshold(req); err != nil {
 		return bad(err)
 	}
@@ -297,6 +301,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return bad(err)
 	}
+	// An edit may keep the host access the deployment states; what it adds
+	// is judged by the security setting (ADR 0095).
+	if err := a.deployments().CheckContainerHostAccess(overrides, dep); err != nil {
+		return nil, nil, useCaseStatus(err), err
+	}
 	command, err := deploy.ResolveEffectiveCommand(overrides, snapshot.Entrypoint)
 	if err != nil {
 		return bad(err)
@@ -364,9 +373,12 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		return bad(err)
 	}
 	next.StartTimeoutSec = req.StartTimeoutSec
+	resources := deployment.RequestResourceLayer(req)
+	next.CPULimitMillis, next.MemoryLimitBytes = resources.CPUMillis, resources.MemoryBytes
 	next.RoutingPolicy = req.RoutingPolicy
 	launchChanged := next.QuickParams != dep.QuickParams || next.ExtraArgs != dep.ExtraArgs ||
-		next.ContainerOverrides != dep.ContainerOverrides || next.Image != dep.Image
+		next.ContainerOverrides != dep.ContainerOverrides || next.Image != dep.Image ||
+		next.CPULimitMillis != dep.CPULimitMillis || next.MemoryLimitBytes != dep.MemoryLimitBytes
 	next.TemplateDeviated = dep.TemplateDeviated || launchChanged
 	// A single-node deployment no node could ever run is refused, as on
 	// create; a multi-node or PD one names its nodes and is judged there.

@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/deploy"
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/inferencecatalog"
 	"aiseed.ai/aiseed/internal/server/planning"
@@ -35,6 +37,7 @@ func SpecFromSnapshot(selection deploy.CatalogSelection, image string) (inferenc
 		WeightBytes: selection.WeightBytes, RuntimeWeightBytes: selection.RuntimeWeightBytes,
 		Args: selection.ExtraArgs, Env: selection.Env,
 		Entrypoint: selection.Entrypoint, PreStartArgv: selection.PreStartArgv, PreStartScript: selection.PreStartScript,
+		CPULimitMillis: selection.CPULimitMillis, MemoryLimitBytes: selection.MemoryLimitBytes,
 		PDMode: selection.PDMode, ShmBytes: selection.ShmBytes, MemlockUnlimited: selection.MemlockUnlimited, StartTimeoutSec: selection.StartTimeoutSec, DockerArgs: selection.DockerArgs, Dirs: selection.Dirs,
 	}
 	for _, field := range []struct {
@@ -53,7 +56,7 @@ func SpecFromSnapshot(selection deploy.CatalogSelection, image string) (inferenc
 // A saved edit can intentionally leave old instances running (apply=none).
 // Re-resolve current inputs against the captured allocation, never reschedule,
 // and refuse a document that would describe a different executable generation.
-func VerifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *store.Node, model *store.Model, selection deploy.CatalogSelection, in *templateexport.Input) error {
+func VerifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *store.Node, model *store.Model, selection deploy.CatalogSelection, site deploy.SiteResourceDefault, in *templateexport.Input) error {
 	desired, err := instance.DesiredState()
 	if err != nil || desired.UUID != instance.UUID || desired.DeploymentID != dep.ID || desired.Image == "" || len(desired.Entrypoint)+len(desired.Argv) == 0 {
 		return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
@@ -104,6 +107,7 @@ func VerifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	request.Topology.NNodes = 1
 	request.MetricsPort = desired.MetricsPort
 	request.Selection = selection
+	request.SiteResources = site
 	// Rebuild with the naming the captured launch used. An alias-less launch
 	// carries no --served-model-name when it predates naming such launches
 	// after the model mount, or when its host agent would have translated
@@ -115,13 +119,11 @@ func VerifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	if err != nil {
 		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
-	actual, planned := desired.ResolvedLaunch, plan.Resolved
-	if !slices.Equal(actual.Entrypoint, planned.Entrypoint) || !slices.Equal(actual.Argv, planned.Argv) ||
-		!slices.Equal(actual.PreStartArgv, planned.PreStartArgv) || actual.PreStartScript != planned.PreStartScript ||
-		!maps.Equal(actual.Env, planned.Env) || !slices.Equal(actual.DockerArgs, planned.DockerArgs) ||
-		actual.ShmBytes != planned.ShmBytes || !slices.Equal(actual.Mounts, planned.Mounts) || actual.ModelMount != planned.ModelMount {
+	actual := desired.ResolvedLaunch
+	if !sameExecutable(actual, plan.Resolved) {
 		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
+
 	// Keep raw snapshot variables portable. The comparison above proves their
 	// expansion for this allocation; concrete EnvLayers would bake its port or
 	// model path into a template intended for another allocation.
@@ -152,4 +154,26 @@ func VerifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 		spec.API.Metrics.Port = inferenceapi.MetricsPortSeparate
 	}
 	return nil
+}
+
+// sameExecutable compares the executable and its captured container limits.
+func sameExecutable(actual, planned proto.ResolvedLaunch) bool {
+	actualArgs := actual.DockerArgs
+	sameLimits := sameResources(actual.Resources, planned.Resources)
+	if actual.Resources == nil {
+		if kept, legacy, err := dockerlimits.Split(actual.DockerArgs); err == nil && legacy != (dockerlimits.Limits{}) {
+			actualArgs = kept
+			sameLimits = planned.Resources != nil && planned.Resources.CPUMillis == legacy.CPUMillis && planned.Resources.MemoryBytes == legacy.MemoryBytes
+		}
+	}
+	return slices.Equal(actual.Entrypoint, planned.Entrypoint) && slices.Equal(actual.Argv, planned.Argv) &&
+		slices.Equal(actual.PreStartArgv, planned.PreStartArgv) && actual.PreStartScript == planned.PreStartScript &&
+		maps.Equal(actual.Env, planned.Env) && slices.Equal(actualArgs, planned.DockerArgs) && actual.ShmBytes == planned.ShmBytes && sameLimits &&
+		slices.Equal(actual.Mounts, planned.Mounts) && actual.ModelMount == planned.ModelMount
+}
+func sameResources(a, b *proto.ContainerResources) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }

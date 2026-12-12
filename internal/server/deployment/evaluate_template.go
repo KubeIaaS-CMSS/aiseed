@@ -62,6 +62,10 @@ func (r *evaluateState) resolveTemplate() bool {
 	for _, err := range deploy.DockerArgErrors(ownOverrides.DockerArgs, ownOverrides.ShmBytes) {
 		r.errs.add(FieldContainerDocker, err)
 	}
+	hostAccessWarnings, ok := r.judgeContainerHostAccess(ownOverrides)
+	if !ok {
+		return false
+	}
 	// Each replica is placed as its own unit; this tree admits no joint
 	// multi-replica group, so the scope is always per-replica. The response
 	// exists from here on so every field-error exit carries the template facts
@@ -76,9 +80,16 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.resp.TemplateSpecName = r.selection.Spec.Name
 	}
 	r.resp.Warnings = append(r.resp.Warnings, r.selection.Warnings...)
-	// Host-access docker args are allowed; the preview names each one, the
-	// template's and the deployment's own, refused args or not.
-	r.resp.Warnings = append(r.resp.Warnings, deploy.DockerArgHostAccessWarnings(append(append([]string(nil), r.selection.dockerArgs()...), ownOverrides.DockerArgs...))...)
+	// Host access the template states is the template's (ADR 0095 decision
+	// 1) and only warned about; the deployment's own was judged above.
+	r.resp.Warnings = append(r.resp.Warnings, deploy.HostAccessWarnings(deploy.DockerArgHostAccess(r.selection.dockerArgs()))...)
+	r.resp.Warnings = append(r.resp.Warnings, deploy.HostAccessWarnings(deploy.EnvHostAccess(r.selection.Env))...)
+	r.resp.Warnings = append(r.resp.Warnings, hostAccessWarnings...)
+	// Card selection keys, vendor runtime options and annotations are
+	// accepted from either layer and warned about (ADR 0095
+	// and 8).
+	r.resp.Warnings = append(r.resp.Warnings, deploy.LaunchLayerWarnings(r.selection.Env, r.selection.dockerArgs())...)
+	r.resp.Warnings = append(r.resp.Warnings, deploy.LaunchLayerWarnings(ownOverrides.Env, ownOverrides.DockerArgs)...)
 	// A placement read failure was collected above; the zero placement keeps
 	// the rest of the answer renderable.
 	r.pool, r.poolErr = requestPool(r.req)

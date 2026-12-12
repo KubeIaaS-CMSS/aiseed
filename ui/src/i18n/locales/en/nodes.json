@@ -324,6 +324,12 @@
       "runtime": "Runtime",
       "storage": "Storage",
       "network": "Network"
+    },
+    "containerLimits": "Container limits",
+    "containerLimitsStatus": {
+      "supported": "Supported",
+      "unsupported": "Unsupported",
+      "unknown": "Unknown (offline)"
     }
   },
   "accelerators": {

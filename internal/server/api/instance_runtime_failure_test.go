@@ -162,7 +162,7 @@ func TestInstanceRuntimeFailureOldRows(t *testing.T) {
 		t.Fatalf("lower-case row = %+v", got)
 	}
 	// A server-decided failure without a message falls back to its code.
-	got = runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorUnitRankGone}, "")
+	got = runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorUnitRankGone}, "", 0)
 	if got.Message != proto.ErrorUnitRankGone {
 		t.Fatalf("fallback = %+v", got)
 	}

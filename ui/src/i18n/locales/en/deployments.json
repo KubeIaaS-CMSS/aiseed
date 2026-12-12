@@ -1167,5 +1167,8 @@
     "unavailable": "Progress unavailable",
     "transferred": "Transferred {{size}}",
     "reload": "Reload"
+  },
+  "runtimeFailure": {
+    "oomKilledAtLimitError": "The container was killed at its memory limit of {{limit}} (code {{exit_code}}). Raise the deployment's memory limit."
   }
 }

@@ -140,8 +140,15 @@
     "KUBE_ENGINE_PORTS_OUTSIDE": "Running instances hold ports outside the new engine port range {{range}}: {{instances}}. They keep their ports and keep running; only instances started later use the new range.",
     "PD_UCX_NETLINK_HANG": "The kernel of {{names}} makes UCX hang (its IPv6 route dump ends in a way UCX cannot read), and PD mode {{mode}} moves the KV with NIXL over Ethernet, so the engine will likely never finish starting. The deployment can still be created; turn IPv6 off on the node first (this disables IPv6 for the whole host); the commands are listed below.",
     "PD_UCX_NETLINK_HANG_RDMA": "The kernel of {{names}} makes UCX hang (its IPv6 route dump ends in a way UCX cannot read). On the RDMA network {{network}} UCX is held to RDMA transports and may not run that check, so this PD deployment is allowed; if its engine hangs while starting, turn IPv6 off on the node (this disables IPv6 for the whole host): {{fix}}",
-    "DOCKER_ARG_PRIVILEGED": "{{arg}} lets the container use every device on the node and change kernel settings, which gives it control of the node. Keep it only if the image needs it.",
-    "DOCKER_ARG_SHARED_PID": "{{arg}} lets the container see and end other instances' processes on the node. Keep it only if the image needs it."
+    "CONTAINER_MEMORY_LIMIT_TIGHT": "The memory limit of {{limit_gib}} GiB leaves little room beyond what the engine writes in full. {{want_gib}} GiB also covers shared memory for NCCL and the engine process.",
+    "CONTAINER_CPU_LIMIT_BELOW_ENGINE_NEED": "The CPU limit of {{limit_cores}} cores is below the {{required_cores}} the API server, DP, and GPU workers need. The engine will start but run slower.",
+    "DOCKER_ARG_HOST_ACCESS": "{{arg}} gives the container access to the node itself ({{option}}): it can reach devices, processes or files outside the container. Keep it only if the image needs it.",
+    "MOUNT_HOST_PATH_HOST_ACCESS": "The mount of {{host_path}} gives the container the node's {{protected}}. Keep it only if the image needs it.",
+    "ENV_HOST_ACCESS": "{{key}} hands devices of the node beyond the granted cards to the container. Keep it only if the image needs them.",
+    "ENV_PLATFORM_OWNED": "{{key}} lets the container runtime change the node or what it mounts; only the template or the stored deployment may keep it.",
+    "ENV_IGNORED": "{{key}} picks cards, which the platform decides: it is ignored, and the container sees only the cards it is granted.",
+    "ENV_VENDOR_RUNTIME_OPTION": "{{key}} chooses among what the node's administrator set up for the vendor's container runtime. Check that the nodes have it.",
+    "DOCKER_ARG_ANNOTATION": "{{arg}} passes an annotation to the container runtime, which may act on it. Keep it only if the image needs it."
   },
   "warningFeature": {
     "dgpu": "dynamic GPU (dGPU)",
@@ -1223,5 +1230,21 @@
       "no_storage_path": "The candidate copy source {{source}} and target {{target}} have no common network allowed to carry storage sync. Check the storage sync role on the management network or another common network on both nodes.",
       "peer_transport_required": "The peer acquisition path was not accepted because a permitted storage-sync network is required. Resolve the preceding peer network check first."
     }
+  },
+  "containerLimitName": {
+    "cpu": "CPU limit",
+    "memory": "memory limit"
+  },
+  "containerResources": {
+    "cpu": "CPU limit (cores)",
+    "memory": "Memory limit (GiB)",
+    "inherit": "Inherit",
+    "unlimited": "Unlimited",
+    "specify": "Specify",
+    "mode": "{{resource}} source",
+    "actual": "Current container limits",
+    "next": "Limits on next start",
+    "values": "CPU: {{cpu}} · Memory: {{memory}}",
+    "cores": "{{count}} cores"
   }
 }

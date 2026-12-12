@@ -37,7 +37,7 @@ const instanceFailureCodes = [
 async function translator(language: string) {
   const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
   const i18n = createInstance();
-  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
   return i18n.getFixedT(language, "common");
 }
 
@@ -58,6 +58,21 @@ for (const language of ["en", "zh"]) {
       assert.notEqual(text, "old English diagnostic", code);
       assert.doesNotMatch(text, /\{\{|[A-Z]{3,}_[A-Z_]+/, `${code}: ${text}`);
     }
+  });
+
+  // A kill for memory under a limit names the limit the server read from the
+  // launch snapshot and the setting to raise; without one it reads as before.
+  test(`a kill for memory names its memory limit in ${language}`, async () => {
+    const t = await translator(language);
+    const killed = { code: "CONTAINER_OOM_KILLED", params: { exit_code: 137, oom_killed: true, memory_limit_bytes: 512 * 1024 * 1024 }, message: "The container was killed for memory." };
+    const atLimit = runtimeFailureText(t, killed);
+    assert.match(atLimit, /512 MiB/, atLimit);
+    assert.match(atLimit, /137/, atLimit);
+    assert.doesNotMatch(atLimit, /\{\{/, atLimit);
+    const { memory_limit_bytes: _, ...unlimited } = killed.params;
+    const plain = runtimeFailureText(t, { ...killed, params: unlimited });
+    assert.doesNotMatch(plain, /512 MiB/, plain);
+    assert.equal(plain, productMessageText(t, { ...killed, params: unlimited }));
   });
 
   test(`an exit renders its code, root-cause line and output causes in ${language}`, async () => {

@@ -324,6 +324,12 @@
       "runtime": "运行时",
       "storage": "存储",
       "network": "网络"
+    },
+    "containerLimits": "容器上限",
+    "containerLimitsStatus": {
+      "supported": "支持",
+      "unsupported": "不支持",
+      "unknown": "未知（离线）"
     }
   },
   "accelerators": {

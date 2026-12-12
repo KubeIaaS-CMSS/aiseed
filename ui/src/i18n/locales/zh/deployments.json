@@ -1167,5 +1167,8 @@
     "unavailable": "暂时无法获取进度",
     "transferred": "已传输 {{size}}",
     "reload": "重新获取"
+  },
+  "runtimeFailure": {
+    "oomKilledAtLimitError": "容器在内存上限 {{limit}} 处被终止（退出码 {{exit_code}}），请调高部署的内存上限。"
   }
 }

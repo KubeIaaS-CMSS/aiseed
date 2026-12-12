@@ -12,6 +12,7 @@ import (
 func (s *Service) collectEvaluationRequestErrors(req *dto.DeployRequest, errs *evaluateFieldErrors) map[string][]string {
 	errs.add("replicas", ValidateReplicaShape(req))
 	errs.add("start_timeout_sec", ValidateStartTimeout(req))
+	errs.add("container_resources", ValidateContainerResources(req))
 	errs.add("health_check_threshold_sec", ValidateHealthCheckThreshold(req))
 	_, pdErr := s.preparePDDeployRequest(req, "")
 	errs.add(fieldPDPlacement, pdErr)
@@ -38,7 +39,7 @@ func evaluationLaunchRequest(env evaluatePlanEnv, node *store.Node) planning.Lau
 		Preview:         true, AllowUnresolvedImage: true, ExcludeDeploymentID: env.excludeDeployment, Engine: env.engine.Name(), Model: env.model, Node: node,
 		Selection: selection, Placement: env.placement, Quick: env.quick, ExtraArgs: env.userExtraArgs,
 		Topology:   planning.DistTopology{NNodes: max(req.NNodes, 1), Role: "standalone"},
-		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides),
+		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides, RequestResourceLayer(req)),
 		ModelMount: env.modelMount, ComponentMounts: env.componentMounts,
 		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
 		MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,

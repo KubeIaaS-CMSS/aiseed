@@ -2514,3 +2514,11 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 节点 GPU 与 `/api/v1/gpus` 的物理卡 DTO 均返回 `memory_capacity_known`（布尔）。它从库存容量派生，不持久化；为 false 时，`memory_total_bytes` 不应渲染成已知的 0 GB。真实测得的零占用仍是有效指标。旧 API 缺少该字段时，客户端兼容层才使用历史的容量零值约定。
 
 自定义命令的功能无法确认且目标声明了启动功能限制时，评估/创建返回 `LAUNCH_FEATURES_UNKNOWN`（参数 `vendor`），调度拒绝使用 `launch_features_unknown`。提供可识别的引擎入口与结构化参数后重新评估。
+
+### 容器资源上限与宿主访问
+
+部署创建、评估与编辑请求支持 `container_resources: {cpu_millis, memory_bytes}`。每项 `0` 沿用、`-1` 明确不限、正数指定上限；CPU 为毫核，内存为字节。编辑省略此对象保留原设置，显式零值恢复沿用。部署草稿返回同一对象。
+
+评估 `resources` 与实例 `resources` 的形状是 `{cpu_millis, memory_bytes, cpu_source, memory_source}`，来源为 `deployment`、`template`、`site_default` 或 `none`，两项均不限时省略。实例详情另在下次启动数值变化时返回 `next_resources`，下次不限时返回 `next_unlimited: true`。节点详情的 `container_resource_limits` 含 `status: supported | unsupported | unknown`，不支持时有 `code` 及 `params.runtime`。
+
+管理员通过 `PUT /api/v1/settings/container_resources` 设置 `{cpu_per_card_millis, memory_per_card_bytes}`，均为非负整数，零表示不设置默认值；普通成员只读。`PATCH /api/v1/security/settings` 的布尔值 `container_host_access` 默认 `false`，仅管理员可修改。部署作者新增宿主访问被拒时返回 `DOCKER_ARG_HOST_ACCESS_REFUSED`、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` 或 `ENV_HOST_ACCESS_REFUSED`；平台独占变量返回 `ENV_PLATFORM_OWNED_REFUSED`，不受开关放行。完整继承与存量行为见 [启动配置来源](deployment-launch-sources.md)。

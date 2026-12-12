@@ -21,6 +21,8 @@ const FieldContainerMounts = "container_mount_rows"
 
 const FieldContainerDocker = "container_docker_args"
 
+const FieldContainerEnv = "container_env_rows"
+
 const FieldContainerShm = "container_shm_gib"
 
 // evaluateFieldErrors collects the request errors an evaluation can attribute
@@ -86,7 +88,7 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 			return key
 		}
 	case deploy.ErrorDockerArgPlatformManaged, deploy.ErrorDockerArgUseShmField, deploy.ErrorDockerArgUseEnvField,
-		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField:
+		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField, deploy.ErrorDockerArgUseResourceField:
 		return FieldContainerDocker
 	case deploy.ErrorShmSizeWithHostIPC, messages.ErrorShmBelowKVCPUTier:
 		return FieldContainerShm

@@ -116,6 +116,7 @@ export interface NodeSlurmFix {
 }
 
 export interface Node {
+ container_resource_limits?: { status: "supported" | "unsupported" | "unknown"; code?: string; params?: { runtime: string } };
   uuid: string;
   // scheduling is whether the node takes new replicas: cordoned takes none,
   // draining also moves the replicas a pool placed there.

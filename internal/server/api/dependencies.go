@@ -311,6 +311,10 @@ type NodeRuntimeHooks interface {
 	UCXNetlinkHang(uuid string) *proto.UCXNetlinkHang
 	RuntimeProxy(uuid string) *proto.RuntimeProxyStatus
 	RestartRuntime(ctx context.Context, uuid string) (*proto.RuntimeProxyStatus, error)
+	// ResourceLimitsUnavailable is why the node's agent cannot enforce
+	// container limits (a proto.ErrorResourceLimits* code), "" when it can,
+	// predates saying so, or the node is offline; live, never stored.
+	ResourceLimitsUnavailable(uuid string) string
 }
 type apiHandlers struct {
 	sessionPolicy        auth.SessionPolicy

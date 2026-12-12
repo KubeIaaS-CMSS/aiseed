@@ -140,8 +140,15 @@
     "KUBE_ENGINE_PORTS_OUTSIDE": "有运行中的实例占用的端口在新的引擎端口段 {{range}} 之外：{{instances}}。它们保留原端口、继续运行；只有之后启动的实例才使用新范围。",
     "PD_UCX_NETLINK_HANG": "节点 {{names}} 的内核会让 UCX 卡住，而 PD 模式 {{mode}} 经以太网用 NIXL 传 KV，引擎很可能一直起不来。部署仍允许创建；请先在该节点上关闭整机 IPv6，修复命令见下方。",
     "PD_UCX_NETLINK_HANG_RDMA": "节点 {{names}} 的内核会让 UCX 卡住。网络 {{network}} 走 RDMA，UCX 可能不触发该问题，部署允许创建；若引擎启动卡住，请在该节点关闭整机 IPv6：{{fix}}",
-    "DOCKER_ARG_PRIVILEGED": "{{arg}} 让容器可以使用本机全部设备并改动内核设置，等于拿到本机的控制权。仅在镜像确实需要时保留。",
-    "DOCKER_ARG_SHARED_PID": "{{arg}} 让容器能看到并结束本机其他实例的进程。仅在镜像确实需要时保留。"
+    "CONTAINER_MEMORY_LIMIT_TIGHT": "内存上限 {{limit_gib}} GiB 在引擎整块写入的内存之外余量很少。{{want_gib}} GiB 才能同时容下 NCCL 用的共享内存与引擎进程。",
+    "CONTAINER_CPU_LIMIT_BELOW_ENGINE_NEED": "CPU 上限 {{limit_cores}} 核低于 API server、DP 和 GPU 工作线程需要的 {{required_cores}} 核。引擎能启动，但会变慢。",
+    "DOCKER_ARG_HOST_ACCESS": "{{arg}} 让容器取得节点本身的访问权限（{{option}}），能触及容器之外的设备、进程或文件。仅在镜像确实需要时保留。",
+    "MOUNT_HOST_PATH_HOST_ACCESS": "挂载 {{host_path}} 把节点的 {{protected}} 交给了容器。仅在镜像确实需要时保留。",
+    "ENV_HOST_ACCESS": "{{key}} 会把授予的卡之外的节点设备交给容器。仅在镜像确实需要时保留。",
+    "ENV_PLATFORM_OWNED": "{{key}} 会让容器运行时改变节点或挂载的内容，只有模板或已保存的部署可以保留它。",
+    "ENV_IGNORED": "{{key}} 用于选卡，而选卡由平台决定：这一项会被忽略，容器只看到授予它的卡。",
+    "ENV_VENDOR_RUNTIME_OPTION": "{{key}} 从节点管理员为厂商容器运行时准备的配置里选择，请确认节点上有对应配置。",
+    "DOCKER_ARG_ANNOTATION": "{{arg}} 把注解交给容器运行时，运行时可能据此改变容器的行为。仅在镜像确实需要时保留。"
   },
   "warningFeature": {
     "dgpu": "动态 GPU（dGPU）",
@@ -1223,5 +1230,21 @@
       "no_storage_path": "候选复制源 {{source}} 与目标 {{target}} 之间没有允许承担存储同步的共同网络。请检查两端管理网或其他共同网络的存储同步角色。",
       "peer_transport_required": "节点间获取路径尚未通过，因为缺少允许承担存储同步的网络。请先处理前置的复制网络检查。"
     }
+  },
+  "containerLimitName": {
+    "cpu": "CPU 上限",
+    "memory": "内存上限"
+  },
+  "containerResources": {
+    "cpu": "CPU 上限（核）",
+    "memory": "内存上限（GiB）",
+    "inherit": "沿用",
+    "unlimited": "不限",
+    "specify": "指定",
+    "mode": "{{resource}}来源",
+    "actual": "当前容器上限",
+    "next": "下次启动上限",
+    "values": "CPU：{{cpu}} · 内存：{{memory}}",
+    "cores": "{{count}} 核"
   }
 }

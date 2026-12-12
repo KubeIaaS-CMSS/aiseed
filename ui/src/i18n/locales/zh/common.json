@@ -1133,7 +1133,20 @@
     "PROVIDER_HTTP_UNREACHABLE": "接口地址没有响应请求。",
     "PROVIDER_KIND_UNKNOWN": "未知的外部平台类型。",
     "PROVIDER_AUTH_FAILED": "平台拒绝了这组凭据。",
-    "PROVIDER_TEST_UNAVAILABLE": "连接测试未能完成，请稍后重试。"
+    "PROVIDER_TEST_UNAVAILABLE": "连接测试未能完成，请稍后重试。",
+    "CONTAINER_LIMIT_INVALID": "{{resource}}的值 {{value}} 无效。0 表示沿用，-1 表示不限，其余填正数。",
+    "CONTAINER_MEMORY_LIMIT_BELOW_LAUNCH_NEED": "内存上限 {{limit_gib}} GiB 小于引擎整块写入的 {{need_gib}} GiB（CPU 内存层 {{tier_gib}} GiB 加卸载 {{offload_gib}} GiB），加载时会被杀掉。请调到至少 {{need_gib}} GiB。",
+    "RESOURCE_LIMITS_RUNTIME_UNSUPPORTED": "节点的 {{runtime}} 运行时不能限制容器的 CPU 或内存。请部署到使用 docker、nerdctl 或 Kubernetes 的节点，或不设上限。",
+    "RESOURCE_LIMITS_CGROUP_UNAVAILABLE": "节点的 {{runtime}} 运行时无法设置 CPU 或内存上限：缺少 cgroup 控制器，或探测未应答。rootless 运行时需要委派 cpu 与 memory 控制器。",
+    "DOCKER_ARG_USE_RESOURCE_FIELD": "{{arg}} 不能写在 Docker 参数里。CPU 与内存上限在部署或模板的上限字段中设置。",
+    "CATALOG_CPU_LIMIT_INVALID": "模型“{{model}}”的档位“{{spec}}”的 cpu_limit_millis 为 {{value}}。0 表示沿用，-1 表示不限，其余填正数。",
+    "CATALOG_MEMORY_LIMIT_INVALID": "模型“{{model}}”的档位“{{spec}}”的 memory_limit_bytes 为 {{value}}。0 表示沿用，-1 表示不限，其余填正数。",
+    "SLEEP_MEMORY_LIMIT_INSUFFICIENT": "节点 {{node}} 上的实例内存上限为 {{limit_gib}} GiB，而 L1 休眠需要 {{need_gib}} GiB。请改用深度休眠（L2），或调高部署的内存上限。",
+    "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}} 会让容器取得节点本身的访问权限（{{option}}），平台默认拒绝。请去掉这一项，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
+    "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "挂载宿主路径 {{host_path}} 会把节点的 {{protected}} 交给容器，平台默认拒绝。请换一个目录，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
+    "ENV_HOST_ACCESS_REFUSED": "{{key}} 会把授予的卡之外的节点设备交给容器，平台默认拒绝。请去掉这一项，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
+    "ENV_PLATFORM_OWNED_REFUSED": "{{key}} 会让容器运行时改变节点或挂载的内容，只能由平台设置。请去掉这一项。",
+    "MODEL_BUSY": "模型 {{model}} 的所有副本都在忙，请稍后重试或改用其他入口。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

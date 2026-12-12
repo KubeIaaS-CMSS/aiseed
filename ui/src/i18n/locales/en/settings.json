@@ -531,7 +531,9 @@
     "inferenceOpenAccess": "Accept /v1 inference requests without a token",
     "inferenceOpenAccessHelp": "Off: every /v1 request must present an inference token; a request without one is refused. On: a request that presents no token is served anonymously, so anyone who can reach this server can call the deployed models and consume their GPUs. A request that does present a token is still verified. Revoking the last token no longer opens the gateway; only this switch does.",
     "adminOnly": "Only administrators can change security settings.",
-    "saved": "Security settings saved"
+    "saved": "Security settings saved",
+    "containerHostAccess": "Allow deployments' container options to take host access",
+    "containerHostAccessHelp": "Off: a deployment's own docker arguments may not use --privileged, host namespaces, added capabilities, loosened security profiles or host devices, and its mounts may not use host system directories such as /etc or /var/run; options a template brings still apply. On: anyone who can create a deployment can give its container root on the node. Running deployments are unaffected."
   },
   "telemetry": {
     "title": "Request trace export (OpenTelemetry)",
@@ -946,5 +948,13 @@
     "save": "Save",
     "delete": "Delete",
     "edit": "Edit"
+  },
+  "containerResources": {
+    "title": "Container resource defaults",
+    "help": "Per card, used when the deployment and template inherit; zero means unlimited. Changes apply on the next container start.",
+    "cpu": "CPU per card (cores)",
+    "memory": "Memory per card (GiB)",
+    "loading": "Loading resource defaults…",
+    "saved": "Resource defaults saved"
   }
 }

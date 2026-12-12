@@ -294,7 +294,19 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 评估接口一次给出全部不合规的项，挂在部署表单的 docker 参数或共享内存控件旁；创建接口返回 400。udocker 运行时只解析其中的 `--device`。
 模板档位的 `docker_args` 不合规会在导入时被拒绝，不会留到部署阶段才发现。
 
-`--privileged` 与 `--pid`（如 `--pid=host`）把主机交给容器：前者拿到全部设备，后者能看到并结束主机或其他容器的进程。它们不被拒绝，评估结果对模板层与部署自己写的每一处分别给出警告 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`。
+部署作者新增的宿主访问默认拒绝，包括特权模式、宿主命名空间、额外高危 capabilities、安全配置放宽、设备映射，以及挂载受保护的宿主目录。管理员在「设置 → 安全」开启 `container_host_access` 后允许这些项，评估仍逐项给出 `DOCKER_ARG_HOST_ACCESS`、`MOUNT_HOST_PATH_HOST_ACCESS` 或 `ENV_HOST_ACCESS` 告警。模板层只告警，平台设备授予与网络注入使用自己的类型接缝。
+
+编辑允许保留存量配置中的相同访问项；新加的项、从只读扩大为可写的受保护挂载及克隆按当前策略判断。节点上的符号链接不在 server 上展开，宿主目录检查按提交路径归一化后判断。设备选择变量由 agent 的授予覆盖；平台独占的 Ascend 注入变量不能通过放行开关开放给部署作者。见 [安全设置](security.md)。
+
+## 容器 CPU 与内存上限
+
+部署请求的 `container_resources` 为 `{cpu_millis, memory_bytes}`：CPU 使用毫核，内存使用字节。各字段独立解析，`0` 沿用下一层，`-1` 明确不限，正数为硬上限。顺序为部署、模板快照的 `cpu_limit_millis` / `memory_limit_bytes`、站点 `container_resources` 默认、最后不限。站点字段为 `cpu_per_card_millis` 与 `memory_per_card_bytes`，都为非负整数，乘以实例卡数（至少一张）。这不是资源预留或绑核。
+
+评估的 `resources`、创建、编辑与 controller 下发使用同一个解析结果。实例 `resources` 来自启动快照；详情在数值变化时给出 `next_resources`，下次不限则为 `next_unlimited: true`。站点设置变化影响之后新建的容器，不改变现有容器；编辑省略本字段保留原值，显式零值恢复沿用。
+
+Docker、nerdctl 写 CPU 配额和内存硬上限，交换上限等于内存上限；Kubernetes 写 limits，并保证 requests 不高于 limits。host 与 runveil 不能执行这些上限。agent 还须通过 cgroup 能力探针，旧 agent 或缺少 cpu/memory controller 的节点不能承接有限制的启动。
+
+原始 `--cpus`、CPU quota/period、`--memory`、swap 等 docker 选项不能成为第二入口，返回 `DOCKER_ARG_USE_RESOURCE_FIELD`；升级把可解释的旧配置迁到类型字段，保留失败与冲突诊断。明确的 CPU KV 层和权重 CPU 卸载需求超过内存上限时拒绝启动；共享内存与引擎预算接近上限时告警，未采集的进程开销不当作已知值。L1 休眠与启动 prewarm 共用容器预算；OOM 文案引用实例启动时的上限，启动期间在该上限被杀的相同配置不自动重试。
 
 ## 启动等待上限
 

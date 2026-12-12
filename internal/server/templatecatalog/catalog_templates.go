@@ -128,7 +128,7 @@ func LoadSource(st *store.Store, id uint, includeEnv []string) (Source, error) {
 		DeploymentID: dep.ID, DeploymentName: dep.Name, Engine: dep.Engine, Image: instance.Image,
 		UserEnv: overrides.Env, IncludeEnv: includeEnv, VRAMLimitBytes: dep.VRAMLimitBytes,
 		HasContainerOverrides: len(overrides.ExtraMounts) > 0 || len(overrides.DockerArgs) > 0 || len(overrides.EnvUnset) > 0 ||
-			overrides.ShmBytes > 0 || overrides.ModelMountPath != "",
+			overrides.ShmBytes > 0 || overrides.ModelMountPath != "" || dep.CPULimitMillis != 0 || dep.MemoryLimitBytes != 0,
 	}
 	if in.Image == "" {
 		in.Image = dep.Image
@@ -169,7 +169,7 @@ func LoadSource(st *store.Store, id uint, includeEnv []string) (Source, error) {
 	} else if err := loadModel(st, model, instance, &in); err != nil {
 		return Source{}, err
 	}
-	if err := VerifyTemplateLaunch(dep, instance, node, model, selection, &in); err != nil {
+	if err := VerifyTemplateLaunch(dep, instance, node, model, selection, planning.SiteResourceDefault(st.ContainerResourcePolicy()), &in); err != nil {
 		return Source{}, err
 	}
 	// The running instance owns its executable API contract too. The model's

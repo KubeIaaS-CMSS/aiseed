@@ -75,7 +75,10 @@ type ResolvedLaunch struct {
 	// ShmBytes is the size of the container's /dev/shm tmpfs, not a memory
 	// reservation or limit: pages count against the host only once written.
 	// It is ineffective under --ipc=host, which shares the host's /dev/shm.
-	ShmBytes           int64                  `json:"shm_bytes,omitempty"`
+	ShmBytes int64 `json:"shm_bytes,omitempty"`
+	// Resources are the container's CPU and memory limits (ADR 0095); nil
+	// when the launch states none, so such a launch's wire form is unchanged.
+	Resources          *ContainerResources    `json:"resources,omitempty"`
 	Mounts             []MountSpec            `json:"mounts,omitempty"`
 	ModelMount         string                 `json:"model_mount"`
 	HealthPath         string                 `json:"health_path,omitempty"`
@@ -85,6 +88,12 @@ type ResolvedLaunch struct {
 	// Peers is the document the agent writes and mounts at
 	// PeersFileMountPath for a rank of a multi-node group; nil otherwise.
 	Peers *PeersFile `json:"peers,omitempty"`
+	// SkipSleepPrewarm says the agent must not run the startup sleep prewarm
+	// (an L1 sleep and wake) for this launch: its container memory limit
+	// cannot hold an L1 sleep, which would get the engine killed (ADR 0095,
+	// container memory budget). The server decides it; the agent follows it.
+	// An agent that predates the field prewarms as before.
+	SkipSleepPrewarm bool `json:"skip_sleep_prewarm,omitempty"`
 }
 
 // InstanceDesiredState is the desired state for one concrete inference instance. The

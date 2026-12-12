@@ -1384,6 +1384,8 @@ var migrations = []migration{
 	{Version: 255, Name: "token_expiry_indexes", Apply: addTokenExpiryIndexes},
 	{Version: 256, Name: "api_key_suspension", Apply: addAPIKeySuspension},
 	{Version: 257, Name: "api_key_admission_limits", Apply: addAPIKeyAdmissionLimits},
+	{Version: 258, Name: "container_resource_limits", Apply: addContainerResourceLimits},
+	{Version: 259, Name: "container_limits_out_of_docker_args", Apply: moveContainerLimitsOutOfDockerArgs},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

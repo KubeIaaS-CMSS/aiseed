@@ -1,3 +1,4 @@
+import type { ContainerResources } from "../containerResources";
 import type { Eligibility } from "../deploymentCapabilities";
 import type { DiagnosticReport } from "../diagnosticChecks";
 import type { PartitionCapability } from "./gpus";
@@ -69,6 +70,7 @@ export interface PreflightSummary {
 }
 
 export interface EvaluateResponse {
+  resources?: ContainerResources;
   gpu_candidates?: GPUCandidates;
   /** The instance start timeout the draft resolves to, and where it came from
    * (cluster, template, engine or deployment); absent when not resolved. */

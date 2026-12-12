@@ -441,9 +441,7 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 		if v == "" {
 			continue
 		}
-		// Settings are persisted as JSON documents. Invalid values indicate a
-		// corrupt/obsolete database and are intentionally not translated here;
-		// old isolated data can be cleared instead of keeping compatibility code.
+		// Settings are JSON documents; reject corrupt persisted values.
 		if !json.Valid([]byte(v)) {
 			writeProductError(w, http.StatusInternalServerError, ErrorSettingJSONInvalid, fmt.Sprintf("setting %q is not valid JSON", k), map[string]any{"setting": k})
 			return
@@ -503,6 +501,10 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if !a.checkContainerResourceSetting(w, r, key, body) {
+		return
+	}
+
 	if key == "image_community_catalog" {
 		var cfg community.Catalog
 		if err := json.Unmarshal(body, &cfg); err != nil {
