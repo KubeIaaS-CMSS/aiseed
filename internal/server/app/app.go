@@ -85,7 +85,7 @@ type App struct {
 	// victoria owns the local VM/VL child processes when the server started
 	// them (ADR 0087). Nil when both stores run on external endpoints.
 	victoria *victoriaManager
-	http      *http.Server
+	http     *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
 	// trackingListener also lets shutdown close hijacked agent websocket
@@ -118,6 +118,9 @@ type App struct {
 // New builds the server from config.
 func New(cfg Config, log *slog.Logger) (*App, error) {
 	cfg = normalizeRuntimeConfig(cfg)
+	if _, err := cfg.proxyEntries(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -470,7 +473,7 @@ func (a *App) Run(ctx context.Context) error {
 	// Bind before starting any background loops. This makes a failed bind a
 	// synchronous startup error and, for Addr :0, publishes the real port before
 	// the first agent is started by an in-process harness.
-	lns, err := listenAll(a.cfg.bindings())
+	lns, err := a.listenPublic()
 	if err != nil {
 		return err
 	}
@@ -485,7 +488,7 @@ func (a *App) Run(ctx context.Context) error {
 	// can restart the same assembled app on its existing store and handler.
 	handler := a.http.Handler
 	tracked, waitRequests := trackRunRequests(ctx, handler)
-	httpServer := &http.Server{Handler: tracked, ConnContext: connFunctions, TLSConfig: tlsConfig}
+	httpServer := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { tracked.ServeHTTP(w, withArrival(r)) }), ConnContext: connFunctions, TLSConfig: tlsConfig}
 	a.http = httpServer
 	defer func() { a.http.Handler = handler }()
 	a.lns = lns

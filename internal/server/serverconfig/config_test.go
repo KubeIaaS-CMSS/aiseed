@@ -182,7 +182,7 @@ func TestFunctionOfRoutesPaths(t *testing.T) {
 		"/healthz":                     "",
 		"/api/v1/agent/connect":        FunctionAgent,
 		"/install.sh":                  FunctionAgent,
-		"/dl/aiseed-agent-linux":     FunctionAgent,
+		"/dl/aiseed-agent-linux":       FunctionAgent,
 		"/v1/chat/completions":         FunctionGateway,
 		"/v1/models":                   FunctionGateway,
 		"/v1":                          FunctionGateway,
@@ -356,5 +356,27 @@ func TestLogStoreLevelParsesAndRejectsTypos(t *testing.T) {
 		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "store_level") {
 			t.Fatalf("Load(%q) = %v, want store_level error", level, err)
 		}
+	}
+}
+
+func TestProxyProtocolSourcesAreValidatedAndRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yaml")
+	for _, entry := range []string{"127.0.0.1", "::1", "0.0.0.0/0", "::/0", "bad"} {
+		if err := os.WriteFile(path, []byte("proxy_protocol_from: [\""+entry+"\"]\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("accepted %s", entry)
+		}
+	}
+	if err := os.WriteFile(path, []byte("proxy_protocol_from: [192.0.2.10, '2001:db8::/64']\ntrusted_proxies: [127.0.0.1/32]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.ProxyProtocolFrom, []string{"192.0.2.10", "2001:db8::/64"}) || !reflect.DeepEqual(f.TrustedProxies, []string{"127.0.0.1/32"}) {
+		t.Fatalf("configuration=%+v", f)
 	}
 }

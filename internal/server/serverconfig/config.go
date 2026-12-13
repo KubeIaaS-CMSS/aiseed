@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"aiseed.ai/aiseed/internal/server/distribution"
+	"aiseed.ai/aiseed/internal/server/proxyproto"
 	"aiseed.ai/aiseed/internal/storagerules"
 )
 
@@ -40,7 +41,8 @@ type File struct {
 	DataDir string `yaml:"data_dir,omitempty"`
 	Log     Log    `yaml:"log,omitempty"`
 	// TrustedProxies may supply X-Forwarded-* headers.
-	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
+	ProxyProtocolFrom []string `yaml:"proxy_protocol_from,omitempty"`
+	TrustedProxies    []string `yaml:"trusted_proxies,omitempty"`
 	// TLS protects explicit non-loopback bindings. Local maintenance sockets
 	// remain HTTP and are reachable only from this host.
 	TLSCertFile string `yaml:"tls_cert_file,omitempty"`
@@ -163,6 +165,9 @@ func decodeFile(path string, raw []byte) (File, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		return File{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if _, err := proxyproto.ParseSources(f.ProxyProtocolFrom); err != nil {
+		return File{}, fmt.Errorf("%s: proxy_protocol_from: %w", path, err)
 	}
 	if err := f.Listen.Validate(); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)

@@ -97,6 +97,7 @@ type Config struct {
 	UdockerBundleSource          string // optional local udocker offline bundle source for SSH installs
 	SSHProxy                     string // SOCKS5 proxy (socks5://host:port) for SSH to nodes
 	ModelEndpoint                string // optional HF/ModelScope endpoint override for in-process harnesses
+	ProxyProtocolFrom            string // comma-separated trusted TCP PROXY protocol peers
 	TrustedProxies               string // comma-separated proxy IPs/CIDRs allowed to supply X-Forwarded-* headers
 	TLSCertFile                  string
 	TLSKeyFile                   string

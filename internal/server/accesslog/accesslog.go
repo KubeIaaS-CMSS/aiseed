@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/serverconfig"
 )
 
@@ -46,7 +47,7 @@ func HandlerFor(log *slog.Logger, dataDir string, next http.Handler) http.Handle
 		stream := isStreamingRequest(r)
 		if stream {
 			log.Info("http stream opened", "request_id", requestID, "method", r.Method,
-				"path", r.URL.Path, "remote", r.RemoteAddr)
+				"path", r.URL.Path, "remote", r.RemoteAddr, "peer_addr", auth.SocketPeer(r))
 		}
 
 		rw := &accessResponseWriter{ResponseWriter: w, dataDir: dataDir}
@@ -56,6 +57,7 @@ func HandlerFor(log *slog.Logger, dataDir string, next http.Handler) http.Handle
 				message = "http stream closed"
 			}
 			attrs := []any{"request_id", requestID, "method", r.Method, "path", r.URL.Path,
+				"client_addr", r.RemoteAddr, "peer_addr", auth.SocketPeer(r),
 				"status", rw.statusCode(), "bytes", rw.bytes, "duration_ms", time.Since(started).Seconds() * 1000}
 			if params != "" {
 				attrs = append(attrs, "params", params)

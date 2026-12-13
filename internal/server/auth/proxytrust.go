@@ -50,7 +50,7 @@ func NewProxyTrust(list string, sameHost func() bool) (*ProxyTrust, []string) {
 // Peer reports whether the peer that sent r may supply forwarded headers. A
 // nil ProxyTrust trusts nobody.
 func (p *ProxyTrust) Peer(r *http.Request) bool {
-	if p == nil {
+	if p == nil || Relayed(r) {
 		return false
 	}
 	ip := hostIP(r.RemoteAddr)
