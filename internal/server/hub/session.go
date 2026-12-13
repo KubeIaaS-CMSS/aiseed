@@ -82,6 +82,12 @@ type Session struct {
 	// instanceID and hostname are the agent process's, from its hello;
 	// written before register publishes the session (duplicate_agents.go).
 	instanceID, hostname string
+	// dialedServerURL is the server address the agent reported dialing for
+	// this connection (proto.Hello.ServerURL, normalized), written with
+	// instanceID. It is shown to an operator who may adopt it as the node's
+	// server_url; it is never stored on its own, since anyone holding the
+	// node's token could report any address.
+	dialedServerURL string
 	// runtimeProxy is the container runtime daemon's proxy as the agent last
 	// reported it (proto.NodeStatus.RuntimeProxy). It is not stored: the next
 	// report after a server restart brings it back.
@@ -277,6 +283,9 @@ func (s *Session) handshake() error {
 		s.instanceID = id
 	}
 	s.hostname = hello.Hostname
+	if hello.ConnectMode != "server_dial" {
+		s.dialedServerURL = proto.NormalizeServerURL(hello.ServerURL)
+	}
 	s.hub.register(s)
 	if err := s.send(proto.TRegistered, 0, proto.Registered{NodeUUID: n.UUID, NodeToken: registeredToken, Proto: negotiated, SessionID: s.sessionID}); err != nil {
 		return err
@@ -557,40 +566,4 @@ func negotiate(h proto.Hello) int {
 		return 0
 	}
 	return hi
-}
-
-// readStreamHeader reads the one-line JSON stream header prefixing every stream.
-func readStreamHeader(r io.Reader) (proto.StreamHeader, error) {
-	// Read a single line without consuming past it: the ctrl stream then carries
-	// JSON Lines, so we use a byte-at-a-time read until '\n'. Headers are tiny.
-	var hdr proto.StreamHeader
-	line, err := readLine(r)
-	if err != nil {
-		return hdr, err
-	}
-	err = json.Unmarshal(line, &hdr)
-	return hdr, err
-}
-
-func readLine(r io.Reader) ([]byte, error) {
-	var buf []byte
-	one := make([]byte, 1)
-	for {
-		n, err := r.Read(one)
-		if n > 0 {
-			if one[0] == '\n' {
-				return buf, nil
-			}
-			buf = append(buf, one[0])
-			if len(buf) > 64*1024 {
-				return nil, errors.New("stream header too long")
-			}
-		}
-		if err != nil {
-			if err == io.EOF && len(buf) > 0 {
-				return buf, nil
-			}
-			return nil, err
-		}
-	}
 }

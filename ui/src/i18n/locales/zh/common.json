@@ -1149,7 +1149,9 @@
     "MODEL_BUSY": "模型 {{model}} 的所有副本都在忙，请稍后重试或改用其他入口。",
     "KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE": "镜像 {{image}} 的引擎不支持 $t(deploy:kvTier.{{tier}})。请关闭它，或换用其他镜像。",
     "KV_OFFLOAD_NEEDS_HMA_OFF": "镜像 {{image}} 开 KV 卸载需关闭 hybrid KV cache manager，而$t(deploy:hmaSource.{{source}})要求开启。请关闭 KV 卸载，或换用其他镜像。",
-    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。"
+    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。",
+    "SERVER_DIAL_ADDRESS_NOT_APPLICABLE": "该节点由 Agent 主动连接 server，没有供 server 连接的节点地址可改。",
+    "SERVER_URL_NOT_APPLICABLE": "该节点没有可修改的管理节点接入地址：它由 server 主动连接，或经 Kubernetes、Slurm 接入。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

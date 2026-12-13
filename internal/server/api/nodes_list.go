@@ -100,7 +100,7 @@ func (a *apiHandlers) listNodes(w http.ResponseWriter, r *http.Request) {
 		// Every match in full; the filters and order apply either way.
 		matched := a.filterNodes(nodes, query, reqs)
 		nodeListSorters.apply(matched, order)
-		writeJSON(w, http.StatusOK, dto.NewList(a.nodeDTOs(matched, sources)))
+		writeJSON(w, http.StatusOK, dto.NewList(a.nodeDTOs(matched, sources, r)))
 		return
 	}
 	facets := map[string]map[string]bool{}
@@ -136,7 +136,7 @@ func (a *apiHandlers) listNodes(w http.ResponseWriter, r *http.Request) {
 	}
 	nodeListSorters.apply(matched, order)
 	page := pageOf(matched, query, func(rows []store.Node) []dto.Node {
-		items := a.nodeDTOs(rows, sources)
+		items := a.nodeDTOs(rows, sources, r)
 		for i := range items {
 			status := statuses[items[i].UUID]
 			items[i].AgentEligibility = status.eligibility
@@ -173,11 +173,12 @@ func (a *apiHandlers) filterNodes(nodes []store.Node, query listQuery, reqs map[
 
 // nodeDTOs maps nodes as the node list shows them; sources is the fleet's,
 // when the list read it already, else nil.
-func (a *apiHandlers) nodeDTOs(nodes []store.Node, sources map[uint]store.NodeSource) []dto.Node {
+func (a *apiHandlers) nodeDTOs(nodes []store.Node, sources map[uint]store.NodeSource, r *http.Request) []dto.Node {
 	out := make([]dto.Node, 0, len(nodes))
 	for i := range nodes {
 		// Filtering and ordering used this same connection snapshot.
 		view := nodeDTO(&nodes[i], false, a.nodeHold(&nodes[i]))
+		a.limitNodeAddressActions(r, &view)
 		if a.d.NodeCaps != nil {
 			view.Caps = a.d.NodeCaps(nodes[i].UUID)
 		}

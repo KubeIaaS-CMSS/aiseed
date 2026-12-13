@@ -45,6 +45,8 @@ const (
 	ErrorAuthenticationRequired                 = "AUTHENTICATION_REQUIRED"
 	ErrorManagementOriginRejected               = "MANAGEMENT_ORIGIN_REJECTED"
 	ErrorAdministratorRequired                  = "ADMINISTRATOR_REQUIRED"
+	ErrorServerDialAddressNotApplicable         = messages.ErrorServerDialAddressNotApplicable
+	ErrorServerURLNotApplicable                 = messages.ErrorServerURLNotApplicable
 	ErrorHostAddressRequired                    = "HOST_ADDRESS_REQUIRED"
 	ErrorHostAddressInvalid                     = "HOST_ADDRESS_INVALID"
 	ErrorServerOutboundPolicyInvalid            = "SERVER_OUTBOUND_POLICY_INVALID"

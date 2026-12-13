@@ -264,6 +264,8 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | GET | `/api/v1/nodes/{uuid}/ssh` | 查看节点 SSH 凭据配置（不含明文密钥） | JWT |
 | PUT | `/api/v1/nodes/{uuid}/ssh` | 写入节点 SSH 凭据（离线恢复用） | JWT(admin) |
 | DELETE | `/api/v1/nodes/{uuid}/ssh` | 删除节点 SSH 凭据 | JWT(admin) |
+| PUT | `/api/v1/nodes/{uuid}/server-url` | 修改节点保存的管理节点接入地址，见[下文](#修改管理节点接入地址) | JWT(admin) |
+| PUT | `/api/v1/nodes/{uuid}/server-dial-address` | 修改 Server 发起连接节点的地址，见[下文](#修改-server-发起连接节点的地址) | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/recovery/probe` | 手动触发一次离线节点恢复探测；什么都没做时 `skipped_code`（`RECOVERY_SKIPPED_*`）说明原因，失败时 `error_code` 是记在节点上的同一个码，`skipped_reason`、`error` 是英文原文 | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/token/regenerate` | 重新生成节点 token（会踢掉当前连接） | JWT(admin) |
 | DELETE | `/api/v1/nodes/{uuid}` | 默认通过保存的 SSH 凭据卸载 agent（Kubernetes 节点不卸载：agent 属于集群的 DaemonSet，只要 DaemonSet 仍选中该节点就会重新接入），确认完成后删除记录，返回 `{"status":"deleted","agent_uninstalled":true}`。没有已保存的 SSH 凭据时回 409 `NODE_DELETE_SSH_REQUIRED`，保留节点并提示配置 SSH 后重试，或手动卸载后使用 `?force=true`。卸载未确认回 409 `NODE_UNINSTALL_UNCONFIRMED`，保留节点及 SSH 凭据，并提示修复 SSH 后重试或手动卸载后强制移除。显式 `?force=true` 跳过卸载，仅删除记录，返回 `agent_uninstalled:false`；两种方式均拒绝有实例的节点（409）。force 非布尔值或重复参数回 400；节点不存在回 404 | JWT |
@@ -396,6 +398,28 @@ agent 首次启动调用 `POST /api/v1/nodes/enroll`：
 **撤销语义**：对以共享令牌安装的机器，`token/regenerate` 不构成排除——被踢机器的 agent 重启后会凭固件证明领回凭据；排除这类机器要轮换或吊销共享注册令牌。
 
 字段非法回 400；令牌不存在、已吊销或守卫拒绝回 403 `NODE_ENROLL_REFUSED`（见上文接入限制）。所有失败都会记日志并带来源地址（按可信代理规则取，不直接信任 `X-Forwarded-For` 的首个值），便于发现令牌泄露。此接口只创建 `agent_dial` 节点，Kubernetes DaemonSet、Slurm 与 `server_dial` 不走这里。完整操作流程见[手工命令接入（共享注册令牌）](../how-to/connect-nodes.md#手工命令接入共享注册令牌)。
+
+### 修改管理节点接入地址
+
+`PUT /api/v1/nodes/{uuid}/server-url`（管理员）修改节点记录的 `server_url`，即 SSH 带外恢复重装 agent 和重装命令所用的地址；节点上 agent 的配置不变。请求体 `{"server_url": "…"}`，要求同创建节点。节点详情的 `server_url_editable` 为 true 时可以修改：agent 连接 server，且接入时记录了地址（Server 发起连接、Kubernetes、Slurm 接入的节点没有）。成功返回 200 与节点详情（不含 token）。
+
+| 情况 | 响应 |
+|---|---|
+| 节点不存在 | 404 |
+| 节点没有可修改的地址 | 409 `SERVER_URL_NOT_APPLICABLE` |
+| `server_url` 为空 | 400 `SERVER_URL_REQUIRED` |
+| 不是不含账号、查询或片段的绝对 http(s) 地址 | 400 `SERVER_URL_INVALID`（`url`） |
+
+### 修改 Server 发起连接节点的地址
+
+`PUT /api/v1/nodes/{uuid}/server-dial-address`（管理员）修改 server 连接 `server_dial` 节点用的地址，用于节点换了 IP 或端口映射：agent 不连接 server，server 无从得知新地址。请求体 `{"host_address": "…"}`，写法同创建节点：只给主机时加上节点的监听端口（`server_dial_listen`），`主机:端口` 原样使用（端口映射）。成功返回 200 与节点详情（不含 token），其中 `server_dial_address` 是保存后的地址；server 随即忘掉该节点之前的重连失败：节点离线时，下一轮重连（默认间隔 10 秒）就按新地址连接；节点在线时当前连接不变，断开后按新地址重连。CompShare、Vast、RunPod 租用的节点，带外恢复按云厂商当前的端口映射改写这个地址。节点详情的 `server_dial_address_editable` 为 true 时可以修改，即节点是 `server_dial` 且不是 Kubernetes/Slurm 自登记节点。
+
+| 情况 | 响应 |
+|---|---|
+| 节点不存在 | 404 |
+| 节点由 agent 主动连接（`agent_dial`） | 409 `SERVER_DIAL_ADDRESS_NOT_APPLICABLE` |
+| `host_address` 为空 | 400 `HOST_ADDRESS_REQUIRED` |
+| 地址或端口无效 | 400 `HOST_ADDRESS_INVALID`（`address`） |
 
 ### SSH 检查与安装
 

@@ -235,6 +235,7 @@ func (c *Conn) handshake() error {
 		hello.OwnModelsDir = h.OwnModelsDir()
 	}
 	hello.ConnectMode = c.creds.ConnectMode
+	hello.ServerURL = helloServerURL(c.creds)
 	hello.InstanceID = processInstanceID()
 	hello.HostSystemUUID = hostSystemUUID()
 	if c.creds.HostSystemUUID != nil {
@@ -319,4 +320,15 @@ func toWSURL(u string) string {
 	default:
 		return u
 	}
+}
+
+// helloServerURL is the control-plane address the hello reports: the one this
+// agent dials, which the server offers an administrator to adopt when it
+// differs from the address the node was enrolled with. An agent the server
+// dials reports none.
+func helloServerURL(creds Credentials) string {
+	if creds.ConnectMode == "server_dial" {
+		return ""
+	}
+	return proto.NormalizeServerURL(creds.ServerURL)
 }

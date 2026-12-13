@@ -305,6 +305,8 @@ type ModelTransfers interface {
 // NVIDIA instance pods to their own card (nil when strict, not reported, or
 // the node is offline; read from the live session, never stored).
 type NodeRuntimeHooks interface {
+	// DialedServerURL is the agent-reported URL for its current connection, never stored.
+	DialedServerURL(uuid string) string
 	NVIDIAIsolation(uuid string) *proto.NVIDIAIsolation
 	// UCXNetlinkHang is whether a node's kernel hangs UCX (NIXL): nil when it
 	// does not, was not reported, or the node is offline; live, never stored.

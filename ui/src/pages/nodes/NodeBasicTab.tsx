@@ -12,6 +12,7 @@ import { NodeDuplicateIdentityTag } from "../../components/NodeDuplicateIdentity
 import NodeNetworksCard from "../../components/NodeNetworksCard";
 import NodePullProxy from "../../components/NodePullProxy";
 import { NodeSSHAccess } from "../../components/NodeRecoveryControls";
+import { NodeServerDialAddress, NodeServerURL } from "../../components/NodeConnectionAddresses";
 import RuntimeFallbackNotice from "../../components/RuntimeFallbackNotice";
 import SlurmNodeNotice from "../../components/SlurmNodeNotice";
 import RuntimePluginStatus from "../../components/RuntimePluginStatus";
@@ -168,8 +169,12 @@ export default function NodeBasicTab({
           </Descriptions.Item>
           <Descriptions.Item label={t("detail.managementAddress")}>{node.management_address || "—"}</Descriptions.Item>
           <Descriptions.Item label={t("detail.sourceAddress")}>{node.last_remote_addr || "—"}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.serverExternalAddress")}>{node.server_url || "—"}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.agentExternalAddress")}>{node.server_dial_address || "—"}</Descriptions.Item>
+          <Descriptions.Item label={t("detail.serverExternalAddress")}>
+            <NodeServerURL node={node} onUpdated={onUpdated} />
+          </Descriptions.Item>
+          <Descriptions.Item label={t("detail.agentExternalAddress")}>
+            <NodeServerDialAddress node={node} onUpdated={onUpdated} />
+          </Descriptions.Item>
           <Descriptions.Item label={t("detail.agentListenAddress")}>
             {node.server_dial_listen ||
               (node.server_dial_address ? `:${node.server_dial_address.split(":").pop()}` : "—")}

@@ -68,7 +68,7 @@ func (a *apiHandlers) setNodeScheduling(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.nodeView(node))
+	writeJSON(w, http.StatusOK, a.nodeView(node, r))
 }
 
 // setCardScheduling stops one card's scheduling, or makes it schedulable
@@ -111,7 +111,7 @@ func (a *apiHandlers) setCardScheduling(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.nodeView(node))
+	writeJSON(w, http.StatusOK, a.nodeView(node, r))
 }
 
 // nodeReplicas lists what still runs on a node and whether a drain moves it

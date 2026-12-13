@@ -29,6 +29,7 @@ type fakeNodeRuntime struct {
 	failWith     error
 	// limitsUnavailable is why each agent cannot enforce container limits.
 	limitsUnavailable map[string]string
+	dialed            map[string]string
 }
 
 func (f *fakeNodeRuntime) ResourceLimitsUnavailable(uuid string) string {
@@ -238,4 +239,10 @@ func TestRestartNodeRuntimeWithoutHooks(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"runtime":{"driver":""}`) {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func (f *fakeNodeRuntime) DialedServerURL(uuid string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dialed[uuid]
 }

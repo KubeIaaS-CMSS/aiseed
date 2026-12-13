@@ -113,7 +113,7 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		}
 		n.ServerDialAddress = serverDialAddress
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"node": a.nodeView(n), "token": token, "install_command": cmd, "server_url": serverURL, "server_dial_address": n.ServerDialAddress})
+	writeJSON(w, http.StatusCreated, map[string]any{"node": a.nodeView(n, r), "token": token, "install_command": cmd, "server_url": serverURL, "server_dial_address": n.ServerDialAddress})
 }
 
 // installServerURL is the server address an install records for the agent
@@ -173,7 +173,7 @@ func normalizeInstallServerURL(raw string) (string, error) {
 	if u.User != nil {
 		return "", invalid("must not contain userinfo")
 	}
-	if u.RawQuery != "" || u.Fragment != "" {
+	if strings.ContainsAny(raw, "?#") {
 		return "", invalid("must not contain a query or fragment")
 	}
 	return raw, nil
@@ -202,7 +202,7 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	view := a.nodeView(n)
+	view := a.nodeView(n, r)
 	if claims, ok := a.claimsFromRequest(r); ok && claims.Role == "admin" {
 		view = a.nodeViewWithToken(n)
 	}
@@ -211,6 +211,7 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 	a.fillNodeGPUIsolation(views)
 	a.fillNodeUCXNetlinkHang(views)
 	a.fillNodeContainerResourceLimits(views)
+	a.fillNodeAgentServerURL(views)
 	writeJSON(w, http.StatusOK, views[0])
 }
 
@@ -310,7 +311,7 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 	// runtime shortly; return an immediate view for the selector.
 	n.RuntimeDriver = result["runtime"]
 	n.RuntimePreference = preference
-	writeJSON(w, http.StatusOK, a.nodeView(n))
+	writeJSON(w, http.StatusOK, a.nodeView(n, r))
 }
 
 func (a *apiHandlers) upgradeNode(w http.ResponseWriter, r *http.Request) {
@@ -385,7 +386,7 @@ func (a *apiHandlers) renameNode(w http.ResponseWriter, r *http.Request) {
 	// credential, so do not include it in this ordinary mutation response;
 	// token material is only returned by the admin-only regenerate endpoint (or
 	// an admin node detail request).
-	writeJSON(w, http.StatusOK, a.nodeView(n))
+	writeJSON(w, http.StatusOK, a.nodeView(n, r))
 }
 
 func (a *apiHandlers) regenerateNodeToken(w http.ResponseWriter, r *http.Request) {
@@ -444,4 +445,105 @@ func (a *apiHandlers) fillNodeContainerResourceLimits(out []dto.Node) {
 		}
 		out[i].ContainerResourceLimits = nodeContainerResourceLimits(online, caps, unavailable, out[i].RuntimeDriver)
 	}
+}
+
+// putNodeServerURL changes the server address recorded for a node whose
+// agent dials the server: what the console shows, SSH recovery reinstalls
+// with, and the reinstall command names. It changes nothing on the node; the
+// agent keeps the address in its own configuration file.
+func (a *apiHandlers) putNodeServerURL(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ServerURL string `json:"server_url"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	uuid := chi.URLParam(r, "uuid")
+	n, err := a.d.Store.NodeByUUID(uuid)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !nodeServerURLEditable(n) {
+		writeProductError(w, http.StatusConflict, ErrorServerURLNotApplicable, "this node keeps no server address: the server dials it, or it enrolled itself", nil)
+		return
+	}
+	serverURL, err := normalizeInstallServerURL(req.ServerURL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if serverURL != n.ServerURL {
+		if err := a.d.Store.SetNodeServerURL(uuid, serverURL); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeErr(w, http.StatusNotFound, err)
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		n.ServerURL = serverURL
+	}
+	views := []dto.Node{a.nodeView(n, r)}
+	a.fillNodeAgentServerURL(views)
+	writeJSON(w, http.StatusOK, views[0])
+}
+
+// putNodeServerDialAddress changes where the server dials a node it connects
+// to (server_dial): the agent never dials the server, so when the node's
+// address changes the server cannot learn it and the operator states it. The
+// address is "host" (the agent's listen port is added) or "host:port" (a
+// port mapping in front of the agent), as when the node was added. The
+// server dials the new address at once instead of waiting out the old one's
+// backoff.
+func (a *apiHandlers) putNodeServerDialAddress(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostAddress string `json:"host_address"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	uuid := chi.URLParam(r, "uuid")
+	n, err := a.d.Store.NodeByUUID(uuid)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !nodeServerDialAddressEditable(n) {
+		writeProductError(w, http.StatusConflict, ErrorServerDialAddressNotApplicable, "the server does not dial this node: its agent dials the server", nil)
+		return
+	}
+	host := strings.TrimSpace(req.HostAddress)
+	if host == "" {
+		writeProductError(w, http.StatusBadRequest, ErrorHostAddressRequired, "host_address is required for server_dial", nil)
+		return
+	}
+	address := provision.ServerDialAddress(host, n.ServerDialListen)
+	if address == "" {
+		writeProductError(w, http.StatusBadRequest, ErrorHostAddressInvalid, fmt.Sprintf("invalid host_address %q", host), map[string]any{"address": host})
+		return
+	}
+	if address != n.ServerDialAddress {
+		if err := a.d.Store.SetNodeServerDialAddress(uuid, address); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeErr(w, http.StatusNotFound, err)
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		n.ServerDialAddress = address
+	}
+	if a.d.NodeSync != nil {
+		a.d.NodeSync.ResetServerDialBackoff(uuid)
+	}
+	writeJSON(w, http.StatusOK, a.nodeView(n, r))
 }
