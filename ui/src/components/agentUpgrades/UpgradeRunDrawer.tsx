@@ -7,7 +7,7 @@ import { formatTimeSec } from "../../i18n/datetime";
 import UpgradeSummary from "./UpgradeSummary";
 import { useAgentUpgradeAction } from "../../agentUpgrades";
 
-const phases = ["queued", "transferring", "waiting_registration", "observing_recovery", "succeeded", "failed", "skipped", "cancelled", "interrupted", "unconfirmed"];
+const phases = ["queued", "draining", "transferring", "waiting_registration", "observing_recovery", "succeeded", "failed", "skipped", "cancelled", "interrupted", "unconfirmed"];
 
 /** Verification codes whose note is the system's fixed English line, said by the code's own text instead; every other note (an operator's, an agent's failure detail) is shown. */
 const systemNoteCodes = new Set(["target_registered", "node_removed", "reconnected_old_version"]);
@@ -24,7 +24,7 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
   const interval = watch ? 5000 : 0;
   const status = usePolling(() => api.agentUpgradeRun(runID), interval, [runID, interval]);
   const run: AgentUpgradeRun | null = status.data;
-  useEffect(() => { if (run) setWatch(agentUpgradeRunning(run) || run.blocked_by_item?.run_id === run.id); }, [run]);
+  useEffect(() => { if (run) setWatch(agentUpgradeRunning(run)); }, [run]);
   const [page, setPage] = useState(1);
   const [phase, setPhase] = useState("");
   const items = usePolling(() => api.agentUpgradeItems(runID, page, 20, phase), interval, [runID, page, phase, interval]);
@@ -64,13 +64,14 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
         {run && <>
           <Space wrap><Typography.Text strong>{t("batchUpgrade.target", { version: run.target_version })}</Typography.Text><Tag>{t(`batchUpgrade.runState.${run.state}`, { defaultValue: t("batchUpgrade.runState.unknown") })}</Tag></Space>
           <UpgradeSummary counts={run.counts} />
-          {run.blocked_by_item && <Alert type="warning" showIcon message={t(run.blocked_by_item.reason === "unconfirmed" ? "batchUpgrade.blocked" : "batchUpgrade.activeBlock", { name: run.blocked_by_item.name || run.blocked_by_item.node_uuid })} description={t(run.blocked_by_item.reason === "unconfirmed" ? "batchUpgrade.unconfirmedHelp" : "batchUpgrade.activeHelp")} />}
+          {run.state === "paused" && <Alert type="warning" showIcon message={t(run.pause_reason === "repeated_unknown_outcome" ? "batchUpgrade.pausedRepeatedUnknown" : "batchUpgrade.pausedArtifact")} />}
+          {run.slots && agentUpgradeRunning(run) && <span>{t("batchUpgrade.slots", { inUse: run.slots.in_use, limit: run.slots.limit })}</span>}
           <Space wrap>
             {isAdmin && (run.counts.queued > 0 || run.counts.active > 0) && !run.stop_requested_at && <Popconfirm title={t("batchUpgrade.stopConfirm")} description={t("batchUpgrade.stopHelp")} onConfirm={() => void stop()} okText={t("batchUpgrade.stop")} cancelText={t("batchUpgrade.close")}>
               <Button disabled={busy}>{t("batchUpgrade.stop")}</Button>
             </Popconfirm>}
-            {isAdmin && (run.counts.failed + run.counts.interrupted + run.counts.cancelled + run.counts.queued > 0) && (run.state === "paused" || !agentUpgradeRunning(run)) &&
-              <Button disabled={busy || (!!run.blocked_by_item && !(["paused", "interrupted"].includes(run.state) && run.counts.active === 0 && run.blocked_by_item.run_id === run.id && run.blocked_by_item.reason === "active_run"))} onClick={() => onContinue(runID)}>{t("batchUpgrade.continue")}</Button>}
+            {isAdmin && (run.counts.failed + run.counts.interrupted + run.counts.cancelled + run.counts.queued + run.counts.unconfirmed > 0) && (run.state === "paused" || !agentUpgradeRunning(run)) &&
+              <Button disabled={busy} onClick={() => onContinue(runID)}>{t("batchUpgrade.continue")}</Button>}
           </Space>
         </>}
         <Select value={phase} style={{ minWidth: 220 }} aria-label={t("batchUpgrade.filter")} onChange={(value) => { setPhase(value); setPage(1); }} options={[
@@ -87,7 +88,8 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
             { title: t("batchUpgrade.columns.current"), key: "current", width: 150, render: (_, item) => renderVersion(item.current_version || item.observed_version) },
             { title: t("batchUpgrade.columns.phase"), dataIndex: "phase", width: 144, render: (value: string) => <Tag>{t(`batchUpgrade.phase.${value}`, { defaultValue: t("batchUpgrade.phase.unknown") })}</Tag> },
             { title: t("batchUpgrade.columns.reason"), key: "reason", width: 280, render: (_, item) => <Space direction="vertical" size={0} style={{ width: "100%", overflowWrap: "anywhere" }}>
-              {!item.reason && !item.error && !item.verified_at && !item.verification_note && "—"}
+              {!item.reason && !item.error && !item.verified_at && !item.verification_note && !item.wait && "—"}
+              {item.wait && <span>{t(`batchUpgrade.wait.${item.wait.code}`, { name: item.wait.name || item.wait.node_uuid, run: item.wait.run_id, context: item.wait.node_uuid ? undefined : "none", defaultValue: t("batchUpgrade.wait.unknown") })}</span>}
               {item.reason && <Typography.Text>{t(`batchUpgrade.reason.${item.reason}`, { defaultValue: t("batchUpgrade.reason.unavailable") })}</Typography.Text>}
               {item.error && <Typography.Text type="danger">{item.error}</Typography.Text>}
               {item.verified_at && <Typography.Text>{[t("batchUpgrade.verifiedAt", { at: formatTimeSec(item.verified_at) }), item.verification_code && item.verification_code !== "operator_verified" ? t(`batchUpgrade.verification.${item.verification_code}`, { defaultValue: "" }) : ""].filter(Boolean).join(" ")}</Typography.Text>}

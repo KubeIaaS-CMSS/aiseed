@@ -989,7 +989,8 @@
       "cancelled": "开始前已取消",
       "interrupted": "已中断",
       "unconfirmed": "未确认",
-      "unknown": "状态暂不可用"
+      "unknown": "状态暂不可用",
+      "draining": "请求排空中"
     },
     "eligibility": {
       "eligible": "可执行",
@@ -1031,7 +1032,8 @@
       "agent_failed": "Agent 报告升级失败。",
       "artifact_unavailable": "固定的目标制品不可用。",
       "confirmation_timeout": "观察窗口内未确认目标版本。",
-      "target_registered": "新的 Agent 会话已确认目标版本。"
+      "target_registered": "新的 Agent 会话已确认目标版本。",
+      "drain_incomplete": "排空到时仍有请求在运行，Agent 重启时这些请求被中断。"
     },
     "activeBlock": "{{name}} 所在升级批次尚未结束，请等待完成或查看进度。",
     "activeHelp": "当前尝试确认结束前会保留执行名额，其他批次不能并行启动。",
@@ -1044,6 +1046,33 @@
       "rolled_back": "系统核实：Agent 之后报告已回滚。",
       "node_removed": "系统核实：节点已从平台删除，不会再有升级在进行。",
       "reconnected_old_version": "系统核实：节点之后以原版本重新连上，这次升级没有生效。"
+    },
+    "historyTitle": "最近的 Agent 升级记录",
+    "selectBatch": "选择升级批次",
+    "slots": "全平台升级名额已用 {{inUse}} / {{limit}}。",
+    "wait": {
+      "own_attempt_held": "等待本节点在批次 {{run}} 中的升级结果确定。",
+      "first_node_pending": "等待 {{name}}：批次先升级一台，成功后再同时升级多台。",
+      "first_node_pending_none": "等待批次先升级的那台开始。",
+      "conflicts_with": "等待 {{name}}：两者承载同一部署，不同时升级。",
+      "slots_full": "等待空闲的升级名额。",
+      "unknown": "等待开始。"
+    },
+    "pausedRepeatedUnknown": "最近结束的 2 台节点都未确认升级结果，批次已暂停。检查节点或目标版本后继续。",
+    "pausedArtifact": "Agent 安装包不可用，批次已暂停。恢复安装包后再继续。",
+    "settled": {
+      "target_registered": "已升级",
+      "rolled_back": "已回滚",
+      "agent_failed": "升级失败",
+      "reconnected_old_version": "未生效",
+      "still_old_version": "未生效",
+      "node_removed": "节点已删除",
+      "operator_verified": "已人工核实"
+    },
+    "summary": "将升级 {{eligible}} 个节点，跳过 {{skipped}} 个。",
+    "summaryAll": "将升级 {{eligible}} 个节点。",
+    "warning": {
+      "interrupt": "多台节点同时升级，但承载同一部署的节点不会同时升级。升级时 Agent 会重启：在其他节点上有副本的部署先排空请求，其余部署进行中的推理请求会中断。"
     }
   },
   "cardScheduling": {

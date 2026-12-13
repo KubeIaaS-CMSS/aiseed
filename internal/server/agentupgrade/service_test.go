@@ -21,29 +21,55 @@ type testTransport struct {
 	pushErr     error
 	pullErr     error
 	push        func(context.Context) error
+	onPush      func()
+	// failFor fails the transfer to one node, as a broken link or a
+	// refusing agent would.
+	failFor map[string]error
+	// onPushNode is told which node each push is for; pull answers pulls.
+	onPushNode func(string)
+	pull       func(context.Context) error
+	// onConnection is told each node whose connection is read.
+	onConnection func(string)
 }
 
 func (f *testTransport) AgentUpgradeConnection(uuid string) (Connection, bool) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	c, ok := f.connections[uuid]
+	hook := f.onConnection
+	f.mu.Unlock()
+	if hook != nil {
+		hook(uuid)
+	}
 	return c, ok
 }
 func (f *testTransport) PushAgentUpgrade(ctx context.Context, uuid, session, name string, b []byte) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, "push:"+uuid)
-	err, fn := f.pushErr, f.push
+	err, fn, onPush, onNode := f.pushErr, f.push, f.onPush, f.onPushNode
+	if failed, ok := f.failFor[uuid]; ok {
+		err, fn = failed, nil
+	}
 	f.mu.Unlock()
+	if onNode != nil {
+		onNode(uuid)
+	}
+	if onPush != nil {
+		onPush()
+	}
 	if fn != nil {
 		return fn(ctx)
 	}
 	return err
 }
-func (f *testTransport) RequestAgentUpgrade(_ context.Context, uuid, session string) error {
+func (f *testTransport) RequestAgentUpgrade(ctx context.Context, uuid, session string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, "pull:"+uuid)
-	return f.pullErr
+	err, fn := f.pullErr, f.pull
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
+	return err
 }
 func (f *testTransport) set(uuid string, c Connection) {
 	f.mu.Lock()
@@ -51,23 +77,39 @@ func (f *testTransport) set(uuid string, c Connection) {
 	f.connections[uuid] = c
 }
 func (f *testTransport) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.calls) }
+func (f *testTransport) callList() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}
 
 type fixture struct {
 	s   *Service
 	st  *store.Store
 	tr  *testTransport
+	gw  *testGateway
 	now time.Time
 	cfg Config
+	// deployments maps a test's deployment number to the row servesOn created
+	// (drain_fixture_test.go).
+	deployments map[uint]uint
 }
 
+// newFixture is count nodes upgraded through one slot, the serial case;
+// newSlotsFixture gives them more.
 func newFixture(t *testing.T, count int, push bool) *fixture {
+	t.Helper()
+	return newSlotsFixture(t, count, push, 1)
+}
+
+func newSlotsFixture(t *testing.T, count int, push bool, slots int) *fixture {
 	t.Helper()
 	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	f := &fixture{st: st, tr: &testTransport{connections: map[string]Connection{}}, now: time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC)}
+	f := &fixture{st: st, tr: &testTransport{connections: map[string]Connection{}}, gw: &testGateway{}, now: time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC)}
 	caps := []string{}
 	if push {
 		caps = []string{proto.CapUpgradePush}
@@ -83,13 +125,26 @@ func newFixture(t *testing.T, count int, push bool) *fixture {
 		}
 		f.tr.set(uuid, Connection{SessionID: "old-" + uuid, Version: "old", Ready: true, Caps: caps})
 	}
-	f.cfg = Config{TargetVersion: "target", ArtifactDir: filepath.Join(t.TempDir(), "artifacts"), Transport: f.tr, ReadBinary: func(string) ([]byte, error) { return []byte("verified-agent-binary"), nil }, Now: func() time.Time { return f.now }, TransferTimeout: time.Minute, ConfirmTimeout: time.Minute, PollInterval: time.Millisecond}
+	f.cfg = Config{TargetVersion: "target", ArtifactDir: filepath.Join(t.TempDir(), "artifacts"), Transport: f.tr, Gateway: f.gw, ReadBinary: func(string) ([]byte, error) { return []byte("verified-agent-binary"), nil }, Now: func() time.Time { return f.now }, TransferTimeout: time.Minute, ConfirmTimeout: time.Minute, PollInterval: time.Millisecond, DrainTimeout: time.Minute, DrainPoll: time.Millisecond, Slots: slots}
 	f.s, err = New(st, f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return f
 }
+
+// restart is a server that starts again on the fixture's store and leads:
+// New, then the recovery Run does as it starts.
+func (f *fixture) restart(cfg Config) (*Service, error) {
+	s, err := New(f.st, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return s, s.beginRun(context.Background())
+}
+
+// deploymentID is the store id of the fixture's deployment numbered dep.
+func (f *fixture) deploymentID(dep uint) uint { return f.deployments[dep] }
 func (f *fixture) create(t *testing.T, key string, uuids []string, source uint) RunView {
 	t.Helper()
 	p, err := f.s.Preview(context.Background(), uuids)
@@ -104,9 +159,18 @@ func (f *fixture) create(t *testing.T, key string, uuids []string, source uint) 
 }
 func (f *fixture) tick(t *testing.T) {
 	t.Helper()
-	if err := f.s.reconcile(context.Background()); err != nil {
+	if err := f.s.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// pass is one reconcile pass and the attempts it started, carried to their
+// end: what the runner does between two ticks, in order, so the tests' clock
+// is never read by an attempt while a test moves it.
+func (s *Service) pass(ctx context.Context) error {
+	err := s.reconcile(ctx)
+	s.attempts.wait()
+	return err
 }
 func (f *fixture) item(t *testing.T, id uint, uuid string) store.AgentUpgradeItem {
 	t.Helper()
@@ -153,7 +217,10 @@ func TestUpgradeRunUsesFullSnapshotAndWaitsForNewFormalSession(t *testing.T) {
 	}
 }
 
-func TestUnconfirmedBlocksEveryNodeAndLateProofReleasesWithoutRewritingHistory(t *testing.T) {
+// With one slot, an unconfirmed attempt holds it: a later batch is created
+// and queued, and its node waits until a late proof settles the attempt
+// without rewriting its history.
+func TestUnconfirmedHoldsItsSlotAndLateProofReleasesWithoutRewritingHistory(t *testing.T) {
 	f := newFixture(t, 2, true)
 	r := f.create(t, "first", []string{"n1"}, 0)
 	f.tick(t)
@@ -162,11 +229,10 @@ func TestUnconfirmedBlocksEveryNodeAndLateProofReleasesWithoutRewritingHistory(t
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "unconfirmed" {
 		t.Fatalf("item=%+v", i)
 	}
-	p, _ := f.s.Preview(context.Background(), []string{"n2"})
-	_, err := f.s.Create(context.Background(), CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "second"})
-	var refusal *Error
-	if !errors.As(err, &refusal) || refusal.Code != "AGENT_UPGRADE_ACTIVE" {
-		t.Fatalf("uncertain reservation bypass=%v", err)
+	second := f.create(t, "second", []string{"n2"}, 0)
+	f.tick(t)
+	if i := f.item(t, second.Record.ID, "n2"); i.Phase != "queued" || f.tr.count() != 1 {
+		t.Fatalf("n2=%+v calls=%v; want it queued behind the held slot", i, f.tr.callList())
 	}
 	f.tr.set("n1", Connection{SessionID: "new-n1", Version: "target", Ready: true})
 	f.tick(t)
@@ -174,7 +240,9 @@ func TestUnconfirmedBlocksEveryNodeAndLateProofReleasesWithoutRewritingHistory(t
 	if i.Phase != "unconfirmed" || i.VerifiedAt == nil || i.VerificationCode != "target_registered" {
 		t.Fatalf("late proof=%+v", i)
 	}
-	f.create(t, "second", []string{"n2"}, 0)
+	if n2 := f.item(t, second.Record.ID, "n2"); !activePhase(n2.Phase) {
+		t.Fatalf("n2=%+v; want it dispatched once the proof freed the slot", n2)
+	}
 }
 
 func TestStopCancelsQueueAndKeepsInFlightObserved(t *testing.T) {
@@ -211,7 +279,7 @@ func TestLegacyPinOutlivesFinishedRunAndRefusesChangedTarget(t *testing.T) {
 	}
 	cfg := f.cfg
 	cfg.TargetVersion = "another-server-build"
-	restarted, err := New(f.st, cfg)
+	restarted, err := f.restart(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,18 +298,18 @@ func TestRestartObservesPendingAttemptWithoutResending(t *testing.T) {
 	f := newFixture(t, 1, true)
 	r := f.create(t, "one", nil, 0)
 	f.tick(t)
-	restarted, err := New(f.st, f.cfg)
+	restarted, err := f.restart(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.tr.count() != 1 {
 		t.Fatal("restart resent uncertain upgrade")
 	}
 	f.tr.set("n1", Connection{SessionID: "new", Version: "target", Ready: true})
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "succeeded" {
@@ -403,11 +471,11 @@ func TestShutdownDoesNotResendPotentiallyAcceptedUpgrade(t *testing.T) {
 	if i := f.item(t, r.Record.ID, "n1"); i.Phase != "observing_recovery" {
 		t.Fatalf("shutdown=%+v", i)
 	}
-	restarted, err := New(f.st, f.cfg)
+	restarted, err := f.restart(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.reconcile(context.Background()); err != nil {
+	if err := restarted.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if f.tr.count() != 1 {
@@ -438,8 +506,13 @@ func TestLateReconnectPreservesTimeoutEvenWithoutIntermediatePoll(t *testing.T) 
 	if i.Phase != "unconfirmed" || i.Reason != "confirmation_timeout" || i.VerifiedAt == nil || i.VerificationCode != "target_registered" {
 		t.Fatalf("late reconnect rewrote timeout history: %+v", i)
 	}
-	if f.tr.count() != 1 || f.item(t, r.Record.ID, "n2").Phase != "queued" {
-		t.Fatal("late evidence automatically resumed paused queue")
+	// The timeout stays in the history, and the batch goes on by itself: the
+	// attempt is settled, so nothing holds the slot and n2 is dispatched.
+	if n2 := f.item(t, r.Record.ID, "n2"); !activePhase(n2.Phase) {
+		t.Fatalf("the batch did not go on to n2 once n1 was settled: %+v", n2)
+	}
+	if run, err := f.st.AgentUpgradeRun(r.Record.ID); err != nil || run.PauseReason != "" {
+		t.Fatalf("run = %+v, %v; an unconfirmed attempt must not pause its batch", run, err)
 	}
 }
 
@@ -456,7 +529,7 @@ func TestRestartWithChangedArtifactsInterruptsQueueAndLegacyPin(t *testing.T) {
 				}
 				return []byte("different-agent-same-version"), nil
 			}
-			restarted, err := New(f.st, cfg)
+			restarted, err := f.restart(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -468,7 +541,7 @@ func TestRestartWithChangedArtifactsInterruptsQueueAndLegacyPin(t *testing.T) {
 				t.Fatalf("changed build served pinned bytes: %v %v", handled, err)
 			}
 			f.tr.set("n1", Connection{SessionID: "target-after-restart", Version: "target", Ready: true})
-			if err := restarted.reconcile(context.Background()); err != nil {
+			if err := restarted.pass(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 			if f.tr.count() != 1 || f.item(t, r.Record.ID, "n2").Phase != "queued" {
@@ -660,8 +733,8 @@ func TestRemovedNodeSettlesItsAttemptOnlyAfterTheDeadline(t *testing.T) {
 	if i := f.item(t, r.Record.ID, "n1"); !activePhase(i.Phase) || i.VerifiedAt != nil {
 		t.Fatalf("an attempt in flight was settled before its deadline: %+v", i)
 	}
-	if b, err := f.st.AgentUpgradeBlocker(f.s.heldSince()); err != nil || b == nil {
-		t.Fatalf("the slot was freed before the deadline: %v", err)
+	if h, err := f.st.AgentUpgradeSlotHolders(f.s.heldSince()); err != nil || len(h) != 1 {
+		t.Fatalf("the slot was freed before the deadline: %+v, %v", h, err)
 	}
 	f.now = f.now.Add(3 * time.Minute)
 	f.tick(t)
@@ -669,17 +742,14 @@ func TestRemovedNodeSettlesItsAttemptOnlyAfterTheDeadline(t *testing.T) {
 	if i.Phase != "unconfirmed" || i.Reason != "confirmation_timeout" || i.VerifiedAt == nil || i.VerificationCode != ReasonNodeRemoved {
 		t.Fatalf("after the deadline = %+v", i)
 	}
-	if n2 := f.item(t, r.Record.ID, "n2"); n2.Phase != "queued" {
-		t.Fatalf("the paused run went on to n2: %+v", n2)
-	}
 	run, err := f.st.AgentUpgradeRun(r.Record.ID)
-	if err != nil || run.PauseReason != "confirmation_required" {
-		t.Fatalf("run = %+v, %v; want paused for an administrator", run, err)
+	if err != nil || run.PauseReason != "" {
+		t.Fatalf("run = %+v, %v; an unconfirmed attempt must not pause its batch", run, err)
 	}
-	// Nothing unconfirmed holds the slot any more: what is left is the paused
-	// run's own queue, which continuing or stopping it settles.
-	if b, err := f.st.AgentUpgradeBlocker(f.s.heldSince()); err != nil || b != nil {
-		t.Fatalf("still blocked by %+v, %v", b, err)
+	// The removed node's attempt is settled, so it holds nothing, and the
+	// batch went on to its next node in the same pass.
+	if n2 := f.item(t, r.Record.ID, "n2"); !activePhase(n2.Phase) {
+		t.Fatalf("the batch did not go on to n2: %+v", n2)
 	}
 }
 
@@ -696,14 +766,16 @@ func TestUnconfirmedAttemptHoldsTheSlotOnlyForAWhile(t *testing.T) {
 	f.tr.mu.Lock()
 	delete(f.tr.connections, "n1")
 	f.tr.mu.Unlock()
-	p, _ := f.s.Preview(context.Background(), []string{"n2"})
-	_, err := f.s.Create(context.Background(), CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "early"})
-	var refusal *Error
-	if !errors.As(err, &refusal) || refusal.Code != "AGENT_UPGRADE_ACTIVE" {
-		t.Fatalf("within the hold = %v; want the slot held", err)
-	}
 	if _, err := f.s.BeginServerUpgrade(); err == nil {
 		t.Fatal("the server upgrade went ahead within the hold")
+	}
+	second := f.create(t, "second", []string{"n2"}, 0)
+	f.tick(t)
+	if i := f.item(t, second.Record.ID, "n2"); i.Phase != "queued" {
+		t.Fatalf("n2 took the slot within the hold: %+v", i)
+	}
+	if err := f.st.StopAgentUpgrade(second.Record.ID, f.now, "admin"); err != nil {
+		t.Fatal(err)
 	}
 	f.now = f.now.Add(f.s.cfg.UnconfirmedHold + time.Second)
 	if done, err := f.s.BeginServerUpgrade(); err != nil {
@@ -711,7 +783,7 @@ func TestUnconfirmedAttemptHoldsTheSlotOnlyForAWhile(t *testing.T) {
 	} else {
 		done(false)
 	}
-	second := f.create(t, "second", []string{"n2"}, 0)
+	second = f.create(t, "third", []string{"n2"}, 0)
 	f.tick(t)
 	if i := f.item(t, second.Record.ID, "n2"); !activePhase(i.Phase) {
 		t.Fatalf("another node was not upgraded after the hold: %+v", i)

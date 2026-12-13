@@ -1151,7 +1151,9 @@
     "KV_OFFLOAD_NEEDS_HMA_OFF": "镜像 {{image}} 开 KV 卸载需关闭 hybrid KV cache manager，而$t(deploy:hmaSource.{{source}})要求开启。请关闭 KV 卸载，或换用其他镜像。",
     "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。",
     "SERVER_DIAL_ADDRESS_NOT_APPLICABLE": "该节点由 Agent 主动连接 server，没有供 server 连接的节点地址可改。",
-    "SERVER_URL_NOT_APPLICABLE": "该节点没有可修改的管理节点接入地址：它由 server 主动连接，或经 Kubernetes、Slurm 接入。"
+    "SERVER_URL_NOT_APPLICABLE": "该节点没有可修改的管理节点接入地址：它由 server 主动连接，或经 Kubernetes、Slurm 接入。",
+    "SERVER_UPGRADE_WAITS_FOR_AGENT": "还有 {{count}} 个 Agent 升级没有结束，最晚结束的是节点“{{node}}”，最多 {{minutes}} 分钟后可以升级平台。",
+    "SERVER_UPGRADE_WAITS_FOR_AGENT_BATCH": "Agent 升级批次 {{run_id}} 还有 {{queued}} 台节点在排队。等它完成，或在计算节点页的“Agent 升级记录”里停止后续升级，再升级平台。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

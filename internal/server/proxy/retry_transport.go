@@ -38,6 +38,8 @@ type routeAttempt struct {
 	// X-AISeed-Priority-Scheduling header set for the first replica, stay
 	// true of the one that answers.
 	prioritized bool
+	// avoided holds upgrade routing preferences when this request was routed.
+	avoided map[string]bool
 }
 
 type retryTransport struct {
@@ -149,11 +151,29 @@ func (a *routeAttempt) releaseRenamed() {
 // refused for being busy: a replica already took the request.
 func (t *retryTransport) pickNext(a *routeAttempt, rename bool) *lease {
 	adm := a.admission.waiting()
+	compatible := func(c candidate) bool {
+		return (rename || c.modelName == a.modelName) && c.prioritized == a.prioritized
+	}
 	return leaseUntil(func(excluded map[string]bool) *lease {
+		if len(a.avoided) > 0 {
+			// Prefer only untried, compatible siblings that are not cooling. A
+			// healthy avoided replica must remain reachable within the retry budget.
+			others := make([]candidate, 0, len(a.candidates))
+			for _, c := range a.candidates {
+				if !excluded[c.instanceUUID] && !a.avoided[c.instanceUUID] && compatible(c) {
+					others = append(others, c)
+				}
+			}
+			if t.balancer.anyServing(others, t.hub.Online) {
+				if l, _ := t.balancer.pickBy(a.policy, others, a.affinity, excluded, t.hub.Online, adm); l != nil {
+					return l
+				}
+			}
+		}
 		l, _ := t.balancer.pickBy(a.policy, a.candidates, a.affinity, excluded, t.hub.Online, adm)
 		return l
 	}, a.tried, func(l *lease) bool {
-		if (l.c.modelName != a.modelName && !rename) || l.c.prioritized != a.prioritized {
+		if !compatible(l.c) {
 			return false
 		}
 		return t.awake == nil || t.awake(l)

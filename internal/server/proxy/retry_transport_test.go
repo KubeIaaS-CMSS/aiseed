@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/proxy/plane"
 )
 
@@ -236,5 +237,45 @@ func TestRetryPickPassesOverAnInstanceOrderedToSleep(t *testing.T) {
 	ordered["awake"] = true
 	if next := transport.pickNext(attempt, false); next != nil {
 		t.Fatalf("with every untried candidate asleep the retry = %+v", next.c)
+	}
+}
+
+func TestRetryAvoidanceDoesNotSpendItsBudgetOnCoolingSiblings(t *testing.T) {
+	for _, policy := range []string{deploy.LeastRequest, deploy.Failover, deploy.PrefixAffinity} {
+		t.Run(policy, func(t *testing.T) {
+			now := time.Now()
+			b := newBalancer(nil)
+			b.now = func() time.Time { return now }
+			candidates := []candidate{
+				{instanceUUID: "a", nodeUUID: "node-a", modelName: "model"},
+				{instanceUUID: "b", nodeUUID: "node-b", modelName: "model"},
+				{instanceUUID: "c", nodeUUID: "node-c", modelName: "model"},
+				{instanceUUID: "d", nodeUUID: "node-d", modelName: "model"},
+			}
+			b.state("b").cooldownUntil = now.Add(time.Minute)
+			b.state("c").cooldownUntil = now.Add(time.Minute)
+			attempt := &routeAttempt{candidates: candidates, current: b.take(candidates[0], admission{}), tried: map[string]bool{"a": true}, attempts: 1, modelName: "model", policy: policy, affinity: "conversation", started: now, avoided: map[string]bool{"d": true}}
+			var calls []string
+			transport := &retryTransport{balancer: b, hub: readinessTestHub{online: map[string]bool{"node-a": true, "node-b": true, "node-c": true, "node-d": true}}, base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				uuid := attempt.current.c.instanceUUID
+				calls = append(calls, uuid)
+				if uuid != "d" {
+					return nil, &tunnelOpenError{err: errors.New("fixture tunnel failed")}
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+			})}
+			req := httptest.NewRequest(http.MethodPost, "http://proxy/v1/chat", strings.NewReader(`{"model":"model"}`))
+			req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(`{"model":"model"}`)), nil }
+			req = req.WithContext(context.WithValue(req.Context(), attemptKey, attempt))
+			resp, err := transport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("healthy avoided replica was not reached within the retry budget; calls=%v err=%v", calls, err)
+			}
+			defer resp.Body.Close()
+			defer attempt.current.release(outcomeOK)
+			if resp.StatusCode != http.StatusOK || len(calls) != 2 || calls[0] != "a" || calls[1] != "d" {
+				t.Fatalf("calls=%v status=%d", calls, resp.StatusCode)
+			}
+		})
 	}
 }

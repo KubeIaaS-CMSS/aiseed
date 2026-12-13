@@ -1151,7 +1151,9 @@
     "KV_OFFLOAD_NEEDS_HMA_OFF": "{{image}} runs KV offload only with the hybrid KV cache manager off, and $t(deploy:hmaSource.{{source}}) keeps it on. Turn KV offload off, or choose another image.",
     "DGPU_QUOTA_IMAGE_UNSUPPORTED": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota.",
     "SERVER_DIAL_ADDRESS_NOT_APPLICABLE": "This node's agent connects to the server, so the server has no address to dial it at.",
-    "SERVER_URL_NOT_APPLICABLE": "This node keeps no server address to change: the server dials it, or it joined through Kubernetes or Slurm."
+    "SERVER_URL_NOT_APPLICABLE": "This node keeps no server address to change: the server dials it, or it joined through Kubernetes or Slurm.",
+    "SERVER_UPGRADE_WAITS_FOR_AGENT": "Agent upgrades have not ended (in progress: {{count}}); the last to end is on node \"{{node}}\". The platform can be upgraded within {{minutes}} min at most.",
+    "SERVER_UPGRADE_WAITS_FOR_AGENT_BATCH": "Agent upgrade batch {{run_id}} is still running (nodes queued: {{queued}}). Wait for it to finish, or stop its remaining nodes under Recent Agent upgrades on the Compute nodes page, then upgrade the platform."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {
