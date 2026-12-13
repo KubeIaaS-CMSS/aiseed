@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -79,6 +80,11 @@ func (a *apiHandlers) getDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := deployment.NewStoreRowsWithConnections(a.d.Store, a.d.Preparation, a.d.Online).WithImageTransfers(dep, len(insts))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	rows, err = rows.WithTemplateImage(dep)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -277,4 +283,42 @@ func (a *apiHandlers) takeoverDeployment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, a.deploymentDTO(updated, true))
+}
+
+func (a *apiHandlers) refreshDeploymentImageSources(w http.ResponseWriter, r *http.Request) {
+	// Accept an absent body or one empty object; no write parameters are defined.
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	var body json.RawMessage
+	if err := dec.Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		writeJSONBodyError(w, err)
+		return
+	}
+	if len(body) > 0 && !bytes.Equal(bytes.TrimSpace(body), []byte("{}")) {
+		var empty struct{}
+		strict := json.NewDecoder(bytes.NewReader(body))
+		strict.DisallowUnknownFields()
+		if err := strict.Decode(&empty); err != nil || bytes.Equal(bytes.TrimSpace(body), []byte("null")) {
+			writeJSONBodyError(w, err)
+			return
+		}
+	}
+	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
+		writeJSONBodyError(w, err)
+		return
+	}
+	refreshed, err := a.deployments().RefreshImageSources(parseUint(chi.URLParam(r, "id")))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if errors.Is(err, store.ErrStateChanged) {
+		writeProductError(w, http.StatusConflict, ErrorDeploymentChanged, "the deployment changed while its image sources were refreshed; reload it", nil)
+		return
+	}
+	if err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
+	a.operatorEvent(r, refreshed.Deployment.ID, store.EventDeploymentImageSourcesRefreshed, map[string]any{"before": strings.Join(refreshed.Before, ", "), "after": strings.Join(refreshed.After, ", ")})
+	writeJSON(w, http.StatusOK, a.deploymentDTO(refreshed.Deployment, true))
 }

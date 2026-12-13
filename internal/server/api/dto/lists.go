@@ -72,19 +72,20 @@ type DeploymentRuntimeNode struct {
 type DeploymentListItem struct {
 	// Preparation is the first of the deployment's model_progress still being
 	// prepared while it is active; the detail has the whole list.
-	Preparation      *ModelNodePresence `json:"preparation,omitempty"`
-	ID               uint               `json:"id"`
-	Name             string             `json:"name"`
-	TemplateID       uint               `json:"template_id,omitempty"`
-	TemplateDeviated bool               `json:"template_deviated"`
-	Engine           string             `json:"engine"`
-	Image            string             `json:"image,omitempty"`
-	ModelID          uint               `json:"model_id"`
-	ModelName        string             `json:"model_name"`
-	ServedName       string             `json:"served_name"`
-	NodeUUID         string             `json:"node_uuid"`
-	NodeName         string             `json:"node_name,omitempty"`
-	NodeNames        []string           `json:"node_names,omitempty"`
+	Preparation          *ModelNodePresence `json:"preparation,omitempty"`
+	ID                   uint               `json:"id"`
+	Name                 string             `json:"name"`
+	TemplateID           uint               `json:"template_id,omitempty"`
+	TemplateDeviated     bool               `json:"template_deviated"`
+	Engine               string             `json:"engine"`
+	Image                string             `json:"image,omitempty"`
+	ModelID              uint               `json:"model_id"`
+	ModelName            string             `json:"model_name"`
+	ServedName           string             `json:"served_name"`
+	NodeUUID             string             `json:"node_uuid"`
+	NodeName             string             `json:"node_name,omitempty"`
+	NodeNames            []string           `json:"node_names,omitempty"`
+	ImageSourcesOutdated bool               `json:"image_sources_outdated,omitempty"`
 	// RuntimeNodes and RuntimeNodeNames are where the deployment's instances
 	// run now, as on Deployment. node_uuid/node_name/node_names beside them
 	// stay the placement target, so a row can show where a deployment was

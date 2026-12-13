@@ -113,6 +113,7 @@ export const deploymentsApi = {
   // shape: "rolling" (the server's default) one at a time, each draining
   // while its replacement starts; "all" stops every instance at once. Every
   // replica gets its retry budget back.
+  refreshDeploymentImageSources: (id: number) => sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/image-sources/refresh`, {}),
   restartDeployment: (id: number, strategy: "rolling" | "all" = "rolling") =>
     sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/restart`, { strategy }),
   // takeoverServedName moves another deployment's served name (and the keys

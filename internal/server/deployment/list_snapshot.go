@@ -221,6 +221,15 @@ func (l *ListRows) Fresh(deploymentIDs []uint) (*ListRows, error) {
 		}
 	}
 	fresh.sources = l.sources.WithModelFiles(modelIDs, nodeIDs, files)
+	page := make([]*store.Deployment, 0, len(deploymentIDs))
+	for _, id := range deploymentIDs {
+		if dep := l.deployments[id]; dep != nil {
+			page = append(page, dep)
+		}
+	}
+	if fresh.templateImages, err = templateSpecImagesOf(l.st, page); err != nil {
+		return nil, err
+	}
 	out := *l
 	out.fresh = fresh
 	return &out, nil

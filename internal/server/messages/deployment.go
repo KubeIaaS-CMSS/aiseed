@@ -110,3 +110,9 @@ const (
 const (
 	RecommendationReasonNoLayout = "no_layout"
 )
+
+// ErrorDeploymentImageSourcesCurrent: no changed template pull sources are available.
+const ErrorDeploymentImageSourcesCurrent = "DEPLOYMENT_IMAGE_SOURCES_CURRENT"
+
+// ErrorDeploymentDeleting refuses changes after deletion begins.
+const ErrorDeploymentDeleting = "DEPLOYMENT_DELETING"

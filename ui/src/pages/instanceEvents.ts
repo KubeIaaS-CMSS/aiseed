@@ -40,6 +40,7 @@ export const lifecycleEventCodes = [
   "DEPLOYMENT_ROLLING_STALLED",
   "DEPLOYMENT_DGPU_QUOTA_CHANGED",
   "DEPLOYMENT_EDITED",
+  "DEPLOYMENT_IMAGE_SOURCES_REFRESHED",
   "DEPLOYMENT_COMPONENT_DOWNLOAD",
   "REPLICA_RESTARTED",
   "UNIT_RETRY_EXHAUSTED",
@@ -58,6 +59,8 @@ function lifecycleEventText(t: TFunction<"deployments">, event: InstanceEvent, c
   const toBytes = numberParam(event, "to_bytes");
   const transport = paramText(event, "transport");
   const text = t(`instance.event.${code}`, {
+    before: paramText(event, "before"),
+    after: paramText(event, "after"),
     transport: transport ? t(`instance.pdTransport.${transport}`, { defaultValue: transport }) : "",
     bytes: bytes != null ? formatSize(bytes, { compact: true }) : "",
     rdmaBytes: rdmaBytes != null ? formatSize(rdmaBytes, { compact: true }) : "",

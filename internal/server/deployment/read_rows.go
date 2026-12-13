@@ -39,6 +39,8 @@ type Rows interface {
 	// HeldCards is the cards processes outside the platform hold on these
 	// nodes, by node: one read for all of them (InstanceNotes).
 	HeldCards(nodeIDs []uint) map[uint][]store.GPU
+	// TemplateSpecImage is the template image and pull sources as currently declared.
+	TemplateSpecImage(*store.Deployment) (store.TemplateSpecImage, bool)
 }
 
 // StoreRows asks the store for each row as it is needed. It suits a single
@@ -47,6 +49,7 @@ type StoreRows struct {
 	st             *store.Store
 	online         func(string) bool
 	imageTransfers map[string][]uint
+	templateImages map[store.TemplateSpecKey]store.TemplateSpecImage
 	PreparationReads
 }
 
@@ -212,6 +215,8 @@ type ListRows struct {
 	byUUID  map[string]*store.Node
 	latest  map[uint]store.InstanceEvent
 	timeout time.Duration
+	// templateImages are the specs read once for the deployment snapshot.
+	templateImages map[store.TemplateSpecKey]store.TemplateSpecImage
 	// st is the store the list was read from.
 	st *store.Store
 	PreparationReads
@@ -234,11 +239,12 @@ type ListRows struct {
 
 // freshRows is what Fresh read again for a page.
 type freshRows struct {
-	instances map[uint][]store.Instance
-	files     map[modelNodeKey]*store.ModelFile
-	models    map[uint]bool
-	nodes     map[uint]bool
-	sources   *store.ModelSourceSnapshot
+	instances      map[uint][]store.Instance
+	files          map[modelNodeKey]*store.ModelFile
+	models         map[uint]bool
+	nodes          map[uint]bool
+	sources        *store.ModelSourceSnapshot
+	templateImages map[store.TemplateSpecKey]store.TemplateSpecImage
 }
 
 // NewListRows reads everything a list of deployments and instances joins
@@ -335,6 +341,13 @@ func newListRows(st *store.Store, prep ModelPreparation, deployments []store.Dep
 		l.reqs[id] = reqs
 	}
 	if err := l.loadPreparationSources(deployments, modelFiles, everyNode); err != nil {
+		return nil, err
+	}
+	listed := make([]*store.Deployment, len(deployments))
+	for i := range deployments {
+		listed[i] = &deployments[i]
+	}
+	if l.templateImages, err = templateSpecImagesOf(st, listed); err != nil {
 		return nil, err
 	}
 	return l, nil

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"aiseed.ai/aiseed/internal/proto"
@@ -292,6 +293,21 @@ func (s *CatalogSelection) SetTemplateArgs(args []string) error {
 	return nil
 }
 
+func (s *CatalogSelection) SetImageSources(sources []string) error {
+	if len(sources) == 0 {
+		s.ImageSources = nil
+		s.deleteDocumentField("image_sources")
+		return nil
+	}
+	s.ImageSources = slices.Clone(sources)
+	encoded, err := json.Marshal(s.ImageSources)
+	if err != nil {
+		return fmt.Errorf("encode image sources: %w", err)
+	}
+	s.setDocumentField("image_sources", encoded)
+	return nil
+}
+
 // ImageSourcesFor returns the further pull references the template declared for
 // its image (ADR 0038) when image is the image this deployment was created with.
 // The API records the sources only when that image was the template's own
@@ -330,6 +346,19 @@ func (s CatalogSelection) AcquisitionField(name string) json.RawMessage {
 		return nil
 	}
 	return fields[name]
+}
+
+func (s *CatalogSelection) deleteDocumentField(key string) {
+	if s.raw == nil {
+		return
+	}
+	detached := make(map[string]json.RawMessage, len(s.raw))
+	for existing, raw := range s.raw {
+		if existing != key {
+			detached[existing] = raw
+		}
+	}
+	s.raw = detached
 }
 
 // setDocumentField writes one key into the decoded document, if there is one.

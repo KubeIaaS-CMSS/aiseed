@@ -97,6 +97,7 @@ var schedulingEventCodes = []SchedulingEventCode{
 	{EventDeploymentRestarted, EventKindSchedule, SchedulingManual},
 	{"PD_GROUP_RESTARTED", EventKindSchedule, SchedulingManual},
 	{EventDeploymentRollingRestarted, EventKindSchedule, SchedulingManual},
+	{EventDeploymentImageSourcesRefreshed, EventKindLifecycle, SchedulingManual},
 	{EventSleepOrdered, EventKindLifecycle, SchedulingManual},
 	{EventWakeOrdered, EventKindLifecycle, SchedulingManual},
 	{EventSleepHoldReleased, EventKindLifecycle, SchedulingManual},

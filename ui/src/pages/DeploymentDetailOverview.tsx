@@ -1,3 +1,4 @@
+import { ImageSourcesOutdatedAlert } from "./DeploymentImageSourcesAlert";
 import type { TFunction } from "i18next";
 import { Badge } from "../components/ui/badge";
 import { OptionSelect } from "../ui-kit/OptionSelect";
@@ -40,6 +41,7 @@ export default function DeploymentDetailOverview(props: Props) {
   const placementNotice = <PlacementStatusAlert dep={dep} />;
   return (
     <div className="deployment-overview-groups deployment-service-groups">
+ <ImageSourcesOutdatedAlert dep={dep} onChanged={() => void onChanged()} />
       <DetailSection title={t("detail.serviceOverview")}>
         <div className="deployment-overview-columns deployment-paired-fields">
           <DeploymentServiceFields {...props} />

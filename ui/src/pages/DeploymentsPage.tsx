@@ -1,4 +1,5 @@
 import { Button as DialogButton } from "../components/ui/button";
+import { Badge as StatusBadge } from "../components/ui/badge";
 import { Checkbox } from "../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "../components/ui/select";
@@ -197,7 +198,7 @@ export default function DeploymentsPage() {
       title: t("page.column.name"),
       width: 220,
       serverSort: true,
-      render: (_: unknown, d: DeploymentListItem) => <Button type="link" onClick={() => openDetail(d.id)}>{d.name}</Button>,
+      render: (_: unknown, d: DeploymentListItem) => <><Button type="link" onClick={() => openDetail(d.id)}>{d.name}</Button>{d.image_sources_outdated && <StatusBadge status="warning" size="sm">{t("page.imageSourcesOutdated")}</StatusBadge>}</>,
     },
     {
       key: "state",

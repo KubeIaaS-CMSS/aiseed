@@ -339,6 +339,7 @@ POST /api/v1/deployments
 POST /api/v1/deployments/preflight
 POST /api/v1/deployments/{id}/catalog-template
 POST /api/v1/deployments/{id}/clone
+POST /api/v1/deployments/{id}/image-sources/refresh
 POST /api/v1/deployments/{id}/restart
 POST /api/v1/deployments/{id}/schedule
 POST /api/v1/deployments/{id}/sleep

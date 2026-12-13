@@ -1157,7 +1157,8 @@
     "BENCHMARK_CONFLICT_POLICY_AMBIGUOUS": "Set either allow_conflict or conflict_policy, not both with different meanings.",
     "BENCHMARK_QUEUE_EXPIRED": "The evaluation reached its queue wait limit and was canceled.",
     "BENCHMARK_TARGET_GONE": "The queued evaluation target was deleted.",
-    "BENCHMARK_CREDENTIAL_EXPIRED": "The credential stored for the queued evaluation no longer authenticates. Sign in again and run it again."
+    "BENCHMARK_CREDENTIAL_EXPIRED": "The credential stored for the queued evaluation no longer authenticates. Sign in again and run it again.",
+    "DEPLOYMENT_IMAGE_SOURCES_CURRENT": "The deployment already pulls from its template's current image sources; there is nothing to refresh."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

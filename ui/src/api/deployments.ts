@@ -42,6 +42,7 @@ export type DeploymentListItem = Pick<
   | "name"
   | "template_id"
   | "template_deviated"
+  | "image_sources_outdated"
   | "engine"
   | "image"
   | "model_id"
@@ -90,6 +91,7 @@ export interface DeploymentRuntimeNode {
 }
 
 export interface Deployment {
+ image_sources_outdated?: boolean;
   warnings?: ProductWarning[];
   operations?: Array<
     Pick<

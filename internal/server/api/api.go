@@ -291,6 +291,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Put("/deployments/{id}/pd", a.updatePD)
 			r.Put("/deployments/{id}/replicas", a.scaleReplicas)
 			r.Post("/deployments/{id}/restart", a.restartDeployment)
+			r.Post("/deployments/{id}/image-sources/refresh", a.refreshDeploymentImageSources)
 			r.Post("/deployments/{id}/takeover", a.takeoverDeployment)
 			r.Post("/deployments/{id}/units/retry", a.retryUnit)
 			r.Post("/deployments/{id}/units/suggest", a.suggestUnit)

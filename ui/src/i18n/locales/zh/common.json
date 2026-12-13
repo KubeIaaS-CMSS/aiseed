@@ -1157,7 +1157,8 @@
     "BENCHMARK_CONFLICT_POLICY_AMBIGUOUS": "allow_conflict 与 conflict_policy 含义矛盾，只保留其中一个。",
     "BENCHMARK_QUEUE_EXPIRED": "评测等待超过排队时限，已取消。",
     "BENCHMARK_TARGET_GONE": "排队等待期间，评测目标已被删除。",
-    "BENCHMARK_CREDENTIAL_EXPIRED": "排队评测所用凭据已失效，请重新登录后再次运行。"
+    "BENCHMARK_CREDENTIAL_EXPIRED": "排队评测所用凭据已失效，请重新登录后再次运行。",
+    "DEPLOYMENT_IMAGE_SOURCES_CURRENT": "部署已按模板当前的镜像来源拉取，无需刷新。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

@@ -175,3 +175,17 @@ test("an operator's order is worded with its scope and names the user who gave i
     for (const code of ["REPLICAS_CHANGED", "SLEEP_ORDERED", "WAKE_ORDERED", "SERVED_NAME_TAKEN_OVER", "SERVED_NAME_HANDED_OVER"]) assert.ok(events[code], `${lang} has text for ${code}`);
   }
 });
+
+
+test("image source refresh timeline renders both sources in English and Chinese", async () => {
+ for (const lang of ["en", "zh"]) {
+  const bundle = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lang}/${ns}.json`, import.meta.url), "utf8"));
+  const i18n = createInstance();
+  await i18n.init({ lng: lang, resources: { [lang]: { deployments: bundle("deployments"), common: bundle("common") } }, interpolation: { escapeValue: false } });
+  const text = instanceEventText(i18n.getFixedT(lang, "deployments") as never, i18n.getFixedT(lang, "common") as never, {
+   kind: "lifecycle", code: "DEPLOYMENT_IMAGE_SOURCES_REFRESHED", params: { before: "quay.io/old/image:1", after: "quay.io/new/image:1" }, created_at: "2026-12-13T00:00:00Z",
+  });
+  assert.ok(text.includes("quay.io/old/image:1") && text.includes("quay.io/new/image:1"), text);
+  assert.ok(!text.includes("{{"), text);
+ }
+});
