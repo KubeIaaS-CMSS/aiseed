@@ -1247,7 +1247,8 @@
     "actual": "Current container limits",
     "next": "Limits on next start",
     "values": "CPU: {{cpu}} · Memory: {{memory}}",
-    "cores": "{{count}} cores"
+    "cores": "{{count}} cores",
+    "legacy": "Legacy configured limits"
   },
   "kvTier": {
     "memory": "KV memory tier",

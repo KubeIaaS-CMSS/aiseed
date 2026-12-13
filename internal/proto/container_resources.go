@@ -7,8 +7,8 @@ package proto
 type ContainerResources struct {
 	// CPUMillis is the CPU quota in millicores (a CFS quota, not pinning).
 	CPUMillis int64 `json:"cpu_millis,omitempty"`
-	// MemoryBytes is the hard memory limit. The container gets no swap
-	// beyond it.
+	// MemoryBytes is the hard memory limit. Typed launches get no swap
+	// beyond it; legacy reporting alone does not claim swap enforcement.
 	MemoryBytes int64 `json:"memory_bytes,omitempty"`
 	// CPUSource and MemorySource name the layer each value came from
 	// (ContainerResourceSource*).
@@ -23,6 +23,8 @@ const (
 	ContainerResourceSourceTemplate    = "template"
 	ContainerResourceSourceSiteDefault = "site_default"
 	ContainerResourceSourceNone        = "none"
+	// LegacyDockerArgs names a recorded pre-typed configuration, not measured enforcement.
+	ContainerResourceSourceLegacyDockerArgs = "legacy_docker_args"
 )
 
 // Limited reports whether r limits the CPU or the memory.

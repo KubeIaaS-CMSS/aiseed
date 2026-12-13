@@ -32,8 +32,9 @@ func TestBuildRunArgsRendersResourceLimits(t *testing.T) {
 // passes a cancelled context.
 func TestProbeResourceLimits(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"rootful", `printf '%s\n' '{"MemoryLimit":true,"CpuCfsQuota":true,"CgroupDriver":"systemd","CgroupVersion":"2"}'`, ""},
-		{"no cpu quota", `printf '%s\n' '{"MemoryLimit":true,"CpuCfsQuota":false,"CgroupDriver":"systemd","CgroupVersion":"2"}'`, "CPU quota"},
+		{"rootful", `printf '%s\n' '{"MemoryLimit":true,"SwapLimit":true,"CpuCfsQuota":true,"CgroupDriver":"systemd","CgroupVersion":"2"}'`, ""},
+		{"no cpu quota", `printf '%s\n' '{"MemoryLimit":true,"SwapLimit":true,"CpuCfsQuota":false,"CgroupDriver":"systemd","CgroupVersion":"2"}'`, "CPU quota"},
+		{"no swap controller", `printf '%s\n' '{"MemoryLimit":true,"SwapLimit":false,"CpuCfsQuota":true,"CgroupDriver":"systemd"}'`, "swap limit"},
 		{"daemon down", "echo 'Cannot connect to the Docker daemon' >&2; exit 1", "Cannot connect"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -67,23 +67,6 @@ func kvCPUTierInEffect(engineName string, q LaunchConfig, interpretsDialect bool
 	return KVCPUTierBytes(q)
 }
 
-// launchCPUOffloadBytes is the CPU weight offload (cpu_offload_gb) the
-// resolved launch will run with, under the same rule as launchKVCPUTierBytes:
-// only an engine command the platform builds, for an engine that takes it.
-func launchCPUOffloadBytes(engine Engine, q LaunchConfig, command EffectiveCommand, overrides ContainerOverrides) int64 {
-	if !command.InterpretEngineDialect || overrides.CmdDisplay != "" || q.CPUOffloadGB <= 0 {
-		return 0
-	}
-	if _, expressible := engineParams(engine.Name())[paramCPUOffloadGB]; !expressible {
-		return 0
-	}
-	bytes := q.CPUOffloadGB * float64(uint64(1)<<30)
-	if bytes >= math.MaxInt64 {
-		return math.MaxInt64
-	}
-	return int64(bytes)
-}
-
 // launchShmBytes derives the container's /dev/shm size, where zero means the
 // launch states none (the container uses the host's /dev/shm, or the runtime's
 // own default). templateDockerArgs is the selected template spec's own

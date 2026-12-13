@@ -11,7 +11,7 @@ export default function InstanceContainerResources({ inst }: { inst: Instance })
       memory: resources.memory_bytes > 0 ? `${+(resources.memory_bytes / 2 ** 30).toFixed(2)} GiB` : t("containerResources.unlimited"),
     }) : t("containerResources.unlimited");
   return <DeploymentInfoList>
-    <DeploymentInfoField label={t("containerResources.actual")}>{text(inst.resources)}</DeploymentInfoField>
+    <DeploymentInfoField label={t(inst.resources?.memory_source === "legacy_docker_args" || inst.resources?.cpu_source === "legacy_docker_args" ? "containerResources.legacy" : "containerResources.actual")}>{text(inst.resources)}</DeploymentInfoField>
     {(inst.next_resources || inst.next_unlimited) && <DeploymentInfoField label={t("containerResources.next")}>{text(inst.next_resources)}</DeploymentInfoField>}
   </DeploymentInfoList>;
 }

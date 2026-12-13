@@ -27,11 +27,14 @@ func TestBuildRunArgsRendersResourceLimits(t *testing.T) {
 }
 
 // nerdctl's info carries the same keys as docker's; the probe asks it in
-// the platform's namespace and reads it with the shared rule.
+// the platform's namespace and reads it with the shared rule. nerdctl v2.2.0
+// pkg/inspecttypes/dockercompat.Info and infoutil.fulfillPlatformInfo expose
+// MemoryLimit, SwapLimit and CpuCfsQuota from the cgroup controllers.
 func TestProbeResourceLimits(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"delegated", `printf '%s\n' '{"MemoryLimit":true,"CpuCfsQuota":true,"CgroupDriver":"systemd","CgroupVersion":"2"}'`, ""},
+		{"delegated", `printf '%s\n' '{"MemoryLimit":true,"SwapLimit":true,"CpuCfsQuota":true,"CgroupDriver":"systemd","CgroupVersion":"2"}'`, ""},
 		{"cgroup v1 rootless", `printf '%s\n' '{"MemoryLimit":false,"CpuCfsQuota":false,"CgroupDriver":"none","CgroupVersion":"1"}'`, "cgroup"},
+		{"no swap controller", `printf '%s\n' '{"MemoryLimit":true,"SwapLimit":false,"CpuCfsQuota":true,"CgroupDriver":"systemd"}'`, "swap limit"},
 		{"containerd down", "echo 'cannot access containerd socket' >&2; exit 1", "containerd"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

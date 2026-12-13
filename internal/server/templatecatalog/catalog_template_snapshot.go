@@ -164,7 +164,11 @@ func sameExecutable(actual, planned proto.ResolvedLaunch) bool {
 	if actual.Resources == nil {
 		if kept, legacy, err := dockerlimits.Split(actual.DockerArgs); err == nil && legacy != (dockerlimits.Limits{}) {
 			actualArgs = kept
-			sameLimits = planned.Resources != nil && planned.Resources.CPUMillis == legacy.CPUMillis && planned.Resources.MemoryBytes == legacy.MemoryBytes
+			var cpu, memory int64
+			if planned.Resources != nil {
+				cpu, memory = planned.Resources.CPUMillis, planned.Resources.MemoryBytes
+			}
+			sameLimits = cpu == max(legacy.CPUMillis, 0) && memory == max(legacy.MemoryBytes, 0)
 		}
 	}
 	return slices.Equal(actual.Entrypoint, planned.Entrypoint) && slices.Equal(actual.Argv, planned.Argv) &&

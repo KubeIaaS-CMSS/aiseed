@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/server/yieldpolicy"
@@ -58,7 +59,7 @@ func TestL1MemoryLimitRefusal(t *testing.T) {
 		{"unknown weights", 0, 64 * gibibyte, 0, []store.Instance{limitedInstance("a", 8*gibibyte, 1)}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := L1MemoryLimitRefusal(tc.weights, tc.tier, tc.process, tc.named, node)
+			got := L1MemoryLimitRefusal("vllm", tc.weights, tc.tier, tc.process, tc.named, node)
 			if tc.want == nil {
 				if got != nil {
 					t.Fatalf("refused: %+v", got)
@@ -101,6 +102,27 @@ func TestResolveSleepLevelHonoursTheMemoryLimit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// This case starts a new executable generation before ordering sleep.
+		// A separate regression below keeps the actual snapshot unchanged.
+		var config deploy.LaunchConfig
+		if err := json.Unmarshal([]byte(quick), &config); err != nil {
+			t.Fatal(err)
+		}
+		own, err := deploy.DecodeContainerOverrides([]byte(overrides))
+		if err != nil {
+			t.Fatal(err)
+		}
+		engine, _ := deploy.SelectEngine("vllm")
+		actual, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{Engine: engine, Params: deploy.Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1, Quick: config}, ContainerOverrides: own, Resources: deploy.ResourceLayers{Deployment: deploy.ResourceLayer{MemoryBytes: limit}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		desired.ResolvedLaunch = actual
+		desired.Engine = "vllm"
+		raw, _ := json.Marshal(desired)
+		if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "residue-1").Update("spec", string(raw)).Error; err != nil {
+			t.Fatal(err)
+		}
 		insts, err := st.InstancesForDeployment(dep.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -126,5 +148,63 @@ func TestResolveSleepLevelHonoursTheMemoryLimit(t *testing.T) {
 	}
 	if level, refusal := resolve(t, tier, ``, yieldpolicy.LevelL2); level != proto.SleepLevelL2 || refusal != nil {
 		t.Fatalf("l2: level %d refusal %+v", level, refusal)
+	}
+}
+
+type snapshotSleepReads struct{ weights int64 }
+
+func (r snapshotSleepReads) GetModel(uint) (*store.Model, error) {
+	return &store.Model{WeightBytes: r.weights}, nil
+}
+func (snapshotSleepReads) NodeByID(uint) (*store.Node, error) {
+	return &store.Node{Name: "actual-node"}, nil
+}
+
+func TestL1MemoryLimitUsesCapturedLaunchAfterPendingEdits(t *testing.T) {
+	for _, tc := range []struct {
+		name, actualArgs, pending, captured string
+		workers, nodes                      int
+		limit                               int64
+		refuse                              bool
+	}{
+		{name: "tier removed pending", actualArgs: "--kv-offloading-size 8", pending: `{}`, limit: 12 << 30, refuse: true},
+		{name: "tier added pending", pending: `{"kv_offloading_size":8}`, limit: 12 << 30},
+		{name: "offload per local GPU", actualArgs: "--cpu-offload-gb 8", workers: 2, limit: 12 << 30, refuse: true},
+		{name: "each node holds its actual tier", actualArgs: "--kv-offloading-size 8", nodes: 2, limit: 10 << 30, refuse: true},
+		{name: "captured weight estimate", captured: `{"breakdown":{"weight_bytes":21474836480}}`, limit: 12 << 30, refuse: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args, err := deploy.ParseArgsText(tc.actualArgs)
+			if tc.nodes > 1 {
+				args = append(args, "--tensor-parallel-size", "2")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual := proto.InstanceDesiredState{UUID: "running", Engine: "vllm", NNodes: max(tc.nodes, 1), ResolvedLaunch: proto.ResolvedLaunch{CommandMode: string(deploy.CommandEngine), Entrypoint: []string{"vllm", "serve", "/model"}, Argv: args, Resources: &proto.ContainerResources{MemoryBytes: tc.limit}}}
+			for i := 0; i < max(tc.workers, 1); i++ {
+				actual.GPUIndexes = append(actual.GPUIndexes, i)
+			}
+			raw, _ := json.Marshal(actual)
+			in := store.Instance{UUID: actual.UUID, State: proto.InstRunning, NNodes: actual.NNodes, DesiredStateJSON: string(raw), ScheduleExpl: tc.captured}
+			pending := &store.Deployment{Engine: "vllm", QuickParams: tc.pending, ContainerOverrides: `{"command_mode":"manual","cmd_display":"exec vllm serve /model"}`}
+			got := l1MemoryLimitRefusal(snapshotSleepReads{weights: 8 << 30}, pending, []store.Instance{in})
+			if (got != nil) != tc.refuse {
+				t.Fatalf("refusal=%+v expected=%v", got, tc.refuse)
+			}
+		})
+	}
+}
+
+func TestL1LegacyRawMemoryLimitStillBoundsTheRunningInstance(t *testing.T) {
+	const raw = `{"engine":"vllm","launch":{"entrypoint":["vllm","serve","/model"],"docker_args":["--memory=8g"]}}`
+	in := store.Instance{UUID: "legacy", State: proto.InstRunning, DesiredStateJSON: raw}
+	dep := &store.Deployment{Engine: "vllm"}
+	if got := l1MemoryLimitRefusal(snapshotSleepReads{weights: 16 << 30}, dep, []store.Instance{in}); got == nil {
+		t.Fatal("legacy raw cap omitted from L1 check")
+	}
+	in.RuntimeObservation = `{"runtime":"host"}`
+	if got := l1MemoryLimitRefusal(snapshotSleepReads{weights: 16 << 30}, dep, []store.Instance{in}); got != nil {
+		t.Fatal("host runtime treated ignored docker args as enforced limits")
 	}
 }

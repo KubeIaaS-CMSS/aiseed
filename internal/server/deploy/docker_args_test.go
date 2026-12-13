@@ -77,7 +77,13 @@ func TestDockerLimitsSplitTakesOutEveryRefusedLimitSpelling(t *testing.T) {
 		}
 		checked++
 		args := append([]string{"--ipc=host"}, tc.args...)
-		kept, _, _ := dockerlimits.Split(args)
+		kept, _, splitErr := dockerlimits.Split(args)
+		if splitErr != nil {
+			if !reflect.DeepEqual(kept, args) {
+				t.Errorf("refused conversion changed %v to %v", args, kept)
+			}
+			continue
+		}
 		if err := ValidateDockerArgs(kept, 0); err != nil {
 			t.Errorf("%v: kept %v is refused: %v", tc.args, kept, err)
 		}
@@ -224,5 +230,106 @@ func TestDockerArgErrorsAnswersEveryRefusedArg(t *testing.T) {
 	}
 	if err := ValidateDockerArgs(args, 0); err == nil || err.Error() != errs[0].Error() {
 		t.Fatalf("ValidateDockerArgs = %v, want the first of DockerArgErrors %v", err, errs[0])
+	}
+}
+
+func TestDockerLabelPayloadIsNotAResourceOrHostAccessOption(t *testing.T) {
+	for _, args := range [][]string{{"--label", "--cpus=2"}, {"-il", "--memory=8g"}, {"--label", "--privileged"}, {"--hostname", "--ipc=host"}} {
+		if err := ValidateDockerArgs(args, 1<<30); err != nil {
+			t.Errorf("payload in %v was refused: %v", args, err)
+		}
+		if DockerArgsStateResourceLimits(args) || DockerArgsShareHostIPC(args) || len(DockerArgHostAccess(args)) > 0 {
+			t.Errorf("payload in %v was treated as an option", args)
+		}
+	}
+}
+
+func TestUnifiedCgroupOptionsCannotOverrideTypedResources(t *testing.T) {
+	for _, args := range [][]string{{"--cgroup-conf=memory.max=max"}, {"--cgroup-conf", "cpu.max=max"}, {"--cgroup-conf memory.swap.max=max"}} {
+		var product *messages.ProductError
+		if err := ValidateDockerArgs(args, 0); !errors.As(err, &product) || product.Code() != ErrorDockerArgUseResourceField {
+			t.Errorf("%v: err=%v", args, err)
+		}
+	}
+}
+
+func TestDockerArgsCannotSelectAnImageBeforePlatformLimits(t *testing.T) {
+	for _, args := range [][]string{{"--", "alpine:3", "sleep", "3600"}, {"alpine:3", "sleep", "3600"}, {"--label=x", "alpine:3"}, {"--read-only", "alpine:3"}, {"--unknown-option", "value"}} {
+		var product *messages.ProductError
+		if err := ValidateDockerArgs(args, 0); !errors.As(err, &product) || product.Code() != ErrorDockerArgPlatformManaged {
+			t.Errorf("%v: err=%v", args, err)
+		}
+	}
+	for _, args := range [][]string{{"--label", "alpine:3"}, {"--label", "--"}, {"--label", "--cpus=2"}, {"--ulimit memlock=-1"}} {
+		if err := ValidateDockerArgs(args, 0); err != nil {
+			t.Errorf("valid value %v refused: %v", args, err)
+		}
+	}
+}
+
+func TestResolveLaunchKeepsConsumedDockerRowsLiteral(t *testing.T) {
+	for _, payload := range []string{"--label --privileged", "--label --use-api-socket", "--label --cgroup-conf=memory.max=max", "--label --cgroup-manager=none"} {
+		args := []string{"--label", payload}
+		launch, err := ResolveLaunch(ResolveLaunchInput{Engine: vLLMEngine{}, Params: Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1}, ContainerOverrides: ContainerOverrides{DockerArgs: args}})
+		if err != nil || !reflect.DeepEqual(launch.DockerArgs, args) {
+			t.Errorf("%q: argv=%q err=%v, want literal %q", payload, launch.DockerArgs, err, args)
+		}
+		if got := DockerArgHostAccess(launch.DockerArgs); len(got) != 0 {
+			t.Errorf("literal payload became host access: %+v", got)
+		}
+		if err := ValidateDockerArgs(launch.DockerArgs, 0); err != nil {
+			t.Errorf("literal payload became managed option: %v", err)
+		}
+	}
+	for _, args := range [][]string{{"--label x=y", "--cgroup-conf memory.max=max"}, {"--label", "--label --privileged", "--cgroup-manager=none"}} {
+		_, err := ResolveLaunch(ResolveLaunchInput{Engine: vLLMEngine{}, Params: Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1}, ContainerOverrides: ContainerOverrides{DockerArgs: args}})
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != ErrorDockerArgUseResourceField {
+			t.Errorf("real resource option %q: err=%v", args, err)
+		}
+	}
+	if items := DockerArgHostAccess([]string{"--label", "--label --privileged", "--use-api-socket"}); len(items) != 1 || items[0].Option != "--use-api-socket" {
+		t.Errorf("real host option hidden: %+v", items)
+	}
+}
+
+func TestRuntimeContextRemainsPlatformOwned(t *testing.T) {
+	for _, arg := range []string{"--host=unix:///other.sock", "-H/other.sock", "-itH/other.sock", "--address=/other.sock", "--namespace=other", "-nother", "--data-root=/other", "--context=other", "--config=/other", "--snapshotter=other", "--storage-driver=other", "--cni-path=/other", "--cni-netconfpath=/other", "--cdi-spec-dirs=/other"} {
+		_, err := ResolveLaunch(ResolveLaunchInput{Engine: vLLMEngine{}, Params: Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1}, ContainerOverrides: ContainerOverrides{DockerArgs: []string{arg}}})
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != ErrorDockerArgPlatformManaged {
+			t.Errorf("runtime override %q: %v", arg, err)
+		}
+	}
+	if got := DockerArgHostAccess([]string{"--userns-remap=host"}); len(got) != 1 || got[0].Option != "--userns-remap" {
+		t.Errorf("userns-remap bypassed host policy: %+v", got)
+	}
+}
+
+func TestDockerOptionPayloadCannotSuppressPlatformInjection(t *testing.T) {
+	for _, payload := range []string{"--ulimit=memlock=1024", "--cap-add=IPC_LOCK", "--device=/dev/infiniband"} {
+		args := []string{"--label", payload}
+		if hasMemlockUlimit(args) || hasIPCLockCapability(args) || hasDockerArgValue(args, "--device", "/dev/infiniband") {
+			t.Errorf("label payload suppressed platform option: %q", payload)
+		}
+	}
+	args := launchDockerArgs(nil, []string{"--label", "--ulimit=memlock=1024"}, Params{}, true)
+	want := []string{"--label", "--ulimit=memlock=1024", "--ulimit", "memlock=-1:-1"}
+	if !reflect.DeepEqual(args, want) {
+		t.Errorf("launch args = %q, want %q", args, want)
+	}
+}
+
+func TestDockerPolicyErrorsKeepAuthoredRowPositions(t *testing.T) {
+	args := []string{"--label safe=value", "--label", "--label --privileged", "--use-api-socket"}
+	items := DockerArgHostAccess(args)
+	if len(items) != 1 || items[0].Index != 3 || items[0].Arg != args[3] {
+		t.Fatalf("host access = %+v, want authored row 3", items)
+	}
+	args[3] = "--memory 8g"
+	errs := DockerArgErrors(args, 0)
+	var product *messages.ProductError
+	if len(errs) != 1 || !errors.As(errs[0], &product) || product.Params()["arg"] != args[3] {
+		t.Fatalf("managed errors = %v, want authored row %q", errs, args[3])
 	}
 }

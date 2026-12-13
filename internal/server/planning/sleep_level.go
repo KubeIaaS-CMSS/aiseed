@@ -151,11 +151,10 @@ type sleepLimitReads interface {
 	NodeByID(id uint) (*store.Node, error)
 }
 
-// l1MemoryLimitRefusal reads what L1MemoryLimitRefusal needs of dep: its
-// model's weights, the CPU KV tier its stored launch runs with
-// (deploy.StoredKVCPUTierBytes) and its engine's process memory
-// (deploy.EngineProcessHostBytes). It reads nothing when no named instance
-// was launched with a memory limit.
+// l1MemoryLimitRefusal uses captured executable facts for each instance;
+// current model metadata only supplies weights for snapshots without a
+// schedule estimate. Pending deployment resource or parameter edits are not
+// facts about a container that is already running.
 func l1MemoryLimitRefusal(reads sleepLimitReads, dep *store.Deployment, named []store.Instance) *SleepRefusal {
 	limited := false
 	for i := range named {
@@ -164,13 +163,11 @@ func l1MemoryLimitRefusal(reads sleepLimitReads, dep *store.Deployment, named []
 	if !limited {
 		return nil
 	}
-	model, err := reads.GetModel(dep.ModelID)
-	if err != nil {
-		return nil
+	var weight int64
+	if model, err := reads.GetModel(dep.ModelID); err == nil {
+		weight = model.WeightBytes
 	}
-	quick, _, _ := deploymentLaunchSettings(dep)
-	tier := deploy.StoredKVCPUTierBytes(dep.Engine, quick, LaunchSourceFromDeployment(dep).Overrides)
-	return L1MemoryLimitRefusal(model.WeightBytes, tier, deploy.EngineProcessHostBytes(dep.Engine), named, func(in *store.Instance) string {
+	return L1MemoryLimitRefusal(dep.Engine, weight, 0, deploy.EngineProcessHostBytes(dep.Engine), named, func(in *store.Instance) string {
 		if node, err := reads.NodeByID(in.NodeID); err == nil {
 			return node.DisplayName()
 		}

@@ -55,7 +55,15 @@ func ResolveRequestedFeatures(engine string, launch ResolvedLaunch, p Params) *p
 		}
 	}
 	features, known := enginenames.CommandFeatures(engine, args, valueFlags...)
-	f := &proto.RequestedFeatures{CommandKnown: known, EngineSleep: p.Sleepable, MultiNode: p.NNodes > 1 || p.NodeRank != 0 || p.Headless || p.DistGroup != "" || p.DistAttempt != 0 || (p.DistRole != "" && p.DistRole != "leader" && p.DistRole != "standalone"), PD: p.PD != nil, KVDiskTier: engine == EngineVLLM && nativeKVDiskTierInArgs(engineArgs), PipelineParallel: p.PipelineParallel > 1, DataParallel: p.Quick.DP > 1, ExternalKVCache: kvBackendRequestsExternalCache(engine, p.Quick)}
+	// A recognizable engine command is authoritative for the native disk tier
+	// (ADR 0096): that includes the single engine call inside a manual script.
+	// A pure evaluation caller has no command to read, so the declared Quick
+	// value is the only fact it can carry — the same fallback as before.
+	kvDiskTier := p.Quick.KVDiskOffload
+	if len(engineArgs) > 0 {
+		kvDiskTier = engine == EngineVLLM && nativeKVDiskTierInArgs(engineArgs)
+	}
+	f := &proto.RequestedFeatures{CommandKnown: known, EngineSleep: p.Sleepable, MultiNode: p.NNodes > 1 || p.NodeRank != 0 || p.Headless || p.DistGroup != "" || p.DistAttempt != 0 || (p.DistRole != "" && p.DistRole != "leader" && p.DistRole != "standalone"), PD: p.PD != nil, KVDiskTier: kvDiskTier, PipelineParallel: p.PipelineParallel > 1, DataParallel: p.Quick.DP > 1, ExternalKVCache: kvBackendRequestsExternalCache(engine, p.Quick)}
 	for _, feature := range features {
 		switch feature {
 		case enginenames.EngineSleep:

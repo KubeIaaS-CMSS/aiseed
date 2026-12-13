@@ -5,6 +5,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/accelerator"
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 	"aiseed.ai/aiseed/internal/server/netplan"
 	"aiseed.ai/aiseed/internal/server/pdmode"
 )
@@ -177,7 +178,9 @@ func computeNetworkMounts(p Params) []Mount {
 
 // hasDockerArgValue matches "--flag value" and "--flag=value" forms.
 func hasDockerArgValue(args []string, flag, value string) bool {
-	for i, arg := range args {
+	args = dockerlimits.OptionArgs(args)
+	for _, i := range dockerlimits.OptionIndexes(args) {
+		arg := args[i]
 		if arg == flag+"="+value || (arg == flag && i+1 < len(args) && args[i+1] == value) {
 			return true
 		}

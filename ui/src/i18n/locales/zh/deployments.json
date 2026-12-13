@@ -1169,6 +1169,6 @@
     "reload": "重新获取"
   },
   "runtimeFailure": {
-    "oomKilledAtLimitError": "容器在内存上限 {{limit}} 处被终止（退出码 {{exit_code}}），请调高部署的内存上限。"
+    "oomKilledAtLimitError": "容器因内存不足被终止（退出码 {{exit_code}}）。启动时配置的内存上限为 {{limit}}，请调高部署上限。"
   }
 }

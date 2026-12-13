@@ -88,3 +88,20 @@ func TestInstanceShowsItsLimitsAndTheNextStartsAsWireJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyInstanceCurrentResourcesRemainConfiguredSource(t *testing.T) {
+	h := newEventsHarness(t, "legacy-current-resources")
+	_, err := h.store.CreateInstance(&store.Instance{UUID: "legacy-current", DeploymentID: h.instance.DeploymentID, NodeID: h.instance.NodeID, State: proto.InstRunning, DesiredStateJSON: `{"uuid":"legacy-current","engine":"vllm","launch":{"docker_args":["--memory=8g","--cpus=2"]}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := h.get(t, "/api/v1/instances/legacy-current")
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"cpu_millis":2000,"memory_bytes":8589934592,"cpu_source":"legacy_docker_args","memory_source":"legacy_docker_args"}`
+	if rec.Code != 200 || string(body["resources"]) != want {
+		t.Fatalf("legacy resources=%d %s", rec.Code, body["resources"])
+	}
+}

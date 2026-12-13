@@ -75,6 +75,8 @@ func TestResourceLimitsFromInfo(t *testing.T) {
 		{"rootless with the default delegation", infoRootlessNoCPU, false, "CPU quota"},
 		{"rootless on cgroup v1", infoRootlessCgroupV1, false, "cgroup"},
 		{"no memory controller", infoNoMemoryController, false, "memory limit"},
+		{"no swap controller", `{"MemoryLimit":true,"SwapLimit":false,"CpuCfsQuota":true,"CgroupDriver":"systemd"}`, false, "swap limit"},
+		{"swap support omitted", `{"CpuCfsQuota":true,"MemoryLimit":true,"CgroupDriver":"systemd"}`, false, "swap limit"},
 		{"not JSON", "Cannot connect to the Docker daemon", false, "decode"},
 		{"empty", "", false, "decode"},
 	} {

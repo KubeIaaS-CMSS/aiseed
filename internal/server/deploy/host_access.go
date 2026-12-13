@@ -3,8 +3,10 @@ package deploy
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 	"aiseed.ai/aiseed/internal/server/messages"
 )
 
@@ -121,14 +123,17 @@ var safeSysctls = []string{
 // a json-file log-path); any other option is not host access.
 func hostAccessValue(option, value string) (string, bool) {
 	switch option {
-	case "--privileged", "--rootfs":
-		return "", !strings.EqualFold(value, "false")
+	case "--privileged", "--rootfs", "--use-api-socket":
+		// Docker's bool flags default to true when bare. A following token
+		// is an image/value of its own, never a way to turn the flag off.
+		enabled, err := strconv.ParseBool(value)
+		return "", value == "" || err != nil || enabled
 	case "--pid":
 		return strings.ToLower(value), value != ""
 	case "--ipc":
 		lower := strings.ToLower(value)
 		return lower, lower == "host" || strings.HasPrefix(lower, "container:")
-	case "--uts", "--userns", "--cgroupns":
+	case "--uts", "--userns", "--cgroupns", "--userns-remap":
 		lower := strings.ToLower(value)
 		return lower, lower == "host"
 	case "--cap-add":
@@ -206,9 +211,11 @@ func shortLabelValue(token string) (value string, inline, label bool) {
 // nerdctl passes on as one), is in the set when its key asks for CDI
 // devices.
 func DockerArgHostAccess(args []string) []HostAccess {
+	rows := args
+	args, sources := dockerlimits.OptionArgv(rows)
 	var items []HostAccess
-	for index, arg := range args {
-		token := strings.TrimSpace(arg)
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		token := strings.TrimSpace(args[index])
 		option := dockerOptionName(token)
 		value, inline := writtenOptionValue(token)
 		if option == "" {
@@ -218,14 +225,14 @@ func DockerArgHostAccess(args []string) []HostAccess {
 			}
 			option = "--label"
 		}
-		if !inline && option != "--privileged" && option != "--rootfs" && index+1 < len(args) {
+		if !inline && option != "--privileged" && option != "--rootfs" && option != "--use-api-socket" && index+1 < len(args) {
 			value = strings.TrimSpace(args[index+1])
 		}
 		normalized, hostAccess := hostAccessValue(option, value)
 		if !hostAccess {
 			continue
 		}
-		items = append(items, HostAccess{Index: index, Arg: token, Option: option, key: option + "=" + normalized})
+		items = append(items, HostAccess{Index: sources[index], Arg: strings.TrimSpace(rows[sources[index]]), Option: option, key: option + "=" + normalized})
 	}
 	return items
 }

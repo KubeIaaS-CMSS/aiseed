@@ -24,6 +24,11 @@ func upgradeHandshakePeer(t *testing.T, h *Hub, token, version, laneID string, s
 // agent hello stated.
 func helloHandshakePeer(t *testing.T, h *Hub, laneID string, hello proto.Hello) (*Session, net.Conn, error) {
 	t.Helper()
+	return helloHandshakeRawPeer(t, h, laneID, mustJSON(t, hello))
+}
+
+func helloHandshakeRawPeer(t *testing.T, h *Hub, laneID string, hello json.RawMessage) (*Session, net.Conn, error) {
+	t.Helper()
 	server, peer := net.Pipe()
 	s := newSession(h, nil, server)
 	s.sessionID = laneID
@@ -52,7 +57,7 @@ func helloHandshakePeer(t *testing.T, h *Hub, laneID string, hello proto.Hello) 
 	if err := peer.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.NewEncoder(peer).Encode(proto.Envelope{T: proto.THello, D: mustJSON(t, hello)}); err != nil {
+	if err := json.NewEncoder(peer).Encode(proto.Envelope{T: proto.THello, D: hello}); err != nil {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(peer)

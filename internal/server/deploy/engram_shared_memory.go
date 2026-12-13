@@ -3,6 +3,8 @@ package deploy
 import (
 	"encoding/json"
 	"strings"
+
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 )
 
 // engramSharedMemoryDefaultBytes is the isolated /dev/shm baseline for an
@@ -183,7 +185,9 @@ func withEngramSharedMemoryDockerArgs(args []string, command []string) []string 
 }
 
 func hasIPCLockCapability(args []string) bool {
-	for index, arg := range args {
+	args = dockerlimits.OptionArgs(args)
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := args[index]
 		if dockerOptionName(strings.TrimSpace(arg)) == "--cap-add" && strings.EqualFold(dockerOptionValue(args, index), "IPC_LOCK") {
 			return true
 		}

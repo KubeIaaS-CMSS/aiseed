@@ -134,15 +134,26 @@ func L1SleepHostNeedBytes(weightBytes, tierBytes, processBytes int64, ranks int)
 	return saturatingSum(weightBytes/n, tierBytes/n, processBytes)
 }
 
+// L1ContainerHostNeedBytes budgets the container's model share once: CPU
+// offloaded tensors are part of that model, and L1 copies only the remaining
+// GPU allocations. The configured offload floor can be larger than the known
+// model estimate, so the conservative weight budget is their maximum.
+func L1ContainerHostNeedBytes(localWeightBytes, tierBytes, offloadBytes, processBytes int64) int64 {
+	return saturatingSum(max(localWeightBytes, offloadBytes), tierBytes, processBytes)
+}
+
 // skipSleepPrewarm says a sleepable launch must not run the startup sleep
 // prewarm, an L1 sleep (ADR 0095, container memory budget): it has a memory
 // limit below what an L1 sleep of one rank needs. Unknown weights do not
 // skip it, as they do not refuse an L1 sleep.
-func skipSleepPrewarm(params Params, resources *proto.ContainerResources, engineName string, weightBytes, tierBytes int64) bool {
+func skipSleepPrewarm(params Params, resources *proto.ContainerResources, engineName string, launch ResolvedLaunch, weightBytes, tierBytes, offloadBytes int64) bool {
 	if !params.Sleepable || resources == nil || resources.MemoryBytes <= 0 || weightBytes <= 0 {
 		return false
 	}
-	return L1SleepHostNeedBytes(weightBytes, tierBytes, EngineProcessHostBytes(engineName), params.NNodes) > resources.MemoryBytes
+	workers := LaunchLocalGPUWorkers(engineName, launch, params.AssignedGPUs, params.NNodes)
+	localWeights := LaunchLocalModelWeightBytes(engineName, launch, weightBytes, workers, params.NNodes)
+	need := L1ContainerHostNeedBytes(localWeights, tierBytes, offloadBytes, EngineProcessHostBytes(engineName))
+	return need == math.MaxInt64 || need > resources.MemoryBytes
 }
 
 // ContainerResourceChecks refuses a memory limit below what the engine writes
@@ -155,7 +166,7 @@ func ContainerResourceChecks(r *proto.ContainerResources, need ResourceNeed) ([]
 	var warnings []messages.Warning
 	if r.MemoryBytes > 0 {
 		floor := saturatingSum(need.KVCPUTierBytes, need.CPUOffloadBytes)
-		if r.MemoryBytes < floor {
+		if floor == math.MaxInt64 || r.MemoryBytes < floor {
 			return nil, messages.NewProductError(messages.ErrorContainerMemoryLimitBelowLaunchNeed,
 				fmt.Sprintf("the memory limit %g GiB is below the %g GiB the engine writes in full (CPU KV tier %g GiB, CPU offload %g GiB), so the container would be killed while it loads; raise the limit", gibRoundedDown(r.MemoryBytes), gibRoundedUp(floor), gibRoundedUp(need.KVCPUTierBytes), gibRoundedUp(need.CPUOffloadBytes)),
 				map[string]any{"limit_gib": gibRoundedDown(r.MemoryBytes), "need_gib": gibRoundedUp(floor), "tier_gib": gibRoundedUp(need.KVCPUTierBytes), "offload_gib": gibRoundedUp(need.CPUOffloadBytes)})
@@ -200,15 +211,17 @@ func saturatingSum(values ...int64) int64 {
 // CPU KV tier and the CPU offload the engine will actually run with, written
 // in full, and the /dev/shm size it got. A preview without assigned cards
 // resolves the site default for one card.
-func launchResources(layers ResourceLayers, engineName string, params Params, shmBytes, tierBytes, offloadBytes int64) (*proto.ContainerResources, []messages.Warning, error) {
+func launchResources(layers ResourceLayers, engineName string, params Params, launch ResolvedLaunch) (*proto.ContainerResources, []messages.Warning, error) {
 	for _, layer := range []ResourceLayer{layers.Deployment, layers.Template} {
 		if err := ValidateResourceLayer(layer); err != nil {
 			return nil, nil, err
 		}
 	}
 	resources := ResolveContainerResources(layers.Deployment, layers.Template, layers.Site, params.AssignedGPUs)
+	workers := LaunchLocalGPUWorkers(engineName, launch, params.AssignedGPUs, params.NNodes)
+	tierBytes, offloadBytes := LaunchHostMemoryNeed(engineName, launch, workers)
 	warnings, err := ContainerResourceChecks(resources, ResourceNeed{
-		KVCPUTierBytes: tierBytes, CPUOffloadBytes: offloadBytes, ShmBytes: shmBytes,
+		KVCPUTierBytes: tierBytes, CPUOffloadBytes: offloadBytes, ShmBytes: launch.ShmBytes,
 		HostOverheadBytes: EngineProcessHostBytes(engineName),
 		EngineCores:       EngineCoreNeed(params.Quick, params.AssignedGPUs),
 	})

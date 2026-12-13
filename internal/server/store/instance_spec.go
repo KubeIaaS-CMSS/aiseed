@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 )
 
 // DesiredState decodes the desired state the instance was launched with and
@@ -61,25 +62,58 @@ func rewriteDesiredState(tx *gorm.DB, in *Instance, change func(*proto.InstanceD
 
 // MemoryLimit is the container memory limit the instance was launched with
 // (ADR 0095), from its launch snapshot; 0 when it had none or the spec
-// cannot be read. It decodes only that field.
+// cannot be read. Legacy raw limits retain configured provenance.
 func (in *Instance) MemoryLimit() int64 {
-	if in == nil || in.DesiredStateJSON == "" {
-		return 0
+	if resources := in.ContainerResourceLimits(); resources != nil {
+		return resources.MemoryBytes
 	}
-	return launchMemoryLimit(in.DesiredStateJSON)
+	return 0
 }
 
-func launchMemoryLimit(spec string) int64 {
+// ContainerResourceLimits reads the immutable launch, preserving legacy raw
+// limits as recorded configuration. Known non-CLI runtimes never applied those
+// options; unknown legacy runtimes are conservatively bounded for L1 safety.
+// DesiredState itself stays unchanged, so benchmark snapshots still distinguish
+// a configured raw limit from observed/typed runtime enforcement.
+func (in *Instance) ContainerResourceLimits() *proto.ContainerResources {
+	if in == nil {
+		return nil
+	}
 	var desired struct {
 		Launch struct {
-			Resources *proto.ContainerResources `json:"resources"`
+			Resources  *proto.ContainerResources `json:"resources"`
+			DockerArgs []string                  `json:"docker_args"`
 		} `json:"launch"`
 	}
-	if json.Unmarshal([]byte(spec), &desired) != nil || desired.Launch.Resources == nil {
-		return 0
+	if json.Unmarshal([]byte(in.DesiredStateJSON), &desired) != nil {
+		return nil
 	}
-	return desired.Launch.Resources.MemoryBytes
+	if desired.Launch.Resources != nil {
+		return desired.Launch.Resources
+	}
+	var observation struct {
+		Runtime string `json:"runtime"`
+	}
+	_ = json.Unmarshal([]byte(in.RuntimeObservation), &observation)
+	switch observation.Runtime {
+	case proto.RuntimeDriverHost, proto.RuntimeDriverUdocker, "runveil", proto.RuntimeDriverKube:
+		return nil
+	}
+	limits := dockerlimits.LegacyLimits(desired.Launch.DockerArgs)
+	if limits.CPUMillis <= 0 && limits.MemoryBytes <= 0 {
+		return nil
+	}
+	resources := &proto.ContainerResources{CPUMillis: max(limits.CPUMillis, 0), MemoryBytes: max(limits.MemoryBytes, 0), CPUSource: proto.ContainerResourceSourceNone, MemorySource: proto.ContainerResourceSourceNone}
+	if resources.CPUMillis > 0 {
+		resources.CPUSource = proto.ContainerResourceSourceLegacyDockerArgs
+	}
+	if resources.MemoryBytes > 0 {
+		resources.MemorySource = proto.ContainerResourceSourceLegacyDockerArgs
+	}
+	return resources
 }
+
+func launchMemoryLimit(spec string) int64 { return (&Instance{DesiredStateJSON: spec}).MemoryLimit() }
 
 // InstanceMemoryLimits reads the container memory limit each of uuids was
 // launched with, from the spec of just those rows. An instance launched
@@ -90,14 +124,15 @@ func (s *Store) InstanceMemoryLimits(uuids []string) (map[string]int64, error) {
 		return out, nil
 	}
 	var rows []struct {
-		UUID string
-		Spec string
+		UUID               string
+		Spec               string
+		RuntimeObservation string
 	}
-	if err := s.reader().Model(&Instance{}).Select("uuid, spec").Where("uuid IN ?", uuids).Scan(&rows).Error; err != nil {
+	if err := s.reader().Model(&Instance{}).Select("uuid, spec, runtime_observation").Where("uuid IN ?", uuids).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		if limit := launchMemoryLimit(row.Spec); limit > 0 {
+		if limit := (&Instance{DesiredStateJSON: row.Spec, RuntimeObservation: row.RuntimeObservation}).MemoryLimit(); limit > 0 {
 			out[row.UUID] = limit
 		}
 	}

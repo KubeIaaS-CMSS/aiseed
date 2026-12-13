@@ -2,7 +2,7 @@ package store
 
 import (
 	"encoding/json"
-	"log/slog"
+	"fmt"
 	"strconv"
 
 	"gorm.io/gorm"
@@ -10,19 +10,9 @@ import (
 	"aiseed.ai/aiseed/internal/server/dockerlimits"
 )
 
-// moveContainerLimitsOutOfDockerArgs moves the CPU and memory limits a
-// deployment, a template spec or a deployment's template snapshot stated in
-// docker_args into the typed limit fields (ADR 0095and its
-// 2026-12-04 amendment). Docker args refuse these options from now on, and a
-// deployment's own are judged again at every launch, so none may be left.
-//
-// dockerlimits.Split reads them as docker does; what has no field (swap, a
-// soft reservation, a lone period) or does not parse is dropped and logged.
-//
-// A converted value fills the layer's field only when the field states
-// nothing yet. Rows are rewritten only when they held such an option, and the
-// controller does not compare launch fields with an instance's snapshot, so
-// the upgrade replaces no running instance.
+// moveContainerLimitsOutOfDockerArgs converts legacy limits atomically. A
+// configuration without an equivalent typed representation refuses migration
+// rather than deleting input or choosing between conflicting values (ADR 0095).
 func moveContainerLimitsOutOfDockerArgs(db *gorm.DB) error {
 	if err := moveDeploymentLimitsOutOfDockerArgs(db); err != nil {
 		return err
@@ -50,21 +40,30 @@ func moveDeploymentLimitsOutOfDockerArgs(db *gorm.DB) error {
 	}
 	for _, row := range rows {
 		updates := map[string]any{}
-		overrides, moved, changed := moveLimitsInDocument(row.ContainerOverrides, "deployment", row.Name)
+		overrides, moved, changed, err := moveLimitsInDocument(row.ContainerOverrides, "deployment", row.Name)
+		if err != nil {
+			return err
+		}
+		if err := checkMovedLimits(row.CPULimitMillis, row.MemoryLimitBytes, moved); err != nil {
+			return fmt.Errorf("deployment %q: %w", row.Name, err)
+		}
 		if changed {
 			updates["container_overrides"] = overrides
-			if moved.cpuMillis > 0 && row.CPULimitMillis == 0 {
+			if moved.cpuMillis != 0 && row.CPULimitMillis == 0 {
 				updates["cpu_limit_millis"] = moved.cpuMillis
 			}
-			if moved.memoryBytes > 0 && row.MemoryLimitBytes == 0 {
+			if moved.memoryBytes != 0 && row.MemoryLimitBytes == 0 {
 				updates["memory_limit_bytes"] = moved.memoryBytes
 			}
 		}
-		snapshot, movedTemplate, changed := moveLimitsInDocument(row.TemplateSnapshot, "deployment template snapshot", row.Name)
+		snapshot, movedTemplate, changed, err := moveLimitsInDocument(row.TemplateSnapshot, "deployment template snapshot", row.Name)
+		if err != nil {
+			return err
+		}
 		if changed {
 			snapshot, err := setSnapshotLimits(snapshot, movedTemplate)
 			if err != nil {
-				return err
+				return fmt.Errorf("deployment %q template snapshot: %w", row.Name, err)
 			}
 			updates["template_snapshot"] = snapshot
 		}
@@ -95,11 +94,17 @@ func moveSpecLimitsOutOfDockerArgs(db *gorm.DB) error {
 	}
 	for _, row := range rows {
 		var args []string
-		if json.Unmarshal([]byte(row.DockerArgs), &args) != nil {
-			continue
+		if err := json.Unmarshal([]byte(row.DockerArgs), &args); err != nil {
+			return fmt.Errorf("template spec %q docker args: %w", row.Name, err)
 		}
-		kept, moved := moveLimitArgs(args, "template spec", row.Name)
-		if len(kept) == len(args) {
+		kept, moved, err := moveLimitArgs(args, "template spec", row.Name)
+		if err != nil {
+			return err
+		}
+		if err := checkMovedLimits(row.CPULimitMillis, row.MemoryLimitBytes, moved); err != nil {
+			return fmt.Errorf("template spec %q: %w", row.Name, err)
+		}
+		if moved == (movedLimits{}) {
 			continue
 		}
 		encoded, err := json.Marshal(kept)
@@ -107,10 +112,10 @@ func moveSpecLimitsOutOfDockerArgs(db *gorm.DB) error {
 			return err
 		}
 		updates := map[string]any{"docker_args": string(encoded)}
-		if moved.cpuMillis > 0 && row.CPULimitMillis == 0 {
+		if moved.cpuMillis != 0 && row.CPULimitMillis == 0 {
 			updates["cpu_limit_millis"] = moved.cpuMillis
 		}
-		if moved.memoryBytes > 0 && row.MemoryLimitBytes == 0 {
+		if moved.memoryBytes != 0 && row.MemoryLimitBytes == 0 {
 			updates["memory_limit_bytes"] = moved.memoryBytes
 		}
 		if err := db.Model(&InferenceSpecRow{}).Where("id = ?", row.ID).UpdateColumns(updates).Error; err != nil {
@@ -126,46 +131,67 @@ type movedLimits struct {
 	cpuMillis, memoryBytes int64
 }
 
-// moveLimitArgs takes the limit options out of one layer's docker args
-// (dockerlimits.Split) and logs what has no field, naming the layer and row.
-func moveLimitArgs(args []string, kind, name string) ([]string, movedLimits) {
-	kept, limits, dropped := dockerlimits.Split(args)
-	for _, d := range dropped {
-		slog.Warn("container limit dropped from docker args", "layer", kind, "name", name, "arg", d.Option+"="+d.Value, "reason", d.Reason)
+func moveLimitArgs(args []string, kind, name string) ([]string, movedLimits, error) {
+	kept, limits, err := dockerlimits.Split(args)
+	if err != nil {
+		return nil, movedLimits{}, fmt.Errorf("%s %q: %w", kind, name, err)
 	}
-	return kept, movedLimits{cpuMillis: limits.CPUMillis, memoryBytes: limits.MemoryBytes}
+	return kept, movedLimits{cpuMillis: limits.CPUMillis, memoryBytes: limits.MemoryBytes}, nil
+}
+
+func checkMovedLimits(cpu, memory int64, moved movedLimits) error {
+	if cpu != 0 && moved.cpuMillis != 0 && cpu != moved.cpuMillis {
+		return fmt.Errorf("CPU field %d conflicts with docker args %d", cpu, moved.cpuMillis)
+	}
+	if memory != 0 && moved.memoryBytes != 0 && memory != moved.memoryBytes {
+		return fmt.Errorf("memory field %d conflicts with docker args %d", memory, moved.memoryBytes)
+	}
+	return nil
 }
 
 // moveLimitsInDocument takes the limit options out of the docker_args of a
 // JSON object (a deployment's container overrides, a template snapshot). Every
 // other key keeps its bytes; changed is false when there was nothing to move.
-func moveLimitsInDocument(document, kind, name string) (string, movedLimits, bool) {
+func moveLimitsInDocument(document, kind, name string) (string, movedLimits, bool, error) {
 	doc := map[string]json.RawMessage{}
-	if json.Unmarshal([]byte(document), &doc) != nil || doc == nil {
-		return document, movedLimits{}, false
+	if document == "" {
+		return document, movedLimits{}, false, nil
+	}
+	if err := json.Unmarshal([]byte(document), &doc); err != nil {
+		return document, movedLimits{}, false, fmt.Errorf("%s %q: %w", kind, name, err)
+	}
+	if doc == nil {
+		return document, movedLimits{}, false, nil
 	}
 	var args []string
-	if raw, ok := doc["docker_args"]; !ok || json.Unmarshal(raw, &args) != nil {
-		return document, movedLimits{}, false
+	raw, ok := doc["docker_args"]
+	if !ok {
+		return document, movedLimits{}, false, nil
 	}
-	kept, moved := moveLimitArgs(args, kind, name)
-	if len(kept) == len(args) {
-		return document, movedLimits{}, false
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return document, movedLimits{}, false, fmt.Errorf("%s %q docker args: %w", kind, name, err)
+	}
+	kept, moved, err := moveLimitArgs(args, kind, name)
+	if err != nil {
+		return document, movedLimits{}, false, err
+	}
+	if moved == (movedLimits{}) {
+		return document, movedLimits{}, false, nil
 	}
 	if len(kept) == 0 {
 		delete(doc, "docker_args")
 	} else {
 		encoded, err := json.Marshal(kept)
 		if err != nil {
-			return document, movedLimits{}, false
+			return document, movedLimits{}, false, err
 		}
 		doc["docker_args"] = encoded
 	}
 	encoded, err := json.Marshal(doc)
 	if err != nil {
-		return document, movedLimits{}, false
+		return document, movedLimits{}, false, err
 	}
-	return string(encoded), moved, true
+	return string(encoded), moved, true, nil
 }
 
 // setSnapshotLimits writes the moved limits into a snapshot's
@@ -178,9 +204,12 @@ func setSnapshotLimits(document string, moved movedLimits) (string, error) {
 	for key, value := range map[string]int64{"cpu_limit_millis": moved.cpuMillis, "memory_limit_bytes": moved.memoryBytes} {
 		var stated int64
 		if raw, ok := doc[key]; ok && json.Unmarshal(raw, &stated) == nil && stated != 0 {
+			if value != 0 && stated != value {
+				return "", fmt.Errorf("snapshot %s conflicts with docker args", key)
+			}
 			continue
 		}
-		if value > 0 {
+		if value != 0 {
 			doc[key] = json.RawMessage(strconv.FormatInt(value, 10))
 		}
 	}

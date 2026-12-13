@@ -47,6 +47,7 @@ type ResourceLimitProber interface {
 func ResourceLimitsFromInfo(raw []byte) error {
 	var info struct {
 		MemoryLimit  bool
+		SwapLimit    bool
 		CPUCfsQuota  bool `json:"CpuCfsQuota"`
 		CgroupDriver string
 	}
@@ -58,6 +59,8 @@ func ResourceLimitsFromInfo(raw []byte) error {
 		return errors.New("the runtime runs containers without cgroups (a rootless runtime on cgroup v1)")
 	case !info.MemoryLimit:
 		return errors.New("the runtime's cgroups have no memory limit (a rootless runtime needs the memory controller delegated)")
+	case !info.SwapLimit:
+		return errors.New("the runtime's cgroups have no swap limit, so it cannot enforce no swap beyond the memory limit")
 	case !info.CPUCfsQuota:
 		return errors.New("the runtime's cgroups have no CPU quota (a rootless runtime needs the cpu controller delegated)")
 	}

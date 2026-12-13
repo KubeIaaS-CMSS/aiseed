@@ -1,9 +1,7 @@
 package store
 
 import (
-	"bytes"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -34,9 +32,9 @@ func limitsMigrationFixture(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	deployments := []Deployment{
 		{Name: "cpus-and-memory", ContainerOverrides: `{"docker_args":["--cpus=2.5","--ulimit","memlock=-1","--memory","64g"],"env":{"A":"1"}}`},
-		{Name: "quota-and-short", ContainerOverrides: `{"docker_args":["--cpu-quota=150000","--cpu-period","50000","-m1.5g","--memory-swap=-1","--memory-reservation 8g"]}`},
-		{Name: "cpus-wins", ContainerOverrides: `{"docker_args":["--cpus","4","--cpu-quota=200000","--memory=lots","--privileged"]}`},
-		{Name: "stated-already", ContainerOverrides: `{"docker_args":["-itm","16g"]}`, MemoryLimitBytes: 8 << 30},
+		{Name: "quota-and-short", ContainerOverrides: `{"docker_args":["--cpu-quota=150000","--cpu-period","50000","-m1.5g"]}`},
+		{Name: "inline-bundle", ContainerOverrides: `{"docker_args":["-itm8g"]}`},
+		{Name: "stated-already", ContainerOverrides: `{"docker_args":["-itm","8g"]}`, MemoryLimitBytes: 8 << 30},
 		{Name: "nothing-to-move", ContainerOverrides: `{"env":{"B":"2"},"docker_args":["--ipc=host","--cpuset-cpus","0-7"]}`},
 		{Name: "template-memory", CatalogSelectionSnapshot: `{"docker_args":["--memory=32g","--cap-add=SYS_PTRACE"],"engine":"vllm","gpus":{"vendor":"nvidia","count":1},"shm_bytes":1024}`},
 		{Name: "old-snapshot", CatalogSelectionSnapshot: `{"docker_args":["--cap-add=SYS_PTRACE"],"engine":"vllm","shm_bytes":1024}`},
@@ -85,15 +83,9 @@ func readSpecLimits(t *testing.T, db *gorm.DB, name string) (string, int64, int6
 
 // The upgrade moves every limit written in docker args into the typed fields
 // (ADR 0095and the 2026-12-04 amendment): no limit option is left
-// in a deployment's overrides, a template snapshot or a template spec, what
-// has no field is dropped and logged, and rows without such an option keep
+// in a deployment's overrides, a template snapshot or a template spec, unrepresentable inputs are refused, and rows without such an option keep
 // their bytes.
 func TestContainerLimitsMoveOutOfDockerArgs(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-
 	db := openLimitsMigrationDB(t)
 	limitsMigrationFixture(t, db)
 	m := migrationByVersion(t, 259)
@@ -104,7 +96,7 @@ func TestContainerLimitsMoveOutOfDockerArgs(t *testing.T) {
 		"cpus-and-memory": {ContainerOverrides: `{"docker_args":["--ulimit","memlock=-1"],"env":{"A":"1"}}`, CPULimitMillis: 2500, MemoryLimitBytes: 64 << 30},
 		// 150000/50000 is three CPUs; 1.5g is docker's 1610612736 bytes.
 		"quota-and-short": {ContainerOverrides: `{}`, CPULimitMillis: 3000, MemoryLimitBytes: 1610612736},
-		"cpus-wins":       {ContainerOverrides: `{"docker_args":["--privileged"]}`, CPULimitMillis: 4000},
+		"inline-bundle":   {ContainerOverrides: `{"docker_args":["-it"]}`, MemoryLimitBytes: 8 << 30},
 		// The field already states a limit: it stays, the option still goes;
 		// -itm keeps its -it.
 		"stated-already":  {ContainerOverrides: `{"docker_args":["-it"]}`, MemoryLimitBytes: 8 << 30},
@@ -128,17 +120,6 @@ func TestContainerLimitsMoveOutOfDockerArgs(t *testing.T) {
 	} {
 		if args, cpu, memory := readSpecLimits(t, db, name); args != want.args || cpu != want.cpu || memory != want.memory {
 			t.Errorf("%s: args %s cpu %d memory %d, want %+v", name, args, cpu, memory, want)
-		}
-	}
-	// What has no field is named in the log with the layer and the row.
-	for _, line := range []string{
-		`name=quota-and-short arg="--memory-swap=-1"`,
-		`name=quota-and-short arg="--memory-reservation=8g"`,
-		`name=cpus-wins arg="--cpu-quota=200000"`,
-		`name=cpus-wins arg="--memory=lots"`,
-	} {
-		if !strings.Contains(logs.String(), line) {
-			t.Errorf("log lacks %q:\n%s", line, logs.String())
 		}
 	}
 	var marker SchemaMigration
@@ -184,5 +165,107 @@ func TestContainerLimitsMigrationRollsBack(t *testing.T) {
 	}
 	if countMarkers(t, db, m.Name) != 0 {
 		t.Fatal("the marker outlived the rollback")
+	}
+}
+
+// A failed conversion leaves all previously visited rows and its marker
+// unchanged; fixing the input allows the same migration to run afterwards.
+func TestContainerLimitsMigrationRejectsLossyInputAtomically(t *testing.T) {
+	for _, bad := range []struct {
+		name, own, snapshot, spec string
+		typed                     int64
+	}{
+		{name: "invalid", own: `{"docker_args":["--memory=lots"]}`},
+		{name: "cpu conflict", own: `{"docker_args":["--cpus=4","--cpu-quota=200000"]}`},
+		{name: "direct cgroup", own: `{"docker_args":["--cgroup-conf=memory.max=max"]}`},
+		{name: "image terminator", own: `{"docker_args":["--","alpine:3"]}`},
+		{name: "reservation", own: `{"docker_args":["--memory-reservation=8g"]}`},
+		{name: "swap", own: `{"docker_args":["--memory=8g","--memory-swap=-1"]}`},
+		{name: "typed conflict", own: `{"docker_args":["--memory=16g"]}`, typed: 8 << 30},
+		{name: "snapshot conflict", snapshot: `{"docker_args":["--memory=16g"],"memory_limit_bytes":8589934592}`},
+		{name: "bad template", spec: `["--memory-reservation=8g"]`},
+	} {
+		t.Run(bad.name, func(t *testing.T) {
+			db := openLimitsMigrationDB(t)
+			good := Deployment{Name: "first", ContainerOverrides: `{"docker_args":["--memory=4g"]}`}
+			if err := db.Create(&good).Error; err != nil {
+				t.Fatal(err)
+			}
+			broken := Deployment{Name: "broken", ContainerOverrides: bad.own, CatalogSelectionSnapshot: bad.snapshot, MemoryLimitBytes: bad.typed}
+			if err := db.Create(&broken).Error; err != nil {
+				t.Fatal(err)
+			}
+			spec := InferenceSpecRow{Name: "broken-spec", DockerArgs: bad.spec}
+			if bad.spec != "" {
+				if err := db.Create(&spec).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := readLimitsRow(t, db, "broken")
+			m := migrationByVersion(t, 259)
+			if err := migrateDB(db, []migration{m}); err == nil {
+				t.Fatal("lossy conversion passed")
+			}
+			if got := readLimitsRow(t, db, "first"); got.MemoryLimitBytes != 0 || got.ContainerOverrides != good.ContainerOverrides {
+				t.Fatalf("earlier row changed: %+v", got)
+			}
+			if got := readLimitsRow(t, db, "broken"); got != before {
+				t.Fatalf("bad row changed: %+v", got)
+			}
+			if countMarkers(t, db, m.Name) != 0 {
+				t.Fatal("failed migration left marker")
+			}
+			if err := db.Model(&Deployment{}).Where("id = ?", broken.ID).Updates(map[string]any{"container_overrides": "", "template_snapshot": ""}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if bad.spec != "" {
+				if err := db.Model(&InferenceSpecRow{}).Where("id = ?", spec.ID).Update("docker_args", `[]`).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := migrateDB(db, []migration{m}); err != nil {
+				t.Fatalf("restart after fixing input: %v", err)
+			}
+		})
+	}
+}
+
+func TestContainerLimitsMigrationKeepsExplicitUnlimited(t *testing.T) {
+	db := openLimitsMigrationDB(t)
+	for _, arg := range []string{"--cpus=0", "--cpu-quota=-1", "--memory=0"} {
+		dep := Deployment{Name: arg, ContainerOverrides: `{"docker_args":["` + arg + `"]}`, CatalogSelectionSnapshot: `{"docker_args":["--memory=8g","--cpus=2"]}`}
+		if err := db.Create(&dep).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Create(&Deployment{Name: "snapshot-unlimited", CatalogSelectionSnapshot: `{"docker_args":["--memory=0","--cpus=0"]}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&InferenceSpecRow{Name: "unlimited", DockerArgs: `["--memory=0","--cpus=0"]`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	m := migrationByVersion(t, 259)
+	if err := migrateDB(db, []migration{m}); err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range []string{"--cpus=0", "--cpu-quota=-1", "--memory=0"} {
+		row := readLimitsRow(t, db, arg)
+		if arg == "--memory=0" && row.MemoryLimitBytes != -1 {
+			t.Fatalf("memory inherited instead of unlimited: %+v", row)
+		}
+		if arg != "--memory=0" && row.CPULimitMillis != -1 {
+			t.Fatalf("CPU inherited instead of unlimited: %+v", row)
+		}
+		if !strings.Contains(row.TemplateSnapshot, `"memory_limit_bytes":8589934592`) {
+			t.Fatalf("template lost its own limits: %+v", row)
+		}
+	}
+	snapshot := readLimitsRow(t, db, "snapshot-unlimited").TemplateSnapshot
+	if !strings.Contains(snapshot, `"memory_limit_bytes":-1`) || !strings.Contains(snapshot, `"cpu_limit_millis":-1`) {
+		t.Fatalf("snapshot lost unlimited: %s", snapshot)
+	}
+	_, cpu, memory := readSpecLimits(t, db, "unlimited")
+	if cpu != -1 || memory != -1 {
+		t.Fatalf("template unlimited: cpu=%d memory=%d", cpu, memory)
 	}
 }

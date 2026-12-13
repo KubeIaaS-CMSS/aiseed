@@ -131,10 +131,10 @@ func TestResolveLaunchSkipsTheSleepPrewarmTheLimitCannotHold(t *testing.T) {
 	// Each rank of a multi-node replica holds its own share: 10 GiB of
 	// weights over two ranks fit a 6 GiB limit, over one they do not.
 	limit := &proto.ContainerResources{MemoryBytes: 6 << 30}
-	if skipSleepPrewarm(Params{Sleepable: true, NNodes: 2}, limit, "vllm", 10<<30, 0) {
+	if skipSleepPrewarm(Params{Sleepable: true, NNodes: 2}, limit, "vllm", ResolvedLaunch{}, 10<<30, 0, 0) {
 		t.Fatal("two ranks of 5 GiB each skip the prewarm under 6 GiB")
 	}
-	if !skipSleepPrewarm(Params{Sleepable: true, NNodes: 1}, limit, "vllm", 10<<30, 0) {
+	if !skipSleepPrewarm(Params{Sleepable: true, NNodes: 1}, limit, "vllm", ResolvedLaunch{}, 10<<30, 0, 0) {
 		t.Fatal("one rank of 10 GiB prewarms under 6 GiB")
 	}
 	if got := L1SleepHostNeedBytes(10<<30, 4<<30, 1<<30, 2); got != 8<<30 {

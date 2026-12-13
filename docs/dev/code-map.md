@@ -153,6 +153,7 @@
 `internal/` 顶层共享：
 
 - `proto`（控制面协议）、
+- `containerargs`（Docker 兼容容器参数的元数解析，纯叶子无仓库依赖；server 的校验、迁移与启动合并，以及 agent 的设备替换与 nerdctl 设备目录展开共用，选项消费的标签等字符串值始终原样保留）、
 - `engines`（引擎名唯一产地，纯叶子无依赖：`VLLM`/`SGLang`/`Callable`，`Callable` 承载目录自带的 Serve Adapter、无日志方言与参数字典，需要方言/字典时用 `DialectNames()` 而非 `Names()`；`deploy` 再导出为 `EngineVLLM`/`EngineSGLang`/`DefaultEngine`，因为 `modelmeta` 经 `inferenceapi` 被 `deploy` 依赖、agent 又不能依赖 server，两侧只能共用这个叶子包）、
 - `logging`（server+agent 共用的按大小轮转文件日志，`--log-file`/`--log-max-size`/`--log-keep`）、
 - `stallwatch`（server+agent 共用的卡顿记录：日志写入或存储操作等待过久时取下全部 goroutine 堆栈写成报告，无本仓库依赖）、

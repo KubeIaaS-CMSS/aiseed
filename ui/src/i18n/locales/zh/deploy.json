@@ -1247,7 +1247,8 @@
     "actual": "当前容器上限",
     "next": "下次启动上限",
     "values": "CPU：{{cpu}} · 内存：{{memory}}",
-    "cores": "{{count}} 核"
+    "cores": "{{count}} 核",
+    "legacy": "旧版启动配置上限"
   },
   "kvTier": {
     "memory": "KV 内存层",

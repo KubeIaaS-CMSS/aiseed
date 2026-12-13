@@ -212,3 +212,16 @@ func TestHostAccessRefusalAndWarningCodes(t *testing.T) {
 		t.Fatalf("mount warning = %+v", w)
 	}
 }
+
+func TestDockerAPISocketFlagUsesBooleanHostAccessSemantics(t *testing.T) {
+	for _, args := range [][]string{{"--use-api-socket"}, {"--use-api-socket=true"}, {"--use-api-socket=1"}, {"--use-api-socket", "false"}} {
+		if items := DockerArgHostAccess(args); len(items) != 1 || items[0].Option != "--use-api-socket" {
+			t.Errorf("%v: host access=%+v", args, items)
+		}
+	}
+	for _, args := range [][]string{{"--use-api-socket=false"}, {"--use-api-socket=0"}, {"--use-api-socket=FALSE"}} {
+		if items := DockerArgHostAccess(args); len(items) != 0 {
+			t.Errorf("disabled %v: host access=%+v", args, items)
+		}
+	}
+}

@@ -321,12 +321,12 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}
 	var resourceWarnings []messages.Warning
-	launch.Resources, resourceWarnings, err = launchResources(input.Resources, input.Engine.Name(), params, launch.ShmBytes, kvCPUTier,
-		launchCPUOffloadBytes(input.Engine, params.Quick, command, overrides))
+	launch.Resources, resourceWarnings, err = launchResources(input.Resources, input.Engine.Name(), params, launch)
 	if err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}
-	launch.SkipSleepPrewarm = skipSleepPrewarm(params, launch.Resources, input.Engine.Name(), input.ModelWeightBytes, kvCPUTier)
+	actualTier, actualOffload := LaunchHostMemoryNeed(input.Engine.Name(), launch, LaunchLocalGPUWorkers(input.Engine.Name(), launch, params.AssignedGPUs, params.NNodes))
+	launch.SkipSleepPrewarm = skipSleepPrewarm(params, launch.Resources, input.Engine.Name(), launch, input.ModelWeightBytes, actualTier, actualOffload)
 	launch.Mounts = convertMounts(overrides.ExtraMounts, input.ModelPaths)
 	launch.Mounts = append(launch.Mounts, input.ComponentMounts...)
 	// The disk KV tier writes into a container path that has to survive the

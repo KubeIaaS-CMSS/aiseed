@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"aiseed.ai/aiseed/internal/accelerator"
+	"aiseed.ai/aiseed/internal/containerargs"
 )
 
 // DeviceAccessAll is read, write and mknod: what a compute device needs.
@@ -208,20 +209,23 @@ func (s WorkloadSpec) OwnDockerArgs() []string {
 // either spelling (`--opt value`, `--opt=value`).
 func withoutDockerOption(args []string, option string) []string {
 	result := make([]string, 0, len(args))
-	for index := 0; index < len(args); index++ {
+	start := 0
+	for _, index := range containerargs.OptionIndexes(args) {
 		arg := args[index]
 		if strings.HasPrefix(arg, option+"=") {
+			result = append(result, args[start:index]...)
+			start = index + 1
 			continue
 		}
 		if arg == option {
+			result = append(result, args[start:index]...)
+			start = index + 1
 			if index+1 < len(args) {
-				index++
+				start++
 			}
-			continue
 		}
-		result = append(result, arg)
 	}
-	return result
+	return append(result, args[start:]...)
 }
 
 // withoutDockerDevices removes only --device mappings whose host source
@@ -233,28 +237,27 @@ func withoutDockerDevices(args, paths []string) []string {
 		managed[filepath.Clean(path)] = true
 	}
 	result := make([]string, 0, len(args))
-	for index := 0; index < len(args); index++ {
+	start := 0
+	for _, index := range containerargs.OptionIndexes(args) {
 		arg := args[index]
 		if arg == "--device" {
 			if index+1 == len(args) {
-				result = append(result, arg)
 				continue
 			}
 			value := args[index+1]
 			if managedDockerDevice(value, managed) {
-				index++
+				result = append(result, args[start:index]...)
+				start = index + 2
 				continue
 			}
-			result = append(result, arg, value)
-			index++
 			continue
 		}
 		if value, ok := strings.CutPrefix(arg, "--device="); ok && managedDockerDevice(value, managed) {
-			continue
+			result = append(result, args[start:index]...)
+			start = index + 1
 		}
-		result = append(result, arg)
 	}
-	return result
+	return append(result, args[start:]...)
 }
 
 func managedDockerDevice(value string, managed map[string]bool) bool {
@@ -285,7 +288,7 @@ type OwnOptions struct {
 // (`--opt value`, `--opt=value`).
 func ParseOwnOptions(args []string) OwnOptions {
 	var own OwnOptions
-	for i := 0; i < len(args); i++ {
+	for _, i := range containerargs.OptionIndexes(args) {
 		key, value, joined := strings.Cut(args[i], "=")
 		var into *[]string
 		switch key {
@@ -302,8 +305,7 @@ func ParseOwnOptions(args []string) OwnOptions {
 			if i+1 >= len(args) {
 				continue
 			}
-			i++
-			value = args[i]
+			value = args[i+1]
 		}
 		*into = append(*into, value)
 	}

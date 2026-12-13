@@ -301,3 +301,44 @@ func TestEditingAProtectedMountCannotAddWriteAccess(t *testing.T) {
 		t.Fatalf("narrowing to read-only: %v", err)
 	}
 }
+
+func TestDockerAPISocketAndCgroupWriteAdmission(t *testing.T) {
+	h, st := automaticPlacementFixture(t)
+	modelID := automaticPlacementModel(t, st)
+	for i, tc := range []struct {
+		arg   string
+		allow bool
+		code  string
+	}{
+		{arg: "--use-api-socket", code: messages.ErrorDockerArgHostAccessRefused},
+		{arg: "--use-api-socket=true", code: messages.ErrorDockerArgHostAccessRefused},
+		{arg: "--use-api-socket=false"},
+		{arg: "--use-api-socket", allow: true},
+		{arg: "--cgroup-conf=memory.max=max", code: ErrorDockerArgUseResourceField},
+		{arg: "--cgroup-conf cpu.max=max", allow: true, code: ErrorDockerArgUseResourceField},
+		{arg: "-- alpine:3 sleep 3600", allow: true, code: ErrorDockerArgPlatformManaged},
+		{arg: "alpine:3", allow: true, code: ErrorDockerArgPlatformManaged},
+	} {
+		if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: tc.allow}); err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(`{"name":"boundary-%d","served_name":"boundary-%d","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","container_overrides":{"docker_args":[%q]}}`, i, i, modelID, tc.arg)
+		status, raw := evaluateForFieldErrors(t, h, body)
+		errs := fieldErrorsOf(t, raw)
+		if status != http.StatusOK || (tc.code == "") != (len(errs) == 0) {
+			t.Fatalf("%s: status=%d errors=%v", tc.arg, status, errs)
+		}
+		if tc.code != "" && errs[0].Code != tc.code {
+			t.Fatalf("%s: errors=%v", tc.arg, errs)
+		}
+		rec := httptest.NewRecorder()
+		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		want := http.StatusCreated
+		if tc.code != "" {
+			want = http.StatusBadRequest
+		}
+		if rec.Code != want {
+			t.Fatalf("%s: create=%d %s", tc.arg, rec.Code, rec.Body)
+		}
+	}
+}

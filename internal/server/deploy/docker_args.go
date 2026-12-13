@@ -3,6 +3,7 @@ package deploy
 import (
 	"strings"
 
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 	"aiseed.ai/aiseed/internal/server/messages"
 )
 
@@ -66,14 +67,16 @@ var managedDockerOptions = map[string]string{
 	"--memory":             ErrorDockerArgUseResourceField,
 	"--memory-swap":        ErrorDockerArgUseResourceField,
 	"--memory-reservation": ErrorDockerArgUseResourceField,
+	"--cgroup-conf":        ErrorDockerArgUseResourceField,
+	"--cgroup-manager":     ErrorDockerArgUseResourceField,
 }
 
 // managedDockerShortOptions are the single-letter spellings of the managed
 // options above, and shortValueOptions the docker run letters that take a
 // value, after which the rest of a combined short token is that value.
 var (
-	managedDockerShortOptions = map[byte]string{'d': "--detach", 'a': "--attach", 'p': "--publish", 'P': "--publish-all", 'e': "--env", 'v': "--volume", 'm': "--memory"}
-	shortValueOptions         = "acehlmpuvw"
+	managedDockerShortOptions = map[byte]string{'d': "--detach", 'a': "--attach", 'p': "--publish", 'P': "--publish-all", 'e': "--env", 'v': "--volume", 'm': "--memory", 'H': "--host", 'n': "--namespace"}
+	shortValueOptions         = "acehlmpuvwHn"
 )
 
 // ValidateDockerArgs judges one layer's docker args together with that same
@@ -99,15 +102,25 @@ func ValidateDockerArgs(args []string, shmBytes int64) error {
 // argument order, so a form shows all of them at once instead of one per
 // correction.
 func DockerArgErrors(args []string, shmBytes int64) []error {
+	rows := args
+	args, sources := dockerlimits.OptionArgv(rows)
 	var errs []error
-	for index, arg := range args {
-		token := strings.TrimSpace(arg)
+	if err := dockerlimits.ValidateOptionSyntax(args); err != nil {
+		errs = append(errs, messages.NewProductError(ErrorDockerArgPlatformManaged, "docker args may only state options; image and command are platform-owned", map[string]any{"arg": err.(*dockerlimits.OptionSyntaxError).Argument, "option": "image/command"}))
+	}
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := rows[sources[index]]
+		token := strings.TrimSpace(args[index])
 		option := dockerOptionName(token)
 		if option == "" {
 			continue
 		}
-		if code, managed := managedDockerOptions[option]; managed {
-			errs = append(errs, messages.NewProductError(code, "docker arg "+token+" restates "+option+", which the deployment does not take from docker args", map[string]any{"arg": token, "option": option}))
+		code, managed := managedDockerOptions[option]
+		if dockerlimits.RuntimeContextOption(option) {
+			code, managed = ErrorDockerArgPlatformManaged, true
+		}
+		if managed {
+			errs = append(errs, messages.NewProductError(code, "docker arg "+token+" restates "+option+", which the deployment does not take from docker args", map[string]any{"arg": strings.TrimSpace(arg), "option": option}))
 			continue
 		}
 		if option == "--ipc" && shmBytes > 0 && dockerOptionValue(args, index) == "host" {
@@ -121,7 +134,9 @@ func DockerArgErrors(args []string, shmBytes int64) []error {
 // limit option. A launch resolved before limits became typed fields carried
 // them this way, and its record still does.
 func DockerArgsStateResourceLimits(args []string) bool {
-	for _, arg := range args {
+	args = dockerlimits.OptionArgs(args)
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := args[index]
 		if managedDockerOptions[dockerOptionName(strings.TrimSpace(arg))] == ErrorDockerArgUseResourceField {
 			return true
 		}
@@ -132,7 +147,9 @@ func DockerArgsStateResourceLimits(args []string) bool {
 // DockerArgsShareHostIPC answers whether docker args put the container in the
 // host's IPC namespace, where /dev/shm is the host's own and no size applies.
 func DockerArgsShareHostIPC(args []string) bool {
-	for index, arg := range args {
+	args = dockerlimits.OptionArgs(args)
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := args[index]
 		if dockerOptionName(strings.TrimSpace(arg)) == "--ipc" && dockerOptionValue(args, index) == "host" {
 			return true
 		}
@@ -185,21 +202,7 @@ func dockerOptionName(token string) string {
 // around it here. A space after "=" belongs to the value, and a row that
 // names no option is passed as written. Nothing is unquoted.
 func splitDockerArgRows(args []string) []string {
-	var out []string // nil for no args, as the launch had before
-	for _, arg := range args {
-		token := strings.TrimSpace(arg)
-		at := strings.IndexAny(token, " =")
-		switch {
-		case !strings.HasPrefix(token, "-"):
-			out = append(out, arg)
-			continue
-		case at < 0 || token[at] == '=':
-			out = append(out, token)
-			continue
-		}
-		out = append(out, token[:at], strings.TrimSpace(token[at+1:]))
-	}
-	return out
+	return dockerlimits.OptionArgs(args)
 }
 
 // dockerOptionValue answers the value of the option at args[index], in any of

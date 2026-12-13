@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"aiseed.ai/aiseed/internal/accelerator"
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 	"aiseed.ai/aiseed/internal/server/messages"
 )
 
@@ -67,8 +68,10 @@ func RuntimeEnvWarnings(env map[string]string) []messages.Warning {
 // An annotation that asks for CDI devices is host access
 // (DockerArgHostAccess) and named there instead.
 func DockerArgAnnotationWarnings(args []string) []messages.Warning {
+	args = dockerlimits.OptionArgs(args)
 	var warnings []messages.Warning
-	for index, arg := range args {
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := args[index]
 		token := strings.TrimSpace(arg)
 		if dockerOptionName(token) != "--annotation" {
 			continue

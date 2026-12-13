@@ -23,7 +23,7 @@ func TestALaunchWithLimitsNeedsAnAgentThatEnforcesThem(t *testing.T) {
 		refusal.Params["unavailable_code"] != proto.ErrorResourceLimitsRuntimeUnsupported || refusal.Params["runtime"] != "udocker" || refusal.Params["node"] != "edge-1" {
 		t.Fatalf("refusal = %+v", refusal)
 	}
-	older := agentCapabilityRefusal(current, "", node, limited)
+	older := agentCapabilityRefusal([]string{}, "", node, limited)
 	if older == nil || older.Params["capability"] != proto.CapLaunchResourceLimits {
 		t.Fatalf("an agent that predates limits: refusal = %+v", older)
 	}

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -33,6 +34,37 @@ func TestHubKeepsWhyAnAgentCannotEnforceLimits(t *testing.T) {
 		}
 		if enforces := slices.Contains(h.NodeCaps(n.UUID), proto.CapLaunchResourceLimits); enforces != (hello.ResourceLimitsUnavailable == "") {
 			t.Fatalf("caps = %v", h.NodeCaps(n.UUID))
+		}
+	}
+}
+
+// A connected legacy hello without caps, or stating an empty array, is a
+// known empty set. Only a node with no session has unknown capabilities.
+func TestLegacyHelloHasKnownEmptyCapabilities(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		h := newTestHub(t)
+		node, token, err := h.store.CreateNodePending("legacy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := mustJSON(t, proto.Hello{ProtoMin: 1, ProtoMax: 1, NodeToken: token, Version: "v1"})
+		if explicit {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			fields["caps"] = json.RawMessage(`[]`)
+			raw = mustJSON(t, fields)
+		}
+		if _, _, err := helloHandshakeRawPeer(t, h, "", raw); err != nil {
+			t.Fatal(err)
+		}
+		caps := h.NodeCaps(node.UUID)
+		if caps == nil || len(caps) != 0 {
+			t.Fatalf("explicit=%v online caps=%#v", explicit, caps)
+		}
+		if h.NodeCaps("offline") != nil {
+			t.Fatal("offline capabilities are known")
 		}
 	}
 }
