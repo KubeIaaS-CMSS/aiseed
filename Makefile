@@ -185,6 +185,7 @@ ui: i18n-check
 
 .PHONY: i18n-check
 i18n-check:
+	node --test scripts/i18n-benchmark-codes.test.mjs
 	node scripts/i18n-check.mjs
 
 .PHONY: i18n-translate
