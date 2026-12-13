@@ -113,6 +113,14 @@ class ReportIdentity(unittest.TestCase):
         self.assertEqual(self.summarize()["state"], "incomplete")
         self.assertEqual(self.summarize(binary_sha256={"server": "b" * 64, "agent": "c" * 64})["state"], "current")
 
+    def test_symlinked_root_keeps_scalar_and_model_fingerprints_inside(self):
+        linked = self.root / "linked-view"
+        linked.symlink_to(self.root, target_is_directory=True)
+        self.addCleanup(linked.unlink)
+        self.root = linked
+        self.test_real_report_helper_product_maps_and_scalar_digest_bindings()
+        self.test_replica_model_asset_map_uses_declared_fixture_directory()
+
     def test_replica_model_asset_map_uses_declared_fixture_directory(self):
         declaration = self.root / "test/e2e/deployment_lifecycle.py"
         declaration.write_text('MODEL_DIR = ROOT / "test/e2e/testdata/fake-model"\n')
