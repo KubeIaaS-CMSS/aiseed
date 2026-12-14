@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"aiseed.ai/aiseed/internal/server/installcred"
 )
 
 // diskFullRig is a real server process whose data directory sits on a small
@@ -43,6 +45,9 @@ type diskFullRig struct {
 
 // fullDiskTmpfsEnv names a tmpfs mounted for this test alone. It is filled
 // to the last byte, so it must never be a real disk.
+// It must hold the server's real boot footprint: the embedded agent unpacks
+// about 60 MiB into agent-cache before migrations run, and SQLite, the logs
+// and the Victoria stores join it, so 64 MiB no longer leaves room.
 const fullDiskTmpfsEnv = "AISEED_TEST_FULL_DISK_TMPFS"
 
 // maxFullDiskBytes refuses to fill anything larger: a misconfigured path
@@ -97,7 +102,7 @@ func newDiskFullRig(t *testing.T) *diskFullRig {
 		t.Fatal(err)
 	}
 	r.holder = exec.Command("unshare", "-rm", "--propagation", "private", "sh", "-c",
-		`mount -t tmpfs -o size=64m tmpfs "$0" && mkdir "$0/data" && echo ready && exec sleep 3600`, r.mount)
+		`mount -t tmpfs -o size=256m tmpfs "$0" && mkdir "$0/data" && echo ready && exec sleep 3600`, r.mount)
 	out, err := r.holder.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +180,7 @@ func (r *diskFullRig) start() (bool, error) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	cmd := r.in("env", "AISEED_ADMIN_PASSWORD=multiproc-password", r.binary, "serve", "--data", r.data, "--addr", r.addr)
+	cmd := r.in(r.binary, "serve", "--data", r.data, "--addr", r.addr)
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		r.t.Fatal(err)
@@ -319,6 +324,15 @@ func diskJSONAvailable(t *testing.T, raw []byte, kind string) int64 {
 func TestProcessServerOnAFullDisk(t *testing.T) {
 	requireUserNamespaces(t)
 	r := newDiskFullRig(t)
+	initial := filepath.Join(r.scratch, "initial-data")
+	prepareVictoriaBinaries(t, initial)
+	if err := installcred.WriteInitialCredentials(initial, "admin", "multiproc-password"); err != nil {
+		t.Fatal(err)
+	}
+	// The self-mounted tmpfs is visible only inside the holder's mount namespace.
+	if out, err := r.in("cp", "-a", initial+"/.", r.data).CombinedOutput(); err != nil {
+		t.Fatalf("prepare full-disk server: %v %s", err, out)
+	}
 	if up, err := r.start(); !up {
 		t.Fatalf("server did not start on an empty tmpfs: %v\n%s", err, r.stderrText())
 	}
@@ -406,12 +420,20 @@ func TestProcessServerOnAFullDisk(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 
-	// 5. A start on a full disk exits and says the disk is why.
+	// 5. A start that must write to the full disk exits and says the disk
+	// is why. A stopped server can boot from the pages its store already
+	// holds, so this step is only deterministic once the boot has a
+	// mandatory large write: unpacking the embedded agents again. An
+	// operator freeing space on a full disk would remove this cache the
+	// same way.
 	r.stop()
+	if out, err := r.in("rm", "-rf", filepath.Join(r.data, "agent-cache")).CombinedOutput(); err != nil {
+		t.Fatalf("remove the agent cache: %v %s", err, out)
+	}
 	r.fill()
 	before := len(r.stderrText())
 	if up, _ := r.start(); up {
-		t.Fatal("server started with 0 bytes free; the test no longer covers a refused start")
+		t.Fatalf("server started with 0 bytes free and no agent cache; the test no longer covers a refused start:\n%s", r.stderrText()[before:])
 	}
 	if tail := r.stderrText()[before:]; !strings.Contains(tail, `msg="server exited"`) || !strings.Contains(tail, "has 0 B free of ") || !strings.Contains(tail, r.data) {
 		t.Fatalf("exit on a full disk does not name the disk:\n%s", tail)

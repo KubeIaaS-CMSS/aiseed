@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -34,6 +35,7 @@ func (p *Proc) spawn(life context.Context, port int) (*generation, error) {
 	}
 	cmd := exec.Command(p.opts.Binary, p.args(port, retention)...)
 	cmd.Env = p.opts.Env
+	cmd.SysProcAttr = childProcessAttrs()
 	// Output goes through writers rather than pipes: exec then waits for the
 	// copies inside Wait, so the stderr tail is complete by the time the
 	// supervisor has to explain the exit.
@@ -41,18 +43,29 @@ func (p *Proc) spawn(life context.Context, port int) (*generation, error) {
 	stderr := &lineWriter{p: p, tail: g.stderr, stream: "stderr"}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("%s: could not start %s: %w", p.opts.Kind, p.opts.Binary, err)
-	}
 	g.cmd = cmd
 	g.writers = []*lineWriter{stdout, stderr}
+	started := make(chan error, 1)
+	go func() {
+		// Linux ties the parent-death signal to the thread that starts the
+		// child. Keep that thread alive until this generation has been reaped.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if err := cmd.Start(); err != nil {
+			started <- err
+			return
+		}
+		started <- nil
+		p.wait(g)
+	}()
+	if err := <-started; err != nil {
+		return nil, fmt.Errorf("%s: could not start %s: %w", p.opts.Kind, p.opts.Binary, err)
+	}
 
 	p.mu.Lock()
 	p.current = g
 	p.port = port
 	p.mu.Unlock()
-
-	go p.wait(g)
 
 	p.log.Info("victoria process started",
 		"kind", p.opts.Kind, "pid", cmd.Process.Pid, "port", port, "retention", retentionArg(retention))

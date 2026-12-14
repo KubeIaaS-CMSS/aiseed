@@ -36,6 +36,17 @@ test("each kind draws its Zeron illustration, the resource stack for resource li
   }
 });
 
+test("EmptyState can widen its action row for a full-width guide", () => {
+  const { container } = render(React.createElement(EmptyState, {
+    description: "Nothing here",
+    action: React.createElement("button", { type: "button" }, "Add"),
+    actionClassName: "w-full",
+  }));
+  const actions = container.querySelector('[data-slot="empty-actions"]') as HTMLElement;
+  assert.ok(actions, "the action row is rendered");
+  assert.ok(actions.className.includes("w-full"), "the owner can make the action row span the panel");
+});
+
 test("EmptyState omits action and applies compact class", () => {
   const { container } = render(React.createElement(EmptyState, {
     description: "Nothing here",

@@ -87,6 +87,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Get("/platform-tokens", a.listPlatformTokens)
 			r.Post("/platform-tokens", a.createPlatformToken)
 			r.Delete("/platform-tokens/{id}", a.deletePlatformToken)
+			r.Put("/platform-tokens/{id}/expiry", a.renewPlatformToken)
 		})
 		// One shared enrollment token installs any number of ordinary nodes.
 		r.With(a.managementAuth, readTokensRead).Get("/node-enrollment", a.getNodeEnrollment)

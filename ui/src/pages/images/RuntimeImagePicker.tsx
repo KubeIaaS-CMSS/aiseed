@@ -83,7 +83,7 @@ export default function RuntimeImagePicker({ disabled, onClear, onSelect }: Prop
         <strong>{t("import.runtime.list", { runtime: list?.runtime || "" })}</strong>
         <Button type="button" size="sm" disabled={disabled} onClick={() => void scan(node, list?.namespace || "")}>{t("page.refresh")}</Button>
       </div>
-      {!!list?.items.length && <div className="max-h-64 overflow-auto"><table className="w-full text-left text-sm">
+      {!!list?.items.length && <div className="max-h-64 overflow-auto"><table className="w-full text-center text-sm">
         <thead><tr><th>{t("import.runtime.name")}</th><th>{t("import.runtime.tag")}</th><th>{t("import.runtime.size")}</th></tr></thead>
         <tbody>{list.items.map(row => {
           const colon = row.ref.lastIndexOf(":");

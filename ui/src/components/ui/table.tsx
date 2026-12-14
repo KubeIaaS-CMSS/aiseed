@@ -135,13 +135,13 @@ TableRow.displayName = "TableRow";
 // ── TableHead ────────────────────────────────────────────
 const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLTableCellElement>>(({ className, ...props }, ref) => {
     const ctx = useContext(TableContext);
-    return (<th ref={ref} data-slot="table-head" className={cn("px-3 py-2 text-left text-fg-default", ctx?.size === "sm" ? "text-label" : "text-body", ctx?.variant === "bordered" ? "font-semibold" : "font-medium", className)} {...props}/>);
+    return (<th ref={ref} data-slot="table-head" className={cn("px-3 py-2 text-center text-fg-default", ctx?.size === "sm" ? "text-label" : "text-body", ctx?.variant === "bordered" ? "font-semibold" : "font-medium", className)} {...props}/>);
 });
 TableHead.displayName = "TableHead";
 // ── TableCell ────────────────────────────────────────────
 const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLTableCellElement>>(({ className, ...props }, ref) => {
     const ctx = useContext(TableContext);
-    return (<td ref={ref} data-slot="table-cell" className={cn("px-3 py-2 transition-colors duration-fast group-[.is-active]/row:text-fg-default", ctx?.variant === "bordered" ? "font-normal text-fg-default" : "text-fg-muted", className)} {...props}/>);
+    return (<td ref={ref} data-slot="table-cell" className={cn("px-3 py-2 text-center transition-colors duration-fast group-[.is-active]/row:text-fg-default", ctx?.variant === "bordered" ? "font-normal text-fg-default" : "text-fg-muted", className)} {...props}/>);
 });
 TableCell.displayName = "TableCell";
 // ── Exports ──────────────────────────────────────────────

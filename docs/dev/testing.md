@@ -19,6 +19,10 @@ fixture 边界及尚待接入的浏览器门禁见该规范。
 | L3（container） | 本地 Docker/udocker/nerdctl | 容器网络、挂载、runtime CLI 与 fake engine |
 | L4（cloud GPU） | 显式真机或云资源 | GPU/驱动/厂商 runtime、真实下载和推理验收 |
 
+`make test-l2` 先校验并按需下载 `victoria/manifest.txt` 固定的 VictoriaMetrics/VictoriaLogs 二进制。
+L2 的独立 server 数据目录链接这些只读可执行文件，各自启动观测进程并保存自己的数据；不共享运行中的观测服务。
+直接运行带 `multiproc` 标签的用例前，先执行 `make fetch-victoria`。下载可使用 `VICTORIA_MIRROR`。
+
 ```bash
 make test
 make test-integration
@@ -311,7 +315,8 @@ Slurm 接入脚本在两个 CI 中都跑 `scripts/test_slurmboot_shellcheck.sh`�
   `L2_SHARD` 分 3 片。check 脚本、`go vet`、`make lint`、CompShare 离线契约与 `check-tagged-build` 合在一个
   `checks` job 里：组织的托管 runner 有并发 job 上限，每项只跑几十秒到几分钟，单开 job 只会多占 runner。
 - 满盘 L2 用例需要一个专门的 tmpfs：suite 所在容器不能建 user namespace，所以和 GitLab 一样由 `docker run
-  --tmpfs` 挂好并经 `AISEED_TEST_FULL_DISK_TMPFS` 传入。
+  --tmpfs` 挂好并经 `AISEED_TEST_FULL_DISK_TMPFS` 传入。tmpfs 至少 256 MiB：server 启动时把内嵌 agent 解包到
+  `agent-cache`（约 60 MiB），随后才有 SQLite、日志和 Victoria 存储，64 MiB 在迁移阶段就会写满。
 
 ## 成本和缓存
 

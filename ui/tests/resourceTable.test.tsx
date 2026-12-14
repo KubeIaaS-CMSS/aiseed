@@ -130,6 +130,36 @@ test("antd table sort arrows use the same up-green/down-red direction", () => {
   assert.match(css, /\.ant-table-column-sorter-down(?:\.active)?\s*\{ color: var\(--fg-danger\); \}/, "down arrow is red, including active");
 });
 
+test("columns centre by default while an explicit right alignment is preserved", () => {
+  renderTable({ data: rows.slice(0, 1) });
+  const headers = screen.getAllByRole("columnheader", { hidden: true });
+  const gpusHeader = headers.find((h) => h.getAttribute("aria-label") === "GPUs")!;
+  assert.equal(gpusHeader.getAttribute("data-align"), "center", "an unaligned column centres");
+  assert.equal((gpusHeader as HTMLElement).style.textAlign, "center");
+  const gpusCell = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[1];
+  assert.equal(gpusCell.getAttribute("data-align"), "center", "its body cell centres too");
+  assert.equal((gpusCell as HTMLElement).style.textAlign, "center");
+  // The actions column's frozen header keeps its own alignment and surface.
+  const actionsHeader = headers.find((h) => h.getAttribute("aria-label") === "Actions")!;
+  assert.equal(actionsHeader.getAttribute("data-align"), "center");
+});
+
+test("an explicit align: right keeps numeric columns right-aligned", () => {
+  const rightColumns: ResourceColumn<Row>[] = [
+    { key: "gpus", title: "GPUs", width: 100, align: "right", render: (_, row) => row.gpus },
+  ];
+  render(<I18nextProvider i18n={i18n}><ResourceTable<Row> tableId="right" rowKey="id" columns={rightColumns} data={rows.slice(0, 1)} /></I18nextProvider>);
+  const header = screen.getAllByRole("columnheader", { hidden: true }).find((h) => h.getAttribute("aria-label") === "GPUs")!;
+  assert.equal(header.getAttribute("data-align"), "right");
+  assert.equal((header as HTMLElement).style.textAlign, "right", "explicit right is not overridden by the default");
+});
+
+test("the stylesheet centres block flex content in centred cells without touching custom layouts", () => {
+  const css = fs.readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.resource-table-cell\[data-align="center"\][\s\S]*?justify-content: center;/, "centred cells centre their flex children");
+  assert.match(css, /:not\(\[class\*="justify-"\]\)[\s\S]*?:not\(\[class\*="flex-col"\]\)/, "explicit justify and vertical stacks are excluded");
+});
+
 test("filters in effect are listed by column above the table and clear one by one", async () => {
   renderTable({ data: rows.slice(0, 6) });
   assert.equal(screen.queryByRole("group", { name: "Filtered" }), null, "no row while nothing is filtered");

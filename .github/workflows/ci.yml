@@ -255,7 +255,7 @@ jobs:
             -v /usr/bin/docker:/usr/bin/docker:ro \
             -v "$PWD:$PWD" \
             -v "$PWD/.tmp/aiseed-e2e:/run/aiseed-e2e" \
-            --tmpfs /run/aiseed-full-disk:rw,size=64m,mode=1777 \
+            --tmpfs /run/aiseed-full-disk:rw,size=256m,mode=1777 \
             -e AISEED_TEST_FULL_DISK_TMPFS=/run/aiseed-full-disk \
             -w "$PWD" \
             -e DOCKER_HOST=unix:///run/aiseed-e2e/docker.sock \

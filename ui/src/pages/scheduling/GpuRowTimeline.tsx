@@ -57,7 +57,7 @@ export function NodeHistoryChart({ node, timeline }: { node: BoardNode; timeline
     <ResidencyLegend items={stateOrder.map(state => ({ state, label: t(`timeline.state.${state}`) }))}>
       {rows.some(row => row.gpu?.summary?.length) && <span><i className="timeline-summary-swatch" aria-hidden="true"/>{t("timeline.summary.legend")}</span>}
     </ResidencyLegend>
-    <Table size="md" className="table-fixed" containerClassName="max-w-full">
+    <Table size="md" className="table-fixed table-visual" containerClassName="max-w-full">
       <TableHeader><TableRow><TableHead className="history-gpu-col">GPU</TableHead><TableHead>
         <div className="timeline-axis-ticks">{ticks.filter((_, i) => i % 2 === 0).map(tick =>
           <span key={tick.ms} style={{ left: `clamp(20px, ${tick.x / CHART_WIDTH * 100}%, calc(100% - 20px))` }}>{tickLabel(tick.ms, span)}</span>)}</div>

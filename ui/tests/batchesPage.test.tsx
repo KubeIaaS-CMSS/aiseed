@@ -470,3 +470,19 @@ test("the open drawer follows a running batch to its end", async () => {
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(getCalls.length, settled, "the drawer stops refreshing once the batch ended");
 });
+
+test("the page frames its content once: API guide and list share one panel", async () => {
+  serve([]);
+  mount();
+  const heading = await screen.findByText(b.page.listTitle);
+  const body = heading.closest('[data-slot="page-body"]') as HTMLElement;
+  assert.ok(body, "the list lives inside the page body");
+  // The API guide and the list heading sit in the same panel, with no
+  // nested bordered card between the panel frame and the table.
+  const apiGuide = screen.getByText(b.api.title);
+  assert.ok(body.contains(apiGuide), "the API guide is inside the same body as the list");
+  const nestedPanels = body.querySelectorAll('[data-slot="page-content"], .rounded-xl.border');
+  assert.equal(nestedPanels.length, 0, "no second bordered panel nested inside the body");
+  // The width cap that used to leave wide side gutters is lifted.
+  assert.ok(body.className.includes("max-w-none"), "the body fills the panel width");
+});

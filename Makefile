@@ -635,7 +635,7 @@ L2_SHARD ?=
 L2_SHARD_WEIGHTS ?= $(if $(wildcard test/l2/shard-weights.txt),test/l2/shard-weights.txt)
 
 .PHONY: test-l2
-test-l2:
+test-l2: fetch-victoria
 	@set -eu; \
 	mkdir -p $(TEST_LOG_DIR); \
 	run_flag=""; \

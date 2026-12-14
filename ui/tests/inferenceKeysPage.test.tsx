@@ -49,7 +49,7 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: impor
   render(<MemoryRouter><I18nextProvider i18n={i18n}><APIKeysPage /><Toaster /></I18nextProvider></MemoryRouter>);
   return { created, user: userEvent.setup(), setExpiryPolicy: (next?: ExpiryPolicy) => { policy = next; } };
 }
-afterEach(() => { cleanup(); toast.dismiss(); Object.assign(api, original); analyticsApi.keyUsage = originalKeyUsage; analyticsApi.keyQuality = originalKeyQuality; });
+afterEach(() => { cleanup(); dom.window.localStorage.clear(); toast.dismiss(); Object.assign(api, original); analyticsApi.keyUsage = originalKeyUsage; analyticsApi.keyQuality = originalKeyQuality; });
 after(() => closeChannels());
 
 for (const restore of [false, true]) {
@@ -717,8 +717,18 @@ for (const closeWith of ["cancel", "Escape"] as const) {
   }
 }
 
+async function showTTFTColumn(user: ReturnType<typeof userEvent.setup>) {
+  assert.equal(screen.queryByRole("columnheader", { name: k.table.ttftP95 }), null);
+  await user.click(screen.getAllByRole("button", { name: i18n.t("common:resourceTable.settings") })[0]);
+  const drawer = await screen.findByRole("dialog");
+  await user.click(within(drawer).getByRole("checkbox", { name: k.table.ttftP95 }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryAllByRole("dialog").length, 0));
+  await screen.findByRole("columnheader", { name: k.table.ttftP95 });
+}
+
 test("token table shows per-key requests, TTFT p95 and errors when the quality feed arrives", async () => {
-  setup([
+  const { user } = setup([
     { name: "ops", prefix: "gw-ops00001", user_id: 7, created_at: "2026-10-01T00:00:00Z", ...all },
     { name: "agent", prefix: "gw-agent001", user_id: 7, created_at: "2026-11-01T00:00:00Z", ...all },
     { name: "idle", prefix: "gw-idle0001", user_id: 7, created_at: "2026-11-20T00:00:00Z", ...all },
@@ -727,6 +737,7 @@ test("token table shows per-key requests, TTFT p95 and errors when the quality f
     { prefix: "gw-agent001", requests: 6913, error: 27, ttft_p95_ms: 1180 },
   ]);
   assert.ok(await screen.findByText(k.table.requests7d));
+  await showTTFTColumn(user);
   assert.ok(screen.getByText(k.table.ttftP95));
   assert.ok(screen.getByText(k.table.errors7d));
   assert.ok(screen.getByText("18,420"));
@@ -734,8 +745,7 @@ test("token table shows per-key requests, TTFT p95 and errors when the quality f
   assert.ok(screen.getByText("6,913"));
   assert.ok(screen.getByText("1.18 s"));
   assert.ok(screen.getByText("27"));
-  // A key with no quality record shows dashes in the three new columns, not
-  // a zero (the other dash comes from its empty today-token column).
+  // A key with no quality record shows dashes rather than fabricated zeros.
   assert.ok(screen.getAllByText("—").length >= 3);
 });
 
@@ -756,8 +766,9 @@ test("every column centers its header and its cells", async () => {
 });
 
 test("token table keeps other columns when the quality feed fails", async () => {
-  setup([{ name: "ops", prefix: "gw-ops00001", user_id: 7, created_at: "2026-10-01T00:00:00Z", ...all }], [], new Error("key-quality not deployed"));
+  const { user } = setup([{ name: "ops", prefix: "gw-ops00001", user_id: 7, created_at: "2026-10-01T00:00:00Z", ...all }], [], new Error("key-quality not deployed"));
   assert.ok(await screen.findByText("gw-ops00001"));
+  await showTTFTColumn(user);
   assert.ok(screen.getByText(k.table.requests7d));
   assert.ok(screen.getByText(k.table.ttftP95));
   assert.ok(screen.getByText(k.table.errors7d));

@@ -3,6 +3,7 @@
 // skeleton body that stands in for rows while data loads.
 import { dom, pendingFrameCount } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { afterEach, test as nodeTest } from "node:test";
 import React from "react";
 
@@ -46,6 +47,28 @@ test("table renders header and body cells with table semantics", () => {
   const rows = within(table).getAllByRole("row");
   assert.equal(rows.length, 4);
   assert.deepEqual(within(rows[2]).getAllByRole("cell").map((cell) => cell.textContent), ["gpu-02", "ready"]);
+});
+
+test("table heads and cells centre by default, and a caller's explicit alignment wins", () => {
+  render(<Table aria-label="Nodes"><TableHeader><TableRow>
+    <TableHead>Name</TableHead><TableHead className="text-left">Note</TableHead>
+  </TableRow></TableHeader><TableBody><TableRow>
+    <TableCell>gpu-01</TableCell><TableCell className="text-right">42</TableCell>
+  </TableRow></TableBody></Table>);
+  const table = screen.getByRole("table", { name: "Nodes" });
+  const heads = within(table).getAllByRole("columnheader");
+  assert.ok(heads[0].classList.contains("text-center"), "default header is centred");
+  assert.ok(heads[1].classList.contains("text-left") && !heads[1].classList.contains("text-center"), "explicit left header wins");
+  const cells = within(table).getAllByRole("cell");
+  assert.ok(cells[0].classList.contains("text-center"), "default cell is centred");
+  assert.ok(cells[1].classList.contains("text-right") && !cells[1].classList.contains("text-center"), "explicit right cell wins");
+});
+
+test("antd cells centre globally while visual table widgets stay left-aligned", () => {
+  const css = fs.readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.ant-table-cell \{ text-align: center; \}/, "antd cells centre by default");
+  assert.match(css, /\.ant-table-thead[\s\S]*?\.ant-table-column-sorters \{ justify-content: center; \}/, "sortable antd headers centre their flex group");
+  assert.match(css, /\.table-visual \[data-slot="table-head"\],\s*\.table-visual \[data-slot="table-cell"\] \{ text-align: left; \}/, "visual widgets opt out to the left");
 });
 
 test("table forwards refs to the table, row and cell elements", () => {

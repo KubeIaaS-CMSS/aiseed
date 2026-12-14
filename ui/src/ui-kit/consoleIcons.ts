@@ -3,6 +3,7 @@ import Activity01 from "@hugeicons/core-free-icons/Activity01Icon";
 import AiMagic from "@hugeicons/core-free-icons/AiMagicIcon";
 import ChartHistogram from "@hugeicons/core-free-icons/ChartHistogramIcon";
 import ChartLineData01 from "@hugeicons/core-free-icons/ChartLineData01Icon";
+import ChartLineData02 from "@hugeicons/core-free-icons/ChartLineData02Icon";
 import Cloud from "@hugeicons/core-free-icons/CloudIcon";
 import Container from "@hugeicons/core-free-icons/ContainerIcon";
 import Cube from "@hugeicons/core-free-icons/CubeIcon";
@@ -112,6 +113,6 @@ export const ConsoleIcon = {
   copy: createHugeIcon(Copy01),
   decision: createHugeIcon(GitBranch),
   locked: createHugeIcon(Locked),
- chart: createHugeIcon(ChartLineData01),
+  chart: createHugeIcon(ChartLineData02),
   admission: createHugeIcon(DashboardSpeed01),
 };

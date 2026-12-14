@@ -49,6 +49,16 @@ function mount(keyUsage: () => Promise<unknown>) {
 
 const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(n);
 
+async function showTodayColumn(user: ReturnType<typeof userEvent.setup>) {
+  assert.equal(screen.queryByRole("columnheader", { name: k.table.tokensToday }), null);
+  await user.click(screen.getAllByRole("button", { name: i18n.t("common:resourceTable.settings") })[0]);
+  const drawer = await screen.findByRole("dialog");
+  await user.click(within(drawer).getByRole("checkbox", { name: k.table.tokensToday }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryAllByRole("dialog").length, 0));
+  await screen.findByRole("columnheader", { name: k.table.tokensToday });
+}
+
 // A key's cell under a column, found by the column's header.
 function cell(rowText: string, header: string): HTMLElement {
   const table = (screen.getAllByRole("table").find((t) => t.textContent!.includes(rowText)))!;
@@ -61,14 +71,16 @@ function cell(rowText: string, header: string): HTMLElement {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   Object.assign(api, original);
   analyticsApi.keyUsage = originalKeyUsage;
 });
 after(() => closeChannels());
 
 test("the table has today's and the last 7 days' tokens (input + output) per key, a dash for a key with no usage record", async () => {
-  mount(async () => fx.keyUsage);
+  const user = mount(async () => fx.keyUsage);
   await screen.findByText("live-app");
+  await showTodayColumn(user);
   await waitFor(() => assert.ok(within(cell("gw-live00000", k.table.tokensToday)).queryByRole("link")));
   assert.equal(cell("gw-live00000", k.table.tokensToday).textContent, compact(1_230_000));
   assert.equal(cell("gw-live00000", k.table.tokens7d).textContent, compact(9_250_000));
@@ -93,6 +105,7 @@ test("hovering a number breaks it into input, cache hits and output", async () =
 test("a number opens that key in Usage analytics over the same period", async () => {
   const user = mount(async () => fx.keyUsage);
   await screen.findByText("live-app");
+  await showTodayColumn(user);
   const week = await within(cell("gw-live00000", k.table.tokens7d)).findByRole("link");
   assert.equal(week.getAttribute("href"), "/analytics/usage?keyPrefix=gw-live00000&range=7d");
   const today = within(cell("gw-live00000", k.table.tokensToday)).getByRole("link");
@@ -106,8 +119,9 @@ test("while the usage is loading, and when it fails, the keys table stays and th
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let failed = false;
-  mount(async () => { await gate; failed = true; throw new Error("stats unavailable"); });
+  const user = mount(async () => { await gate; failed = true; throw new Error("stats unavailable"); });
   await screen.findByText("live-app");
+  await showTodayColumn(user);
   assert.equal(cell("gw-live00000", k.table.tokensToday).textContent, "—");
   release();
   await waitFor(() => assert.ok(failed, "the usage request failed"));

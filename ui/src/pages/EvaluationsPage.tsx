@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyOutlined, DeleteOutlined, DiffOutlined, PlusOutlined } from "@ant-design/icons";
-import { Button, Card, Col, Popconfirm, Row, Space, Tag, Tooltip, Typography, message } from "antd";
+import { Button, Popconfirm, Space, Tag, Tooltip, message } from "antd";
 import { Button as ZButton } from "../components/ui/button";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
@@ -78,8 +78,18 @@ export default function EvaluationsPage() {
 
 	// The list lives in a bordered panel like the other list pages; its header
 	// carries the refresh / updated / settings tools so the table toolbar stays
-	// reserved for filters. The empty state still offers one card per question.
-	const emptyAction = meta?.modes.length ? <Row gutter={[12, 12]}>{meta.modes.map((mode) => <Col xs={24} md={8} key={mode.value}><Card hoverable style={{ height: "100%" }} title={localizedText(mode.label, language)} onClick={() => setLocalPreset({ mode: mode.value as BenchmarkRun["mode"] })}><Typography.Text type="secondary">{localizedText(mode.description, language)}</Typography.Text></Card></Col>)}</Row> : undefined;
+	// reserved for filters. The empty state fills that panel with one flat
+	// column per question: no second set of card frames and no narrow island
+	// floating in the middle of a wide table.
+	const emptyAction = meta?.modes.length ? <div className="grid w-full grid-cols-1 divide-y divide-border-subtle rounded-lg md:grid-cols-3 md:divide-x md:divide-y-0">{meta.modes.map((mode) => <button
+		type="button"
+		key={mode.value}
+		className="flex min-h-20 flex-col justify-center gap-1 px-4 py-4 text-center transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-focus-ring"
+		onClick={() => setLocalPreset({ mode: mode.value as BenchmarkRun["mode"] })}
+	>
+		<span className="text-body font-semibold text-fg-default">{localizedText(mode.label, language)}</span>
+		<span className="text-label text-fg-muted">{localizedText(mode.description, language)}</span>
+	</button>)}</div> : undefined;
 	return <div>
 		<PageHeader title={t("list.title")} description={t("list.description")} extra={<Space><Button icon={<DiffOutlined />} disabled={selected.length < 2 || selected.length > 5} onClick={compare}>{t("list.compare", { count: selected.length })}</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setLocalPreset({})}>{t("list.new")}</Button></Space>} />
 		<div className="rounded-xl border border-border-subtle bg-surface-floating p-4">
@@ -105,6 +115,7 @@ export default function EvaluationsPage() {
 				onSettingsOpenChange={setSettingsOpen}
 				emptyDescription={t("list.empty")}
 				emptyAction={emptyAction}
+				emptyActionClassName="w-full"
 				rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(Number)), getCheckboxProps: (run) => ({ disabled: !selected.includes(run.id) && selected.length >= 5 }) }}
 			/>
 		</div>

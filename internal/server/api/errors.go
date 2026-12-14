@@ -89,6 +89,7 @@ const (
 	ErrorAPIKeyDeploymentUnknown                = "API_KEY_DEPLOYMENT_UNKNOWN"
 	ErrorAPIKeyNotFound                         = "API_KEY_NOT_FOUND"
 	ErrorPlatformTokenExpiryInvalid             = "PLATFORM_TOKEN_EXPIRY_INVALID"
+	ErrorPlatformTokenExpiryState               = "PLATFORM_TOKEN_EXPIRY_STATE"
 	ErrorPlatformTokenIDInvalid                 = "PLATFORM_TOKEN_ID_INVALID"
 	ErrorMCPDisabled                            = "MCP_DISABLED"
 	ErrorMetricRequired                         = "METRIC_REQUIRED"

@@ -223,6 +223,7 @@ func installControlPlane(t *testing.T, releaseID string) controlPlane {
 	t.Helper()
 	source := buildServerRelease(t, releaseID)
 	dir := t.TempDir()
+	prepareVictoriaBinaries(t, filepath.Join(dir, "data"))
 	addr := "127.0.0.1:" + freePort(t)
 	runTool(t, source, "install", "--dir", dir, "--addr", addr, "--no-systemd",
 		"--service-user", "root", "--quiet", "--password", controlPlanePassword)

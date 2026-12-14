@@ -17,12 +17,17 @@ export default function EmptyState({
   kind = "data",
   description,
   action,
+  actionClassName,
   compact = false,
   className,
 }: {
   kind?: EmptyStateKind;
   description: ReactNode;
   action?: ReactNode;
+  /** Width/layout for the action row. Guided empty states use `w-full` so a
+   *  multi-column action fills the surrounding panel instead of forming a
+   *  narrow island in its centre. */
+  actionClassName?: string;
   compact?: boolean;
   className?: string;
 }) {
@@ -30,7 +35,7 @@ export default function EmptyState({
     <Empty reason="no-data" scope={compact ? "inline" : "section"} density={compact ? "compact" : "default"} className={className}>
       <EmptyMedia variant="illustration"><EmptyIllustration variant={illustrations[kind]} /></EmptyMedia>
       <EmptyDescription>{description}</EmptyDescription>
-      {action && <EmptyActions>{action}</EmptyActions>}
+      {action && <EmptyActions className={actionClassName}>{action}</EmptyActions>}
     </Empty>
   );
 }

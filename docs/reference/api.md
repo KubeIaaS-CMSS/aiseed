@@ -1799,6 +1799,9 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 | GET | `/api/v1/platform-tokens` | 当前用户的令牌：`{items:[{id,name,prefix,scope,created_at,expires_at,last_used_at}], total, expiry_policy}`；`expiry_policy` 返回 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含）；有效且有限期的项带 `remaining_seconds`，已过期的项带 `expired: true`；`last_used_at` 每分钟最多更新一次 | JWT（登录会话） |
 | POST | `/api/v1/platform-tokens` | 创建令牌，返回 201 `{token, item}`。可选 `scope` 为 read 或 write，默认 read，非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID`。可选 `expires_at` 为带时区的 RFC3339 时间，必须晚于服务器当前时间且不超过其后 3650 × 24 小时；省略期限或传 `expires_at: null` 表示无期限。既有客户端仍可传整数 `expires_in_days`（0–3650，0 表示无期限），不得同时传两个期限字段；非法期限返回 400 `PLATFORM_TOKEN_EXPIRY_INVALID`。未知字段返回 400 `FIELD_INVALID`，不签发令牌 | JWT（登录会话） |
 | DELETE | `/api/v1/platform-tokens/{id}` | 吊销（删除）自己的令牌，立即生效，返回 204；不存在或属于别人回 404 | JWT（登录会话） |
+| PUT | `/api/v1/platform-tokens/{id}/expiry` | 续期自己的平台令牌：`{expires_at, confirm_expired?}`，成功返回 204，不返回或更换 secret。`expires_at` 必须为带时区的 RFC3339 时间，晚于当前期限（已过期时为当前时间），不超过服务器当前时间后 3650 × 24 小时；非法或缺少期限返回 400 `PLATFORM_TOKEN_EXPIRY_INVALID`。已过期必须传 `confirm_expired: true`，未过期不得传 true，无期限不可续期，状态冲突返回 409 `PLATFORM_TOKEN_EXPIRY_STATE`。未知字段返回 400 `FIELD_INVALID`；不存在、已吊销或属于别人返回 404，非法 ID 返回 400 `PLATFORM_TOKEN_ID_INVALID` | JWT（登录会话） |
+
+列表中的可续期项带 `renew_expiry: {min_exclusive, max_inclusive, requires_confirmation}`；无期限或没有更晚可用时间的项不带此字段。控制台据此显示“延长有效期”或“恢复已到期令牌”，通过日历选择最后有效日期。续期仅更新到期时间，原令牌、用户归属和权限范围不变，鉴权缓存立即失效；概览和通知按新期限计算，不复用旧期限的通知阅读状态。
 
 ## Plugins（插件）
 

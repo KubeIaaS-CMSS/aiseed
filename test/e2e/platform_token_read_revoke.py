@@ -88,6 +88,11 @@ def check_platform_persisted(response, item):
     check(len(rows) == 1, "expected exactly one stored token")
     row = dict(rows[0])
     if item["expires_at"] is not None:
+        renewal = row.pop("renew_expiry", None)
+        policy = response.json()["expiry_policy"]
+        check(renewal == {"min_exclusive": item["expires_at"],
+                          "max_inclusive": policy["max_inclusive"], "requires_confirmation": False},
+              "active token renewal policy differs from its stored deadline")
         seconds = row.pop("remaining_seconds", None)
         observed = datetime.fromisoformat(response.json()["expiry_policy"]["min_exclusive"])
         remaining = (datetime.fromisoformat(item["expires_at"]) - observed).total_seconds()
@@ -267,9 +272,32 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
         "stored": {"name": item["name"], "scope": item["scope"], "expires_at": item["expires_at"],
                    "prefix": item["prefix"]},
         "tag": "ant-tag-orange", "ui_expiry_local": rendered_expiry}
+    expiry_path = f"{TOKEN_PATH}/{item['id']}/expiry"
+    button(row, k["renew"]["extend"]).click()
+    renewal = page.get_by_role("dialog", name=k["renew"]["title"].replace("{{action}}", k["renew"]["extend"]).replace("{{name}}", name), exact=True)
+    modal_geometry(renewal, button(renewal, k["renew"]["extend"]))
+    new_date = today + timedelta(days=60)
+    renewal.get_by_label(k["expiry"]["date"], exact=True).fill(new_date.isoformat())
+    new_deadline = calendar_deadline(new_date)
+    renew_body = {"expires_at": wire_deadline(new_deadline), "confirm_expired": False}
+    with page.expect_response(lambda r: urlsplit(r.url).path == expiry_path and r.request.method == "PUT") as renewed:
+        button(renewal, k["renew"]["extend"]).click()
+    check(renewed.value.status == 204 and renewed.value.request.post_data_json == renew_body,
+          "renewal request or response differs")
+    expect(renewal).to_be_hidden()
+    item = {**item, "expires_at": new_deadline.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")}
+    check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
+    page.reload()
+    expect(row).to_contain_text(new_deadline.strftime("%Y-%m-%d %H:%M"))
+    check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
+    code, me = http(server.base, "GET", "/api/v1/auth/me", secret)
+    check(code == 200 and me.get("username") == "admin", "renewal changed original credential authentication")
+    check(secret not in page.content(), "renewal exposed the original secret")
+    report["renewal"] = {"method": "PUT", "path": expiry_path, "body": renew_body, "status": 204,
+        "reload_persistence": True, "original_bearer_status": code, "scope": "write"}
     confirmation = platform["revokeConfirm"].replace("{{name}}", name)
     button(row, platform["revoke"]).click()
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    popup = page.get_by_role("dialog", name=confirmation, exact=True)
     expect(popup).to_be_visible()
     delete_path = f"{TOKEN_PATH}/{item['id']}"
     with page.expect_response(lambda r: urlsplit(r.url).path == delete_path and r.request.method == "DELETE") as deleted:
@@ -277,7 +305,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     check(deleted.value.status == 204, f"complete token revoke HTTP {deleted.value.status}")
     expect(row).to_have_count(0)
     check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "complete token remained after revoke")
-    check(mutations[before:] == [{"method": "POST", "path": TOKEN_PATH}, {"method": "DELETE", "path": delete_path}],
+    check(mutations[before:] == [{"method": "POST", "path": TOKEN_PATH}, {"method": "PUT", "path": expiry_path}, {"method": "DELETE", "path": delete_path}],
           "complete token mutations differ")
     report["evidence"].append({"layer": "request", "method": "POST", "path": TOKEN_PATH,
         "body": expected_body, "status": 201,
@@ -311,7 +339,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
             bad_responses.append({"path": path, "status": response.status})
 
     def request_seen(request):
-        if urlsplit(request.url).path.startswith(TOKEN_PATH) and request.method in {"POST", "DELETE"}:
+        if urlsplit(request.url).path.startswith(TOKEN_PATH) and request.method in {"POST", "PUT", "DELETE"}:
             mutations.append({"method": request.method, "path": urlsplit(request.url).path})
 
     page.on("response", response_seen)
@@ -498,8 +526,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     check(code == 200, "cancel revoke invalidated token")
     revoke.click()
     expect(confirm_text).to_be_visible()
-    # Confirmation lives in AntD's accessible tooltip popup, not in the row.
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    popup = page.get_by_role("dialog", name=confirmation, exact=True)
     confirm = button(popup, platform["revoke"])
     expect(confirm).to_be_in_viewport(ratio=1)
     delete_path = f"{TOKEN_PATH}/{item['id']}"

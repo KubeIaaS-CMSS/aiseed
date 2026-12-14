@@ -167,7 +167,7 @@ const EMPTY_ROWS: never[] = [];
 const EMPTY_FILTERS: ToolbarFilter[] = [];
 export default function ResourceTable<T extends object>({ tableId, columns, data, rowKey, loading, error, onRefresh, updatedAt,
   toolbar, toolbarExtra, pagination, pageResetKey, sort, onSortChange, onFiltersChange, onFilterStateChange, rowSelection, expandable, onRow,
-  emptyDescription, emptyKind = "data", emptyAction, filteredEmptyDescription, emptyGuideTitle, emptyGuideHint, columnSettings = true, extraFilters = EMPTY_FILTERS,
+  emptyDescription, emptyKind = "data", emptyAction, emptyActionClassName, filteredEmptyDescription, emptyGuideTitle, emptyGuideHint, columnSettings = true, extraFilters = EMPTY_FILTERS,
   settingsOpen: controlledSettingsOpen, onSettingsOpenChange, toolsInHeader,
 }: {
   tableId: string; columns: ResourceColumn<T>[]; data?: T[]; rowKey: ResourceRowKey<T>;
@@ -180,7 +180,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
   /** Observe local filters without opting into server-side filtering. */
   onFilterStateChange?: (filters: Record<string, string[]>) => void;
   rowSelection?: ResourceRowSelection<T>; expandable?: ResourceExpandable<T>; onRow?: (record: T, index?: number) => ResourceRowProps;
-  emptyDescription?: string; emptyKind?: EmptyStateKind; emptyAction?: ReactNode;
+  emptyDescription?: string; emptyKind?: EmptyStateKind; emptyAction?: ReactNode; emptyActionClassName?: string;
   /** An empty list as a guide: title, an optional supporting line, and a primary action. Its presence
    *  replaces the toolbar, column header and footer with one compact call to connect the first item. */
   emptyGuideTitle?: string; emptyGuideHint?: string;
@@ -297,8 +297,11 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
   const widths = arranged.map((column) => prefs.widths[column.key] != null ? widthOf(column, prefs)
     : Math.max(widthOf(column, prefs), titleWidth(labelOf(column), !!table.getColumn(column.key)?.getCanSort(), !!column.filters)));
   const totalWidth = widths.reduce((sum, width) => sum + width, (rowSelection ? 48 : 0) + (expandable ? 36 : 0));
+  // Console tables centre by default so every list reads the same way; a column
+  // may still opt into left/right explicitly (numeric columns stay right-aligned).
+  const alignOf = (column: ResourceColumn<T>) => column.align ?? "center";
   const pinnedStyle = (column: ResourceColumn<T>, index: number): CSSProperties => ({
-    width: widths[index], minWidth: widths[index], textAlign: column.align ?? (column.role === "actions" ? "center" : undefined),
+    width: widths[index], minWidth: widths[index], textAlign: alignOf(column),
     ...(column.role === "name" ? { position: "sticky", left: (rowSelection ? 48 : 0) + (expandable ? 36 : 0), zIndex: 1, backgroundColor: "var(--surface-floating)" } : {}),
     ...(column.role === "actions" ? { position: "sticky", right: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" } : {}),
   });
@@ -369,14 +372,14 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
           {expandable && <TableHead style={{ width: 36, position: "sticky", left: rowSelection ? 48 : 0, zIndex: 2, background: "var(--surface-raised)" }} />}
           {arranged.map((column, index) => {
             const control = table.getColumn(column.key)!;
-            return <TableHead key={column.key} className={column.role === "name" ? "resource-table-name" : undefined} style={{ ...pinnedStyle(column, index), ...(column.role === "actions" ? { backgroundColor: "var(--info-surface)" } : column.role === "name" ? { backgroundColor: "var(--surface-raised)" } : {}) }} aria-label={labelOf(column)} aria-sort={control.getIsSorted() === "asc" ? "ascending" : control.getIsSorted() === "desc" ? "descending" : undefined}>
+            return <TableHead key={column.key} data-align={alignOf(column)} className={column.role === "name" ? "resource-table-name" : undefined} style={{ ...pinnedStyle(column, index), ...(column.role === "actions" ? { backgroundColor: "var(--info-surface)" } : column.role === "name" ? { backgroundColor: "var(--surface-raised)" } : {}) }} aria-label={labelOf(column)} aria-sort={control.getIsSorted() === "asc" ? "ascending" : control.getIsSorted() === "desc" ? "descending" : undefined}>
               {/* A title longer than its column is cut with an ellipsis (full text on hover), never drawn over the next one. */}
               {/* The header is a flex row, so text-align on <th> does not move it; keep it in step with the cell's align. */}
-              <div className="relative flex min-w-0 items-center gap-1" style={{ justifyContent: column.align === "right" ? "flex-end" : (column.align === "center" || column.role === "actions") ? "center" : undefined }}>
+              <div className="relative flex min-w-0 items-center gap-1" style={{ justifyContent: alignOf(column) === "right" ? "flex-end" : alignOf(column) === "center" ? "center" : undefined }}>
                 {/* Sortable titles carry Zeron's up/down mark and its sort menu, so they read as controls (ui-guidelines 3). */}
                 {control.getCanSort()
                   // A rich title (with a help tooltip) renders as-is; Zeron only places the label.
-                  ? <DataTableColumnHeader column={control} align={column.align} label={titleOf(column) as string} aria-label={labelOf(column)} title={labelOf(column)}
+                  ? <DataTableColumnHeader column={control} align={alignOf(column)} label={titleOf(column) as string} aria-label={labelOf(column)} title={labelOf(column)}
                     className="min-w-0 max-w-full font-semibold [&_span]:min-w-0 [&_svg]:shrink-0 [&_[data-slot=button-label]]:truncate" labels={{ ascending: t("resourceTable.sortAscending"), descending: t("resourceTable.sortDescending"), resetSorting: t("resourceTable.sortReset") }} />
                   : <span className="min-w-0 truncate" title={labelOf(column)}>{titleOf(column)}</span>}
                 {column.filters && <ColumnFilter column={control} title={t("resourceTable.filterByColumn", { name: labelOf(column) })} multiple={column.filterMultiple !== false} clearLabel={t("resourceTable.clearFilters")} search={column.filterSearch ? t("resourceTable.searchOptions") : undefined}
@@ -404,7 +407,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
               onClick={(event) => { props.onClick?.(event); if (expandable?.expandRowByClick && row.getCanExpand() && !(event.target as HTMLElement).closest("button,a,input,[role=checkbox]")) expand(); }}>
               {rowSelection && <TableCell className="resource-table-pinned resource-table-cell" style={{ position: "sticky", left: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}><Checkbox title={checkboxProps?.title} aria-label={checkboxProps?.["aria-label"] ?? t("resourceTable.selectRow", { name: row.id })} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked)} onClick={(event) => event.stopPropagation()} /></TableCell>}
               {expandable && <TableCell className="resource-table-pinned resource-table-cell" style={{ position: "sticky", left: rowSelection ? 48 : 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}>{row.getCanExpand() && (expandable.expandIcon ? expandable.expandIcon({ prefixCls: "resource-table", expanded: row.getIsExpanded(), expandable: true, record: row.original, onExpand: (_record, event) => { event.stopPropagation(); expand(); } }) : <Button size="xs" variant="ghost" iconOnly aria-label={t(row.getIsExpanded() ? "resourceTable.collapseRow" : "resourceTable.expandRow")} aria-expanded={row.getIsExpanded()} onClick={(event) => { event.stopPropagation(); expand(); }}>{row.getIsExpanded() ? <ExpandedIcon size={16} /> : <CollapsedIcon size={16} />}</Button>)}</TableCell>}
-              {row.getVisibleCells().map((cell, cellIndex) => <TableCell key={cell.id} className={["resource-table-cell whitespace-nowrap", arranged[cellIndex].role === "actions" ? "" : "overflow-hidden text-ellipsis", arranged[cellIndex].role === "name" ? "resource-table-name" : "", arranged[cellIndex].role === "name" || arranged[cellIndex].role === "actions" ? "resource-table-pinned" : "", arranged[cellIndex].className].filter(Boolean).join(" ")} style={pinnedStyle(arranged[cellIndex], cellIndex)}>{typeof cell.column.columnDef.cell === "function" ? cell.column.columnDef.cell(cell.getContext()) : cell.column.columnDef.cell}</TableCell>)}
+              {row.getVisibleCells().map((cell, cellIndex) => <TableCell key={cell.id} data-align={alignOf(arranged[cellIndex])} className={["resource-table-cell whitespace-nowrap", arranged[cellIndex].role === "actions" ? "" : "overflow-hidden text-ellipsis", arranged[cellIndex].role === "name" ? "resource-table-name" : "", arranged[cellIndex].role === "name" || arranged[cellIndex].role === "actions" ? "resource-table-pinned" : "", arranged[cellIndex].className].filter(Boolean).join(" ")} style={pinnedStyle(arranged[cellIndex], cellIndex)}>{typeof cell.column.columnDef.cell === "function" ? cell.column.columnDef.cell(cell.getContext()) : cell.column.columnDef.cell}</TableCell>)}
             </TableRow>{row.getIsExpanded() && expandable?.expandedRowRender && <TableRow><TableCell colSpan={arranged.length + (rowSelection ? 1 : 0) + 1}>
               {/* A row's detail holds to the visible part of a table wider than its container, as the empty state does: its far side is never scrolled out of view. */}
               <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">{expandable.expandedRowRender(row.original, row.index, 0, true)}</div>
@@ -414,13 +417,13 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
               is the container's width, the cell pads 12px a side), so it centers in what the user sees. */}
             {/* Filtered down to nothing is not "no data": say the filters match nothing, and offer to clear them. */}
             {!loading && <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">{filtered && filteredEmptyDescription
-              ? <EmptyState kind={emptyKind} description={filteredEmptyDescription} action={<Button variant="secondary" onClick={clearAll}>{t("resourceTable.clearFilters")}</Button>} />
+              ? <EmptyState kind={emptyKind} description={filteredEmptyDescription} action={<Button variant="secondary" onClick={clearAll}>{t("resourceTable.clearFilters")}</Button>} actionClassName={emptyActionClassName} />
               : guidedEmpty
               ? <EmptyState kind={emptyKind} description={<>
                   <span className="block font-semibold text-fg-default">{emptyGuideTitle}</span>
                   {emptyGuideHint && <span className="mt-1 block text-label text-fg-muted">{emptyGuideHint}</span>}
-                </>} action={emptyAction} className="resource-table-guided-empty" />
-              : <EmptyState kind={emptyKind} description={emptyDescription ?? t("dataTable.empty")} action={emptyAction} />}</div>}</TableCell></TableRow>}
+                </>} action={emptyAction} actionClassName={emptyActionClassName} className="resource-table-guided-empty" />
+              : <EmptyState kind={emptyKind} description={emptyDescription ?? t("dataTable.empty")} action={emptyAction} actionClassName={emptyActionClassName} />}</div>}</TableCell></TableRow>}
         </TableBody>
       </Table>
       {/* One footer row: the total on the left, Zeron's pager on the right, both in its 12px label size. */}

@@ -98,6 +98,139 @@ func TestPlatformTokenLifecycle(t *testing.T) {
 	}
 }
 
+func TestPlatformTokenRenewalPreservesOriginalCredentialAndScope(t *testing.T) {
+	s := newTestStore(t)
+	t.Cleanup(func() { _ = s.Close() })
+	if _, _, _, err := s.EnsureAdmin("admin", "aiseed-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	var admin User
+	if err := s.db.Where("username = ?", "admin").First(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	old := now.Add(2 * time.Hour)
+	full, row, err := s.CreatePlatformToken(admin.ID, "renewable", PlatformTokenWrite, &old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := s.VerifyPlatformToken(full); !ok {
+		t.Fatal("original token did not verify")
+	}
+
+	if err := s.RenewPlatformToken(admin.ID+1, row.ID, now.Add(24*time.Hour), false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another user's renewal = %v", err)
+	}
+	if err := s.RenewPlatformToken(admin.ID, row.ID, now.Add(24*time.Hour), true); !errors.Is(err, ErrPlatformTokenExpiryState) {
+		t.Fatalf("active token accepted expired confirmation: %v", err)
+	}
+	_, maximum := TokenExpiryBounds(now)
+	if err := s.RenewPlatformToken(admin.ID, row.ID, maximum.Add(time.Second), false); !errors.Is(err, ErrPlatformTokenExpiryInvalid) {
+		t.Fatalf("out-of-range renewal = %v", err)
+	}
+	if err := s.RenewPlatformToken(admin.ID, row.ID, old, false); !errors.Is(err, ErrPlatformTokenExpiryInvalid) {
+		t.Fatalf("unchanged deadline renewal = %v", err)
+	}
+
+	next := now.Add(24 * time.Hour)
+	if err := s.RenewPlatformToken(admin.ID, row.ID, next, false); err != nil {
+		t.Fatal(err)
+	}
+	var renewed PlatformToken
+	if err := s.db.First(&renewed, row.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if renewed.Hash != row.Hash || renewed.Prefix != row.Prefix || renewed.Scope != row.Scope || renewed.Name != row.Name || renewed.ExpiresAt == nil || !renewed.ExpiresAt.Equal(next) {
+		t.Fatalf("renewal changed token identity or binding: before=%+v after=%+v", *row, renewed)
+	}
+	if cached, _, ok := s.VerifyPlatformToken(full); !ok || cached.ExpiresAt == nil || !cached.ExpiresAt.Equal(next) {
+		t.Fatal("renewal did not invalidate the cached deadline")
+	}
+
+	if err := s.db.Model(&PlatformToken{}).Where("id = ?", row.ID).Update("expires_at", now.Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	s.platformTokens.forget(row.Hash)
+	if _, _, ok := s.VerifyPlatformToken(full); ok {
+		t.Fatal("expired token authenticated")
+	}
+	if err := s.RenewPlatformToken(admin.ID, row.ID, next.Add(time.Hour), false); !errors.Is(err, ErrPlatformTokenExpiryState) {
+		t.Fatalf("expired token renewed without confirmation: %v", err)
+	}
+	if err := s.RenewPlatformToken(admin.ID, row.ID, next.Add(time.Hour), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := s.VerifyPlatformToken(full); !ok {
+		t.Fatal("the original secret did not recover after confirmed renewal")
+	}
+
+	permanent, permanentRow, err := s.CreatePlatformToken(admin.ID, "permanent", PlatformTokenRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenewPlatformToken(admin.ID, permanentRow.ID, now.Add(time.Hour), false); !errors.Is(err, ErrPlatformTokenExpiryState) {
+		t.Fatalf("permanent token renewal = %v", err)
+	}
+	if _, _, ok := s.VerifyPlatformToken(permanent); !ok {
+		t.Fatal("permanent token was unexpectedly invalidated")
+	}
+}
+
+func TestPlatformTokenRenewalSerializesAndRollsBack(t *testing.T) {
+	s := newTestStore(t)
+	t.Cleanup(func() { _ = s.Close() })
+	old := time.Now().UTC().Add(time.Hour)
+	_, row, err := s.CreatePlatformToken(1, "concurrent", PlatformTokenRead, &old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, long := old.Add(time.Hour), old.Add(2*time.Hour)
+	result := make(chan error, 1)
+	go func() { result <- s.RenewPlatformToken(1, row.ID, short, false) }()
+	longErr, shortErr := s.RenewPlatformToken(1, row.ID, long, false), <-result
+	if longErr != nil || (shortErr != nil && !errors.Is(shortErr, ErrPlatformTokenExpiryInvalid)) {
+		t.Fatalf("concurrent renewals: short=%v long=%v", shortErr, longErr)
+	}
+	var current PlatformToken
+	if err := s.db.First(&current, row.ID).Error; err != nil || current.ExpiresAt == nil || !current.ExpiresAt.Equal(long) {
+		t.Fatalf("longer deadline lost: %v", err)
+	}
+	want := errors.New("injected renewal failure")
+	if err := s.db.Callback().Update().After("gorm:update").Register("fail_platform_token_renewal", func(tx *gorm.DB) {
+		if tx.Statement.Table == "platform_tokens" {
+			tx.AddError(want)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenewPlatformToken(1, row.ID, long.Add(time.Hour), false); !errors.Is(err, want) {
+		t.Fatalf("failed renewal = %v", err)
+	}
+	if err := s.db.Callback().Update().Remove("fail_platform_token_renewal"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.First(&current, row.ID).Error; err != nil || !current.ExpiresAt.Equal(long) {
+		t.Fatal("failed renewal persisted its deadline")
+	}
+	generation := s.platformTokens.snapshot()
+	if err := s.RenewPlatformToken(1, row.ID, long.Add(time.Hour), false); err != nil {
+		t.Fatal(err)
+	}
+	s.platformTokens.remember(generation, row.Hash, verifiedPlatformToken{token: *row, until: long})
+	if _, ok := s.platformTokens.lookup(row.Hash, time.Now()); ok {
+		t.Fatal("a verifier racing renewal cached the old deadline")
+	}
+	go func() { result <- s.RenewPlatformToken(1, row.ID, long.Add(2*time.Hour), false) }()
+	_, revokeErr := s.DeletePlatformToken(1, row.ID)
+	renewErr := <-result
+	if revokeErr != nil || (renewErr != nil && !errors.Is(renewErr, ErrNotFound)) {
+		t.Fatalf("concurrent revoke: revoke=%v renew=%v", revokeErr, renewErr)
+	}
+	if err := s.RenewPlatformToken(1, row.ID, long.Add(3*time.Hour), true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked token restored: %v", err)
+	}
+}
+
 // A revoke that lands while another request is reading the token must win:
 // the read may not put the revoked token back into the cache.
 func TestPlatformTokenRevokeRacingAVerifyIsNotCached(t *testing.T) {

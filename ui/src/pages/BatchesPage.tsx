@@ -118,40 +118,42 @@ export default function BatchesPage({ pollMs = BATCH_POLL_MS }: { pollMs?: numbe
   return (
     <PageLayout gutter="none" className="h-auto gap-0">
       <PageHeader title={t("page.title")} description={t("page.description")} extra={createButton} />
-      <PageContent><PageBody>
-      <BatchAPIUsage />
-      {/* The list sits in a bordered panel like the other list pages; its header
-          carries the refresh / updated / settings tools so the table toolbar
-          stays reserved for filters. */}
-      <div className="rounded-xl border border-border-subtle bg-surface-floating p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-body font-semibold text-fg-default">{t("page.listTitle")}</h2>
-          <div className="flex flex-nowrap items-center gap-2">
-            {list.updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={tc("dataTable.updatedAt", { time: formatTime(list.updatedAt) })}>{tc("dataTable.updatedAt", { time: formatClock(list.updatedAt) })}</span>}
-            <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={refresh}><ConsoleIcon.refresh /></ZButton>
-            <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ConsoleIcon.settings /></ZButton>
+      {/* One bordered surface for the whole page. The API guide and the list
+          used to sit in separate nested panels with a max-width column between
+          them, which framed the content twice and left wide empty gutters.
+          PageBody's default max-width is lifted here so the list fills the
+          panel; p-4 gives every side the same breathing room. */}
+      <PageContent>
+        <PageBody className="max-w-none p-4">
+          <BatchAPIUsage />
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-body font-semibold text-fg-default">{t("page.listTitle")}</h2>
+            <div className="flex flex-nowrap items-center gap-2">
+              {list.updatedAt && <span className="resource-table-updated whitespace-nowrap text-label text-fg-muted" title={tc("dataTable.updatedAt", { time: formatTime(list.updatedAt) })}>{tc("dataTable.updatedAt", { time: formatClock(list.updatedAt) })}</span>}
+              <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={refresh}><ConsoleIcon.refresh /></ZButton>
+              <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ConsoleIcon.settings /></ZButton>
+            </div>
           </div>
-        </div>
-        <ResourceTable<Batch>
-          tableId={TABLE_ID}
-          rowKey="id"
-          columns={columns}
-          data={rows}
-          loading={list.loading}
-          error={list.error}
-          onRefresh={() => void list.refetch()}
-          updatedAt={list.updatedAt}
-          toolsInHeader
-          settingsOpen={settingsOpen}
-          onSettingsOpenChange={setSettingsOpen}
-          pagination={list.pagination}
-          onFiltersChange={(next) => setStatus(next.status ?? [])}
-          emptyDescription={t(filtering ? "empty.filtered" : "empty.all")}
-          emptyAction={filtering || !isAdmin ? undefined : <Button variant="primary" onClick={() => setCreateOpen(true)}>{t("action.create")}</Button>}
-          onRow={(batch) => ({ className: "batch-row", onClick: () => openDetail(batch.id) })}
-        />
-      </div>
-      </PageBody></PageContent>
+          <ResourceTable<Batch>
+            tableId={TABLE_ID}
+            rowKey="id"
+            columns={columns}
+            data={rows}
+            loading={list.loading}
+            error={list.error}
+            onRefresh={() => void list.refetch()}
+            updatedAt={list.updatedAt}
+            toolsInHeader
+            settingsOpen={settingsOpen}
+            onSettingsOpenChange={setSettingsOpen}
+            pagination={list.pagination}
+            onFiltersChange={(next) => setStatus(next.status ?? [])}
+            emptyDescription={t(filtering ? "empty.filtered" : "empty.all")}
+            emptyAction={filtering || !isAdmin ? undefined : <Button variant="primary" onClick={() => setCreateOpen(true)}>{t("action.create")}</Button>}
+            onRow={(batch) => ({ className: "batch-row", onClick: () => openDetail(batch.id) })}
+          />
+        </PageBody>
+      </PageContent>
       <BatchDetailDrawer id={detailID} canManage={isAdmin} pollMs={pollMs} onClose={closeDetail} onChanged={refresh} />
       <BatchCreateModal open={createOpen} onClose={() => setCreateOpen(false)} onCreated={created} />
     </PageLayout>

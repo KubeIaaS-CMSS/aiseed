@@ -11,6 +11,7 @@ import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import SecretModal from "./SecretModal";
 import TokenDeadline from "./TokenDeadline";
 import TokenExpiryInput, { defaultTokenExpiry, expiryTimestamp, tokenExpiryRange, tokenExpiryRule, type TokenExpiry, type TokenExpiryRange } from "./TokenExpiryInput";
+import PlatformTokenRenewalModal from "./PlatformTokenRenewalModal";
 
 const { Paragraph, Text } = Typography;
 const RefreshIcon = ConsoleIcon.refresh;
@@ -29,6 +30,7 @@ export default function PlatformTokensCard() {
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [renewing, setRenewing] = useState<PlatformToken | null>(null);
 
   const columns: ResourceColumn<PlatformToken>[] = [
     { key: "name", role: "name", align: "center", title: t("table.name"), width: 200, sortValue: (k) => k.name, render: (_: unknown, k: PlatformToken) => <Text strong>{k.name}</Text> },
@@ -47,9 +49,10 @@ export default function PlatformTokensCard() {
     {
       key: "action",
       role: "actions",
-      width: 80,
+      width: 120,
       align: "center",
-      render: (_: unknown, k: PlatformToken) => (
+      render: (_: unknown, k: PlatformToken) => <div className="flex items-center justify-center gap-1">
+        {k.renew_expiry && <ZButton variant="ghost" size="sm" iconOnly aria-label={t(k.renew_expiry.requires_confirmation ? "renew.restore" : "renew.extend")} title={t(k.renew_expiry.requires_confirmation ? "renew.restore" : "renew.extend")} onClick={() => setRenewing(k)}><ConsoleIcon.scheduling /></ZButton>}
         <ConfirmPopover
           title={t("platform.revokeConfirm", { name: k.name })}
           confirmText={t("platform.revoke")}
@@ -66,7 +69,7 @@ export default function PlatformTokensCard() {
           }}
           trigger={<ZButton variant="ghost" size="sm" iconOnly className="text-fg-danger hover:text-fg-danger" aria-label={t("platform.revoke")} title={t("platform.revoke")}><ConsoleIcon.delete /></ZButton>}
         />
-      ),
+      </div>,
     },
   ];
 
@@ -122,6 +125,7 @@ export default function PlatformTokensCard() {
         }}
       />
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
+      {renewing && <PlatformTokenRenewalModal token={renewing} onClose={() => setRenewing(null)} onRefresh={refetch} />}
     </Card>
   );
 }

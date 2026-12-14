@@ -30,6 +30,8 @@ export const apikeysApi = {
   createPlatformToken: (body: { name: string; scope: PlatformToken["scope"]; expires_at?: string }) =>
     sendJSON<{ token: string; item: PlatformToken }>("POST", "/api/v1/platform-tokens", body),
   deletePlatformToken: (id: number) => sendJSON<void>("DELETE", `/api/v1/platform-tokens/${id}`),
+  renewPlatformToken: (id: number, expiresAt: string, confirmExpired: boolean) =>
+    sendJSON<void>("PUT", `/api/v1/platform-tokens/${id}/expiry`, { expires_at: expiresAt, confirm_expired: confirmExpired }),
   mcpStatus: () => getJSON<MCPStatus>("/api/v1/mcp/status"),
   putMCPSettings: (enabled: boolean) => sendJSON<MCPStatus>("PUT", "/api/v1/mcp/settings", { enabled }),
 };

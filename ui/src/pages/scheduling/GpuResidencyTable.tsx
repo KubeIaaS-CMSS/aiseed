@@ -102,7 +102,7 @@ export default function GpuResidencyTable({ node }: { node: BoardNode }) {
       { state: "switching", label: t(node.online ? "timeline.state.switching" : "nodeChart.recordedSwitching") },
       { state: "free", label: t("nodes.legend.free") },
     ]}/>
-    <Table size="md" className="table-fixed" style={tokenVars()} containerClassName="max-w-full">
+    <Table size="md" className="table-fixed table-visual" style={tokenVars()} containerClassName="max-w-full">
       <TableHeader><TableRow><TableHead className="gpu-ident-col">GPU</TableHead><TableHead>{t("nodeChart.allocation")}</TableHead></TableRow></TableHeader>
       <TableBody className="[&>tr]:font-normal">
         {cards.map(card => <TableRow key={card.index} data-gpu-index={card.index}>

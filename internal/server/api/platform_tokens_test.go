@@ -2,12 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -67,6 +69,74 @@ func TestPlatformTokenAbsoluteExpiryWire(t *testing.T) {
 		out.Total != 1 || !strings.Contains(list.Body.String(), want) || len(out.ExpiryPolicy) != 2 ||
 		out.ExpiryPolicy["max_inclusive"].Sub(out.ExpiryPolicy["min_exclusive"]) != 3650*24*time.Hour {
 		t.Fatalf("list: %d %s", list.Code, list.Body)
+	}
+}
+
+func TestPlatformTokenRenewalAPI(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	now := time.Now().UTC().Truncate(time.Second)
+	old := now.Add(2 * time.Hour)
+	next := now.Add(48 * time.Hour)
+	created := rig.do(rig.session, http.MethodPost, "/api/v1/platform-tokens", fmt.Sprintf(`{"name":"renewable","scope":"write","expires_at":%q}`, old.Format(time.RFC3339)))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body)
+	}
+	var made struct {
+		Token string `json:"token"`
+		Item  struct {
+			ID uint `json:"id"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &made); err != nil || made.Token == "" || made.Item.ID == 0 {
+		t.Fatalf("created token: %d %s", created.Code, created.Body)
+	}
+	path := fmt.Sprintf("/api/v1/platform-tokens/%d/expiry", made.Item.ID)
+	body := fmt.Sprintf(`{"expires_at":%q}`, next.Format(time.RFC3339))
+	update := func(bearer, payload string, status int, code string) {
+		t.Helper()
+		rec := rig.do(bearer, http.MethodPut, path, payload)
+		if rec.Code != status || (code != "" && !strings.Contains(rec.Body.String(), `"code":"`+code+`"`)) || (status == http.StatusNoContent && rec.Body.Len() != 0) {
+			t.Fatalf("renew %s: %d %s, want %d %s", payload, rec.Code, rec.Body, status, code)
+		}
+	}
+	if rec := rig.do("", http.MethodPut, path, body); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous renewal: %d %s", rec.Code, rec.Body)
+	}
+	if rec := rig.do(rig.session, http.MethodPut, path, `{"expires_in_days":1}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
+		t.Fatalf("unknown renewal field: %d %s", rec.Code, rec.Body)
+	}
+	update(rig.session, fmt.Sprintf(`{"expires_at":%q,"confirm_expired":true}`, next.Format(time.RFC3339)), http.StatusConflict, ErrorPlatformTokenExpiryState)
+	update(rig.session, fmt.Sprintf(`{"expires_at":%q}`, old.Format(time.RFC3339)), http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid)
+	update(rig.session, body, http.StatusNoContent, "")
+	if _, _, ok := rig.st.VerifyPlatformToken(made.Token); !ok {
+		t.Fatal("original platform token did not remain valid after renewal")
+	}
+	var listed dto.PlatformTokenList
+	if rec := rig.do(rig.session, http.MethodGet, "/api/v1/platform-tokens", ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &listed) != nil || len(listed.Items) != 1 {
+		t.Fatalf("list after renewal: %d %s", rec.Code, rec.Body)
+	}
+	if listed.Items[0].ID != made.Item.ID || listed.Items[0].RenewExpiry == nil || !listed.Items[0].ExpiresAt.Equal(next) || listed.Items[0].RenewExpiry.RequiresConfirmation {
+		t.Fatalf("renewed item: %+v", listed.Items[0])
+	}
+
+	if err := rig.st.DB().Model(&store.PlatformToken{}).Where("id = ?", made.Item.ID).Update("expires_at", now.Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	var expired dto.PlatformTokenList
+	if rec := rig.do(rig.session, http.MethodGet, "/api/v1/platform-tokens", ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &expired) != nil || expired.Items[0].RenewExpiry == nil || !expired.Items[0].RenewExpiry.RequiresConfirmation {
+		t.Fatalf("expired item does not require confirmation: %d %s", rec.Code, rec.Body)
+	}
+	update(rig.session, body, http.StatusConflict, ErrorPlatformTokenExpiryState)
+	update(rig.session, fmt.Sprintf(`{"expires_at":%q,"confirm_expired":true}`, next.Format(time.RFC3339)), http.StatusNoContent, "")
+	update(rig.session, fmt.Sprintf(`{"expires_at":%q,"confirm_expired":true}`, next.Format(time.RFC3339)), http.StatusConflict, ErrorPlatformTokenExpiryState)
+
+	_, permanentRow, err := rig.st.CreatePlatformToken(1, "permanent", store.PlatformTokenRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/platform-tokens/%d/expiry", permanentRow.ID), body); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"PLATFORM_TOKEN_EXPIRY_STATE"`) {
+		t.Fatalf("unknown token: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -304,5 +374,139 @@ func TestPlatformTokenScopes(t *testing.T) {
 	}
 	if rec := rig.do(rig.session, "DELETE", "/api/v1/platform-tokens/abc", ""); rec.Code != http.StatusBadRequest {
 		t.Fatalf("revoke bad id: %d", rec.Code)
+	}
+}
+
+func TestPlatformTokenRenewalOwnerAndWireContract(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	admin, err := rig.st.AuthenticateUser("admin", "aiseed-test-password-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := store.User{Username: "platform-owner", PasswordHash: admin.PasswordHash, Role: "user"}
+	if err := rig.st.DB().Create(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	login := rig.do("", "POST", "/api/v1/auth/login", `{"username":"platform-owner","password":"aiseed-test-password-2026"}`)
+	var session struct{ Token string }
+	if login.Code != 200 || json.Unmarshal(login.Body.Bytes(), &session) != nil || session.Token == "" {
+		t.Fatal("owner login failed")
+	}
+	old := time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+	next := old.Add(24 * time.Hour)
+	full, row, err := rig.st.CreatePlatformToken(owner.ID, "owned", store.PlatformTokenWrite, &old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/v1/platform-tokens/%d/expiry", row.ID)
+	body := fmt.Sprintf(`{"expires_at":%q,"confirm_expired":false}`, next.Format(time.RFC3339))
+	for _, tc := range []struct {
+		name, credential, method, path, body, code string
+		status                                     int
+	}{
+		{"anonymous", "", "PUT", path, body, "AUTHENTICATION_REQUIRED", 401},
+		{"admin cannot renew another owner's token", rig.session, "PUT", path, body, ErrorPlatformTokenIDInvalid, 404},
+		{"write token cannot renew itself", full, "PUT", path, body, ErrorPlatformTokenNotAllowed, 403},
+		{"read token cannot renew", rig.mint("read"), "PUT", path, body, ErrorPlatformTokenNotAllowed, 403},
+		{"missing", session.Token, "PUT", "/api/v1/platform-tokens/999999/expiry", body, ErrorPlatformTokenIDInvalid, 404},
+		{"invalid id", session.Token, "PUT", "/api/v1/platform-tokens/abc/expiry", body, ErrorPlatformTokenIDInvalid, 400},
+		{"wrong method", session.Token, "POST", path, body, "", 405},
+		{"missing expiry", session.Token, "PUT", path, `{}`, ErrorPlatformTokenExpiryInvalid, 400},
+		{"null expiry", session.Token, "PUT", path, `{"expires_at":null}`, ErrorPlatformTokenExpiryInvalid, 400},
+		{"invalid expiry", session.Token, "PUT", path, `{"expires_at":"tomorrow"}`, ErrorPlatformTokenExpiryInvalid, 400},
+		{"too late", session.Token, "PUT", path, `{"expires_at":"9999-01-01T00:00:00Z"}`, ErrorPlatformTokenExpiryInvalid, 400},
+		{"unknown field", session.Token, "PUT", path, `{"expires_in_days":7}`, "FIELD_INVALID", 400},
+		{"wrong confirm type", session.Token, "PUT", path, `{"confirm_expired":"true"}`, "FIELD_INVALID", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := rig.do(tc.credential, tc.method, tc.path, tc.body)
+			if rec.Code != tc.status || (tc.code != "" && !strings.Contains(rec.Body.String(), `"code":"`+tc.code+`"`)) {
+				t.Fatalf("status=%d body=%s, want %d %s", rec.Code, rec.Body, tc.status, tc.code)
+			}
+		})
+	}
+	rec := rig.do(session.Token, "GET", "/api/v1/platform-tokens", "")
+	var list struct {
+		Items        []map[string]any `json:"items"`
+		ExpiryPolicy map[string]any   `json:"expiry_policy"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list.Items) != 1 {
+		t.Fatal("owner list failed")
+	}
+	item := list.Items[0]
+	policy, ok := item["renew_expiry"].(map[string]any)
+	if !ok || len(item) != 9 || len(policy) != 3 || policy["min_exclusive"] != old.Format(time.RFC3339) ||
+		policy["max_inclusive"] != list.ExpiryPolicy["max_inclusive"] || policy["requires_confirmation"] != false || strings.Contains(rec.Body.String(), full) {
+		t.Fatal("unexpected renewal wire shape or secret disclosure")
+	}
+	var decoded dto.PlatformToken
+	encoded, err := json.Marshal(item)
+	if err != nil || json.Unmarshal(encoded, &decoded) != nil {
+		t.Fatal("cannot decode item")
+	}
+	assertJSONValues(t, marshalJSONObject(t, decoded), item)
+	if renewed := rig.do(session.Token, "PUT", path, body); renewed.Code != 204 || renewed.Body.Len() != 0 {
+		t.Fatalf("owner renewal: %d %s", renewed.Code, renewed.Body)
+	}
+	if got, _, ok := rig.st.VerifyPlatformToken(full); !ok || !got.ExpiresAt.Equal(next) || got.Scope != row.Scope {
+		t.Fatal("original credential did not retain its scope and new deadline")
+	}
+	if deleted := rig.do(session.Token, "DELETE", fmt.Sprintf("/api/v1/platform-tokens/%d", row.ID), ""); deleted.Code != 204 {
+		t.Fatal("revoke failed")
+	}
+	if rec := rig.do(session.Token, "PUT", path, body); rec.Code != 404 {
+		t.Fatalf("revoked token renewed: %d", rec.Code)
+	}
+}
+
+func TestPlatformTokenRenewalRefreshesReminders(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	deadline := time.Now().UTC().Add(4 * tokenNoticeDay).Truncate(time.Second)
+	created := rig.do(rig.session, "POST", "/api/v1/platform-tokens", fmt.Sprintf(`{"name":"reminder","expires_at":%q}`, deadline.Format(time.RFC3339)))
+	var made dto.PlatformTokenCreated
+	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &made) != nil {
+		t.Fatal("create failed")
+	}
+	getNotices := func() dto.NoticeList {
+		t.Helper()
+		rec := rig.do(rig.session, "GET", "/api/v1/notices", "")
+		var list dto.NoticeList
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &list) != nil {
+			t.Fatal("notices failed")
+		}
+		return list
+	}
+	before := getNotices()
+	if len(before.Notices) != 1 || before.Unread != 1 {
+		t.Fatal("missing initial reminder")
+	}
+	oldID := before.Notices[0].ID
+	if rec := rig.do(rig.session, "POST", "/api/v1/notices/read", fmt.Sprintf(`{"ids":[%q]}`, oldID)); rec.Code != 204 {
+		t.Fatal("read failed")
+	}
+	if getNotices().Unread != 0 {
+		t.Fatal("notice not marked read")
+	}
+	for _, hours := range []int{12, 72} {
+		next := deadline.Add(time.Duration(hours) * time.Hour)
+		rec := rig.do(rig.session, "PUT", fmt.Sprintf("/api/v1/platform-tokens/%d/expiry", made.Item.ID), fmt.Sprintf(`{"expires_at":%q}`, next.Format(time.RFC3339)))
+		if rec.Code != 204 {
+			t.Fatalf("renew: %d %s", rec.Code, rec.Body)
+		}
+		list := getNotices()
+		if hours == 12 {
+			if len(list.Notices) != 1 || list.Unread != 1 || list.Notices[0].ID == oldID || list.Notices[0].TokenExpiry.ThresholdDays != 5 {
+				t.Fatal("renewal kept the old reminder read state")
+			}
+		} else if len(list.Notices) != 0 || list.Unread != 0 {
+			t.Fatal("renewal retained an obsolete reminder")
+		}
+	}
+	var dashboard dto.DashboardSummary
+	rec := rig.do(rig.session, "GET", "/api/v1/dashboard/summary", "")
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &dashboard) != nil || len(dashboard.ExpiringTokens) != 0 {
+		t.Fatal("renewal retained an obsolete overview attention item")
 	}
 }

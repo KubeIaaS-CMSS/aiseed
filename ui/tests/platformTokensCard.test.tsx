@@ -23,12 +23,13 @@ const expiryPolicy = {
   max_inclusive: new Date(2040, 2, 10).toISOString(),
 };
 const defaultDeadline = new Date(2030, 2, 11).toISOString();
-const original = { platformTokens: apiModule.api.platformTokens, createPlatformToken: apiModule.api.createPlatformToken, deletePlatformToken: apiModule.api.deletePlatformToken };
+const original = { platformTokens: apiModule.api.platformTokens, createPlatformToken: apiModule.api.createPlatformToken, deletePlatformToken: apiModule.api.deletePlatformToken, renewPlatformToken: apiModule.api.renewPlatformToken };
 const token = (over: Partial<Token>): Token => ({ id: 1, name: "ci", prefix: "gwp_abcdefgh", scope: "read", created_at: "2026-10-11T08:00:00Z", expires_at: null, last_used_at: null, ...over });
 
 function stub(list: () => Promise<Token[]>) {
   const created: unknown[] = [];
   const deleted: number[] = [];
+  const renewed: Array<{ id: number; expiresAt: string; confirmExpired: boolean }> = [];
   let createError: Error | null = null;
   apiModule.api.platformTokens = async () => { const items = await list(); return { items, total: items.length, expiry_policy: expiryPolicy }; };
   apiModule.api.createPlatformToken = async (body) => {
@@ -37,7 +38,8 @@ function stub(list: () => Promise<Token[]>) {
     return { token: "gwp_FULLSECRETVALUE", item: token({ id: 9, name: body.name, scope: body.scope }) };
   };
   apiModule.api.deletePlatformToken = async (id) => { deleted.push(id); };
-  return { created, deleted, failCreateWith: (e: Error | null) => { createError = e; } };
+  apiModule.api.renewPlatformToken = async (id, expiresAt, confirmExpired) => { renewed.push({ id, expiresAt, confirmExpired }); };
+  return { created, deleted, renewed, failCreateWith: (e: Error | null) => { createError = e; } };
 }
 
 function renderCard() {
@@ -76,6 +78,118 @@ test("tokens list their scope, use and expiry", async () => {
   assert.ok(within(ci).getByText(k.never));
   assert.ok(within(ci).getByText(p.noExpiry));
   assert.ok(within(ci).getByText("gwp_abcdefgh"));
+});
+
+test("finite platform tokens can be renewed and never-expiring tokens cannot", async () => {
+  const items = [
+    token({ id: 7, name: "renew-me", expires_at: "2027-01-01T00:00:00Z", renew_expiry: { ...expiryPolicy, requires_confirmation: false } }),
+    token({ id: 8, name: "forever", expires_at: null }),
+  ];
+  const api = stub(async () => items);
+  const user = renderCard();
+  const row = (await screen.findByText("renew-me")).closest("tr")!;
+  assert.ok(within(row).getByRole("button", { name: k.renew.extend }));
+  assert.equal(within(screen.getByText("forever").closest("tr")!).queryByRole("button", { name: k.renew.extend }), null);
+  await user.click(within(row).getByRole("button", { name: k.renew.extend }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: k.renew.extend }));
+  await waitFor(() => assert.equal(api.renewed.length, 1));
+  assert.deepEqual(api.renewed[0], { id: 7, expiresAt: defaultDeadline, confirmExpired: false });
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+});
+
+test("renewing an expired platform token requires confirmation", async () => {
+  const api = stub(async () => [token({ id: 9, name: "expired", expires_at: "2026-01-01T00:00:00Z", expired: true, renew_expiry: { ...expiryPolicy, requires_confirmation: true } })]);
+  const user = renderCard();
+  const row = (await screen.findByText("expired")).closest("tr")!;
+  await user.click(within(row).getByRole("button", { name: k.renew.restore }));
+  const dialog = await screen.findByRole("dialog");
+  const submit = within(dialog).getByRole("button", { name: k.renew.restore }) as HTMLButtonElement;
+  assert.equal(submit.disabled, true);
+  await user.click(within(dialog).getByRole("checkbox", { name: k.renew.confirm }));
+  assert.equal(submit.disabled, false);
+  await user.click(submit);
+  await waitFor(() => assert.deepEqual(api.renewed, [{ id: 9, expiresAt: defaultDeadline, confirmExpired: true }]));
+});
+
+test("renewal keeps errors visible and resubmits the chosen calendar date from the keyboard", async () => {
+  let reads = 0;
+  const row = token({ id: 7, expires_at: expiryPolicy.min_exclusive, renew_expiry: { ...expiryPolicy, requires_confirmation: false } });
+  stub(async () => { reads++; return [row]; });
+  let calls = 0;
+  apiModule.api.renewPlatformToken = async (id, expiresAt, confirmExpired) => {
+    calls++;
+    assert.equal(id, 7);
+    assert.equal(confirmExpired, false);
+    assert.equal(expiresAt, new Date(2030, 3, 11).toISOString());
+    if (calls === 1) throw new APIError("PLATFORM_TOKEN_EXPIRY_INVALID", undefined, "invalid", 400);
+    row.expires_at = expiresAt;
+  };
+  const user = renderCard();
+  await user.click(await screen.findByRole("button", { name: k.renew.extend }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const input = dialog.getByLabelText(k.expiry.date);
+  fireEvent.change(input, { target: { value: "" } });
+  await user.click(dialog.getByRole("button", { name: k.renew.extend }));
+  assert.ok(await dialog.findByText(k.expiry.required));
+  assert.equal(calls, 0);
+  fireEvent.change(input, { target: { value: "2030-04-10" } });
+  await user.click(dialog.getByRole("button", { name: k.renew.extend }));
+  assert.ok(await dialog.findByText(i18n.t("common:apiError.PLATFORM_TOKEN_EXPIRY_INVALID")));
+  assert.equal((input as HTMLInputElement).value, "2030-04-10");
+  const before = reads;
+  dialog.getByRole("button", { name: k.renew.extend }).focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  assert.equal(calls, 2);
+  assert.ok(reads > before);
+});
+
+for (const outcome of ["committed", "offline", "stale"] as const) {
+  test(`renewal reconciles ${outcome} response without changing the credential`, async () => {
+    let submitted = false;
+    const row = token({ id: 7, expires_at: expiryPolicy.min_exclusive, renew_expiry: { ...expiryPolicy, requires_confirmation: false } });
+    stub(async () => {
+      if (submitted && outcome === "offline") throw new Error("offline");
+      return [row];
+    });
+    apiModule.api.renewPlatformToken = async (_id, deadline) => {
+      submitted = true;
+      if (outcome === "committed") row.expires_at = deadline;
+      if (outcome === "stale") throw new APIError("PLATFORM_TOKEN_EXPIRY_STATE", undefined, "state changed", 409);
+      throw new Error("response lost");
+    };
+    const user = renderCard();
+    await user.click(await screen.findByRole("button", { name: k.renew.extend }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: k.renew.extend }));
+    if (outcome === "committed") {
+      await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+    } else if (outcome === "offline") {
+      assert.ok(await dialog.findByText(k.renew.unconfirmed));
+    } else {
+      assert.ok(await dialog.findByText(i18n.t("common:apiError.PLATFORM_TOKEN_EXPIRY_STATE")));
+      assert.equal((dialog.getByRole("button", { name: k.renew.extend }) as HTMLButtonElement).disabled, true);
+    }
+  });
+}
+
+test("renewal stays open and submits once while pending", async () => {
+  stub(async () => [token({ renew_expiry: { ...expiryPolicy, requires_confirmation: false } })]);
+  let calls = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  apiModule.api.renewPlatformToken = async () => { calls++; await pending; };
+  const user = renderCard();
+  await user.click(await screen.findByRole("button", { name: k.renew.extend }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.submit(dialog.querySelector("form")!);
+  fireEvent.submit(dialog.querySelector("form")!);
+  await user.keyboard("{Escape}");
+  assert.equal(calls, 1);
+  assert.ok(screen.getByRole("dialog"));
+  release();
+  await waitFor(() => assert.equal(screen.queryAllByRole("dialog").length, 0));
 });
 
 test("a new token defaults to read and is shown once", async () => {

@@ -31,16 +31,68 @@ func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request)
 	}
 	items := make([]dto.PlatformToken, 0, len(rows))
 	now := time.Now().UTC()
+	minimum, maximum := store.TokenExpiryBounds(now)
 	for _, row := range rows {
 		item := platformTokenDTO(row)
 		item.RemainingSeconds = tokenRemaining(row.ExpiresAt, now)
 		item.Expired = row.ExpiresAt != nil && item.RemainingSeconds == nil
+		if row.ExpiresAt != nil {
+			expired := !now.Before(*row.ExpiresAt)
+			minimum := now
+			if !expired {
+				minimum = row.ExpiresAt.UTC()
+			}
+			if minimum.Before(maximum) {
+				item.RenewExpiry = &dto.PlatformTokenRenewExpiry{
+					TokenExpiryPolicy:    dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
+					RequiresConfirmation: expired,
+				}
+			}
+		}
 		items = append(items, item)
 	}
-	minimum, maximum := store.TokenExpiryBounds(now)
 	writeJSON(w, http.StatusOK, dto.PlatformTokenList{List: dto.NewList(items),
 		ExpiryPolicy: dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
 	})
+}
+
+func (a *apiHandlers) renewPlatformToken(w http.ResponseWriter, r *http.Request) {
+	claims, _ := a.claimsFromRequest(r)
+	id, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, strconv.IntSize)
+	if err != nil {
+		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenIDInvalid, "invalid token id", nil)
+		return
+	}
+	var req struct {
+		ExpiresAt      json.RawMessage `json:"expires_at"`
+		ConfirmExpired bool            `json:"confirm_expired"`
+	}
+	if !decodeStrictJSONBody(w, r, &req) {
+		return
+	}
+	var deadline *time.Time
+	if json.Unmarshal(req.ExpiresAt, &deadline) != nil || deadline == nil {
+		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid,
+			"expires_at must be an RFC3339 timestamp in the allowed future range", nil)
+		return
+	}
+	switch err := a.d.Store.RenewPlatformToken(claims.UserID, uint(id), *deadline, req.ConfirmExpired); {
+	case err == nil:
+		if a.d.Log != nil {
+			a.d.Log.Info("platform token renewed", "user", claims.Username, "token_id", id, "expires_at", deadline.UTC(), "restored", req.ConfirmExpired)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, store.ErrPlatformTokenExpiryInvalid):
+		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid,
+			"expires_at must be an RFC3339 timestamp in the allowed future range", nil)
+	case errors.Is(err, store.ErrPlatformTokenExpiryState):
+		writeProductError(w, http.StatusConflict, ErrorPlatformTokenExpiryState,
+			"the platform token cannot be renewed in its current state; refresh the token list", nil)
+	case errors.Is(err, store.ErrNotFound):
+		writeProductError(w, http.StatusNotFound, ErrorPlatformTokenIDInvalid, "no platform token has this id", nil)
+	default:
+		writeErr(w, http.StatusInternalServerError, err)
+	}
 }
 
 func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request) {

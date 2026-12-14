@@ -30,6 +30,11 @@ const (
 	platformTokenLastUsedInterval = time.Minute
 )
 
+var (
+	ErrPlatformTokenExpiryInvalid = errors.New("invalid platform token expiry")
+	ErrPlatformTokenExpiryState   = errors.New("platform token expiry cannot be changed in its current state")
+)
+
 type verifiedPlatformToken struct {
 	token PlatformToken
 	user  User
@@ -40,7 +45,7 @@ type platformTokenCache struct {
 	mu       sync.Mutex
 	verified map[string]verifiedPlatformToken // by token hash
 	lastUsed map[uint]time.Time
-	// generation advances on every revoke; a verifier may only remember
+	// generation advances on every revoke or renewal; a verifier may only remember
 	// what it read if none happened since, so a revoke that races a read
 	// is never undone by the cache.
 	generation uint64
@@ -147,6 +152,44 @@ func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
 	// with this token ends before it forwards another change.
 	s.publishManagementSession(strconv.FormatUint(uint64(row.ID), 10), "platform-token-revoked")
 	return &row, nil
+}
+
+// RenewPlatformToken changes only the deadline of one token owned by the user.
+// The secret and scope remain unchanged. Confirmation is required when the
+// token has already expired because the operation makes it usable again.
+func (s *Store) RenewPlatformToken(userID, id uint, deadline time.Time, confirmExpired bool) error {
+	var hash string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var row PlatformToken
+		if err := tx.Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		now := time.Now().UTC()
+		if row.ExpiresAt == nil {
+			return ErrPlatformTokenExpiryState
+		}
+		expired := !now.Before(*row.ExpiresAt)
+		if expired != confirmExpired {
+			return ErrPlatformTokenExpiryState
+		}
+		minimum := now
+		if !expired {
+			minimum = row.ExpiresAt.UTC()
+		}
+		_, maximum := TokenExpiryBounds(now)
+		if !deadline.After(minimum) || deadline.After(maximum) {
+			return ErrPlatformTokenExpiryInvalid
+		}
+		hash = row.Hash
+		return tx.Model(&row).Update("expires_at", deadline.UTC()).Error
+	})
+	if err == nil {
+		s.platformTokens.forget(hash)
+	}
+	return err
 }
 
 // VerifyPlatformToken answers the token's row and its user, or false for an

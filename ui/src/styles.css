@@ -1058,6 +1058,14 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .ant-table-column-sorter-up.active { color: var(--fg-success); }
 .ant-table-column-sorter-down,
 .ant-table-column-sorter-down.active { color: var(--fg-danger); }
+/* Console tables centre by default, antd ones included. rc-table writes an
+   explicit column align as an inline text-align, so right-aligned numeric
+   columns keep their alignment; only unaligned cells fall back to centre. */
+.ant-table-cell { text-align: center; }
+.ant-table-thead > tr > th.ant-table-cell:not([style*="text-align"]) .ant-table-column-sorters { justify-content: center; }
+/* Visual widgets that use the table primitive are layouts, not data lists. */
+.table-visual [data-slot="table-head"],
+.table-visual [data-slot="table-cell"] { text-align: left; }
 .resource-table .ant-table-thead > tr > th { white-space: nowrap; }
 .resource-table .ant-table-placeholder > td { height: 204px; }
 /* rc-table 7.x rounds the empty wrapper width. Cap it at the cell's actual
@@ -1080,6 +1088,11 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 @media (max-width: 640px) { .resource-table-settings-panes { grid-template-columns: 1fr; } }
 .resource-cell-tags { display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow: hidden; }
 .resource-cell-tags-rest { max-height: 320px; overflow-y: auto; }
+/* Centred columns carry their alignment into block flex cells too: text-align
+   reaches inline content but never a flex container's items. Skip containers
+   that already distribute themselves (justify-*) or stack vertically
+   (flex-col), so name/subtitle and split layouts keep their own geometry. */
+.resource-table-cell[data-align="center"] > :is(.resource-cell-tags, .flex):not([class*="justify-"]):not([class*="flex-col"]) { justify-content: center; }
 .resource-table .ant-table-tbody .ant-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 /* A served name with its own copy button: the name shrinks and truncates, the
    button keeps its width, so the button stays clickable however long the name

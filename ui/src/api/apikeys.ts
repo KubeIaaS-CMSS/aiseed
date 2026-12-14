@@ -11,6 +11,7 @@ export interface PlatformToken {
   remaining_seconds?: number;
   expired?: boolean;
   last_used_at: string | null;
+  renew_expiry?: ApiKeyExpiryPolicy & { requires_confirmation: boolean };
 }
 
 export interface ExpiringToken {

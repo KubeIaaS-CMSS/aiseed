@@ -494,6 +494,7 @@ PUT /api/v1/nodes/{uuid}/management-roles
 PUT /api/v1/nodes/{uuid}/network
 PUT /api/v1/nodes/{uuid}/scheduling
 PUT /api/v1/nodes/{uuid}/ssh
+PUT /api/v1/platform-tokens/{id}/expiry
 PUT /api/v1/priority-classes/{name}
 PUT /api/v1/priority-classes/{name}/default
 PUT /api/v1/providers/{id}
