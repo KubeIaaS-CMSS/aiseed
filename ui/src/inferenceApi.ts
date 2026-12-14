@@ -78,6 +78,8 @@ export interface InputField {
 }
 
 export interface InferenceAPIContract {
+  health_probe?: "responds";
+  routes?: DeclaredRoute[];
   health_endpoint?: string;
   operations: InferenceAPIOperation[];
   metrics?: InferenceAPIMetrics;
@@ -98,4 +100,12 @@ export interface InferenceAPIMetrics {
   format?: "prometheus" | "json";
   inherit?: string;
   map?: Record<string, string | { to: string; scale?: number }>;
+}
+
+export interface DeclaredRoute {
+  name: string;
+  path: string;
+  upstream?: string;
+  methods: string[];
+  example?: OperationExample;
 }

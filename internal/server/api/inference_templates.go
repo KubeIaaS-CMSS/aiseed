@@ -565,6 +565,7 @@ func enrichTemplateAPIContract(contract *dto.APIContract, raw json.RawMessage) {
 	}
 	var declared inferenceapi.Contract
 	_ = json.Unmarshal(raw, &declared)
+	contract.Routes = declaredRoutesView(declared.Routes, "<served-model>")
 	for index := range contract.Operations {
 		operation := &contract.Operations[index]
 		definition, ok := inferenceapi.Lookup(operation.Type)

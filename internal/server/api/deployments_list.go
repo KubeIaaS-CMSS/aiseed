@@ -170,6 +170,6 @@ func deploymentListItem(d dto.Deployment, preparation *dto.ModelNodePresence) dt
 		DesiredState: d.DesiredState, RuntimeState: d.RuntimeState, State: d.State,
 		AsleepReplicas: d.AsleepReplicas, SleepLevel: d.SleepLevel, Sleepable: d.Sleepable, Replicas: d.Replicas,
 		ReadyReplicas: d.ReadyReplicas, Health: d.Health,
-		Operations: d.Operations, CreatedAt: d.CreatedAt,
+		Operations: d.Operations, Routes: d.Routes, CreatedAt: d.CreatedAt,
 	}
 }

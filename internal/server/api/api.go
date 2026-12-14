@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/slurmcluster"
 )
 
@@ -57,6 +58,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 	// endpoint, including /v1/models and the batch files.
 	if d.ProxyV1 != nil {
 		r.Handle("/v1/*", d.ProxyV1)
+		r.Handle(inferenceapi.ServePrefix+"*", d.ProxyV1)
 	}
 
 	r.Route("/api/v1", func(r chi.Router) {

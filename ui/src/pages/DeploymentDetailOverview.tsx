@@ -1,4 +1,5 @@
 import { ImageSourcesOutdatedAlert } from "./DeploymentImageSourcesAlert";
+import DeclaredRoutes from "../components/DeclaredRoutes";
 import type { TFunction } from "i18next";
 import { Badge } from "../components/ui/badge";
 import { OptionSelect } from "../ui-kit/OptionSelect";
@@ -46,6 +47,7 @@ export default function DeploymentDetailOverview(props: Props) {
         <div className="deployment-overview-columns deployment-paired-fields">
           <DeploymentServiceFields {...props} />
           <DeploymentModelDetails dep={dep} />
+          <DeclaredRoutes routes={dep.routes} />
         </div>
       </DetailSection>
       <DetailSection title={t("detail.schedulingInformation")}>

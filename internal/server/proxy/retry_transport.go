@@ -80,7 +80,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		publicName := publicNameFor(req.Context())
-		next := t.pickNext(a, publicName != "")
+		next := t.pickNext(a, opaqueRequest(req.Context()) || publicName != "")
 		if next == nil {
 			return nil, err
 		}
@@ -108,7 +108,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		clone.Body = body
 		clone.ContentLength = req.ContentLength
 		clone.GetBody = req.GetBody
-		if next.c.modelName != a.modelName {
+		if !opaqueRequest(req.Context()) && next.c.modelName != a.modelName {
 			if err := t.rename(clone, a, next.c.modelName, publicName); err != nil {
 				next.release(outcomeCanceled)
 				a.current = nil

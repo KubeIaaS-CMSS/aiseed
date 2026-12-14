@@ -49,7 +49,8 @@ type Model struct {
 
 // Deployment is the API view of a deployment.
 type Deployment struct {
-	ImageSourcesOutdated bool `json:"image_sources_outdated,omitempty"`
+	ImageSourcesOutdated bool            `json:"image_sources_outdated,omitempty"`
+	Routes               []DeclaredRoute `json:"routes,omitempty"`
 	// Warnings is populated on create when the launch has an advisory.
 	Warnings                 []messages.Warning    `json:"warnings,omitempty"`
 	Operations               []DeploymentOperation `json:"operations"`

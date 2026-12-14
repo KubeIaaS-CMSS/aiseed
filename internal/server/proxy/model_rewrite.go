@@ -14,10 +14,19 @@ import (
 // rewriteModel retains large uploads on disk and changes only the routing
 // field. Binary payloads without a model field are forwarded unchanged.
 func rewriteModel(r *http.Request, name string, maxBody int64) (func(), error) {
-	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		query := r.URL.Query()
+	return rewriteModelField(r, name, maxBody, false)
+}
+
+func rewriteModelField(r *http.Request, name string, maxBody int64, insert bool) (func(), error) {
+	query := r.URL.Query()
+	if query.Has("model") || strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		query.Set("model", name)
 		r.URL.RawQuery = query.Encode()
+	}
+	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		return func() {}, nil
+	}
+	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 && (r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodDelete) {
 		return func() {}, nil
 	}
 	contentType := strings.TrimSpace(r.Header.Get("Content-Type"))
@@ -66,9 +75,10 @@ func rewriteModel(r *http.Request, name string, maxBody int64) (func(), error) {
 	}
 	encoded := newReplayWriter(maxBody)
 	if isMultipart {
-		err = rewriteMultipartModel(source, encoded, params["boundary"], name)
+		err = rewriteMultipartModelField(source, encoded, params["boundary"], name, insert)
 	} else {
-		err = rewriteJSONModel(source, encoded, name)
+		value, _ := json.Marshal(name)
+		err = rewriteJSONField(source, encoded, "model", value, insert)
 	}
 	if err != nil {
 		encoded.Abort()
@@ -83,14 +93,24 @@ func rewriteModel(r *http.Request, name string, maxBody int64) (func(), error) {
 }
 
 func rewriteMultipartModel(source io.Reader, output io.Writer, boundary, name string) error {
+	return rewriteMultipartModelField(source, output, boundary, name, false)
+}
+
+func rewriteMultipartModelField(source io.Reader, output io.Writer, boundary, name string, insert bool) error {
 	reader := multipart.NewReader(source, boundary)
 	writer := multipart.NewWriter(output)
 	if err := writer.SetBoundary(boundary); err != nil {
 		return err
 	}
+	found := false
 	for {
 		part, err := reader.NextRawPart()
 		if err == io.EOF {
+			if insert && !found {
+				if err := writer.WriteField("model", name); err != nil {
+					return err
+				}
+			}
 			return writer.Close()
 		}
 		if err != nil {
@@ -101,6 +121,7 @@ func rewriteMultipartModel(source io.Reader, output io.Writer, boundary, name st
 			return err
 		}
 		if part.FormName() == "model" {
+			found = true
 			_, err = io.WriteString(destination, name)
 		} else {
 			_, err = io.Copy(destination, part)

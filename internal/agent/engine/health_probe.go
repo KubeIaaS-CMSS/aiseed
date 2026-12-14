@@ -26,6 +26,17 @@ const (
 
 var errInvalidHealthEndpoint = errors.New("invalid engine health endpoint")
 
+// A responds probe observes the health path's first answer, including redirects.
+// Copy the client so concurrent callers retain their own redirect policy.
+func healthProbeClient(client *http.Client, probe string) *http.Client {
+	if probe != proto.HealthProbeResponds {
+		return client
+	}
+	copy := *client
+	copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &copy
+}
+
 func engineHealthRequest(ctx context.Context, spec proto.InstanceDesiredState) (*http.Request, error) {
 	path := spec.HealthPath
 	if path == "" {
@@ -47,13 +58,14 @@ func probeEngineHealth(ctx context.Context, spec proto.InstanceDesiredState, cli
 		return nil, fmt.Errorf("health probe failure window must not be negative")
 	}
 	failingSince := time.Now()
+	client = healthProbeClient(client, spec.HealthProbe)
 	for attempt := 1; ; attempt++ {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		var resp *http.Response
 		resp, err = client.Do(req.Clone(ctx))
-		if err == nil && resp.StatusCode == http.StatusOK {
+		if err == nil && proto.HealthAnswerReady(spec.HealthProbe, resp.StatusCode) {
 			return resp, nil
 		}
 		if resp != nil {

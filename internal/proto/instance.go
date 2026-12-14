@@ -78,10 +78,12 @@ type ResolvedLaunch struct {
 	ShmBytes int64 `json:"shm_bytes,omitempty"`
 	// Resources are the container's CPU and memory limits (ADR 0095); nil
 	// when the launch states none, so such a launch's wire form is unchanged.
-	Resources          *ContainerResources    `json:"resources,omitempty"`
-	Mounts             []MountSpec            `json:"mounts,omitempty"`
-	ModelMount         string                 `json:"model_mount"`
-	HealthPath         string                 `json:"health_path,omitempty"`
+	Resources  *ContainerResources `json:"resources,omitempty"`
+	Mounts     []MountSpec         `json:"mounts,omitempty"`
+	ModelMount string              `json:"model_mount"`
+	HealthPath string              `json:"health_path,omitempty"`
+	// HealthProbe is empty for status 200, or responds for any 2xx–4xx reply.
+	HealthProbe        string                 `json:"health_probe,omitempty"`
 	APIContract        json.RawMessage        `json:"api_contract,omitempty"`
 	PlacementVariables map[string]interface{} `json:"placement_variables,omitempty"`
 

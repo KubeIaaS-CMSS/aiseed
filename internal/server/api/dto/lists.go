@@ -70,6 +70,7 @@ type DeploymentRuntimeNode struct {
 // GET /api/v1/deployments/{id}; every field here but preparation has the
 // meaning and value it has on Deployment.
 type DeploymentListItem struct {
+	Routes []DeclaredRoute `json:"routes,omitempty"`
 	// Preparation is the first of the deployment's model_progress still being
 	// prepared while it is active; the detail has the whole list.
 	Preparation          *ModelNodePresence `json:"preparation,omitempty"`

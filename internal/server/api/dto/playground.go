@@ -26,6 +26,7 @@ type PlaygroundHTMLPreview struct {
 }
 
 type PlaygroundModel struct {
+	Routes          []DeclaredRoute       `json:"routes,omitempty"`
 	ID              string                `json:"id"`
 	Label           string                `json:"label"`
 	Operations      []PlaygroundOperation `json:"operations"`

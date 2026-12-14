@@ -19,7 +19,12 @@ func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, 
 	id := ident.id
 	w.Header().Set("X-Request-ID", id)
 	reading, askUsage := p.routes.observationFor(deploymentID)
-	body, injected, cleanupInjection, err := injectUsage(r, p.maxBodyBytes, askUsage)
+	var body bodyFacts
+	injected, cleanupInjection := false, func() {}
+	var err error
+	if !tgt.opaque {
+		body, injected, cleanupInjection, err = injectUsage(r, p.maxBodyBytes, askUsage)
+	}
 	defer cleanupInjection()
 	if err != nil {
 		p.log.Warn("read request body", "request_id", id, "err", err)

@@ -932,3 +932,9 @@ _Avoid_: 在下游用 `strings.Contains(err.Error(), ...)` 判断错误类别
 **批处理任务 — Batch**:
 用户上传一个 JSONL 请求文件后创建的异步任务：文件里的每个请求经网关（与客户端请求相同的路由、按需唤醒、用量与请求记录）执行，结果写入输出文件与错误文件，24 小时内未得到结果的请求按过期处理。有 OpenAI 兼容的 `/v1/batches` 与控制台「批处理任务」页两个入口；控制台创建对话框的选项（端点、完成时限范围、文件上限、可选的模型及其状态）由 server 的 `GET /api/v1/batches/dictionary` 下发，是否可取消（`cancellable`）也由 server 判定，控制台不自己推断。平台暂时服务不了的请求（503、429、5xx、被随时出让的部署让卡截断的 `abort`）重试到任务过期、不计失败，其余 4xx 为最终失败。见 `docs/how-to/batch-api.md`。
 _Avoid_: 评测（那是[[评测]]，用负载压测并产出报告）、随时出让的部署（那是[[出让策略]]里的一个值，批处理可以指向它，但两者独立）、一次请求里的 batch 参数（引擎自己的批量大小）
+
+### 部署地址与声明路由
+
+部署地址（Deployment Address）为 `/serve/<服务名>/<路径>`，由路径选部署，仍经网关鉴权与副本选择。
+声明路由（Declared Route）为 callable 模板在 `api.routes` 声明的自带 HTTP 接口；`/*` 结尾表示所声明服务子路径的前缀路由，网关不解释请求体与响应。
+见 `docs/reference/openai-gateway.md`、`docs/reference/inference-catalog-spec.md` 与 ADR 0100。

@@ -62,6 +62,7 @@ export type DeploymentListItem = Pick<
   | "replicas"
   | "ready_replicas"
   | "health"
+  | "routes"
   | "operations"
   | "created_at"
 > & {
@@ -92,6 +93,7 @@ export interface DeploymentRuntimeNode {
 
 export interface Deployment {
  image_sources_outdated?: boolean;
+  routes?: import("../inferenceApi").DeclaredRoute[];
   warnings?: ProductWarning[];
   operations?: Array<
     Pick<

@@ -3,6 +3,7 @@ import { Alert, Button, Segmented, Skeleton, Space, Tag, Typography } from "antd
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import PageHeader from "../../components/PageHeader";
+import DeclaredRoutes from "../../components/DeclaredRoutes";
 import { getPlaygroundCatalog } from "./api";
 import AudioPage from "./AudioPage";
 import ChatPage from "./ChatPage";
@@ -78,6 +79,9 @@ export default function PlaygroundPage() {
         }
       />
       {error && <Alert type="error" showIcon message={t("page.loadFailed")} description={error} action={<Button onClick={() => void load()}>{t("page.retry")}</Button>} />}
+      {catalog?.models.map((model) => model.routes?.length ? <details key={model.id}>
+        <summary>{model.label}</summary><DeclaredRoutes routes={model.routes} />
+      </details> : null)}
       {!catalog && loading ? <Skeleton active paragraph={{ rows: 8 }} /> : catalog && ({
         chat: <ChatPage catalog={catalog} onCatalogChanged={load} />,
         completion: <CompletionPage catalog={catalog} />,

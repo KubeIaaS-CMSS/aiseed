@@ -155,6 +155,7 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		}
 	}
 	out.Operations = []dto.DeploymentOperation{}
+	out.Routes = declaredRoutesView(inferenceapi.DeploymentRoutes(d), d.ServedName)
 	model := rows.Model(d.ModelID)
 	contract := inferenceapi.ResolveDeploymentContract(nil, d) // no operations
 	if model != nil && d.ModelID != 0 {

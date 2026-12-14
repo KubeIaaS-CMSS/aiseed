@@ -143,6 +143,8 @@ const (
 	// container CPU and memory limits (ResolvedLaunch.Resources, ADR 0095). An
 	// agent without it says why in Hello.ResourceLimitsUnavailable.
 	CapLaunchResourceLimits = "launch.resource_limits"
+	// CapHealthProbeResponds means the agent understands readiness on any 2xx–4xx reply.
+	CapHealthProbeResponds = "launch.health_probe_responds"
 )
 
 // Server capabilities, advertised in the server's Hello.Caps.

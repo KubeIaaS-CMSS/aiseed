@@ -712,9 +712,10 @@ export function deploymentCurl(
   origin: string,
   dep: Pick<DeploymentListItem, "served_name" | "model_name"> & {
     operations?: Array<{ endpoint?: string; curl?: string }>;
+    routes?: import("../inferenceApi").DeclaredRoute[];
   },
 ): string {
-  const curl = dep.operations?.[0]?.curl;
+  const curl = dep.operations?.[0]?.curl || dep.routes?.[0]?.example?.curl;
   if (curl) {
     const wsOrigin = origin.replace(/^http/, "ws");
     return curl

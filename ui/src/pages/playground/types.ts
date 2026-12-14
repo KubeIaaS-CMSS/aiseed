@@ -4,6 +4,7 @@ export type { AsyncLifecycle, ExampleRequest, InferenceAPIOperation as Playgroun
 
 export type Capability = "chat" | "transcription" | "embedding" | "rerank";
 export interface PlaygroundModel {
+  routes?: import("../../inferenceApi").DeclaredRoute[];
   id: string;
   label: string;
   capability: Capability;
