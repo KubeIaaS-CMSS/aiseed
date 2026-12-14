@@ -146,6 +146,16 @@ func TestDeploymentRunsThroughRealAppAndFakeDriver(t *testing.T) {
 // image contributes nothing but its reference (ADR 0031).
 func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 	env := testenv.New(t)
+	policy, err := env.Store().ReadSecurityPolicy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This launch deliberately grants SYS_NICE; the site must allow the
+	// deployment's host access before either preview or create accepts it.
+	policy.ContainerHostAccess = true
+	if err := env.Store().SetSecurityPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
 	node := env.AddNode("runspec-node", testenv.WithGPUs(1, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"))
 	var ran runtime.WorkloadSpec
 	node.Driver.AfterRun(func(ws runtime.WorkloadSpec) { ran = ws })
@@ -198,6 +208,8 @@ func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 		t.Fatalf("evaluate status = %d body=%s", previewResp.StatusCode, raw)
 	}
 	var preview struct {
+		OK          bool              `json:"ok"`
+		Errors      json.RawMessage   `json:"errors"`
 		Command     []string          `json:"command"`
 		Env         map[string]string `json:"env"`
 		CommandMode string            `json:"command_mode"`
@@ -211,8 +223,8 @@ func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 		t.Fatal(err)
 	}
 	previewResp.Body.Close()
-	if preview.CommandMode != "engine" {
-		t.Fatalf("preview command mode = %q", preview.CommandMode)
+	if !preview.OK || preview.CommandMode != "engine" {
+		t.Fatalf("preview ok=%v command mode=%q errors=%s", preview.OK, preview.CommandMode, preview.Errors)
 	}
 	resp, err := api.PostJSON("/api/v1/deployments", body)
 	if err != nil {

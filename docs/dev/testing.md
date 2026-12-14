@@ -29,6 +29,13 @@ make test-coverage-report
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `AISEED_TEST_STRICT=1` 下关键依赖缺失应失败。
 
+卸载夹具通过 `selfinstall.Deps.SystemdUnitSearchDirs`（连接器卸载则传入显式搜索目录）
+检查临时文件系统中的 systemd 覆盖配置，避免读取运行测试的主机服务。生产调用不传覆盖值，
+仍检查全部标准目录并拒绝所有可能改变服务归属的 drop-in。分词器缓存夹具隔离
+`os.UserCacheDir` 实际使用的目录；macOS 仅设置 `XDG_CACHE_HOME` 不足以隔离缓存。
+目录发布的规模测试需要 Linux 的无覆盖重命名原语；其他平台明确跳过该性能路径，
+并单独验证不支持的发布不会留下目录或临时文件。
+
 `internal/testenv` 起的 server/agent 日志默认丢弃。`AISEED_TESTENV_LOG=<path>` 全量写入文件；
 `AISEED_TESTENV_FAILURE_LOG_DIR=<dir>` 只保留失败用例的日志：每个用例在内存里留最后 1 MiB，失败时写成
 `<dir>/<用例名>.log`，通过就丢弃。GitLab 的 `core-l3` 开启后者；`core-l2`/`core-l3` 失败时还把内层 dockerd

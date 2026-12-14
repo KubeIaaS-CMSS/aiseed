@@ -84,7 +84,7 @@ func TestUninstallCLICleanupSelection(t *testing.T) {
 func TestUninstallCLIJSONContract(t *testing.T) {
 	for _, failed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "success", true: "failure"}[failed], func(t *testing.T) {
-			dir := t.TempDir()
+			dir := uninstallTempDir(t)
 			streams, out := uninstallStreams("", false)
 			err := runUninstallCLI(context.Background(), []string{"--dir", dir, "--purge", "--yes", "--json"}, streams, func(_ context.Context, layout selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
 				if layout.Dir != dir || !req.Purge || !req.Yes {
@@ -151,7 +151,7 @@ func TestUninstallCLIRejectsEmptyAndRootDirectories(t *testing.T) {
 
 func TestUninstallCLIDryRunWithoutConfirmation(t *testing.T) {
 	streams, out := uninstallStreams("", false)
-	dir := filepath.Join(t.TempDir(), "does-not-exist")
+	dir := filepath.Join(uninstallTempDir(t), "does-not-exist")
 	err := runUninstallCLI(context.Background(), []string{"--dir", dir, "--purge", "--dry-run", "--json"}, streams, func(_ context.Context, layout selfinstall.Layout, req selfinstall.UninstallRequest, _ *selfinstall.IO) (selfinstall.UninstallReport, error) {
 		if !req.DryRun || !req.Purge || req.Yes {
 			t.Fatalf("unexpected request: %+v", req)
@@ -195,15 +195,15 @@ func writeUninstallExposeUnit(t *testing.T, path string, layout selfinstall.Layo
 }
 
 func TestUninstallExposePreservesSiblingServiceAndDoesNotCreateState(t *testing.T) {
-	layout := selfinstall.NewLayout(filepath.Join(t.TempDir(), "target"), "", "")
-	unitDir := t.TempDir()
+	layout := selfinstall.NewLayout(filepath.Join(uninstallTempDir(t), "target"), "", "")
+	unitDir := uninstallTempDir(t)
 	path := filepath.Join(unitDir, expose.SystemdUnitName)
 	sibling := selfinstall.NewLayout(layout.Dir+"-sibling", "", "")
 	writeUninstallExposeUnit(t, path, sibling)
 	before, _ := os.ReadFile(path)
 	runner := new(uninstallRecordingRunner)
 	streams, _ := uninstallStreams("", false)
-	removed, err := uninstallExpose(context.Background(), layout, runner, streams, unitDir)
+	removed, err := uninstallExpose(context.Background(), layout, runner, streams, unitDir, unitDir)
 	if err != nil || len(removed) != 0 || len(runner.commands) != 0 {
 		t.Fatalf("removed=%v err=%v commands=%v", removed, err, runner.commands)
 	}
@@ -217,13 +217,13 @@ func TestUninstallExposePreservesSiblingServiceAndDoesNotCreateState(t *testing.
 }
 
 func TestUninstallExposeStopsOnlyOwnedUnit(t *testing.T) {
-	layout := selfinstall.NewLayout(t.TempDir(), "", "")
-	unitDir := t.TempDir()
+	layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
+	unitDir := uninstallTempDir(t)
 	path := filepath.Join(unitDir, expose.SystemdUnitName)
 	writeUninstallExposeUnit(t, path, layout)
 	runner := new(uninstallRecordingRunner)
 	streams, _ := uninstallStreams("", false)
-	removed, err := uninstallExpose(context.Background(), layout, runner, streams, unitDir)
+	removed, err := uninstallExpose(context.Background(), layout, runner, streams, unitDir, unitDir)
 	if err != nil || !reflect.DeepEqual(removed, []string{path}) {
 		t.Fatalf("removed=%v err=%v", removed, err)
 	}
@@ -243,13 +243,13 @@ func TestUninstallExposeStopsOnlyOwnedUnit(t *testing.T) {
 }
 
 func TestUninstallExposeKeepsUnitWhenStopFails(t *testing.T) {
-	layout := selfinstall.NewLayout(t.TempDir(), "", "")
-	unitDir := t.TempDir()
+	layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
+	unitDir := uninstallTempDir(t)
 	path := filepath.Join(unitDir, expose.SystemdUnitName)
 	writeUninstallExposeUnit(t, path, layout)
 	runner := &uninstallRecordingRunner{fail: "disable"}
 	streams, _ := uninstallStreams("", false)
-	if _, err := uninstallExpose(context.Background(), layout, runner, streams, unitDir); err == nil {
+	if _, err := uninstallExpose(context.Background(), layout, runner, streams, unitDir, unitDir); err == nil {
 		t.Fatal("service stop failure was hidden")
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -258,12 +258,12 @@ func TestUninstallExposeKeepsUnitWhenStopFails(t *testing.T) {
 }
 
 func TestUninstallExposeRefusesSharedBinaryAndOverrides(t *testing.T) {
-	layout := selfinstall.NewLayout(t.TempDir(), "", "")
-	path := filepath.Join(t.TempDir(), expose.SystemdUnitName)
+	layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
+	path := filepath.Join(uninstallTempDir(t), expose.SystemdUnitName)
 	shared := layout
 	shared.DataDir = layout.DataDir + "-sibling"
 	writeUninstallExposeUnit(t, path, shared)
-	if _, err := uninstallExposeUnitOwned(path, layout); err == nil {
+	if _, err := uninstallExposeUnitOwned(path, layout, filepath.Dir(path)); err == nil {
 		t.Fatal("service sharing target executable was accepted")
 	}
 	writeUninstallExposeUnit(t, path, layout)
@@ -273,13 +273,13 @@ func TestUninstallExposeRefusesSharedBinaryAndOverrides(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path+".d", "override.conf"), []byte("[Service]\nExecStart=/other/aiseed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uninstallExposeUnitOwned(path, layout); err == nil {
+	if _, err := uninstallExposeUnitOwned(path, layout, filepath.Dir(path)); err == nil {
 		t.Fatal("overridden service ownership was accepted")
 	}
 }
 
 func TestUninstallExposeRefusesUnreadableConfigurationWithLiveSupervisor(t *testing.T) {
-	layout := selfinstall.NewLayout(t.TempDir(), "", "")
+	layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
 	store := expose.NewStore(layout.DataDir)
 	release, err := store.SupervisorLock()
 	if err != nil {
@@ -291,7 +291,7 @@ func TestUninstallExposeRefusesUnreadableConfigurationWithLiveSupervisor(t *test
 	}
 	streams, _ := uninstallStreams("", false)
 	runner := new(uninstallRecordingRunner)
-	if _, err := uninstallExpose(context.Background(), layout, runner, streams, t.TempDir()); err == nil || !strings.Contains(err.Error(), "unreadable configuration") {
+	if _, err := uninstallExpose(context.Background(), layout, runner, streams, uninstallTempDir(t)); err == nil || !strings.Contains(err.Error(), "unreadable configuration") {
 		t.Fatalf("err=%v", err)
 	}
 	if len(runner.commands) != 0 {
@@ -300,7 +300,7 @@ func TestUninstallExposeRefusesUnreadableConfigurationWithLiveSupervisor(t *test
 }
 
 func TestUninstallExposeRequestsShutdownAndHonorsCancellation(t *testing.T) {
-	layout := selfinstall.NewLayout(t.TempDir(), "", "")
+	layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
 	store := expose.NewStore(layout.DataDir)
 	if err := store.WriteConfig(&expose.Config{Revision: "before", Provider: expose.ProviderQuick, Desired: expose.DesiredEnabled}); err != nil {
 		t.Fatal(err)
@@ -313,7 +313,7 @@ func TestUninstallExposeRequestsShutdownAndHonorsCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	streams, _ := uninstallStreams("", false)
-	if _, err := uninstallExpose(ctx, layout, new(uninstallRecordingRunner), streams, t.TempDir()); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := uninstallExpose(ctx, layout, new(uninstallRecordingRunner), streams, uninstallTempDir(t)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("shutdown wait ignored cancellation: %v", err)
 	}
 	cfg, err := store.ReadConfig()
@@ -323,7 +323,7 @@ func TestUninstallExposeRequestsShutdownAndHonorsCancellation(t *testing.T) {
 }
 
 func TestUninstallExposeRefusesUnexaminableSupervisorLock(t *testing.T) {
-	layout := selfinstall.NewLayout(t.TempDir(), "", "")
+	layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
 	store := expose.NewStore(layout.DataDir)
 	if err := store.WriteConfig(&expose.Config{Revision: "before", Provider: expose.ProviderQuick, Desired: expose.DesiredEnabled}); err != nil {
 		t.Fatal(err)
@@ -333,11 +333,22 @@ func TestUninstallExposeRefusesUnexaminableSupervisorLock(t *testing.T) {
 	}
 	streams, _ := uninstallStreams("", false)
 	runner := new(uninstallRecordingRunner)
-	if _, err := uninstallExpose(context.Background(), layout, runner, streams, t.TempDir()); err == nil || !strings.Contains(err.Error(), "cannot determine") {
+	if _, err := uninstallExpose(context.Background(), layout, runner, streams, uninstallTempDir(t)); err == nil || !strings.Contains(err.Error(), "cannot determine") {
 		t.Fatalf("unexaminable lock was accepted: %v", err)
 	}
 	cfg, err := store.ReadConfig()
 	if err != nil || cfg.Desired != expose.DesiredEnabled || cfg.Revision != "before" || len(runner.commands) != 0 {
 		t.Fatalf("changed state after lock failure: cfg=%+v err=%v commands=%v", cfg, err, runner.commands)
 	}
+}
+
+// Match the canonical-path contract even when the OS temporary directory uses
+// an alias such as /var on Darwin. Symlink refusal cases create their own links.
+func uninstallTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

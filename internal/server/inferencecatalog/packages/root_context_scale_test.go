@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -34,6 +35,9 @@ func manyModelPackageFixture(t *testing.T, n int) fstest.MapFS {
 // spent that inside its join. Four times the entries must cost about four
 // times the work, not sixteen.
 func TestPackageRootContextCopyScalesWithThePackage(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("held-root publication requires Linux rename without replacement")
+	}
 	publish := func(n int) time.Duration {
 		best := time.Duration(0)
 		for range 2 {

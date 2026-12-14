@@ -26,7 +26,7 @@ func tokenizerClient(t *testing.T, f roundTripFunc) {
 	old := http.DefaultClient
 	http.DefaultClient = &http.Client{Transport: f}
 	t.Cleanup(func() { http.DefaultClient = old })
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerCache(t)
 }
 func tokenizerResponse(body string) *http.Response {
 	return &http.Response{StatusCode: 200, Status: "200 OK", Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
@@ -116,7 +116,7 @@ func TestLoadRefPermanentAndInvalidFailuresAreNotCached(t *testing.T) {
 	}
 }
 func TestLoadRefIgnoresExpiredAndCorruptCache(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cache := isolateTokenizerCache(t)
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; _, _ = io.WriteString(w, validTokenizer) }))
 	defer srv.Close()
@@ -124,7 +124,7 @@ func TestLoadRefIgnoresExpiredAndCorruptCache(t *testing.T) {
 	if _, err := LoadRef(context.Background(), ref); err != nil {
 		t.Fatal(err)
 	}
-	files, err := filepath.Glob(filepath.Join(os.Getenv("XDG_CACHE_HOME"), "aiseed", "tokenizers", "*.json"))
+	files, err := filepath.Glob(filepath.Join(cache, "aiseed", "tokenizers", "*.json"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("cache files=%v error=%v", files, err)
 	}
@@ -162,13 +162,19 @@ func TestLoadRefCanceledCacheHitAndReadOnlyCache(t *testing.T) {
 		t.Fatalf("canceled load accessed network: %d", calls)
 	}
 	// A file at the cache root faithfully makes MkdirAll fail, even as root.
-	root := filepath.Join(t.TempDir(), "cache-file")
+	cache := isolateTokenizerCache(t)
+	root := filepath.Join(cache, "aiseed")
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(root, []byte("file"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XDG_CACHE_HOME", root)
 	if _, err := LoadRef(context.Background(), ref); err != nil {
 		t.Fatalf("cache failure broke download: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("unwritable cache bypassed download: calls=%d", calls)
 	}
 }
 
@@ -241,7 +247,7 @@ func TestExpiredCacheCannotMaskPermanentDownloadFailure(t *testing.T) {
 }
 
 func TestTokenizerCacheSeparatesSourcesRevisionsAndCredentials(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerCache(t)
 	first := tokenizerCachePath("https://hub.invalid/org/model/main/tokenizer.json?token=first")
 	for _, ref := range []string{"https://mirror.invalid/org/model/main/tokenizer.json?token=first", "https://hub.invalid/org/model/revision/tokenizer.json?token=first", "https://hub.invalid/org/model/main/tokenizer.json?token=second"} {
 		if tokenizerCachePath(ref) == first {
@@ -254,7 +260,7 @@ func TestTokenizerCacheSeparatesSourcesRevisionsAndCredentials(t *testing.T) {
 }
 
 func TestTokenizerConcurrentCacheWritesStayComplete(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerCache(t)
 	path := tokenizerCachePath("https://tokenizer.invalid/concurrent")
 	var writers sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -272,7 +278,7 @@ func TestTokenizerConcurrentCacheWritesStayComplete(t *testing.T) {
 }
 
 func TestLoadRefRetriesInterruptedHTTPBody(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerCache(t)
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -295,7 +301,7 @@ func TestLoadRefRetriesInterruptedHTTPBody(t *testing.T) {
 func TestLoadRefHonorsShortRetryAfterAndPastDate(t *testing.T) {
 	for _, hint := range []string{"1", "0", time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)} {
 		t.Run(hint, func(t *testing.T) {
-			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			isolateTokenizerCache(t)
 			calls := 0
 			var firstAt time.Time
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -325,7 +331,7 @@ func TestLoadRefHonorsShortRetryAfterAndPastDate(t *testing.T) {
 func TestLoadRefRetryAfterBudgetAndCancellation(t *testing.T) {
 	for _, cancelWait := range []bool{false, true} {
 		t.Run(fmt.Sprint(cancelWait), func(t *testing.T) {
-			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			isolateTokenizerCache(t)
 			calls := 0
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++

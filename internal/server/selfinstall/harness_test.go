@@ -301,14 +301,15 @@ func newHarness(t *testing.T, dir string) *harness {
 		LookupAccount: func(string) (Account, error) {
 			return Account{UID: strconv.Itoa(os.Getuid()), GroupIDs: []string{strconv.Itoa(os.Getgid())}}, nil
 		},
-		LookupGroup:    credentialGroupFixture,
-		HasBinary:      func(name string) bool { return h.binaries[name] },
-		SystemdRunning: func() bool { return h.systemd },
-		LaunchdRunning: func() bool { return h.launchd },
-		FreeBytes:      func(string) (uint64, error) { return h.freeBytes, nil },
-		Health:         func(context.Context, string) (string, error) { return h.healthVersion, h.healthErr },
-		HealthTimeout:  time.Second,
-		StopTimeout:    time.Second,
+		LookupGroup:           credentialGroupFixture,
+		HasBinary:             func(name string) bool { return h.binaries[name] },
+		SystemdRunning:        func() bool { return h.systemd },
+		SystemdUnitSearchDirs: []string{h.layout.UnitDir},
+		LaunchdRunning:        func() bool { return h.launchd },
+		FreeBytes:             func(string) (uint64, error) { return h.freeBytes, nil },
+		Health:                func(context.Context, string) (string, error) { return h.healthVersion, h.healthErr },
+		HealthTimeout:         time.Second,
+		StopTimeout:           time.Second,
 		// A fresh install binds the address of the default route; a fixed one
 		// keeps the suite independent of the host.
 		Host: serverconfig.Host{RouteIP: func() (net.IP, error) { return net.ParseIP("192.0.2.10"), nil }},

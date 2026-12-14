@@ -51,6 +51,9 @@ type Deps struct {
 	// merely ships the systemctl binary (a container) must not be mistaken for
 	// one that runs it.
 	SystemdRunning func() bool
+	// SystemdUnitSearchDirs overrides the systemd unit search paths for an
+	// isolated filesystem. Empty uses all standard systemd system paths.
+	SystemdUnitSearchDirs []string
 	// LaunchdRunning reports whether launchd is the init system (macOS).
 	LaunchdRunning func() bool
 	// FreeBytes reports the space available under a path.

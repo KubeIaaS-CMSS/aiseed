@@ -1,8 +1,11 @@
 package selfinstall
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -79,5 +82,48 @@ func TestUninstallSystemdOverridesIgnoresUnrelatedAndNonConfigFiles(t *testing.T
 	}
 	if err := CheckUninstallServiceOverrides(filepath.Join(root, "aiseed.service"), root); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Probe discovery through its actual default branch without inspecting or
+// modifying any service on the host running the test.
+func TestUninstallSystemdOverridesDefaultSearchStillInspectsEverySystemRoot(t *testing.T) {
+	deps := NewDeps(io.Discard)
+	if len(deps.SystemdUnitSearchDirs) != 0 {
+		t.Fatal("production dependencies override systemd search paths")
+	}
+	expected := []string{
+		"/isolated-units", "/etc/systemd/system.control", "/run/systemd/system.control",
+		"/run/systemd/transient", "/run/systemd/generator.early", "/etc/systemd/system",
+		"/etc/systemd/system.attached", "/run/systemd/system", "/run/systemd/system.attached",
+		"/run/systemd/generator", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system",
+		"/lib/systemd/system", "/run/systemd/generator.late",
+	}
+	var inspected []string
+	if err := checkUninstallServiceOverrides("/isolated-units/aiseed.service", deps.SystemdUnitSearchDirs, func(dir string) error {
+		inspected = append(inspected, dir)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, root := range expected {
+		want = append(want, filepath.Join(root, "aiseed.service.d"), filepath.Join(root, "service.d"))
+	}
+	if !slices.Equal(inspected, want) {
+		t.Fatalf("inspected=%v, want=%v", inspected, want)
+	}
+	refusal := errors.New("fixture override prevents establishing ownership")
+	for _, root := range expected {
+		target := filepath.Join(root, "aiseed.service.d")
+		err := checkUninstallServiceOverrides("/isolated-units/aiseed.service", nil, func(dir string) error {
+			if dir == target {
+				return refusal
+			}
+			return nil
+		})
+		if !errors.Is(err, refusal) {
+			t.Fatalf("default path %s did not propagate override refusal: %v", target, err)
+		}
 	}
 }

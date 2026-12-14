@@ -61,7 +61,7 @@ func TestUninstallCLIDryRunExplainsLocalServiceAndShutdownEvidence(t *testing.T)
 			runner := &localChecklistRunner{service: tc.output, serviceErr: tc.queryErr}
 			streams, out := uninstallStreams("", false)
 			err := runUninstallCLI(t.Context(), []string{"--dir", layout.Dir, "--dry-run", "--json"}, streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-				return selfinstall.New(layout, selfinstall.Deps{Run: runner}, streams).Uninstall(ctx, req, nil)
+				return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: runner}, streams).Uninstall(ctx, req, nil)
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -114,7 +114,7 @@ func TestUninstallCLIDryRunRecordedPIDOmitsFullArguments(t *testing.T) {
 	runner := &localChecklistRunner{process: layout.Binary() + " serve --config " + layout.ConfigPath() + " --token DO-NOT-LEAK\n"}
 	streams, out := uninstallStreams("", false)
 	err := runUninstallCLI(t.Context(), []string{"--dir", layout.Dir, "--dry-run", "--json"}, streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-		return selfinstall.New(layout, selfinstall.Deps{Run: runner}, streams).Uninstall(ctx, req, nil)
+		return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: runner}, streams).Uninstall(ctx, req, nil)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestUninstallCLIDryRunLaunchdDoesNotAssumeBootEnablement(t *testing.T) {
 	runner := &localChecklistRunner{launchd: "state = running\npid = 717171\n"}
 	streams, out := uninstallStreams("", false)
 	err := runUninstallCLI(t.Context(), []string{"--dir", layout.Dir, "--dry-run", "--json"}, streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-		return selfinstall.New(layout, selfinstall.Deps{Run: runner, LaunchdRunning: func() bool { return true }}, streams).Uninstall(ctx, req, nil)
+		return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: runner, LaunchdRunning: func() bool { return true }}, streams).Uninstall(ctx, req, nil)
 	})
 	if err != nil {
 		t.Fatal(err)

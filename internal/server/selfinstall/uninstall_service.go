@@ -12,6 +12,12 @@ import (
 // drop-in can change its effective command. Explicit searchDirs support isolated
 // filesystem fixtures; callers normally use systemd's standard system paths.
 func CheckUninstallServiceOverrides(unitPath string, searchDirs ...string) error {
+	return checkUninstallServiceOverrides(unitPath, searchDirs, inspectUninstallOverrideDirectory)
+}
+
+// Keep directory discovery separate from inspection so the default systemd
+// search paths can be verified without reading the test host's services.
+func checkUninstallServiceOverrides(unitPath string, searchDirs []string, inspect func(string) error) error {
 	if len(searchDirs) == 0 {
 		searchDirs = []string{
 			"/etc/systemd/system.control", "/run/systemd/system.control",
@@ -34,25 +40,32 @@ func CheckUninstallServiceOverrides(unitPath string, searchDirs ...string) error
 	for _, root := range searchDirs {
 		for _, name := range names {
 			dir := filepath.Join(root, name)
-			info, err := os.Lstat(dir)
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err != nil {
+			if err := inspect(dir); err != nil {
 				return err
 			}
-			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("cannot inspect systemd override directory %s; inspect it before uninstalling", dir)
-			}
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				return err
-			}
-			for _, entry := range entries {
-				if strings.HasSuffix(entry.Name(), ".conf") && !strings.HasPrefix(entry.Name(), ".") {
-					return fmt.Errorf("cannot establish service ownership with systemd overrides in %s; inspect them before uninstalling", dir)
-				}
-			}
+		}
+	}
+	return nil
+}
+
+func inspectUninstallOverrideDirectory(dir string) error {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("cannot inspect systemd override directory %s; inspect it before uninstalling", dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".conf") && !strings.HasPrefix(entry.Name(), ".") {
+			return fmt.Errorf("cannot establish service ownership with systemd overrides in %s; inspect them before uninstalling", dir)
 		}
 	}
 	return nil

@@ -48,7 +48,7 @@ func TestSampleJoinsByteLevelMultibyteSequenceBeforeUTF8Decode(t *testing.T) {
 }
 
 func TestLoadRefHTTPAndFallbackErrors(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerCache(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/tokenizer.json" {
 			http.NotFound(w, r)
@@ -80,4 +80,20 @@ func TestLoadRejectsTokenizerWithoutVocab(t *testing.T) {
 	if _, err := Load(strings.NewReader(`{"model":{}}`)); err == nil {
 		t.Fatal("expected missing vocab error")
 	}
+}
+
+// Isolate the cache selected by os.UserCacheDir on every supported platform.
+// In particular Darwin uses HOME/Library/Caches rather than XDG_CACHE_HOME.
+func isolateTokenizerCache(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("home", root)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	t.Setenv("LocalAppData", filepath.Join(root, "cache"))
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cache
 }
