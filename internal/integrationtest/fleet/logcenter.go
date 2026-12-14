@@ -110,18 +110,55 @@ func SampleLogReads(ctx context.Context, c *Client, window time.Duration) LogRea
 		}
 
 		start = time.Now()
-		histogram, err := getBody(c, "/api/v1/logs/histogram?bucket=60000")
-		report.Histogram.Add(time.Since(start))
+		histogram, err := getBody(c, fmt.Sprintf("/api/v1/logs/histogram?bucket=60000&from=%d", fromMS))
+		histogramLatency := time.Since(start)
 		if err == nil {
-			if _, err := apiwire.DecodeList[apiwire.LogsBucket](histogram); err != nil {
-				report.noteWireError("histogram", err)
+			var buckets []apiwire.LogsBucket
+			buckets, err = apiwire.DecodeList[apiwire.LogsBucket](histogram)
+			if err == nil {
+				err = validateSampleHistogram(buckets, page.Items, 60000)
 			}
+		}
+		if err != nil {
+			report.noteWireError("histogram", err)
+		} else {
+			report.Histogram.Add(histogramLatency)
 		}
 
 		report.Samples++
 		sleep(ctx, time.Second)
 	}
 	return report
+}
+
+// The histogram must account for the bounded first-screen sample. Comparing
+// lower bounds permits concurrent ingestion without an extra read or scan of
+// log history; work is linear in the returned buckets plus at most 200 rows.
+func validateSampleHistogram(buckets []apiwire.LogsBucket, entries []apiwire.LogEntry, step int64) error {
+	type key struct {
+		start int64
+		level string
+	}
+	counts := make(map[key]int64)
+	for _, bucket := range buckets {
+		if bucket.StartMS%step != 0 {
+			return fmt.Errorf("unaligned bucket %d", bucket.StartMS)
+		}
+		for level, count := range bucket.Counts {
+			if count < 0 {
+				return fmt.Errorf("negative histogram count")
+			}
+			counts[key{bucket.StartMS, level}] += count
+		}
+	}
+	for _, entry := range entries {
+		k := key{entry.TimeMS - entry.TimeMS%step, entry.Level}
+		counts[k]--
+		if counts[k] < 0 {
+			return fmt.Errorf("histogram omits sampled %s row in bucket %d", k.level, k.start)
+		}
+	}
+	return nil
 }
 
 func getBody(c *Client, path string) ([]byte, error) {
