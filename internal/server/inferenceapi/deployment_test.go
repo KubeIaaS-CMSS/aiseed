@@ -39,3 +39,35 @@ func TestModelContractNormalizesConfiguredDefaults(t *testing.T) {
 		t.Fatalf("normalized contract=%+v", got)
 	}
 }
+
+type operationsFixture struct {
+	raw   string
+	err   error
+	calls []uint
+}
+
+func (f *operationsFixture) ModelOperations(id uint) (string, error) {
+	f.calls = append(f.calls, id)
+	return f.raw, f.err
+}
+
+func TestResolveDeploymentContractReadsOnlyItsModelAndCurrentOperations(t *testing.T) {
+	reader := &operationsFixture{raw: `[{"type":"openai.chat"}]`}
+	dep := &store.Deployment{ModelID: 19}
+	if got := ResolveDeploymentContract(reader, dep); len(got.Operations) != 1 || got.Operations[0].Type != OperationChat {
+		t.Fatalf("contract=%+v", got)
+	}
+	reader.raw = `[{"type":"openai.rerank"}]`
+	if got := ResolveDeploymentContract(reader, dep); len(got.Operations) != 1 || got.Operations[0].Type != OperationRerank {
+		t.Fatalf("updated contract=%+v", got)
+	}
+	if len(reader.calls) != 2 || reader.calls[0] != 19 || reader.calls[1] != 19 {
+		t.Fatalf("reads=%v", reader.calls)
+	}
+	if got := ResolveDeploymentContract(reader, (*store.Deployment)(nil)); len(got.Operations) != 0 || len(reader.calls) != 2 {
+		t.Fatalf("nil deployment contract=%+v reads=%v", got, reader.calls)
+	}
+	if got := ModelContract((*store.Model)(nil)); len(got.Operations) != 0 {
+		t.Fatalf("nil model=%+v", got)
+	}
+}

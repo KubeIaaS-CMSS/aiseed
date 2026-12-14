@@ -137,7 +137,7 @@ func TestAgentBenchmarkStatusPersistsProcessCurve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "agent curve", LoadOrigin: node.UUID, State: "pending"})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "agent curve", LoadOrigin: node.UUID, State: "pending"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestAgentBenchmarkStatusFromWrongNodeCannotWriteCurve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "owned run", LoadOrigin: owner.UUID, State: "pending"})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "owned run", LoadOrigin: owner.UUID, State: "pending"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

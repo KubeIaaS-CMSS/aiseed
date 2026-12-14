@@ -16,7 +16,7 @@ func InstanceSleepIntent(in *store.Instance) int { return in.SleepIntent() }
 // the new level, since requests queued behind the order could hang) or it
 // still reports a sleep level (a wake that has not finished).
 func InstanceAsleep(in *store.Instance) bool {
-	return in != nil && (in.SleepLevel > 0 || in.SleepIntent() > 0)
+	return in.Asleep()
 }
 
 // ReportedSleepLevel is the sleep level an instance's engine is at. A

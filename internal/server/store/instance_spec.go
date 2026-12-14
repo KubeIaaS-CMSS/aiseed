@@ -138,3 +138,6 @@ func (s *Store) InstanceMemoryLimits(uuids []string) (map[string]int64, error) {
 	}
 	return out, nil
 }
+
+// Asleep reports whether a sleep order or an observed sleep level excludes requests.
+func (in *Instance) Asleep() bool { return in != nil && (in.SleepLevel > 0 || in.SleepIntent() > 0) }

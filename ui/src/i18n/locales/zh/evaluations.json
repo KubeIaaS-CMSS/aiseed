@@ -123,8 +123,11 @@
     }
   },
   "benchmarkError": {
-    "BENCHMARK_SERVER_RESTARTED": "服务重启导致评测中断，已保留完成的点位。",
-    "BENCHMARK_DATASET_LOAD_FAILED": "内置数据集 {{dataset}} 加载失败，评测在发出请求前已终止。"
+    "BENCHMARK_SERVER_RESTARTED": "服务端重启中断了本次评测；已完成的点位仍保留。",
+    "BENCHMARK_DATASET_LOAD_FAILED": "内置数据集 {{dataset}} 加载失败，评测在发出请求前已终止。",
+    "BENCHMARK_QUEUE_EXPIRED": "排队 {{waited_s}} 秒仍未开始，达到站点上限，已取消。冲突的运行结束后可再跑一次。",
+    "BENCHMARK_TARGET_GONE": "排队期间目标已被删除（{{what}} {{id}}）。",
+    "BENCHMARK_CREDENTIAL_EXPIRED": "排队期间登录已失效。请重新登录后再跑一次。"
   },
   "benchmarkWarning": {
     "BENCHMARK_TOKENIZER_LOAD_FAILED": "指定的 Tokenizer 加载失败。新评测会在推理前终止；历史评测可能使用过估算长度，请核对运行状态及证据。",
@@ -132,7 +135,8 @@
     "BENCHMARK_CONFLICT_OVERRIDDEN": "本次评测是在已有评测运行时经用户确认放行的；两者共享 GPU 与节点资源，结果可能互相压低。",
     "BENCHMARK_WARMUP_UNSUPPORTED": "发压节点的 agent 版本过旧，不支持预热，本次未发送预热请求；第一个点位可能包含冷启动开销。",
     "BENCHMARK_REQUEST_TIMEOUT_UNSUPPORTED": "发压节点的 agent 版本过旧，不支持设置单请求超时，本次每个请求按固定 5 分钟超时；长请求可能因此失败。",
-    "BENCHMARK_STREAM_OUTPUT_UNRECOGNIZED": "流式响应里有服务端统计的输出 token，却没有平台能识别的输出文本，这些请求的 TTFT、TPOT 和末次输出未计入样本。请核对推理引擎的流式字段格式。"
+    "BENCHMARK_STREAM_OUTPUT_UNRECOGNIZED": "流式响应里有服务端统计的输出 token，却没有平台能识别的输出文本，这些请求的 TTFT、TPOT 和末次输出未计入样本。请核对推理引擎的流式字段格式。",
+    "BENCHMARK_TARGET_CHANGED_WHILE_QUEUED": "排队期间目标的镜像、启动参数或所用的卡发生了变化，本次测量的是准入时的目标。"
   },
   "common": {
     "run": "运行",
@@ -247,8 +251,7 @@
       "server_active": "服务端已有一项压测在发压，两个评测的耗时测量会互相干扰。"
     },
     "conflictRun": "正在运行：评测 #{{id}}「{{name}}」",
-    "conflictMore": "本次共检测到 {{count}} 项冲突，确认后将全部放行。",
-    "conflictContinue": "仍然开始",
+    "conflictMore": "本次共检测到 {{count}} 项冲突。",
     "conflictCancel": "取消",
     "estimateOpenLoop": "约 {{requests}} 个请求，预计 {{minutes}} 分钟",
     "legacySLADropped": "原评测的「每用户吞吐」约束按旧口径（吞吐 ÷ 并发）定义，已停用，未带入本次；可改用「单用户输出速度」下限。",
@@ -270,7 +273,11 @@
     "requestTimeout": "单请求超时",
     "requestTimeoutHelp": "每个请求（含预热）最长等待时间，超时记为失败。长上下文或高并发下排队较久时调大。",
     "ignoreEOS": "固定输出长度（ignore_eos）",
-    "ignoreEOSHelp": "要求引擎忽略结束符、生成到目标输出长度，使不同模型和引擎的吞吐可比。部分 SaaS 端点不认这个参数会返回 400，此时关闭。"
+    "ignoreEOSHelp": "要求引擎忽略结束符、生成到目标输出长度，使不同模型和引擎的吞吐可比。部分 SaaS 端点不认这个参数会返回 400，此时关闭。",
+    "conflictChoice": "排队最多等 {{wait}}；立即开始会让两个评测的测量互相失真。",
+    "conflictQueue": "排队（第 {{position}} 位）",
+    "conflictStart": "仍然立即开始",
+    "queued": "已排队，第 {{position}} 位"
   },
   "list": {
     "title": "评测",
@@ -295,7 +302,7 @@
     },
     "rerun": "再跑一次",
     "deleteTitle": "删除该运行？",
-    "deleteRunning": "运行中的评测不能删除，请先取消。",
+    "deleteRunning": "未结束的评测不能删除，请先取消。",
     "deleteDescription": "点位和逐请求明细将被永久删除。",
     "deleted": "运行已删除",
     "delete": "删除",
@@ -309,7 +316,9 @@
       "points": "{{count}} 个点位",
       "partial": "部分完成",
       "failed": "失败"
-    }
+    },
+    "queue": "第 {{position}} 位 · 等待 {{blockers}}",
+    "queueBlocker": "{{name}}（{{kind}}）"
   },
   "utility": {
     "metric": {
@@ -336,7 +345,7 @@
     },
     "verdict": {
       "pendingTitle": "等待开始",
-      "pendingDescription": "发压任务已排队，正在等待执行端接收。",
+      "pendingDescription": "已准入，等待执行端开始发压。",
       "gridRunningTitle": "参数扫描进行中",
       "gridRunningDescription": "已完成 {{done}}/{{total}} 个点位 · 已发 {{requests}} 个请求",
       "runningTitle": "正在探索并发边界",
@@ -359,7 +368,10 @@
       "slaViolation": "最近的失败项：{{metric}}，实际 {{actual}}，限制 {{limit}}（偏差 {{deviation}}%）。",
       "slaRetry": "请放宽约束或降低初始并发后重试。",
       "gridDoneTitle": "参数扫描完成，共 {{count}} 个点位",
-      "gridDoneDescription": "本轮已测点最佳：{{throughputLoad}} × ISL {{isl}}，输出吞吐 {{throughput}} tok/s；已测 TTFT P99 最低点位 {{latencyLoad}}：{{ttft}} ms。"
+      "gridDoneDescription": "本轮已测点最佳：{{throughputLoad}} × ISL {{isl}}，输出吞吐 {{throughput}} tok/s；已测 TTFT P99 最低点位 {{latencyLoad}}：{{ttft}} ms。",
+      "queuedTitle": "排队中 · 第 {{position}} 位",
+      "queuedDescription": "等 {{blockers}} 结束后自动开始；到 {{expires}} 仍未开始则取消。",
+      "queuedUnknownTitle": "排队中"
     },
     "targetDeployment": "部署 #{{id}}"
   },
@@ -662,5 +674,39 @@
     "success": "成功请求 ÷ 全部请求。",
     "requestRate": "按到达率发压时请求的平均到达速率。",
     "concurrency": "固定并发时为同时在途的请求数；按到达率发压时为在途上限。"
+  },
+  "benchmarkTarget": {
+    "deployment": "部署",
+    "instance": "实例",
+    "node": "节点"
+  },
+  "queue": {
+    "separator": "、",
+    "duration": {
+      "ms": "{{value}} 毫秒",
+      "seconds": "{{value}} 秒",
+      "minutes": "{{value}} 分钟",
+      "hours": "{{value}} 小时",
+      "days": "{{value}} 天"
+    }
+  },
+  "lifecycle": {
+    "title": "运行经过",
+    "step": {
+      "created": "创建",
+      "admitted": "准入",
+      "started": "开始",
+      "ended": "结束"
+    },
+    "observedWait": "排队 {{wait}}（观测，server 准入时钟）",
+    "notRecorded": "未记录"
+  },
+  "benchmarkErrorReason": {
+    "BENCHMARK_CREDENTIAL_EXPIRED": {
+      "token_expired": "排队期间登录已过期。请重新登录后再跑一次。",
+      "token_invalid": "排队期间登录凭据已无法验证。请重新登录后再跑一次。",
+      "session_ended": "创建评测时的登录会话已在排队期间结束（已退出或超时）。请重新登录后再次运行。",
+      "platform_token_invalid": "排队期间创建评测用的平台令牌已过期或被删除。请换有效的令牌再跑一次。"
+    }
   }
 }

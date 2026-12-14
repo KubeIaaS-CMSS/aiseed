@@ -809,15 +809,13 @@ forbid_import() {
   echo "  ok: $3"
 }
 
-# Leaf packages named by the plan (§2.3) must not depend on store. Two of them
-# do today and are scheduled to be cut in the store-boundary phase; they are
-# waived by name so the rule still catches a *new* leaf reaching for store. A
-# waiver that no longer applies is itself a failure — delete it when the phase
-# lands, and the check becomes unconditional again.
+# Leaf packages must not depend on store. The remaining partitioncap
+# dependency is waived by name so a new dependency still fails. A waiver
+# that no longer applies is itself a failure and must be removed.
 #
 # Space-delimited on both ends so a `case` glob matches whole names only; `case`
 # avoids relying on unquoted word splitting, which zsh does not do.
-LEAF_STORE_WAIVED=' inferenceapi partitioncap '
+LEAF_STORE_WAIVED=' partitioncap '
 
 leaf_is_waived() {
   case "$LEAF_STORE_WAIVED" in

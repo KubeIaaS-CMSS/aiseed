@@ -21,7 +21,7 @@ type BenchmarkRun struct {
 	Mode           string `gorm:"size:16;index"`
 	Search         string `gorm:"type:text"` // JSON search.Document (pkg/bench/search)
 	TokenizerRef   string `gorm:"size:512"`
-	TargetSnapshot string `gorm:"type:text"` // JSON api.benchmarkTargetSnapshot
+	TargetSnapshot string `gorm:"type:text"` // JSON benchexec.Snapshot, taken at admission
 	Warnings       string `gorm:"type:text"` // JSON []string
 	KeepDetail     bool
 	DetailCapMB    int
@@ -30,10 +30,12 @@ type BenchmarkRun struct {
 	Verdict        string `gorm:"type:text"` // JSON store.BenchmarkVerdict
 	Error          string `gorm:"type:text"` // free text
 	CreatedBy      uint   `gorm:"index"`
-	StartedAt      *time.Time
-	EndedAt        *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// AdmittedAt records the transition from queue to execution; nil is unknown.
+	AdmittedAt *time.Time
+	StartedAt  *time.Time
+	EndedAt    *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type BenchmarkPoint struct {

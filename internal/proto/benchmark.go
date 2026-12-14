@@ -22,6 +22,16 @@ type BenchmarkSpec struct {
 	DetailCapMB  int             `json:"detail_cap_mb,omitempty"`
 }
 
+// BenchmarkQueueTarget identifies the deleted target that ended a queued run.
+// Its identifier is derived from the run columns, never duplicated in progress.
+type BenchmarkQueueTarget string
+
+const (
+	BenchmarkQueueTargetDeployment BenchmarkQueueTarget = "deployment"
+	BenchmarkQueueTargetInstance   BenchmarkQueueTarget = "instance"
+	BenchmarkQueueTargetNode       BenchmarkQueueTarget = "node"
+)
+
 type BenchmarkStatus struct {
 	ID         uint            `json:"id"`
 	State      string          `json:"state"`
@@ -40,9 +50,11 @@ type BenchmarkStatus struct {
 	// Code and Params classify a failed run (for example
 	// BENCHMARK_DATASET_LOAD_FAILED with {"dataset": "multiturn"}); Message
 	// stays the English fallback. Agents older than codes send neither.
-	Code     string         `json:"code,omitempty"`
-	Params   map[string]any `json:"params,omitempty"`
-	Warnings []string       `json:"warnings,omitempty"`
+	Code                  string               `json:"code,omitempty"`
+	Params                map[string]any       `json:"params,omitempty"`
+	Warnings              []string             `json:"warnings,omitempty"`
+	QueueMissingTarget    BenchmarkQueueTarget `json:"queue_missing_target,omitempty"`
+	QueueCredentialReason string               `json:"queue_credential_reason,omitempty"`
 	// StopReason records why the search ended. The server uses this explicit
 	// execution fact when computing a persisted verdict; it deliberately does
 	// not guess a reason for statuses from older agents.
@@ -119,6 +131,11 @@ const (
 	// results of both may be depressed; the warning keeps that decision visible
 	// on the run instead of only in the dialog that approved it.
 	BenchmarkWarningConflictOverridden = "BENCHMARK_CONFLICT_OVERRIDDEN"
+	// BenchmarkWarningTargetChangedWhileQueued marks a run whose target's
+	// image, launch arguments or replica set changed while it waited in the
+	// queue: the snapshot taken at admission, which it measures, differs
+	// from the one taken when it was created (ADR 0097).
+	BenchmarkWarningTargetChangedWhileQueued = "BENCHMARK_TARGET_CHANGED_WHILE_QUEUED"
 	// BenchmarkWarningWarmupUnsupported marks a run whose load-origin agent
 	// predates warmup (no CapBenchWarmup); it ran without warmup requests.
 	BenchmarkWarningWarmupUnsupported = "BENCHMARK_WARMUP_UNSUPPORTED"

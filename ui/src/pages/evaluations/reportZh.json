@@ -403,6 +403,7 @@
   "point_repeat": "重复测量序号",
   "point_seq": "点位序号",
   "point_state": "点位状态",
+  "queued": "排队中",
   "random": "随机负载",
   "reported=%d / attempted=%d; unknown=%d; coverage=%s": "已上报 %d / 已发起 %d，未知 %d，覆盖率 %s",
   "request_rate_req_s": "到达率（req/s）",
@@ -455,5 +456,11 @@
   "unknown (n=0)": "未知（样本数为 0）",
   "unknown (not captured)": "未知（未采集）",
   "unknown: invalid stored search document": "未知，已保存的搜索配置无效",
-  "up to %d": "最多 %d"
+  "up to %d": "最多 %d",
+  "BENCHMARK_TARGET_CHANGED_WHILE_QUEUED": "排队期间目标的镜像、启动参数或所用的卡发生了变化，本次测量的是准入时的目标。",
+  "Admitted": "准入时间",
+  "Queue wait": "排队等待",
+  "%s s (observed; created_at from the server that accepted the create, admitted_at from the admitting server's clock)": "%s 秒（观测值；创建时间取自接受创建的 server，准入时间取自准入它的 server 的时钟）",
+  "still queued": "仍在排队",
+  "unknown (no admission recorded)": "未知（没有准入记录）"
 }

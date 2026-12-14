@@ -8,6 +8,9 @@ import "context"
 // Service. Each runs until ctx is done and Run waits for all of them.
 func (a *App) services() []func(context.Context) {
 	out := []func(context.Context){a.health.Run, a.cards.run, a.usage.Run, a.notices.Run}
+	if a.benchmarks != nil {
+		out = append(out, a.benchmarks.Run)
+	}
 	if a.ext != nil {
 		out = append(out, a.ext.services...)
 	}

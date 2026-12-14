@@ -610,8 +610,8 @@
     "BENCHMARK_TARGET_INACTIVE": "目标部署未处于活跃状态。",
     "BENCHMARK_LEADER_NOT_RUNNING": "目标部署的 leader 尚未唤醒并运行。",
     "BENCHMARK_EXTERNAL_URL_REQUIRED": "请输入外部压测目标 URL。",
-    "BENCHMARK_SERVER_ACTIVE": "服务端已有一项压测正在运行。",
-    "BENCHMARK_RUN_CONFLICT": "当前压测与运行中的评测 #{{run_id}} 冲突。",
+    "BENCHMARK_SERVER_ACTIVE": "服务端已有一项压测尚未结束。",
+    "BENCHMARK_RUN_CONFLICT": "当前压测与尚未结束的评测 #{{run_id}} 冲突。",
     "BENCHMARK_AGENT_RPC_UNAVAILABLE": "此压测所需的 agent RPC 不可用。",
     "BENCHMARK_CANCEL_UNCONFIRMED": "压测 #{{run_id}} 已标记为取消，但无法确认执行已停止：{{detail}}",
     "BENCHMARK_URL_REQUIRED": "请输入压测端点 URL。",
@@ -1153,7 +1153,11 @@
     "SERVER_DIAL_ADDRESS_NOT_APPLICABLE": "该节点由 Agent 主动连接 server，没有供 server 连接的节点地址可改。",
     "SERVER_URL_NOT_APPLICABLE": "该节点没有可修改的管理节点接入地址：它由 server 主动连接，或经 Kubernetes、Slurm 接入。",
     "SERVER_UPGRADE_WAITS_FOR_AGENT": "还有 {{count}} 个 Agent 升级没有结束，最晚结束的是节点“{{node}}”，最多 {{minutes}} 分钟后可以升级平台。",
-    "SERVER_UPGRADE_WAITS_FOR_AGENT_BATCH": "Agent 升级批次 {{run_id}} 还有 {{queued}} 台节点在排队。等它完成，或在计算节点页的“Agent 升级记录”里停止后续升级，再升级平台。"
+    "SERVER_UPGRADE_WAITS_FOR_AGENT_BATCH": "Agent 升级批次 {{run_id}} 还有 {{queued}} 台节点在排队。等它完成，或在计算节点页的“Agent 升级记录”里停止后续升级，再升级平台。",
+    "BENCHMARK_CONFLICT_POLICY_AMBIGUOUS": "allow_conflict 与 conflict_policy 含义矛盾，只保留其中一个。",
+    "BENCHMARK_QUEUE_EXPIRED": "评测等待超过排队时限，已取消。",
+    "BENCHMARK_TARGET_GONE": "排队等待期间，评测目标已被删除。",
+    "BENCHMARK_CREDENTIAL_EXPIRED": "排队评测所用凭据已失效，请重新登录后再次运行。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

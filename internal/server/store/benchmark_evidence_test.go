@@ -76,7 +76,7 @@ func TestBenchmarkEvidenceGridVerdictPersistsSharedEligibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: tc.search})
+			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: tc.search}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +128,7 @@ func TestBenchmarkEvidenceCanceledPointReplacesRunningCurvePlaceholder(t *testin
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"})
+	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestBenchmarkEvidenceLateCanceledPointPreservesTerminalRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"})
+			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}

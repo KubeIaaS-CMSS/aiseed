@@ -333,7 +333,8 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `cards` | 与 `GET /api/v1/scheduling/overview` 的 `summary` 相同的卡状态计数，另加 `allocated`；调度总览无法构建时为 `null`，表示未知而非没有卡 |
 | `cards.allocated` | 部署占用的卡数，即 `awake + asleep`：休眠部署的卡仍为唤醒保留，算作已分配；平台外占用、不健康和离线的卡不算。`allocated / cards` 即分配率 |
 | `tasks.batches` | 调用者可见的批处理数（管理员为全部用户，其他用户只算自己的）：`active` 为执行或收尾中，`waiting` 为校验输入中；未启用 Batch API 或计数失败时为 `null` |
-| `tasks.benchmarks` | 等待或运行中的评测数，统计全部用户（评测不按用户归属） |
+| `tasks.benchmarks` | 已准入、等待执行或运行中的评测数 |
+| `tasks.benchmarks_queued` | 尚未准入的排队评测数 |
 | `expiring_tokens`（可选） | 登录用户可见且不足 5 × 24 小时到期的有效令牌，按到期先后排列；每项包括 `kind`（`inference` / `platform`）、`name`、`prefix` 与 `remaining_seconds`。推理令牌管理员可见全部、普通用户只见自己的；平台令牌仅本人可见 |
 
 ### 节点连接诊断
@@ -1737,6 +1738,11 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 - `POST /api/v1/evaluate` 的响应另有 `pd.roles[].units[]`：每个副本的 leader（及其 `followers[]`）的放置、地址、显存拆分与命令。
 
 ## Benchmarks（评测）
+
+创建支持 `conflict_policy: "refuse" | "queue" | "start"`，省略保留拒绝冲突的行为。旧 `allow_conflict: true` 等价 `start`；与新选择矛盾时 400 `BENCHMARK_CONFLICT_POLICY_AMBIGUOUS`。409 冲突参数含 `queue_position` 及阻塞任务。规则覆盖同一发压位置、托管部署或目标节点，创建与准入由同一事务保护。
+
+Run 新增 `queue`（仅排队时含 `position`、`blockers[{run_id,run_name,kind}]`、`expires_at`）、可选 `admitted_at`、始终存在且可空的 `queue_wait_ms`、`can_cancel`、`can_delete` 和 `ended`。历史未记录准入时刻的等待为 null，不能解释为零。字典含 `queued` 状态、`conflict_kinds` 和站点的 `queue_max_wait_s`。排队到期以 `BENCHMARK_QUEUE_EXPIRED` 取消；目标删除以 `BENCHMARK_TARGET_GONE` 失败；本机网关凭据明确失效以 `BENCHMARK_CREDENTIAL_EXPIRED` 失败，检查暂时出错则保留排队。准入重新保存目标快照，变更时附 `BENCHMARK_TARGET_CHANGED_WHILE_QUEUED` 警告。重启不会重放已发压的 server 任务。
+
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|

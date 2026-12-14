@@ -610,8 +610,8 @@
     "BENCHMARK_TARGET_INACTIVE": "The target deployment is not active.",
     "BENCHMARK_LEADER_NOT_RUNNING": "The target deployment leader is not awake and running.",
     "BENCHMARK_EXTERNAL_URL_REQUIRED": "Enter the external benchmark target URL.",
-    "BENCHMARK_SERVER_ACTIVE": "A benchmark is already running from the server.",
-    "BENCHMARK_RUN_CONFLICT": "This benchmark conflicts with running evaluation #{{run_id}}.",
+    "BENCHMARK_SERVER_ACTIVE": "A benchmark from the server has not finished yet.",
+    "BENCHMARK_RUN_CONFLICT": "This benchmark conflicts with evaluation #{{run_id}}, which has not finished.",
     "BENCHMARK_AGENT_RPC_UNAVAILABLE": "The agent RPC required for this benchmark is unavailable.",
     "BENCHMARK_CANCEL_UNCONFIRMED": "Benchmark #{{run_id}} was marked canceled, but execution shutdown could not be confirmed: {{detail}}",
     "BENCHMARK_URL_REQUIRED": "Enter the benchmark endpoint URL.",
@@ -1153,7 +1153,11 @@
     "SERVER_DIAL_ADDRESS_NOT_APPLICABLE": "This node's agent connects to the server, so the server has no address to dial it at.",
     "SERVER_URL_NOT_APPLICABLE": "This node keeps no server address to change: the server dials it, or it joined through Kubernetes or Slurm.",
     "SERVER_UPGRADE_WAITS_FOR_AGENT": "Agent upgrades have not ended (in progress: {{count}}); the last to end is on node \"{{node}}\". The platform can be upgraded within {{minutes}} min at most.",
-    "SERVER_UPGRADE_WAITS_FOR_AGENT_BATCH": "Agent upgrade batch {{run_id}} is still running (nodes queued: {{queued}}). Wait for it to finish, or stop its remaining nodes under Recent Agent upgrades on the Compute nodes page, then upgrade the platform."
+    "SERVER_UPGRADE_WAITS_FOR_AGENT_BATCH": "Agent upgrade batch {{run_id}} is still running (nodes queued: {{queued}}). Wait for it to finish, or stop its remaining nodes under Recent Agent upgrades on the Compute nodes page, then upgrade the platform.",
+    "BENCHMARK_CONFLICT_POLICY_AMBIGUOUS": "Set either allow_conflict or conflict_policy, not both with different meanings.",
+    "BENCHMARK_QUEUE_EXPIRED": "The evaluation reached its queue wait limit and was canceled.",
+    "BENCHMARK_TARGET_GONE": "The queued evaluation target was deleted.",
+    "BENCHMARK_CREDENTIAL_EXPIRED": "The credential stored for the queued evaluation no longer authenticates. Sign in again and run it again."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

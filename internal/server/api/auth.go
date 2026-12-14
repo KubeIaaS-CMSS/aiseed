@@ -325,9 +325,12 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 		if a.d.Store == nil {
 			return identity{}, auth.ErrInvalidToken
 		}
-		token, user, ok := a.d.Store.VerifyPlatformToken(bearer)
-		if !ok {
+		token, user, err := a.d.Store.CheckPlatformToken(bearer)
+		if errors.Is(err, store.ErrInvalidPlatformToken) {
 			return identity{}, auth.ErrInvalidToken
+		}
+		if err != nil {
+			return identity{}, err
 		}
 		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role}, token: token}, nil
 	}

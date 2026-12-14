@@ -153,8 +153,18 @@ func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
 // unknown, expired or orphaned token. A token that verified within
 // platformTokenCacheTTL is answered from memory.
 func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, bool) {
+	token, user, err := s.CheckPlatformToken(presented)
+	return token, user, err == nil
+}
+
+// ErrInvalidPlatformToken means the credential is unknown, expired or orphaned.
+var ErrInvalidPlatformToken = errors.New("invalid platform token")
+
+// CheckPlatformToken is the gateway verifier with read errors preserved, so
+// deferred work can distinguish refusal from an unavailable authentication store.
+func (s *Store) CheckPlatformToken(presented string) (*PlatformToken, *User, error) {
 	if !auth.IsPlatformToken(presented) {
-		return nil, nil, false
+		return nil, nil, ErrInvalidPlatformToken
 	}
 	hash := auth.HashPlatformToken(presented)
 	now := time.Now().UTC()
@@ -162,21 +172,27 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, bo
 	if !ok {
 		generation := s.platformTokens.snapshot()
 		if err := s.db.Where("hash = ?", hash).First(&v.token).Error; err != nil {
-			return nil, nil, false
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, nil, ErrInvalidPlatformToken
+			}
+			return nil, nil, err
 		}
 		if err := s.db.First(&v.user, v.token.UserID).Error; err != nil {
-			return nil, nil, false
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, nil, ErrInvalidPlatformToken
+			}
+			return nil, nil, err
 		}
 		v.until = now.Add(platformTokenCacheTTL)
 		s.platformTokens.remember(generation, hash, v)
 	}
 	if v.token.ExpiresAt != nil && !now.Before(*v.token.ExpiresAt) {
-		return nil, nil, false
+		return nil, nil, ErrInvalidPlatformToken
 	}
 	if s.platformTokens.dueLastUsed(v.token.ID, now) {
 		s.db.Model(&PlatformToken{}).Where("id = ?", v.token.ID).Update("last_used_at", now)
 		v.token.LastUsedAt = &now
 		s.platformTokens.usedAt(hash, now)
 	}
-	return &v.token, &v.user, true
+	return &v.token, &v.user, nil
 }

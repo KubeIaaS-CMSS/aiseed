@@ -1,4 +1,4 @@
-package api
+package benchexec
 
 import (
 	"compress/gzip"
@@ -13,7 +13,7 @@ import (
 	"aiseed.ai/aiseed/pkg/bench/loadgen"
 )
 
-type benchmarkDetail struct {
+type DetailWriter struct {
 	mu     sync.Mutex
 	file   *os.File
 	gz     *gzip.Writer
@@ -47,7 +47,7 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func newBenchmarkDetail(root string, runID uint, seq int, keep bool, capMB int) (*benchmarkDetail, error) {
+func NewDetailWriter(root string, runID uint, seq int, keep bool, capMB int) (*DetailWriter, error) {
 	if !keep || root == "" {
 		return nil, nil
 	}
@@ -67,10 +67,10 @@ func newBenchmarkDetail(root string, runID uint, seq int, keep bool, capMB int) 
 	}
 	gz := gzip.NewWriter(f)
 	cw := &limitedWriter{w: gz, max: int64(capMB)*1024*1024 - 4096}
-	return &benchmarkDetail{file: f, cw: cw, gz: gz, path: path, runID: runID, seq: seq}, nil
+	return &DetailWriter{file: f, cw: cw, gz: gz, path: path, runID: runID, seq: seq}, nil
 }
 
-func (d *benchmarkDetail) Add(r loadgen.Result) {
+func (d *DetailWriter) Add(r loadgen.Result) {
 	if d == nil {
 		return
 	}
@@ -93,7 +93,7 @@ func (d *benchmarkDetail) Add(r loadgen.Result) {
 	}
 }
 
-func (d *benchmarkDetail) Close() (string, error) {
+func (d *DetailWriter) Close() (string, error) {
 	if d == nil {
 		return "", nil
 	}

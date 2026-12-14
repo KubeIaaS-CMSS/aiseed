@@ -273,10 +273,19 @@ type Deps struct {
 	Extensions ExtensionDeps
 
 	// Management-plane authentication. Data-plane /v1 uses API keys separately.
-	AuthSigner           *auth.TokenSigner
-	AISecretbox          *auth.Secretbox
-	BenchmarkArtifactDir string
+	AuthSigner  *auth.TokenSigner
+	AISecretbox *auth.Secretbox
+	Benchmarks  BenchmarkHooks
 }
+
+// BenchmarkHooks are the benchmark artifacts and executor used by the API.
+type BenchmarkHooks struct {
+	ArtifactDir string
+	Executions  BenchmarkExecutions
+}
+
+// BenchmarkExecutions cancels an execution and waits for it to stop.
+type BenchmarkExecutions interface{ Cancel(id uint) error }
 
 // PeerSyncHooks groups explicitly sourced model/image operations
 // so the API dependency surface remains stable as the peer protocol grows.
@@ -329,8 +338,6 @@ type apiHandlers struct {
 	gpuCacheGeneration   uint64
 	networkSearch        networkSearchCache
 	overview             overviewCache // the scheduling overview (scheduling_overview.go)
-	benchmarkMu          sync.Mutex
-	benchmarkExecutions  map[uint]*benchmarkExecution
 	serverUpgradeMu      sync.Mutex
 	verifiedRunningBuild atomic.Pointer[dto.ServerBuildInfo]
 	progressMu           sync.Mutex

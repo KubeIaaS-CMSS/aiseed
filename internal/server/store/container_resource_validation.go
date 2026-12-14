@@ -32,6 +32,13 @@ func CheckSettingValue(key SettingKey, raw string) error {
 	if !json.Valid([]byte(raw)) {
 		return InvalidSettingError(key, nil)
 	}
+	if key == SettingBenchmarkQueue {
+		_, err := decodeBenchmarkQueuePolicy(raw)
+		if err != nil {
+			return InvalidSettingError(key, err)
+		}
+		return nil
+	}
 	if key == SettingContainerResources {
 		if _, err := decodeContainerResourcePolicy(raw); err != nil {
 			return InvalidSettingError(key, err)

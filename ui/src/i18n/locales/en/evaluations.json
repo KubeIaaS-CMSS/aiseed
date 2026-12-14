@@ -124,7 +124,10 @@
   },
   "benchmarkError": {
     "BENCHMARK_SERVER_RESTARTED": "The server restarted and interrupted the evaluation; completed points were retained.",
-    "BENCHMARK_DATASET_LOAD_FAILED": "The built-in {{dataset}} dataset could not be loaded, so the evaluation stopped before sending any request."
+    "BENCHMARK_DATASET_LOAD_FAILED": "The built-in {{dataset}} dataset could not be loaded, so the evaluation stopped before sending any request.",
+    "BENCHMARK_QUEUE_EXPIRED": "Waited {{waited_s}} s in the queue, the site limit, and was canceled. Run it again when the conflicting runs end.",
+    "BENCHMARK_TARGET_GONE": "The target was deleted while the evaluation was queued ({{what}} {{id}}).",
+    "BENCHMARK_CREDENTIAL_EXPIRED": "Your sign-in expired while the evaluation was queued. Sign in again, then run it again."
   },
   "benchmarkWarning": {
     "BENCHMARK_TOKENIZER_LOAD_FAILED": "The requested tokenizer could not be loaded. New evaluations stop before inference; older runs may have used estimated lengths. Check the run status and evidence.",
@@ -132,7 +135,8 @@
     "BENCHMARK_CONFLICT_OVERRIDDEN": "This evaluation was started on top of an already running one; both share GPUs and node resources, so their results may be depressed.",
     "BENCHMARK_WARMUP_UNSUPPORTED": "The load-origin agent predates warmup, so no warmup requests were sent; the first point may include cold-start overhead.",
     "BENCHMARK_REQUEST_TIMEOUT_UNSUPPORTED": "The load-origin agent predates the configurable request timeout, so every request was bounded by a fixed five minutes; long requests may have failed because of it.",
-    "BENCHMARK_STREAM_OUTPUT_UNRECOGNIZED": "Some streamed responses reported output tokens in their usage but carried no text the platform recognizes, so their TTFT, TPOT and last output are missing from the samples. Check the inference engine's stream field format."
+    "BENCHMARK_STREAM_OUTPUT_UNRECOGNIZED": "Some streamed responses reported output tokens in their usage but carried no text the platform recognizes, so their TTFT, TPOT and last output are missing from the samples. Check the inference engine's stream field format.",
+    "BENCHMARK_TARGET_CHANGED_WHILE_QUEUED": "The target's image, launch settings or cards changed while the evaluation was queued; it measured the target as admitted."
   },
   "common": {
     "run": "Run",
@@ -247,8 +251,7 @@
       "server_active": "The server is already generating load, so the two runs would distort each other's timings."
     },
     "conflictRun": "Running now: evaluation #{{id}} \"{{name}}\"",
-    "conflictMore": "{{count}} conflicts were detected in total; confirming admits all of them.",
-    "conflictContinue": "Start anyway",
+    "conflictMore": "{{count}} conflicts were detected in total.",
     "conflictCancel": "Cancel",
     "estimateOpenLoop": "About {{requests}} requests; estimated duration {{minutes}} minutes",
     "legacySLADropped": "The source run's per-user throughput limits used the retired throughput ÷ concurrency definition and were not carried over; use the Interactivity floor instead.",
@@ -270,7 +273,11 @@
     "requestTimeout": "Request timeout",
     "requestTimeoutHelp": "How long each request, warmup included, may take before it counts as failed. Raise it when long contexts or high concurrency make requests queue.",
     "ignoreEOS": "Fixed output length (ignore_eos)",
-    "ignoreEOSHelp": "Asks the engine to ignore the end-of-sequence token and generate the full target output length, so throughput compares across models and engines. Some SaaS endpoints reject the parameter with 400; turn it off for them."
+    "ignoreEOSHelp": "Asks the engine to ignore the end-of-sequence token and generate the full target output length, so throughput compares across models and engines. Some SaaS endpoints reject the parameter with 400; turn it off for them.",
+    "conflictChoice": "A queued run waits at most {{wait}}. Starting now distorts both runs' measurements.",
+    "conflictQueue": "Queue (position {{position}})",
+    "conflictStart": "Start now anyway",
+    "queued": "Queued at position {{position}}"
   },
   "list": {
     "title": "Evaluations",
@@ -295,7 +302,7 @@
     },
     "rerun": "Run Again",
     "deleteTitle": "Delete this Run?",
-    "deleteRunning": "A running evaluation cannot be deleted. Cancel it first.",
+    "deleteRunning": "An evaluation that has not ended cannot be deleted. Cancel it first.",
     "deleteDescription": "Points and per-request details will be permanently deleted.",
     "deleted": "Run deleted",
     "delete": "Delete",
@@ -309,7 +316,9 @@
       "points": "{{count}} points",
       "partial": "Partially complete",
       "failed": "Failed"
-    }
+    },
+    "queue": "#{{position}} · waiting for {{blockers}}",
+    "queueBlocker": "{{name}} ({{kind}})"
   },
   "utility": {
     "metric": {
@@ -336,7 +345,7 @@
     },
     "verdict": {
       "pendingTitle": "Waiting to Start",
-      "pendingDescription": "The load task is queued and waiting for an executor.",
+      "pendingDescription": "Admitted; waiting for the executor to start sending load.",
       "gridRunningTitle": "Parameter Scan in Progress",
       "gridRunningDescription": "Completed {{done}}/{{total}} points · {{requests}} requests sent",
       "runningTitle": "Exploring the Concurrency Boundary",
@@ -359,7 +368,10 @@
       "slaViolation": "Closest failure: {{metric}}, actual {{actual}}, limit {{limit}} (deviation {{deviation}}%).",
       "slaRetry": "Relax constraints or lower the initial concurrency and retry.",
       "gridDoneTitle": "Parameter scan complete with {{count}} points",
-      "gridDoneDescription": "Best measured point in this run: {{throughputLoad}} × ISL {{isl}}, output {{throughput}} tok/s; best measured TTFT P99 at {{latencyLoad}}: {{ttft}} ms."
+      "gridDoneDescription": "Best measured point in this run: {{throughputLoad}} × ISL {{isl}}, output {{throughput}} tok/s; best measured TTFT P99 at {{latencyLoad}}: {{ttft}} ms.",
+      "queuedTitle": "Queued · Position {{position}}",
+      "queuedDescription": "Starts by itself once {{blockers}} ends. If it has not started by {{expires}}, it is canceled.",
+      "queuedUnknownTitle": "Queued"
     },
     "targetDeployment": "Deployment #{{id}}"
   },
@@ -662,5 +674,39 @@
     "success": "Successful requests ÷ all requests.",
     "requestRate": "Mean arrival rate of requests under arrival-rate load.",
     "concurrency": "Requests kept in flight under fixed concurrency; the in-flight cap under arrival-rate load."
+  },
+  "benchmarkTarget": {
+    "deployment": "deployment",
+    "instance": "instance",
+    "node": "node"
+  },
+  "queue": {
+    "separator": ", ",
+    "duration": {
+      "ms": "{{value}} ms",
+      "seconds": "{{value}} s",
+      "minutes": "{{value}} min",
+      "hours": "{{value}} h",
+      "days": "{{value}} d"
+    }
+  },
+  "lifecycle": {
+    "title": "Run lifecycle",
+    "step": {
+      "created": "Created",
+      "admitted": "Admitted",
+      "started": "Started",
+      "ended": "Ended"
+    },
+    "observedWait": "Queued {{wait}} (observed, server admission clock)",
+    "notRecorded": "Not recorded"
+  },
+  "benchmarkErrorReason": {
+    "BENCHMARK_CREDENTIAL_EXPIRED": {
+      "token_expired": "Your sign-in expired while the evaluation was queued. Sign in again, then run it again.",
+      "token_invalid": "Your sign-in could no longer be verified while the evaluation was queued. Sign in again, then run it again.",
+      "session_ended": "The sign-in session the evaluation was created in ended while it was queued (signed out or timed out). Sign in again and run it again.",
+      "platform_token_invalid": "The platform token the evaluation was created with expired or was deleted while it was queued. Run it again with a valid token."
+    }
   }
 }

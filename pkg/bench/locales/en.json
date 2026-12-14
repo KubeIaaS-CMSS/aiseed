@@ -14,10 +14,10 @@
     }
   },
   "datasets": {
-	"agentic": {
-	  "label": "Agentic Synthetic Workload",
-	  "description": "Generate growing multi-turn contexts from a target mean input to measure prefix-cache and concurrency behavior"
-	},
+    "agentic": {
+      "label": "Agentic Synthetic Workload",
+      "description": "Generate growing multi-turn contexts from a target mean input to measure prefix-cache and concurrency behavior"
+    },
     "random": {
       "label": "Fixed-Length Random",
       "description": "Generate a new random token or character workload for every request to avoid prefix-cache bias in synthetic data"
@@ -32,10 +32,10 @@
     }
   },
   "retired_datasets": {
-	"agenttrace": {
-	  "label": "ETO WebShop (removed)",
-	  "description": "Display-only metadata for historical runs; it cannot be selected for a new run"
-	}
+    "agenttrace": {
+      "label": "ETO WebShop (removed)",
+      "description": "Display-only metadata for historical runs; it cannot be selected for a new run"
+    }
   },
   "sla_constraints": {
     "max_avg_ttft": "Average TTFT",
@@ -52,15 +52,48 @@
     "min_session_completion": "Session completion rate (0–1)"
   },
   "objectives": {
-    "rps": { "label": "Request Throughput" },
-    "output_tps": { "label": "Output Throughput" },
-    "total_tps": { "label": "Total Token Throughput" }
+    "rps": {
+      "label": "Request Throughput"
+    },
+    "output_tps": {
+      "label": "Output Throughput"
+    },
+    "total_tps": {
+      "label": "Total Token Throughput"
+    }
   },
   "statuses": {
-    "pending": { "label": "Pending" },
-    "running": { "label": "Running" },
-    "done": { "label": "Completed" },
-    "failed": { "label": "Failed" },
-    "canceled": { "label": "Canceled" }
+    "pending": {
+      "label": "Pending"
+    },
+    "running": {
+      "label": "Running"
+    },
+    "done": {
+      "label": "Completed"
+    },
+    "failed": {
+      "label": "Failed"
+    },
+    "canceled": {
+      "label": "Canceled"
+    },
+    "queued": {
+      "label": "Queued"
+    }
+  },
+  "conflict_kinds": {
+    "load_origin": {
+      "label": "Same load origin",
+      "description": "Both runs send load from the same place, so each would distort the other's timings."
+    },
+    "deployment": {
+      "label": "Same deployment",
+      "description": "Both runs measure the same deployment, so they would share one engine."
+    },
+    "target_node": {
+      "label": "Same target node",
+      "description": "The deployments both runs measure run on the same node, so they would share its GPUs and host."
+    }
   }
 }

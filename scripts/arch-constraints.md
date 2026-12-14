@@ -1148,8 +1148,7 @@ grep -v '^[[:space:]]*#' build/runner-images/matrix.yaml | grep -o 'legacy_reaso
 `make test-extapi`（`make test-unit`、两条 CI 流水线都会调用）负责它的 gofmt、vet 与测试；`make vet` 也
 vet 这个模块。
 
-**当前豁免**：`inferenceapi` 与 `partitioncap` 今天确实 import 了 store（计划 B7、B6），
-计划在 store 边界阶段切断。脚本用 `LEAF_STORE_WAIVED` 按包名豁免并打印 `WAIVED`，
+**当前豁免**：仅 `partitioncap` 仍 import store，后续需切断。`inferenceapi` 已通过操作声明窄读接口消除存储依赖，其豁免已移除。脚本用 `LEAF_STORE_WAIVED` 按包名豁免并打印 `WAIVED`，
 这样规则仍能拦住**新**的叶子包伸手够 store。豁免是双向的：某个包不再 import store 时，
 脚本会**失败**并要求把它从豁免名单里删掉，避免豁免长期挂着变成死条目。
 

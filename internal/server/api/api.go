@@ -17,7 +17,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
 	}
-	a := &apiHandlers{d: d, sessionPolicy: policy, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	a := &apiHandlers{d: d, sessionPolicy: policy}
 	a.slurm = slurmcluster.New()
 
 	r := chi.NewRouter()

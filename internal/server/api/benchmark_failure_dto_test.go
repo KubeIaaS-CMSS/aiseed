@@ -24,7 +24,7 @@ func TestBenchmarkDTOFailureWire(t *testing.T) {
 	progress, _ := json.Marshal(failed)
 	uncoded, _ := json.Marshal(proto.BenchmarkStatus{State: "failed", Message: "all 3 warmup requests failed"})
 	// Through the store, as a server-origin run's terminal report lands.
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "dataset failure", TargetKind: "external", LoadOrigin: "server", State: "running"})
+	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "dataset failure", TargetKind: "external", LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestBenchmarkDTOFailureWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := handlers.benchmarkDTO(persisted, false).Failure; got == nil || got.Code != dataset.LoadErrorCode || got.Params["dataset"] != "multiturn" || got.Message != failed.Message {
+	if got := handlers.benchmarkDTO(persisted, false, store.BenchmarkQueueView{}).Failure; got == nil || got.Code != dataset.LoadErrorCode || got.Params["dataset"] != "multiturn" || got.Message != failed.Message {
 		t.Fatalf("persisted failure = %+v", got)
 	}
 	for _, tc := range []struct {
@@ -54,7 +54,7 @@ func TestBenchmarkDTOFailureWire(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := tc.run
-			raw, err := json.Marshal(handlers.benchmarkDTO(&run, false))
+			raw, err := json.Marshal(handlers.benchmarkDTO(&run, false, store.BenchmarkQueueView{}))
 			if err != nil {
 				t.Fatal(err)
 			}

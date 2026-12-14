@@ -2,12 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"aiseed.ai/aiseed/internal/benchrun"
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 
+	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/pkg/bench/dataset"
 )
@@ -41,15 +43,47 @@ type benchmarkDTO struct {
 	Progress          json.RawMessage `json:"progress,omitempty"`
 	Verdict           json.RawMessage `json:"verdict,omitempty"`
 	Error             string          `json:"error,omitempty"`
-	// Failure is the failed run's code, params and English fallback, which
-	// the console renders from the code; nil when the run did not fail with
-	// a code (Error then stays the only description).
+	// Failure is the code, params and English fallback of why the run
+	// failed, or of why the queue ended it unadmitted, which the console
+	// renders from the code; nil when the run did not end with a code (Error
+	// then stays the only description).
 	Failure   *dto.ProductMessage       `json:"failure,omitempty"`
 	BestPoint *benchmarkPointSummaryDTO `json:"best_point,omitempty"`
 	Points    []benchmarkPointDTO       `json:"points,omitempty"`
 	CreatedAt time.Time                 `json:"created_at"`
-	StartedAt *time.Time                `json:"started_at,omitempty"`
-	EndedAt   *time.Time                `json:"ended_at,omitempty"`
+	// Queue is where a queued run stands now; absent once it is admitted or
+	// ended.
+	Queue *benchmarkQueueDTO `json:"queue,omitempty"`
+	// AdmittedAt is when the server admitted the run (its clock); absent for
+	// a run not admitted yet and for runs from before admission was recorded.
+	AdmittedAt *time.Time `json:"admitted_at,omitempty"`
+	// QueueWaitMS is admitted_at - created_at, observed; null when it is not
+	// known, which is not 0 (ADR 0097 decision 4).
+	QueueWaitMS *int64     `json:"queue_wait_ms"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	EndedAt     *time.Time `json:"ended_at,omitempty"`
+	// CanCancel and CanDelete say which of the two the run allows now.
+	CanCancel bool `json:"can_cancel"`
+	CanDelete bool `json:"can_delete"`
+	// Ended says the run has finished (done, failed or canceled) and will
+	// not change again, so its points and verdict are final; derived from
+	// State, not stored.
+	Ended bool `json:"ended"`
+}
+
+// benchmarkQueueDTO is a queued run's place: Position is 1 when it is next
+// among the runs it contends with; Blockers name, per way it overlaps, the
+// oldest run holding it back; ExpiresAt is when it ends unadmitted.
+type benchmarkQueueDTO struct {
+	Position  int                   `json:"position"`
+	Blockers  []benchmarkBlockerDTO `json:"blockers"`
+	ExpiresAt time.Time             `json:"expires_at"`
+}
+
+type benchmarkBlockerDTO struct {
+	RunID   uint   `json:"run_id"`
+	RunName string `json:"run_name"`
+	Kind    string `json:"kind"`
 }
 
 type benchmarkModelsDTO struct {
@@ -116,8 +150,50 @@ func benchmarkPointDTOFromEntity(p store.BenchmarkPoint) benchmarkPointDTO {
 	return out
 }
 
-func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool) benchmarkDTO {
-	d := benchmarkDTO{ID: rn.ID, Name: rn.Name, TargetKind: rn.TargetKind, DeploymentID: rn.DeploymentID, InstanceUUID: rn.InstanceUUID, BaseURL: rn.BaseURL, Model: rn.Model, LoadOrigin: rn.LoadOrigin, PriorityClass: rn.PriorityClass, NumGPUs: rn.NumGPUs, Dataset: json.RawMessage(rn.Dataset), Mode: rn.Mode, Search: json.RawMessage(rn.Search), TokenizerRef: rn.TokenizerRef, TargetSnapshot: json.RawMessage(rn.TargetSnapshot), KeepDetail: rn.KeepDetail, DetailCapMB: rn.DetailCapMB, State: rn.State, Progress: json.RawMessage(rn.Progress), Verdict: json.RawMessage(rn.Verdict), Error: rn.Error, CreatedAt: utcTime(rn.CreatedAt), StartedAt: utcTimePtr(rn.StartedAt), EndedAt: utcTimePtr(rn.EndedAt)}
+// benchmarkDTOs renders runs. When any of them is queued it reads the queue
+// once, from the open runs, for all of them.
+func (a *apiHandlers) benchmarkDTOs(runs []store.BenchmarkRun, points bool) ([]benchmarkDTO, error) {
+	var queue store.BenchmarkQueueView
+	for i := range runs {
+		if runs[i].State == "queued" {
+			view, err := a.d.Store.BenchmarkQueueView()
+			if err != nil {
+				return nil, err
+			}
+			queue = view
+			break
+		}
+	}
+	out := make([]benchmarkDTO, 0, len(runs))
+	for i := range runs {
+		out = append(out, a.benchmarkDTO(&runs[i], points, queue))
+	}
+	return out, nil
+}
+
+// oneBenchmarkDTO renders one run.
+func (a *apiHandlers) oneBenchmarkDTO(rn *store.BenchmarkRun, points bool) (benchmarkDTO, error) {
+	out, err := a.benchmarkDTOs([]store.BenchmarkRun{*rn}, points)
+	if err != nil {
+		return benchmarkDTO{}, err
+	}
+	return out[0], nil
+}
+
+func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool, queue store.BenchmarkQueueView) benchmarkDTO {
+	d := benchmarkDTO{ID: rn.ID, Name: rn.Name, TargetKind: rn.TargetKind, DeploymentID: rn.DeploymentID, InstanceUUID: rn.InstanceUUID, BaseURL: rn.BaseURL, Model: rn.Model, LoadOrigin: rn.LoadOrigin, PriorityClass: rn.PriorityClass, NumGPUs: rn.NumGPUs, Dataset: json.RawMessage(rn.Dataset), Mode: rn.Mode, Search: json.RawMessage(rn.Search), TokenizerRef: rn.TokenizerRef, TargetSnapshot: json.RawMessage(rn.TargetSnapshot), KeepDetail: rn.KeepDetail, DetailCapMB: rn.DetailCapMB, State: rn.State, Progress: json.RawMessage(rn.Progress), Verdict: json.RawMessage(rn.Verdict), Error: rn.Error, CreatedAt: utcTime(rn.CreatedAt), AdmittedAt: utcTimePtr(rn.AdmittedAt), StartedAt: utcTimePtr(rn.StartedAt), EndedAt: utcTimePtr(rn.EndedAt)}
+	open := store.BenchmarkRunOpen(rn.State)
+	d.CanCancel, d.CanDelete, d.Ended = open, !open, !open
+	if rn.AdmittedAt != nil {
+		wait := rn.AdmittedAt.Sub(rn.CreatedAt).Milliseconds()
+		d.QueueWaitMS = &wait
+	}
+	if standing, ok := queue.Standing(rn.ID); ok && rn.State == "queued" {
+		d.Queue = &benchmarkQueueDTO{Position: standing.Position, Blockers: make([]benchmarkBlockerDTO, 0, len(standing.Blockers)), ExpiresAt: utcTime(rn.CreatedAt.Add(queue.MaxWait))}
+		for _, b := range standing.Blockers {
+			d.Queue.Blockers = append(d.Queue.Blockers, benchmarkBlockerDTO{RunID: b.RunID, RunName: b.RunName, Kind: b.Kind})
+		}
+	}
 	if rn.Warnings != "" {
 		_ = json.Unmarshal([]byte(rn.Warnings), &d.Warnings)
 	}
@@ -157,7 +233,7 @@ func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool) benchmar
 // server-restart code the store writes into Error, or the code the last
 // status report carried (Progress is the persisted proto.BenchmarkStatus).
 func benchmarkFailure(rn *store.BenchmarkRun) *dto.ProductMessage {
-	if rn.State != "failed" {
+	if rn.State != "failed" && (rn.State != "canceled" || rn.Error != store.BenchmarkErrorQueueExpired) {
 		return nil
 	}
 	if rn.Error == store.BenchmarkErrorServerRestarted {
@@ -167,7 +243,46 @@ func benchmarkFailure(rn *store.BenchmarkRun) *dto.ProductMessage {
 	if json.Unmarshal([]byte(rn.Progress), &progress) != nil || progress.Code == "" {
 		return nil
 	}
-	return &dto.ProductMessage{Code: proto.NormalizeCode(progress.Code), Params: progress.Params, Message: rn.Error}
+	params := progress.Params
+	switch progress.Code {
+	case messages.ErrorBenchmarkCredentialExpired:
+		if progress.QueueCredentialReason != "" {
+			params = map[string]any{"reason": progress.QueueCredentialReason}
+		}
+	case messages.ErrorBenchmarkQueueExpired:
+		if rn.EndedAt != nil {
+			params = map[string]any{"waited_s": int64(rn.EndedAt.Sub(rn.CreatedAt) / time.Second)}
+		}
+	case messages.ErrorBenchmarkTargetGone:
+		var id string
+		switch progress.QueueMissingTarget {
+		case proto.BenchmarkQueueTargetDeployment:
+			id = fmt.Sprint(rn.DeploymentID)
+		case proto.BenchmarkQueueTargetInstance:
+			id = rn.InstanceUUID
+		case proto.BenchmarkQueueTargetNode:
+			id = rn.LoadOrigin
+		}
+		if id != "" {
+			params = map[string]any{"what": string(progress.QueueMissingTarget), "id": id}
+		}
+	}
+	message := rn.Error
+	switch progress.Code {
+	case messages.ErrorBenchmarkCredentialExpired:
+		message = credentialRefusalFallback(params["reason"])
+	case messages.ErrorBenchmarkQueueExpired:
+		message = "The evaluation reached the queue wait limit and was canceled."
+		if waited, ok := params["waited_s"]; ok {
+			message = fmt.Sprintf("The evaluation waited %v s without admission and was canceled at the queue wait limit.", waited)
+		}
+	case messages.ErrorBenchmarkTargetGone:
+		message = "The evaluation target was deleted while it was queued."
+		if what, ok := params["what"]; ok {
+			message = fmt.Sprintf("The evaluation's %v %v was deleted while it was queued.", what, params["id"])
+		}
+	}
+	return &dto.ProductMessage{Code: proto.NormalizeCode(progress.Code), Params: params, Message: message}
 }
 
 func currentBenchmarkWarnings(warnings []string, rawDataset string, points []store.BenchmarkPoint) []string {
