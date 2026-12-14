@@ -44,7 +44,9 @@ func (a *apiHandlers) getStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes, _ := a.d.Store.NodesForStorageStatus()
-	writeJSON(w, http.StatusOK, a.storageDTO(row, nodes, r.URL.Query().Get("all_nodes") == "1"))
+	out := a.storageDTO(row, nodes, r.URL.Query().Get("all_nodes") == "1")
+	a.fillRemount(&out, nodes)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // storageDTO renders a storage with its node summary: how many of the nodes it
@@ -84,11 +86,14 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 	for i := range nodes {
 		view := a.nodeConnectionView(nodes[i])
 		node := &view
-		if !store.StorageAppliesTo(row, targets, node) {
+		onNode, applies := store.StorageOnNode(row, targets, node)
+		if !applies {
 			continue
 		}
 		status := dto.StorageNodeStatus{NodeUUID: node.UUID, NodeName: nodeDisplayName(node), State: "unknown"}
+		var reported *store.StorageNodeState
 		if state, ok := states[node.ID]; ok {
+			reported = &state
 			status.NeedsOwnDirectory = store.NodeNeedsOwnDirectory(row.Type, &state)
 			updated := state.UpdatedAt
 			status.State, status.Reason, status.Message = state.State, state.Reason, state.Message
@@ -104,9 +109,11 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		fillStorageNodeCapacity(&status, node, row.ID)
 		// A node that is not connected reports nothing: its last state is stale
 		// and a node that never reported is not "unknown" but offline.
-		if node.State == store.NodeStateOffline || node.State == store.NodeStateConnecting {
+		online := node.State != store.NodeStateOffline && node.State != store.NodeStateConnecting
+		if !online {
 			status.State, status.NeedsOwnDirectory = "offline", false
 		}
+		status.Checks = []dto.StorageNodeCheck{mountOptionsCheck(row, onNode.Existing, online, reported)}
 		out.Nodes.Total++
 		if status.State == proto.StorageStateReady {
 			out.Nodes.Ready++

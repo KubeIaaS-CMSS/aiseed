@@ -533,7 +533,7 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		if run.automatic && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
 			return
 		}
-		_ = c.store.SetModelSyncDownloadRequired(refOf(dstMF), run.transferID, message)
+		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, message, messages.PeerTransferFailureCode(err))
 		return
 	}
 	if result.InProgress {

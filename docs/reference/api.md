@@ -668,6 +668,7 @@ macOS 忽略 `no_systemd`。
 | PATCH | `/api/v1/storages/{id}/node-overrides` | 原子修改固定 `node_uuids` 的缓存例外；`cache_path`/`cache_max_bytes` 缺省保持、null继承，限额0表示不限；新例外不扩大节点范围 | admin |
 | POST | `/api/v1/storages/{id}/cache/reconcile` | `{node_uuids,mode:"trim"或"clear"}` 提交后台缓存整理，202返回accepted数量；逐节点结果见存储详情cache状态 | admin |
 | GET | `/api/v1/storages/{id}/model-files` | 存储里的模型文件：共享存储每个模型一行，本地存储与 `nfs_cache` 的节点缓存每台节点一行（含最近使用时间与绑定的部署） | JWT |
+| POST | `/api/v1/storages/{id}/remount` | `{node_uuids:[...]}` 显式指定 1–256 个节点，拒绝重复和未知字段；返回 `{results:[{node_uuid,remounted,mount_options?,error?}]}`，按请求顺序逐节点给出。详情的 `can_remount`/`remount_blocked` 与执行共用资格规则；执行前重查实例、下载、复制与传输占用。最多并行 16 节点，每节点最多 4 分钟，取消后不再派发 | admin |
 | POST | `/api/v1/storages/{id}/scan` | 扫描共享存储里的模型目录，分页（`cursor`） | admin |
 | POST | `/api/v1/storages/{id}/import` | 导入扫描到的目录，只写数据库 | admin |
 | DELETE | `/api/v1/storages/{id}/cache` | 淘汰 `nfs_cache` 存储所有可淘汰的节点缓存，`?node_uuid=` 限一台；返回 `removed`、`freed_bytes` 与 `failed`（每项 `node_uuid`、`node_name`、`message`）；有失败时 409 `STORAGE_CACHE_CLEAR_FAILED`（`params`：`failed` 节点数、`node` 首个节点名），离线且没有这份缓存的节点不算失败 | admin |

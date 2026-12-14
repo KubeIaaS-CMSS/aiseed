@@ -145,8 +145,8 @@ func TestProbeNFSUmountBusyReportsLeftover(t *testing.T) {
 		}
 	})
 	r := m.Probe(context.Background(), Spec{Type: TypeNFS, Export: "nas:/m"})
-	if !r.OK {
-		t.Fatalf("the probe itself succeeded: %+v", r)
+	if r.OK || r.Reason == "" {
+		t.Fatalf("cleanup failure must fail the probe: %+v", r)
 	}
 	if !strings.Contains(r.Message, "could not be unmounted") || !strings.Contains(r.Message, "target is busy") {
 		t.Errorf("message must tell about the leftover: %q", r.Message)

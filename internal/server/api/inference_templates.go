@@ -20,7 +20,6 @@ import (
 	"aiseed.ai/aiseed/internal/server/chipmatch"
 	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/deployment"
-	"aiseed.ai/aiseed/internal/server/hardwarecatalog"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/inferencecatalog"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -286,12 +285,7 @@ func (a *apiHandlers) summarizeInferenceTemplates(w http.ResponseWriter, r *http
 }
 
 func (a *apiHandlers) listTemplateChips(w http.ResponseWriter, _ *http.Request) {
-	rows := hardwarecatalog.List()
-	items := make([]dto.TemplateChip, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, dto.TemplateChip{Vendor: row.Vendor, Name: row.Name, CC: row.CC, Category: row.Category, Architecture: row.Architecture, ArchID: row.ArchID})
-	}
-	writeJSON(w, http.StatusOK, dto.NewList(items))
+	writeJSON(w, http.StatusOK, dto.NewList(dto.TemplateChips()))
 }
 
 func (a *apiHandlers) listDetectedTemplateChips(w http.ResponseWriter, _ *http.Request) {

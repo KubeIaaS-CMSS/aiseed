@@ -457,6 +457,7 @@ POST /api/v1/storages/{id}/cache/reconcile
 POST /api/v1/storages/{id}/files/mkdir
 POST /api/v1/storages/{id}/files/rename
 POST /api/v1/storages/{id}/import
+POST /api/v1/storages/{id}/remount
 POST /api/v1/storages/{id}/scan
 POST /api/v1/telemetry/export/test
 POST /api/v1/updates/prefetch

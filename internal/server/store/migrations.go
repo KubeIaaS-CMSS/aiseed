@@ -1390,6 +1390,7 @@ var migrations = []migration{
 	{Version: 261, Name: "image_dgpu_memory_quota", Apply: migrateImageDGPUMemoryQuota},
 	{Version: 262, Name: "benchmark_run_admitted_at", Apply: addBenchmarkRunAdmittedAt},
 	{Version: 263, Name: "agent_upgrade_settlement_index", Apply: addAgentUpgradeSettlementIndex},
+	{Version: 264, Name: "storage_node_mount_options", Apply: addStorageNodeMountOptions},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

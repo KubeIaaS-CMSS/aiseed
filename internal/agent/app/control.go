@@ -293,6 +293,9 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 	if handle := n.imageWork().handler(method); handle != nil {
 		return handle(ctx, params)
 	}
+	if handle := n.storageWork().handler(method); handle != nil {
+		return handle(ctx, params)
+	}
 	switch method {
 	case proto.RPCDebugStart:
 		return n.rpcDebugStart(params)
@@ -375,22 +378,6 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 		return n.rpcModelEvict(ctx, params)
 	case proto.RPCCacheEvict:
 		return n.rpcCacheEvict(ctx, params)
-	case proto.RPCStorageProbe:
-		return n.rpcStorageProbe(ctx, params)
-	case proto.RPCStorageScan:
-		return n.rpcStorageScan(ctx, params)
-	case proto.RPCStoragePeers:
-		return n.rpcStoragePeers(params)
-	case proto.RPCStorageRemove:
-		return n.rpcStorageRemove(params)
-	case proto.RPCStorageFilesList:
-		return n.rpcStorageFilesList(ctx, params)
-	case proto.RPCStorageFilesMkdir:
-		return n.rpcStorageFilesMkdir(ctx, params)
-	case proto.RPCStorageFilesRename:
-		return n.rpcStorageFilesRename(ctx, params)
-	case proto.RPCStorageFilesDelete:
-		return n.rpcStorageFilesDelete(ctx, params)
 	case proto.RPCNetProbe:
 		return n.rpcNetProbe(ctx, params)
 	case proto.RPCNetBenchStart:
@@ -451,7 +438,7 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 	case proto.RPCPeerRelayWaitClosed:
 		return n.rpcPeerRelayWaitClosed(ctx, params)
 	case proto.RPCModelSyncListen:
-		return n.rpcModelSyncListen(params)
+		return n.rpcModelSyncListen(ctx, params)
 	case proto.RPCModelSyncSend:
 		return n.rpcModelSyncSend(ctx, params)
 	case proto.RPCModelSyncStop:

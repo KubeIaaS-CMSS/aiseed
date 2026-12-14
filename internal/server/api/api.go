@@ -239,6 +239,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.With(a.managementAdmin).Patch("/storages/{id}", a.patchStorage)
 			r.With(a.managementAdmin).Patch("/storages/{id}/node-overrides", a.patchStorageNodeOverrides)
 			r.With(a.managementAdmin).Post("/storages/{id}/cache/reconcile", a.reconcileStorageCache)
+			r.With(a.managementAdmin).Post("/storages/{id}/remount", a.remountStorage)
 			r.With(a.managementAdmin).Delete("/storages/{id}", a.deleteStorage)
 			r.Get("/storages/{id}/control-planes", a.storageControlPlanes)
 			r.Get("/storages/{id}/model-files", a.storageModelFiles)

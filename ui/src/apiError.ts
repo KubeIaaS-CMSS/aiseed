@@ -80,6 +80,9 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
       : params.route === "/api/v1/pull/credentials" ? "credentials" : undefined;
     if (target) return t(`removedSetting.${target}`, { ...params, defaultValue: error.fallback || error.code });
   }
+  if ((error.code === "STORAGE_REMOUNT_PROBE_FAILED" || error.code === "STORAGE_REMOUNT_MOUNT_FAILED") && typeof params.reason === "string" && params.reason) {
+    params.reason = t(`storageReason.${params.reason}`, { ns: ["common", "storage"], defaultValue: params.reason });
+  }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");
     params.field = t(`pullSettingField.${field}`, { defaultValue: field });

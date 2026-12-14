@@ -47,7 +47,7 @@ func (u *pathUses) within(dir string) bool {
 // inUse reports whether anything on this node reads or writes under a
 // storage's directory, which is what keeps the agent from forcing a hung
 // mount of it off (storagemount: recoverStuck). It counts what the node's
-// users answer (storageUsers) and the peer transfers sending from it.
+// users answer (storageUsers) and the peer transfers or storage-file streams using it.
 //
 // Not counted, deliberately: the short calls that go through the mount
 // manager's guard (storageDo: heartbeat, trash sweep, scan page, peers,
@@ -65,8 +65,8 @@ func (s *storageRuntime) inUse(_ uint, path string) bool {
 	return s.reads.within(clean)
 }
 
-// holdRead marks path as being read by a peer transfer until the returned
-// function is called.
+// holdRead marks path as in use by a peer transfer or a storage-file stream
+// until the returned function is called.
 func (s *storageRuntime) holdRead(path string) (release func()) {
 	if s == nil {
 		return func() {}

@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"aiseed.ai/aiseed/internal/server/hardwarecatalog"
 	"encoding/json"
 
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
@@ -283,4 +284,14 @@ type InferenceTemplateImportResult struct {
 	Models        int              `json:"models"`
 	PackageDigest string           `json:"package_digest"`
 	Warnings      []messages.Issue `json:"warnings,omitempty"`
+}
+
+// TemplateChips projects the planning catalog for the template chip selector.
+func TemplateChips() []TemplateChip {
+	rows := hardwarecatalog.List()
+	items := make([]TemplateChip, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, TemplateChip{Vendor: row.Vendor, Name: row.Name, CC: row.CC, Category: row.Category, Architecture: row.Architecture, ArchID: row.ArchID})
+	}
+	return items
 }
