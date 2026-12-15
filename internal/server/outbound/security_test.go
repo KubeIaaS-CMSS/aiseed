@@ -39,12 +39,32 @@ func TestUntrustedTargetsDoNotReachNetwork(t *testing.T) {
 
 func TestPrivateMissCanBeAllowedAndReservedAddressCannot(t *testing.T) {
 	p := policy{}
-	if _, err := p.addresses(context.Background(), "10.1.2.3"); !errors.Is(err, ErrTargetNeedsAllow) {
-		t.Fatalf("private miss: %v", err)
+	for _, host := range []string{"10.1.2.3", "100.70.134.10"} {
+		if _, err := p.addresses(context.Background(), host); !errors.Is(err, ErrTargetNeedsAllow) {
+			t.Fatalf("private miss %s: %v", host, err)
+		}
 	}
-	_, err := p.addresses(context.Background(), "169.254.169.254")
-	if !errors.Is(err, ErrTargetDenied) || errors.Is(err, ErrTargetNeedsAllow) {
-		t.Fatalf("reserved: %v", err)
+	for _, host := range []string{"169.254.169.254", "100.100.100.200"} {
+		_, err := p.addresses(context.Background(), host)
+		if !errors.Is(err, ErrTargetDenied) || errors.Is(err, ErrTargetNeedsAllow) {
+			t.Fatalf("reserved %s: %v", host, err)
+		}
+	}
+}
+
+func TestSharedAddressSpaceFollowsPrivateHostPolicy(t *testing.T) {
+	address := netip.MustParseAddr("100.70.134.10")
+	if (policy{}).permits("100.70.134.10", address) {
+		t.Fatal("strict policy permitted shared address space without an exception")
+	}
+	for _, allowed := range [][]string{{"100.70.134.10"}, {"100.64.0.0/10"}, {"0.0.0.0/0"}} {
+		if !(policy{allowed: allowed}).permits("100.70.134.10", address) {
+			t.Fatalf("shared address space not permitted by %v", allowed)
+		}
+	}
+	metadata := netip.MustParseAddr("100.100.100.200")
+	if (policy{allowed: []string{"0.0.0.0/0"}}).permits("100.100.100.200", metadata) {
+		t.Fatal("broad exception permitted metadata endpoint")
 	}
 }
 
@@ -83,6 +103,7 @@ func TestPolicyAllowsScopedPrivateSourcesOnly(t *testing.T) {
 	}{
 		{"mirror.corp", "192.168.1.10", true}, {"other.corp", "192.168.1.10", true},
 		{"other.corp", "10.20.2.3", true}, {"127.0.0.1", "127.0.0.1", true},
+		{"other.corp", "100.70.134.10", true},
 		{"mirror.corp", "169.254.169.254", false}, {"mirror.corp", "100.100.100.200", false},
 		{"mirror.corp", "fd00:ec2::254", false}, {"mirror.corp", "168.63.129.16", false},
 		{"mirror.corp", "0.0.0.0", false}, {"mirror.corp", "224.0.0.1", false},

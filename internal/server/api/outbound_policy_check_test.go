@@ -48,8 +48,8 @@ func TestOutboundPolicyCheckExplainsPrivateHostWithoutGrantingIt(t *testing.T) {
 	settings := &outboundCheckSettings{editableOutboundSettings{value: dto.ServerOutboundPolicy{RestrictPrivateHosts: true, AllowPrivateHosts: []string{}, Editable: true, Revision: "initial"}}}
 	router := Router(Deps{Store: st, AuthSigner: signer, Server: settings})
 	before := serverSettingsCall(router, http.MethodGet, "/api/v1/server/outbound-policy", admin, "")
-	checked := serverSettingsCall(router, http.MethodPost, "/api/v1/server/outbound-policy/check", admin, `{"hosts":["127.0.0.1"]}`)
-	if checked.Code != http.StatusOK || strings.TrimSpace(checked.Body.String()) != `{"items":[{"host":"127.0.0.1","status":"needs_allow"}],"total":1}` {
+	checked := serverSettingsCall(router, http.MethodPost, "/api/v1/server/outbound-policy/check", admin, `{"hosts":["127.0.0.1","100.70.134.10"]}`)
+	if checked.Code != http.StatusOK || strings.TrimSpace(checked.Body.String()) != `{"items":[{"host":"127.0.0.1","status":"needs_allow"},{"host":"100.70.134.10","status":"needs_allow"}],"total":2}` {
 		t.Fatalf("check status=%d body=%s", checked.Code, checked.Body)
 	}
 	after := serverSettingsCall(router, http.MethodGet, "/api/v1/server/outbound-policy", admin, "")

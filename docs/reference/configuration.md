@@ -65,8 +65,8 @@ usage_report: false        # 不发日报，自动检查不带节点数/GPU型�
 | `log.stall_report_after` | 3s | 一次日志写入或存储操作等待超过这个时长时，把全部 goroutine 的堆栈记为卡顿报告（`<data>/diagnostics/stalls/`）；`0` 关闭，见[排障](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈) | `--stall-report-after` |
 | `trusted_proxies` | 空（install 写入 `127.0.0.1/32, ::1/128`） | 允许提供 `X-Forwarded-For` / `-Host` / `-Proto` / `-Port` 的代理；公网入口（`aiseed expose`）启用期间另外信任来自本机的连接，不必列出（[ADR 0049](../adr/0049-expose-trusts-same-host-connector.md)） | `--trusted-proxies` |
 | `tls_cert_file` / `tls_key_file` | 空 | 原生 HTTPS 的 PEM 证书链和私钥路径，必须同时设置。非维护监听使用 TLS 1.2 以上；要求显式监听 IP，不支持通配地址。本机 `127.0.0.1` / `::1` 维护入口保留 HTTP，见[生产部署](../how-to/deploy-production.md#原生-https) | — |
-| `outbound_restrict_private_hosts` | `false` | 管理节点 HTTP 出站的私网严格模式；默认关闭，普通私网及本机回环无需白名单。设为 `true` 后，仅允许 `outbound_allow_private_hosts` 授权的私网目标。保存后下一次请求生效；特殊元数据、链路本地和保留地址始终拒绝 | — |
-| `outbound_allow_private_hosts` | 空 | 严格模式下的私网例外：精确主机名、IP 或 CIDR；关闭严格模式时普通私网及本机回环不需要此列表。保存后下一次请求生效，无需重启。禁止通配域名；特殊地址始终拒绝。平台管理员可在设置页或管理 API 修改这两个字段，也可由主机管理员直接编辑文件 | — |
+| `outbound_restrict_private_hosts` | `false` | 管理节点 HTTP 出站的私网严格模式；默认关闭，普通私网、本机回环及 `100.64.0.0/10` 共享地址空间（常用于 VPN overlay）无需白名单。设为 `true` 后，仅允许 `outbound_allow_private_hosts` 授权的上述目标。保存后下一次请求生效；特殊元数据、链路本地和保留地址始终拒绝 | — |
+| `outbound_allow_private_hosts` | 空 | 严格模式下的私网例外：精确主机名、IP 或 CIDR；关闭严格模式时普通私网、本机回环及 `100.64.0.0/10` 共享地址空间不需要此列表。保存后下一次请求生效，无需重启。禁止通配域名；特殊地址始终拒绝。平台管理员可在设置页或管理 API 修改这两个字段，也可由主机管理员直接编辑文件 | — |
 | `storage_probe_roots` | `/opt/aiseed/models`、`/opt/aiseed/cache`、`/mnt/aiseed` | 不再限制存储路径：新建、修改存储与探测可使用这些目录根之外的路径。server 启动时仍按它检查已有存储，路径（含缓存目录与按节点路径）不在其中时记一条 warn。重启生效 | — |
 | `storage_denied_paths` | `/etc`、`/proc`、`/sys`、`/dev`、`/boot`、`/bin`、`/sbin`、`/lib`、`/lib64`、`/usr`、`/run`、`/var/run`、`/var/lib/docker`、`/var/lib/containerd` | 存储路径与缓存目录禁止使用的目录，按路径分段匹配并包含子目录；设置后整体替换内置清单，`[]` 表示不禁用任何目录，不写则用内置清单。每项须是绝对路径，不能是 `/` 或含 `.`、`..` 段。路径格式规则（绝对路径、无 `.`/`..`、非 `/`、节点上不经符号链接）不受此项影响。只能编辑文件，重启生效；只约束本次提交的路径，已保存的路径不会因清单变化被拒绝编辑，见[使用存储](../how-to/storages.md) | — |
 | `metrics_retention` | 72h | **只在首次启动时**作为容器日志保留时长的初值（Go duration，非法或非正值按默认 72h，限定在 24 小时–30 天）；之后以设置页「数据保留」为准（`PUT /api/v1/data-retention`，[ADR 0055](../adr/0055-long-term-statistics.md)）。指标原始样本已改存 VictoriaMetrics，保留期归它的 `-retentionPeriod`，此项对指标不再生效（[ADR 0085](../adr/0085-metrics-victoriametrics-only.md)） | `--metrics-retention` |
@@ -230,7 +230,7 @@ plugins:
 
 出站 URL 的主机名只接受 ASCII；国际化域名请先转换为 Punycode（例如 `bücher.example` 写为 `xn--bcher-kva.example`），`outbound_allow_private_hosts` 中的域名也使用该形式。原始非 ASCII 主机名会在 DNS 查询前被拒绝；URL 路径和查询参数仍可包含中文等 Unicode 文本。
 
-管理节点的用户可配置 HTTP 来源默认不限制普通私网及本机回环，使用内网模型镜像站、registry、AI 端点或 OTLP collector 不需要新增白名单配置。连接前仍检查全部 DNS 回答，并将连接绑定到已校验 IP；重定向的每一步重新校验，特殊元数据、链路本地和保留地址始终拒绝。URL 凭据、IPv4 映射、DNS 重绑定或代理二次解析不能绕过这些目标检查。
+管理节点的用户可配置 HTTP 来源默认不限制普通私网、本机回环及 `100.64.0.0/10` 共享地址空间，使用内网或 VPN overlay 上的模型镜像站、registry、AI 端点或 OTLP collector 不需要新增白名单配置。连接前仍检查全部 DNS 回答，并将连接绑定到已校验 IP；重定向的每一步重新校验，特殊元数据（包括共享地址空间内的 `100.100.100.200`）、链路本地和保留地址始终拒绝。URL 凭据、IPv4 映射、DNS 重绑定或代理二次解析不能绕过这些目标检查。
 
 平台管理员可在**设置 → 安全与访问 → 出站访问策略**查看和修改策略。默认关闭**限制私网主机访问**；开启后，在**允许访问的私网主机**中每行填写一个精确主机名、IP 或 CIDR。关闭开关会保留已填写的白名单。点**保存**将两个字段写入当前 `server.yaml`，并从下一次请求或重定向生效，无需重启。
 

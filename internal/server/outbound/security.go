@@ -66,6 +66,10 @@ func (p policy) addresses(ctx context.Context, host string) ([]netip.Addr, error
 	}
 	// Validate the entire DNS answer before any dial. Mixed public/private
 	// answers must not allow a public first address to hide a private fallback.
+	// Shared address space (100.64.0.0/10) is handled by the administrator's
+	// private-host policy below: VPN overlays commonly use it for legitimate
+	// services, while known metadata endpoints inside it remain permanently
+	// forbidden by addressUnallowable.
 	for _, address := range addresses {
 		address = address.Unmap()
 		if addressUnallowable(address) {
@@ -98,8 +102,10 @@ func addressUnallowable(address netip.Addr) bool {
 	return false
 }
 
+var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
+
 var forbiddenRanges = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.100.100.200/32"),
 	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
 	netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
@@ -116,7 +122,7 @@ func (p policy) permits(host string, address netip.Addr) bool {
 	if addressUnallowable(address) {
 		return false
 	}
-	if !address.IsPrivate() && !address.IsLoopback() {
+	if !address.IsPrivate() && !address.IsLoopback() && !sharedAddressSpace.Contains(address) {
 		return true
 	}
 	for _, allowed := range p.allowed {
