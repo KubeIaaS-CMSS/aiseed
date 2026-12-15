@@ -132,9 +132,17 @@ fetch-victoria:
 
 .PHONY: release-packages
 ## release-packages: build versioned Linux and macOS server archives with checksums.
+## Local packaging builds the UI first, so the embedded assets always match this
+## source tree. CI sets AISEED_SKIP_UI_BUILD=1 after downloading the gates'
+## webui-dist artifact, avoiding four redundant npm builds in the release matrix.
 ## Run `make fetch-victoria-all` first when packaging for the first time: the
 ## packaging script verifies victoria/ against the manifest but never downloads.
-release-packages:
+ifeq ($(strip $(AISEED_SKIP_UI_BUILD)),1)
+RELEASE_UI_DEP :=
+else
+RELEASE_UI_DEP := ui
+endif
+release-packages: $(RELEASE_UI_DEP)
 	./scripts/ui_overlay_guard.sh
 	./scripts/fetch-victoria.sh --check
 	AISEED_RELEASE_CHANNEL="$${AISEED_RELEASE_CHANNEL:-$(CHANNEL)}" AISEED_SERVER_PKG="$(SERVER_PKG)" AISEED_PACKAGE_PREFIX="$(PACKAGE_PREFIX)" ./scripts/package_release.sh

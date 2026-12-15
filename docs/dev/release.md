@@ -2,17 +2,21 @@
 
 ## 构建产物
 
-以下命令在仓库根目录执行。先构建 UI 等前置产物，再生成用于分发的压缩包：
+以下命令在仓库根目录执行。本地打包直接运行 `make release-packages`：它会先构建 UI 与
+跨平台 agent，再生成用于分发的压缩包。
 
 ```bash
-make build
 make release-packages
 ```
 
-`make build` 先校验资产、构建 UI 与跨平台 agent，再构建 server 和当前平台 agent 到
-`bin/`。server 通过 `go:embed` 携带 `internal/server/webui/dist` 和各目标平台 agent；
-发布时不能只重编 server 而跳过这些前置产物。Linux amd64 单目标可用
-`make server-linux-amd64`，但仍会构建 UI 和被嵌入的 agent。
+需要同时产出本机 server/agent 到 `bin/` 时再运行 `make build`。它先校验资产、构建 UI
+与跨平台 agent，再构建 server 和当前平台 agent 到 `bin/`。server 通过 `go:embed` 携带
+`internal/server/webui/dist` 和各目标平台 agent；发布时不能只重编 server 而跳过这些前置产物。
+Linux amd64 单目标可用 `make server-linux-amd64`，但仍会构建 UI 和被嵌入的 agent。
+
+CI 的 gates job 已经构建并上传 `webui-dist`；四个 build job 下载该产物后设置
+`AISEED_SKIP_UI_BUILD=1`，让 `make release-packages` 复用这份已验证的 UI，不在矩阵里重复执行
+npm 构建。本地打包不要设置该变量，否则会重演“页面代码已改、发布包仍嵌旧 UI”的问题。
 
 `make release-packages` 产出 Linux 与 macOS 的 amd64/arm64 四个 server 压缩包（各约 45 MB）和统一的
 `SHA256SUMS`。server 内嵌的三个 agent 以 zstd 压缩存放（构建机有 `zstd` 命令时用 `-19`，release job 会先尝试
@@ -30,7 +34,7 @@ Linux 发布包还随带 VictoriaMetrics 与 VictoriaLogs 静态二进制（ADR 
 - **准备**：`make fetch-victoria-all` 按清单下载全部四个产物并逐个校验 member 的 SHA-256（上游可能重打包归档，因此校验解出的文件而非归档本身）；`make fetch-victoria` 只取本机 arch；`make fetch-victoria --check` 只校验不下载。已存在且校验通过会跳过（幂等）。`make fetch-victoria --into DIR` 额外把本机二进制以稳定名（去平台后缀）装到 `DIR`。
 - **本地开发**：`make run-server` 前置 `ensure-victoria`：检查 `<data_dir>/victoria-bin/{victoria-metrics,victoria-logs}` 是否都存在且可执行，缺则自动下载并落地（已存在则整段跳过）。默认 `data/victoria-bin`；若 `server.yaml` 改了 `data_dir`，用 `VICTORIA_BIN_DIR=<dir>` 覆盖。
 - **离线/内网**：`VICTORIA_MIRROR=<目录或 http(s) 基址>` 把下载指向内网镜像，归档须按清单里的上游原文件名存放，校验逻辑不变；跨架构准备用 `AISEED_VICTORIA_ARCH=amd64|arm64`。
-- **打包门禁**：`make release-packages` 前置 `fetch-victoria --check`，缺任一产物直接失败，不联网也不静默跳过。`package_release.sh` 把对应 arch 的二进制、`manifest.txt` 与上游 Apache-2.0 的 `LICENSE` 放进 Linux 包（`victoria/vm/`、`victoria/vl/`）；`victoria/LICENSE` 缺失会直接报错，不再静默跳过。CI 的四个 build job 在打包前先跑 `make fetch-victoria-all`——干净 checkout 只有清单和 LICENSE，没有二进制。
+- **打包门禁**：`make release-packages` 前置 `fetch-victoria --check`，缺任一产物直接失败，不联网也不静默跳过。`package_release.sh` 把对应 arch 的二进制、`manifest.txt` 与上游 Apache-2.0 的 `LICENSE` 放进 Linux 包（`victoria/vm/`、`victoria/vl/`）；`victoria/LICENSE` 缺失会直接报错，不再静默跳过。CI 的四个 build job 在打包前先跑 `make fetch-victoria-all`——干净 checkout 只有清单和 LICENSE，没有二进制；前端则按上文用 `AISEED_SKIP_UI_BUILD=1` 复用 gates 产物。
 - **升级/安装**：`selfinstall` 把二进制落到 `<data_dir>/victoria-bin/`，去掉平台后缀命名为 `victoria-metrics`、`victoria-logs`，用临时文件 + rename 写入避免 ETXTBSY。
 
 版本或校验和要变时，`victoria/manifest.txt` 里版本注释与四行 SHA-256 必须一起改，不要只改其一。部署侧行为见[部署 VictoriaMetrics 指标存储](../how-to/deploy-victoriametrics.md#本地内置模式默认)。
@@ -97,7 +101,7 @@ MR 和 nightly 不生成 PDF，MR 仍运行文档站构建及相关检查。重�
 - 在发布分支上打带注释的 tag 并推送（`git tag -a v26.11.0 -m "AISeed 26.11.0"`、`git push origin v26.11.0`）。
   只有匹配 `^v[0-9]+\.[0-9]+\.[0-9]+$` 的 tag 会创建 pipeline 并发布到 `release` 渠道；`v26.11.0-rc.1` 这类 tag 不创建 pipeline。
 - `v*` 必须在 GitLab 里设为 protected tag：签名私钥和发布源凭据是受保护变量，不受保护的 tag 的 pipeline 读不到它们，发布 job 会失败。
-- tag 推送后不移动、不重打：一个 release id 只对应一份字节（见下文发布流程第 1 步），有问题就发下一个补丁版本。
+- tag 推送后不移动、不重打：一个 release id 只对应一份字节（见下文发布流程第 1 步），有问题就发下一个补丁版本。本地修正包重新上传或离线升级时，控制台与 `aiseed upgrade --archive` 会按 `(release id, commit, build time)` 判断是否同一构建：三项都相同才判已是最新，release id 相同但构建不同允许重装。
 - server 判断有没有更新时，两边都是版本 tag 就按版本号比较，否则（nightly 的短提交号、本地构建）按构建时间比较；
   构建时间晚于渠道最新版本、却不在渠道版本清单里的同渠道构建（分支构建）不参与比较，控制台不把它显示成已是最新
   （控制台的版本选择还会标出数据库结构比本机旧的渠道版本）。CLI `aiseed upgrade` 仍只按构建时间比较，所以从分支构建走 CLI 时渠道版本会被当成更旧，需要 `--force` 才安装。

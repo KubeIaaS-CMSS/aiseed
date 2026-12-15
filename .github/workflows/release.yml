@@ -92,8 +92,10 @@ jobs:
       # not just this matrix job's arch. VICTORIA_MIRROR can point at an
       # internal mirror / offline archive dir with the same upstream filenames.
       - run: make fetch-victoria-all
+      # Reuse the gates' UI build; local release-packages rebuilds it.
       - run: make release-packages
         env:
+          AISEED_SKIP_UI_BUILD: "1"
           AISEED_RELEASE_ID: ${{ needs.meta.outputs.release_id }}
           AISEED_RELEASE_CHANNEL: ${{ needs.meta.outputs.channel }}
           AISEED_RELEASE_OSES: ${{ matrix.os }}
