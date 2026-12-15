@@ -109,8 +109,12 @@ func TestStageInServiceRefusesAndChangesNothing(t *testing.T) {
 		prepare  func(h *harness)
 		check    func(t *testing.T, err error)
 	}{
-		"same release": {
-			archive: func(h *harness) []byte { return []byte(readFile(h.t, h.writeArchive("v1.0.0", []byte("same")))) },
+		"same build": {
+			archive: func(h *harness) []byte {
+				path := h.writeArchive("v1.0.0", []byte("old binary"))
+				h.stagedReports("aiseed v1.0.0 (deadbeef, 2026-01-01)\n")
+				return []byte(readFile(h.t, path))
+			},
 			check: func(t *testing.T, err error) {
 				if !errors.Is(err, ErrAlreadyAtRelease) {
 					t.Fatalf("err = %v", err)
@@ -219,6 +223,25 @@ func TestStageInServiceRefusesAndChangesNothing(t *testing.T) {
 			}
 			assertNotStaged(t, h)
 		})
+	}
+}
+
+func TestStageInServiceAllowsASameReleaseRebuild(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.writeExistingInstall("v1.0.0")
+	h.prepareInServiceDatabase()
+	archive := h.writeArchive("v1.0.0", []byte("rebuilt binary"))
+	h.stagedReports("aiseed v1.0.0 (deadbeef, 2026-02-02)\n")
+
+	up, err := h.installer.StageInService(context.Background(), "v1.0.0", openArchive(t, archive), writeSnapshot("snap"), "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.From != "v1.0.0" || up.To != "v1.0.0" || up.BuiltAt != "2026-02-02" {
+		t.Fatalf("upgrade = %+v", up)
+	}
+	if got := readFile(t, h.layout.Binary()); got != "rebuilt binary" {
+		t.Fatalf("binary = %q", got)
 	}
 }
 

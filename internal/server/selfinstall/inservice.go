@@ -44,8 +44,10 @@ const (
 	ConsoleUpgradeProtocol = 1
 )
 
-// ErrAlreadyAtRelease is an archive holding the release that is running.
-var ErrAlreadyAtRelease = errors.New("the archive holds the release this server already runs")
+// ErrAlreadyAtRelease is an archive holding the same build that is running:
+// same release id, commit and build time. A rebuilt archive with the same
+// release id but different build metadata may replace it.
+var ErrAlreadyAtRelease = errors.New("the archive holds the build this server already runs")
 
 // ArchiveError is an archive that cannot be installed: not a release archive,
 // built for another platform, or a local build without a release id.
@@ -121,7 +123,7 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 	if expected != "" && build.ReleaseID != expected {
 		return InServiceUpgrade{}, &ArchiveError{Err: fmt.Errorf("selected %s but the archive contains %s", expected, build.ReleaseID)}
 	}
-	if build.ReleaseID == from {
+	if build.ReleaseID == from && sameBuild(build, i.installedBuild(ctx)) {
 		return InServiceUpgrade{}, ErrAlreadyAtRelease
 	}
 	if err := i.checkConsoleProtocol(ctx, staged, build.ReleaseID); err != nil {

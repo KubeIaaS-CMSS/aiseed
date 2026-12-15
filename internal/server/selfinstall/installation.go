@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"aiseed.ai/aiseed/internal/launchd"
 	"aiseed.ai/aiseed/internal/server/serverconfig"
@@ -33,6 +34,8 @@ type installation struct {
 	ServiceUser string
 	// ReleaseID is what the installed binary reports; "" when it cannot run.
 	ReleaseID string
+	// Commit is the commit the installed binary reports.
+	Commit string
 	// BuiltAt is the build time the installed binary reports.
 	BuiltAt string
 	// FromInstallJSON marks an installation made before server.yaml: Config
@@ -77,7 +80,7 @@ func (i *Installer) readInstallation(ctx context.Context) (installation, error) 
 		}
 	}
 	build := i.installedBuild(ctx)
-	inst.ReleaseID, inst.BuiltAt = build.ReleaseID, build.BuiltAt
+	inst.ReleaseID, inst.Commit, inst.BuiltAt = build.ReleaseID, build.Commit, build.BuiltAt
 	return inst, nil
 }
 
@@ -166,6 +169,34 @@ func (i *Installer) binaryBuild(ctx context.Context, path string) (binaryBuild, 
 		return binaryBuild{}, err
 	}
 	return parseVersionLine(out), nil
+}
+
+// sameBuild reports whether two binaries identify as the same build. A
+// release id names a release, while commit and build time separate a rebuilt
+// archive from the build already installed under that release id.
+func sameBuild(a, b binaryBuild) bool {
+	return a.ReleaseID == b.ReleaseID && a.Commit == b.Commit && sameBuildTime(a.BuiltAt, b.BuiltAt)
+}
+
+// sameBuildTime compares build times as instants, so the same RFC 3339 time
+// in different zones (or a test's date-only form) is not mistaken for a
+// different build.
+func sameBuildTime(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == b {
+		return true
+	}
+	parse := func(s string) (time.Time, bool) {
+		for _, layout := range []string{time.RFC3339, "2006-01-02"} {
+			if t, err := time.Parse(layout, s); err == nil {
+				return t, true
+			}
+		}
+		return time.Time{}, false
+	}
+	ta, okA := parse(a)
+	tb, okB := parse(b)
+	return okA && okB && ta.Equal(tb)
 }
 
 // parseVersionLine reads "aiseed <release> (<commit>, <built>)".

@@ -76,8 +76,12 @@ func (a *apiHandlers) serverVersionChoices(w http.ResponseWriter, r *http.Reques
 	unpublished := fetched.Index.Unpublished(version.Channel, version.Version, version.BuildDate)
 	schema, _ := a.d.Store.CurrentMigration()
 	for index, release := range fetched.Index.Servers() {
-		installed := release.ReleaseID == version.Version
-		if !installed && !unpublished && !release.NewerThan(version.Version, version.BuildDate) {
+		sameRelease := release.ReleaseID == version.Version
+		// A rebuilt artifact can keep the running release id while carrying a
+		// different commit or build time; keep it selectable so an operator can
+		// replace the installed build with the fixed one.
+		installed := sameRelease && release.Commit == version.Commit && release.BuiltAt == version.BuildDate
+		if !installed && !sameRelease && !unpublished && !release.NewerThan(version.Version, version.BuildDate) {
 			continue
 		}
 		choice := dto.ServerVersionChoice{Version: release.ReleaseID, Commit: release.Commit, BuiltAt: release.BuiltAt, Latest: index == 0,

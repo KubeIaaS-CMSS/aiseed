@@ -76,6 +76,42 @@ func TestSelectedUpgradeUsesTheSignedChoiceAfterHeadMoves(t *testing.T) {
 	}
 }
 
+func TestChoicesOfferARebuildOfTheInstalledRelease(t *testing.T) {
+	savedVersion, savedCommit, savedDate, savedChannel := version.Version, version.Commit, version.BuildDate, version.Channel
+	t.Cleanup(func() {
+		version.Version, version.Commit, version.BuildDate, version.Channel = savedVersion, savedCommit, savedDate, savedChannel
+	})
+	channel := newTestChannel(t)
+	rebuilt := channel.index.Server
+	channel.publishServer("rel-0002")
+	channel.index.PreviousServers = []distribution.ServerRelease{rebuilt}
+	channel.sign()
+	run := newUpgradeRun(t, &upgradingServer{StaticServerSettings: StaticServerSettings{Channel: "nightly"}}, channel)
+	choice := func() dto.ServerVersionChoice {
+		t.Helper()
+		rec := run.do(http.MethodGet, "/api/v1/updates/server/versions?channel=nightly", "", "")
+		var list dto.ServerVersionChoices
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("list: %s", rec.Body)
+		}
+		for _, entry := range list.Versions {
+			if entry.Version == rebuilt.ReleaseID {
+				return entry
+			}
+		}
+		t.Fatalf("rebuilt release missing from choices: %s", rec.Body)
+		return dto.ServerVersionChoice{}
+	}
+	version.Version, version.Commit, version.BuildDate, version.Channel = rebuilt.ReleaseID, "oldbeef", "2026-10-10T00:00:00Z", "nightly"
+	if got := choice(); got.Reason != "" || got.SHA256 == "" {
+		t.Fatalf("rebuilt release choice = %+v, want selectable", got)
+	}
+	version.Commit, version.BuildDate = rebuilt.Commit, rebuilt.BuiltAt
+	if got := choice(); got.Reason != "installed" || got.SHA256 != "" {
+		t.Fatalf("identical release choice = %+v, want installed", got)
+	}
+}
+
 func TestChoicesOmitPastBuildsOnEveryChannel(t *testing.T) {
 	savedVersion, savedDate, savedChannel := version.Version, version.BuildDate, version.Channel
 	t.Cleanup(func() { version.Version, version.BuildDate, version.Channel = savedVersion, savedDate, savedChannel })

@@ -459,9 +459,14 @@ func (h *harness) config() serverconfig.File {
 
 // reportsRelease makes the installed binary answer `version` with releaseID.
 func (h *harness) reportsRelease(releaseID string) {
+	h.reportsBuild(releaseID, "deadbeef", "2026-01-01")
+}
+
+// reportsBuild makes the installed binary report a specific build.
+func (h *harness) reportsBuild(releaseID, commit, builtAt string) {
 	h.run.mu.Lock()
 	defer h.run.mu.Unlock()
-	h.run.output[h.layout.Binary()+" version"] = "aiseed " + releaseID + " (deadbeef, 2026-01-01)\n"
+	h.run.output[h.layout.Binary()+" version"] = "aiseed " + releaseID + " (" + commit + ", " + builtAt + ")\n"
 }
 
 // supervisedByNohup removes the unit, which is what marks the systemd mode.

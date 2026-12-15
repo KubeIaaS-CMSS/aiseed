@@ -154,6 +154,9 @@ func TestUpgradeFromAnArchiveCheckAndUpToDateTouchNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, t.TempDir())
 			h.writeExistingInstall(tc.installed)
+			if tc.installed == "v2.0.0" {
+				h.reportsBuild("v2.0.0", "cafe1234", "2026-10-08T00:00:00Z")
+			}
 			h.offline()
 			req := archiveReq(h.writeArchive("v2.0.0", []byte("new binary")))
 			req.Check = tc.check
@@ -176,6 +179,24 @@ func TestUpgradeFromAnArchiveCheckAndUpToDateTouchNothing(t *testing.T) {
 			}
 			assertNotStaged(t, h)
 		})
+	}
+}
+
+func TestUpgradeFromAnArchiveReplacesARebuildOfTheSameRelease(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.writeExistingInstall("v2.0.0")
+	h.offline()
+	req := archiveReq(h.writeArchive("v2.0.0", []byte("rebuilt binary")))
+
+	report, err := h.installer.Upgrade(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.From != "v2.0.0" || report.To != "v2.0.0" || report.UpToDate {
+		t.Fatalf("report = %+v", report)
+	}
+	if got := readFile(t, h.layout.Binary()); got != "rebuilt binary" {
+		t.Fatalf("binary = %q", got)
 	}
 }
 

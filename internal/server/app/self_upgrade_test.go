@@ -49,22 +49,28 @@ func installedTree(t *testing.T) (*serverSettings, string, *int) {
 // every release since console upgrades does, the console upgrade protocol.
 func releaseArchive(t *testing.T, releaseID string) []byte {
 	t.Helper()
-	return releaseArchiveWith(t, releaseID, `  `+selfinstall.ConsoleUpgradeProtocolCommand+`) echo 1 ;;`+"\n")
+	return releaseArchiveBuild(t, releaseID, "c0ffee", "2026-10-11")
+}
+
+// releaseArchiveBuild is releaseArchive with an explicit commit and build time.
+func releaseArchiveBuild(t *testing.T, releaseID, commit, builtAt string) []byte {
+	t.Helper()
+	return releaseArchiveWith(t, releaseID, commit, builtAt, `  `+selfinstall.ConsoleUpgradeProtocolCommand+`) echo 1 ;;`+"\n")
 }
 
 // legacyReleaseArchive is a release from before console upgrades: it rejects
 // the protocol subcommand like any subcommand it does not know.
 func legacyReleaseArchive(t *testing.T, releaseID string) []byte {
 	t.Helper()
-	return releaseArchiveWith(t, releaseID, "")
+	return releaseArchiveWith(t, releaseID, "c0ffee", "2026-10-11", "")
 }
 
-func releaseArchiveWith(t *testing.T, releaseID, extraCases string) []byte {
+func releaseArchiveWith(t *testing.T, releaseID, commit, builtAt, extraCases string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	script := []byte("#!/bin/sh\ncase \"$1\" in\n  version) echo 'aiseed " + releaseID + " (c0ffee, 2026-10-11)' ;;\n" + extraCases +
+	script := []byte("#!/bin/sh\ncase \"$1\" in\n  version) echo 'aiseed " + releaseID + " (" + commit + ", " + builtAt + ")' ;;\n" + extraCases +
 		"  *) echo \"unknown subcommand \\\"$1\\\"\" >&2; exit 2 ;;\nesac\n")
 	if err := tw.WriteHeader(&tar.Header{Name: "aiseed-" + releaseID + "-linux-amd64/aiseed", Mode: 0o755, Size: int64(len(script))}); err != nil {
 		t.Fatal(err)
@@ -143,6 +149,20 @@ func TestSelfUpgradeSwapsTheBinaryAndRestarts(t *testing.T) {
 	}
 }
 
+func TestSelfUpgradeReplacesARebuildOfTheSameRelease(t *testing.T) {
+	saved := version.Version
+	t.Cleanup(func() { version.Version = saved })
+	version.Version = "v1.0.0"
+	settings, _, restarts := installedTree(t)
+	started, err := settings.Upgrade(context.Background(), bytes.NewReader(releaseArchiveBuild(t, "v1.0.0", "c0ffee", "2026-10-11")), "admin", dto.ServerUpgradeSelection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started.From != "v1.0.0" || started.To != "v1.0.0" || *restarts != 1 {
+		t.Fatalf("started = %+v, restarts = %d", started, *restarts)
+	}
+}
+
 func TestSelfUpgradeRefusals(t *testing.T) {
 	saved := version.Version
 	t.Cleanup(func() { version.Version = saved })
@@ -151,7 +171,7 @@ func TestSelfUpgradeRefusals(t *testing.T) {
 		archive []byte
 		code    string
 	}{
-		"same release":   {archive: releaseArchive(t, "v1.0.0"), code: api.ErrorServerAlreadyAtRelease},
+		"same build":     {archive: releaseArchiveBuild(t, "v1.0.0", "old", "2026-01-01"), code: api.ErrorServerAlreadyAtRelease},
 		"local build":    {archive: releaseArchive(t, "dev"), code: api.ErrorServerUpgradeArchiveInvalid},
 		"not an archive": {archive: []byte("<html>"), code: api.ErrorServerUpgradeArchiveInvalid},
 		// It would never confirm or roll back its own start; the CLI installs it.
@@ -231,7 +251,7 @@ func TestSelfUpgradeIsBlockedOnAClusterMember(t *testing.T) {
 // swapped or restarted.
 func TestSelfUpgradeRefusesAnotherEdition(t *testing.T) {
 	settings, dir, restarts := installedTree(t)
-	archive := releaseArchiveWith(t, "v2.0.0", `  `+selfinstall.ConsoleUpgradeProtocolCommand+`) echo 1 ;;`+"\n"+
+	archive := releaseArchiveWith(t, "v2.0.0", "c0ffee", "2026-10-11", `  `+selfinstall.ConsoleUpgradeProtocolCommand+`) echo 1 ;;`+"\n"+
 		`  `+selfinstall.EditionCommand+`) echo acme ;;`+"\n")
 	_, err := settings.Upgrade(context.Background(), bytes.NewReader(archive), "admin", dto.ServerUpgradeSelection{})
 	var settingsErr *api.ServerSettingsError

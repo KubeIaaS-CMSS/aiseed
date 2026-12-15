@@ -160,7 +160,7 @@ aiseed restarted (systemd)
 
 行为要点：
 
-- `--dir` 下没有 `server.yaml`、但有 `server.yaml` 之前的版本留下的 `install.json` 时，先把其中的监听地址、数据/日志目录、日志轮转和可信代理写成 `server.yaml`，把用环境变量传配置的单元改写成 `serve --config`，删掉 `install.json`，再继续；这一步只能由已安装的二进制执行（`<dir>/aiseed upgrade` / `restart`），换别的二进制会报错退出、不做任何修改。两者都没有时视为未采纳的安装，报错并提示先跑 `install`。已是最新版时打印提示并以 0 退出。
+- `--dir` 下没有 `server.yaml`、但有 `server.yaml` 之前的版本留下的 `install.json` 时，先把其中的监听地址、数据/日志目录、日志轮转和可信代理写成 `server.yaml`，把用环境变量传配置的单元改写成 `serve --config`，删掉 `install.json`，再继续；这一步只能由已安装的二进制执行（`<dir>/aiseed upgrade` / `restart`），换别的二进制会报错退出、不做任何修改。两者都没有时视为未采纳的安装，报错并提示先跑 `install`。已是最新版（release id、commit、构建时间都一致）时打印提示并以 0 退出；同一 release id 但构建不同的包按重装处理。
 - 不给 `--dir` 时操作执行的这个二进制所属的安装：`/opt/aiseed1/aiseed upgrade` 升级 `/opt/aiseed1`，不会去动默认目录里的另一套安装；下载到别处的二进制仍操作默认安装目录。开始时打印 `upgrading the installation at <dir> (<当前版本>, <服务方式>)`。
 - 停服后先确认 `server.yaml` 里的监听地址已经释放；仍被占用（例如同机另一套安装监听同一端口）时直接失败，不备份、不替换，停掉的服务原样拉起。Linux 上报出占用进程的 pid 与命令行，占用者是另一套 aiseed 安装时提示用 `--dir <它的目录>`；查不到进程时报出该地址 `/healthz` 应答的版本。
 - 本地构建（`dev` 或 `-dirty`）不加 `--force` 会被拒绝。

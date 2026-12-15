@@ -135,13 +135,16 @@ func (i *Installer) Upgrade(ctx context.Context, req UpgradeRequest) (UpgradeRep
 	// The outcome ("already at", "update available", "upgraded") is reported by
 	// the command that called this, so it is printed once and can be silenced
 	// as a whole; what this layer narrates is progress.
-	if local == target {
+	if local == target && inst.Commit == src.Commit && sameBuildTime(inst.BuiltAt, src.BuiltAt) {
 		report.UpToDate = true
 		return report, nil
 	}
+	// A rebuilt archive can keep the running release id while carrying a
+	// different build (commit or build time). It is a reinstall, not a
+	// downgrade, so the channel ordering rule does not apply to it.
 	// A channel switch (nightly to release) can offer a release older than the
 	// running build; that is not an upgrade, and only --force installs it.
-	if target == src.ReleaseID && src.newerThan != nil && !src.newerThan(local, inst.BuiltAt) && !req.Force {
+	if local != target && target == src.ReleaseID && src.newerThan != nil && !src.newerThan(local, inst.BuiltAt) && !req.Force {
 		report.UpToDate, report.AheadOfChannel = true, true
 		return report, nil
 	}
