@@ -127,29 +127,30 @@ export default function AssistantPanel() {
       }
     >
       {(platformModels.length > 0 || services.length > 0) && (
-        <div style={{ borderBottom: "1px solid rgba(0,0,0,0.06)", padding: "8px 12px" }}>
-          <Space size={8} style={{ width: "100%" }}>
-            <Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{t("panel.model")}</Text>
-            <Select
-              size="small"
-              value={model ? (model.kind === "platform" ? `platform:${model.model}` : `service:${model.id}`) : "default"}
-              onChange={(value: string) => {
-                if (value.startsWith("platform:")) return setModel({ kind: "platform", model: value.slice("platform:".length) });
-                if (value.startsWith("service:")) return setModel({ kind: "service", id: Number(value.slice("service:".length)) });
-                setModel(null);
-              }}
-              style={{ flex: 1, minWidth: 0 }}
-              aria-label={t("panel.model")}
-              options={[
-                ...(platformModels.length
-                  ? [{ label: t("panel.platformModels"), options: platformModels.map((m) => ({ value: `platform:${m.id}`, label: m.id })) }]
-                  : []),
-                ...(services.length
-                  ? [{ label: t("panel.aiServices"), options: [{ value: "default", label: t("panel.serviceDefault") }, ...services.map((s) => ({ value: `service:${s.id}`, label: `${s.name} · ${s.model}` }))] }]
-                  : []),
-              ]}
-            />
-          </Space>
+        // A plain flex row, not Space: Space wraps each child in an item that
+        // does not grow, so the picker's flex:1 would size nothing and both
+        // the picker and its popup would collapse to the shortest model name.
+        <div style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid rgba(0,0,0,0.06)", padding: "8px 12px" }}>
+          <Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{t("panel.model")}</Text>
+          <Select
+            size="small"
+            value={model ? (model.kind === "platform" ? `platform:${model.model}` : `service:${model.id}`) : "default"}
+            onChange={(value: string) => {
+              if (value.startsWith("platform:")) return setModel({ kind: "platform", model: value.slice("platform:".length) });
+              if (value.startsWith("service:")) return setModel({ kind: "service", id: Number(value.slice("service:".length)) });
+              setModel(null);
+            }}
+            style={{ flex: 1, minWidth: 0 }}
+            aria-label={t("panel.model")}
+            options={[
+              ...(platformModels.length
+                ? [{ label: t("panel.platformModels"), options: platformModels.map((m) => ({ value: `platform:${m.id}`, label: m.id })) }]
+                : []),
+              ...(services.length
+                ? [{ label: t("panel.aiServices"), options: [{ value: "default", label: t("panel.serviceDefault") }, ...services.map((s) => ({ value: `service:${s.id}`, label: `${s.name} · ${s.model}` }))] }]
+                : []),
+            ]}
+          />
         </div>
       )}
       <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
