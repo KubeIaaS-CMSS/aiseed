@@ -720,7 +720,7 @@
     "test": "Test connection",
     "testOk": "The service answered",
     "testConnection": "Cannot reach the address: check the host, the port and the network",
-    "testBlocked": "The platform's outbound policy refuses this address. For a private or VPN address, ask an administrator to allow it in the outbound access policy; special metadata and reserved addresses cannot be allowed",
+    "testBlocked": "The platform's outbound policy refuses this address; an administrator must allow the host",
     "testAuth": "The API key was rejected: check the upstream key",
     "testPath": "The address answered 404 but named no model, so the path is wrong. Fill it up to /v1, without /chat/completions",
     "testModel": "The service does not serve this model: check the model name",
