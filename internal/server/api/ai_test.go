@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +14,9 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
+	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -445,5 +448,99 @@ func TestAIAskForwardsConfigID(t *testing.T) {
 	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1"}`)
 	if rec.Code != http.StatusOK || ai.req.ConfigID != 0 {
 		t.Fatalf("ask without config_id -> %d %s, config_id=%d", rec.Code, rec.Body, ai.req.ConfigID)
+	}
+}
+
+// aiPlatformRouter is a router over a store that serves one model, so a test
+// can ask with a model of this platform.
+func aiPlatformRouter(t *testing.T, ai AIService, modalities string) (http.Handler, string) {
+	t.Helper()
+	signer, err := auth.NewTokenSigner("ai-router-test-secret", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open("file:ai_platform_"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/served", Name: "served", InputModalities: modalities})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "served-32b", ModelID: model.ID, State: store.DeployActive}); err != nil {
+		t.Fatal(err)
+	}
+	return Router(Deps{AuthSigner: signer, Store: st, AI: ai}), token
+}
+
+// A model this platform serves answers without any stored service: the ask
+// names the served model and carries a platform token for the platform's own
+// entry. A name this platform does not serve is a 404, never a call, and one
+// ask cannot name both a service and a platform model.
+func TestAIAskForwardsPlatformModel(t *testing.T) {
+	ai := &fakeAI{available: false, result: aihelper.Result{Answer: "ok"}}
+	h, token := aiPlatformRouter(t, ai, `["text"]`)
+
+	rec := aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1","platform_model":"served-32b"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ask with a platform model -> %d %s", rec.Code, rec.Body)
+	}
+	if ai.req.PlatformModel != "served-32b" || ai.req.PlatformToken == "" {
+		t.Fatalf("forwarded model %q token %q", ai.req.PlatformModel, ai.req.PlatformToken)
+	}
+
+	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1","platform_model":"nope"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("ask with a model this platform does not serve -> %d %s", rec.Code, rec.Body)
+	}
+
+	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"ask","question":"hi","platform_model":"served-32b","config_id":1}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("ask naming both a service and a platform model -> %d %s", rec.Code, rec.Body)
+	}
+
+	// With no service stored and no platform model named, there is nothing to
+	// answer with.
+	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1"}`)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("ask without a service or a platform model -> %d %s", rec.Code, rec.Body)
+	}
+
+	// The model in this store declares text only, so an ask that carries an
+	// image is refused the way a service without the switch refuses one.
+	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"ask","question":"hi","platform_model":"served-32b","images":["`+pngURL(8)+`"]}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("ask with an image to a text-only model -> %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Whether a model of this platform takes images is the deployed model's own
+// declaration, so /ai/available answers it without any stored service.
+func TestAIAvailableAnswersForPlatformModel(t *testing.T) {
+	h, token := aiPlatformRouter(t, &fakeAI{available: false}, `["text","image"]`)
+
+	rec := aiDo(t, h, token, "GET", "/api/v1/ai/available?model=served-32b", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("available for a platform model -> %d %s", rec.Code, rec.Body)
+	}
+	var out dto.AIAvailability
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Available || !out.ImageInput || out.Images == nil {
+		t.Fatalf("availability = %+v, want available with image input", out)
+	}
+
+	rec = aiDo(t, h, token, "GET", "/api/v1/ai/available?model=nope", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Available || out.ImageInput {
+		t.Fatalf("availability for a model this platform does not serve = %+v", out)
 	}
 }

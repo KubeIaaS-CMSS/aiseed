@@ -21,6 +21,10 @@ type aiService struct {
 	box                       *auth.Secretbox
 	log                       *slog.Logger
 	online                    func(string) bool
+	// loopback answers the base URL this server answers on over 127.0.0.1,
+	// for the asks answered by a model of this platform (ADR 0025). It is read
+	// per call, so a changed listen configuration reaches the next ask.
+	loopback func() string
 }
 
 func newAIService(st *store.Store, obs *observability, box *auth.Secretbox, online func(string) bool) *aiService {

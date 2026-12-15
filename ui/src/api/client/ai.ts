@@ -1,10 +1,32 @@
 import { readSSE } from "../../sse";
 import { getJSON, localizedResponseError, sendJSON, type List } from "../http";
-import type { AIAnswer, AIAskRequest, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigModels, AIConfigModelsResult, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIFinding, AIModelFit, AIPresetDictionary, AIStreamEvent } from "../ai";
+import type { AIAnswer, AIAskRequest, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigModels, AIConfigModelsResult, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIFinding, AIModelFit, AIPlatformModel, AIPresetDictionary, AIStreamEvent } from "../ai";
 
 export const aiApi = {
-  aiAvailable: (configID?: number) =>
-    getJSON<AIAvailability>(configID ? `/api/v1/ai/available?config_id=${configID}` : "/api/v1/ai/available"),
+  /**
+   * aiAvailable asks whether the assistant can answer with what is picked: a
+   * stored service (configID), a model this platform serves (model), or the
+   * default service when neither is named.
+   */
+  aiAvailable: (configID?: number, model?: string) => {
+    const query = new URLSearchParams();
+    if (configID) query.set("config_id", String(configID));
+    if (model) query.set("model", model);
+    const suffix = query.toString();
+    return getJSON<AIAvailability>(suffix ? `/api/v1/ai/available?${suffix}` : "/api/v1/ai/available");
+  },
+  /**
+   * aiPlatformModels lists the models this platform serves that can answer a
+   * chat (GET /api/v1/playground/models). The assistant names one of them and
+   * the server calls the platform's own entry: nothing is configured, and no
+   * address is stored anywhere.
+   */
+  aiPlatformModels: async () => {
+    const catalog = await getJSON<{ models?: { id?: string; operations?: { type?: string }[] }[] }>("/api/v1/playground/models");
+    return (catalog.models ?? [])
+      .filter((model) => !!model.id && (model.operations ?? []).some((operation) => operation.type === "openai.chat"))
+      .map((model) => ({ id: model.id as string }) satisfies AIPlatformModel);
+  },
   aiConfigs: () =>
     getJSON<List<AIConfig>>("/api/v1/ai/configs"),
   aiPresets: () =>

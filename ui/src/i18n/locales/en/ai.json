@@ -125,9 +125,10 @@
   "panel": {
     "shortcut": "⌘I / Ctrl+I",
     "headerTooltip": "AI assistant (⌘I / Ctrl+I)",
-    "service": "Model service",
+    "model": "Model",
+    "platformModels": "Models served on this platform",
+    "aiServices": "Configured AI services",
     "serviceDefault": "Default service",
-    "noServices": "No AI service configured",
     "newThread": "New conversation",
     "close": "Close",
     "about": "About:",

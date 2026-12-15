@@ -30,6 +30,16 @@ type AskRequest struct {
 	Question string
 	// ConfigID names the stored AI service to answer with; zero is the default.
 	ConfigID uint
+	// PlatformModel names a model this platform serves. The ask is then
+	// answered by the platform's own entry over loopback (ADR 0025), not by a
+	// stored service: no address, no key, nothing that depends on how the
+	// console is reached. The API layer has already checked that the name is
+	// served here.
+	PlatformModel string
+	// PlatformToken is the platform token the API layer signed for the asking
+	// user; the platform's own entry authenticates with it, the way a
+	// server-origin evaluation does.
+	PlatformToken string
 	// Images are the data: URLs sent with the question (ValidateImages).
 	Images  []string
 	History []Message

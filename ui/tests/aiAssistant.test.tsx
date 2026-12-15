@@ -462,7 +462,7 @@ test("selfCorrectable covers only the model's own mistakes", () => {
   }
 });
 
-// The panel's service picker sends the picked service's id with each ask,
+// The panel's model picker sends the picked service's id with each ask,
 // so a question answered by a chosen model really reaches that model.
 test("picking a model service sends its config_id with the ask", async () => {
   const asked: { body: Record<string, unknown>; accept: string }[] = [];
@@ -470,8 +470,9 @@ test("picking a model service sends its config_id with the ask", async () => {
     const url = String(input);
     if (url === "/api/v1/ai/configs") return json({ items: [
       { id: 1, name: "Primary", preset: "deepseek", base_url: "https://api.deepseek.com/v1", model: "deepseek-flash", is_default: true, proxy_mode: "management", image_input: false },
-      { id: 7, name: "Local", preset: "local", base_url: "http://localhost/v1", model: "served-32b", is_default: false, proxy_mode: "direct", image_input: false },
+      { id: 7, name: "Local", preset: "custom", base_url: "https://example.test/v1", model: "served-32b", is_default: false, proxy_mode: "direct", image_input: false },
     ], total: 2 });
+    if (url === "/api/v1/playground/models") return json({ models: [] });
     if (url.startsWith("/api/v1/ai/available")) return json({ available: true, image_input: false });
     if (url === "/api/v1/ai/ask") {
       asked.push({ body: JSON.parse(String(init?.body)), accept: String((init?.headers as Record<string, string>)?.Accept ?? "") });
@@ -483,9 +484,9 @@ test("picking a model service sends its config_id with the ask", async () => {
   fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   const panel = await screen.findByRole("dialog", { name: /AI Assistant/ });
   // Wait for the service list to arrive (the picker appears only when there
-  // are services), then choose the local model. antd renders dropdown options
-  // in a portal outside the drawer.
-  const picker = await within(panel).findByRole("combobox", { name: "Model service" });
+  // is something to pick), then choose the second service. antd renders
+  // dropdown options in a portal outside the drawer.
+  const picker = await within(panel).findByRole("combobox", { name: "Model" });
   fireEvent.mouseDown(picker);
   const options = await screen.findAllByText("Local · served-32b");
   fireEvent.click(options[options.length - 1]);
@@ -494,4 +495,65 @@ test("picking a model service sends its config_id with the ask", async () => {
   fireEvent.keyDown(question, { key: "Enter" });
   await waitFor(() => assert.equal(asked.length, 1));
   assert.equal(asked[0].body.config_id, 7);
+  assert.equal(asked[0].body.platform_model, undefined);
+});
+
+// A model this platform serves is answered by the platform itself: the ask
+// names the served model, and no service, address or key is involved.
+test("picking a model this platform serves sends platform_model with the ask", async () => {
+  const asked: { body: Record<string, unknown> }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "/api/v1/ai/configs") return json({ items: [
+      { id: 1, name: "Primary", preset: "deepseek", base_url: "https://api.deepseek.com/v1", model: "deepseek-flash", is_default: true, proxy_mode: "management", image_input: false },
+    ], total: 1 });
+    if (url === "/api/v1/playground/models") return json({ models: [
+      { id: "served-32b", operations: [{ type: "openai.chat" }] },
+      { id: "embedder", operations: [{ type: "openai.embeddings" }] },
+    ] });
+    if (url.startsWith("/api/v1/ai/available")) return json({ available: true, image_input: false });
+    if (url === "/api/v1/ai/ask") {
+      asked.push({ body: JSON.parse(String(init?.body)) });
+      return sse(frame("done", { calls: 0, usage: { prompt_tokens: 0, completion_tokens: 0 }, first_text_ms: 0, total_ms: 0 }));
+    }
+    return json({ error: `unexpected ${url}` }, 500);
+  }) as typeof fetch;
+  shell(<AIAssistant task="ask" buttonText="Ask" />);
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+  const panel = await screen.findByRole("dialog", { name: /AI Assistant/ });
+  const picker = await within(panel).findByRole("combobox", { name: "Model" });
+  fireEvent.mouseDown(picker);
+  const options = await screen.findAllByText("served-32b");
+  fireEvent.click(options[options.length - 1]);
+  const question = within(panel).getByRole("textbox", { name: "Question" });
+  fireEvent.change(question, { target: { value: "hello" } });
+  fireEvent.keyDown(question, { key: "Enter" });
+  await waitFor(() => assert.equal(asked.length, 1));
+  assert.equal(asked[0].body.platform_model, "served-32b");
+  assert.equal(asked[0].body.config_id, undefined);
+});
+
+// With no AI service configured at all, the assistant still answers with a
+// model this platform serves - no configuration step stands in the way.
+test("without any AI service the assistant uses a model this platform serves", async () => {
+  const asked: { body: Record<string, unknown> }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "/api/v1/ai/configs") return json({ items: [], total: 0 });
+    if (url === "/api/v1/playground/models") return json({ models: [{ id: "served-7b", operations: [{ type: "openai.chat" }] }] });
+    if (url.startsWith("/api/v1/ai/available")) return json({ available: true, image_input: false });
+    if (url === "/api/v1/ai/ask") {
+      asked.push({ body: JSON.parse(String(init?.body)) });
+      return sse(frame("done", { calls: 0, usage: { prompt_tokens: 0, completion_tokens: 0 }, first_text_ms: 0, total_ms: 0 }));
+    }
+    return json({ error: `unexpected ${url}` }, 500);
+  }) as typeof fetch;
+  shell(<AIAssistant task="ask" buttonText="Ask" />);
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+  const panel = await screen.findByRole("dialog", { name: /AI Assistant/ });
+  const question = within(panel).getByRole("textbox", { name: "Question" });
+  fireEvent.change(question, { target: { value: "hello" } });
+  fireEvent.keyDown(question, { key: "Enter" });
+  await waitFor(() => assert.equal(asked.length, 1));
+  assert.equal(asked[0].body.platform_model, "served-7b");
 });

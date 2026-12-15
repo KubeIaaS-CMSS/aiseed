@@ -15,15 +15,20 @@ type AIAskRequest struct {
 	// older console that never sends the field keeps its behaviour. A nonzero
 	// id must name a stored service; a bogus one is rejected rather than
 	// quietly answered by a different provider than the user picked.
-	ConfigID     uint        `json:"config_id,omitempty"`
-	InstanceUUID string      `json:"instance_uuid,omitempty"`
-	ModelID      uint        `json:"model_id,omitempty"`
-	DeploymentID uint        `json:"deployment_id,omitempty"`
-	NodeUUID     string      `json:"node_uuid,omitempty"`
-	Question     string      `json:"question,omitempty"`
-	Images       []string    `json:"images,omitempty"`
-	History      []AIMessage `json:"history,omitempty"`
-	Locale       string      `json:"locale,omitempty"`
+	ConfigID uint `json:"config_id,omitempty"`
+	// PlatformModel names a model this platform serves. The ask is then
+	// answered by the platform itself, through its own entry over loopback
+	// with the asking user's platform token: no stored service, no address, no
+	// key. It cannot be combined with config_id - one ask has one model.
+	PlatformModel string      `json:"platform_model,omitempty"`
+	InstanceUUID  string      `json:"instance_uuid,omitempty"`
+	ModelID       uint        `json:"model_id,omitempty"`
+	DeploymentID  uint        `json:"deployment_id,omitempty"`
+	NodeUUID      string      `json:"node_uuid,omitempty"`
+	Question      string      `json:"question,omitempty"`
+	Images        []string    `json:"images,omitempty"`
+	History       []AIMessage `json:"history,omitempty"`
+	Locale        string      `json:"locale,omitempty"`
 }
 
 // AIMessage is one earlier turn of a thread.

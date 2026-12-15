@@ -12,6 +12,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -28,7 +29,21 @@ type AIService interface {
 }
 
 func (a *apiHandlers) aiAvailable(w http.ResponseWriter, r *http.Request) {
-	out := dto.AIAvailability{Available: a.d.AI != nil && a.d.AI.Available()}
+	out := dto.AIAvailability{}
+	if model := strings.TrimSpace(r.URL.Query().Get("model")); model != "" {
+		// A model this platform serves answers without any stored service: the
+		// server calls its own entry (ADR 0025). Whether it takes images is
+		// the deployed model's own declaration, not a service's switch.
+		image, served := a.platformModelImageInput(model)
+		out.Available, out.ImageInput = served, image
+		if image {
+			out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest,
+				MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	out.Available = a.d.AI != nil && a.d.AI.Available()
 	if out.Available {
 		// config_id is the service the assistant panel has picked; the image
 		// switch belongs to that service, not the default. An absent or bogus
@@ -47,6 +62,29 @@ func (a *apiHandlers) aiAvailable(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// platformModelImageInput reports whether this platform serves the named
+// model, and whether that model declares image input. A model whose
+// modalities are unknown is served and takes no images: offering the attach
+// button on a guess would send an image the engine may refuse.
+func (a *apiHandlers) platformModelImageInput(served string) (image, ok bool) {
+	dep, err := a.d.Store.DeploymentByServedName(served)
+	if err != nil {
+		return false, false
+	}
+	model, err := a.d.Store.GetModel(dep.ModelID)
+	if err != nil {
+		return false, true
+	}
+	var modalities []string
+	_ = json.Unmarshal([]byte(model.InputModalities), &modalities)
+	for _, modality := range modalities {
+		if modality == "image" {
+			return true, true
+		}
+	}
+	return false, true
 }
 
 // aiAskMaxBytes bounds an ask's body: every image the request may carry,
@@ -152,7 +190,7 @@ func (a *apiHandlers) deleteAIConfig(w http.ResponseWriter, r *http.Request) {
 // aiAsk runs a task (dto.AIAskRequest). Each task names its subject by
 // reference and the server seeds the answer with that subject's context.
 func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
-	if a.d.AI == nil || !a.d.AI.Available() {
+	if a.d.AI == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAIEndpointNotConfigured, "no AI endpoint configured", nil)
 		return
 	}
@@ -161,10 +199,46 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		writeJSONBodyError(w, err)
 		return
 	}
+	platformModel := strings.TrimSpace(body.PlatformModel)
+	if platformModel != "" && body.ConfigID != 0 {
+		writeFieldInvalid(w, "platform_model", "cannot be combined with config_id")
+		return
+	}
+	// A model this platform serves answers without any stored service; every
+	// other ask needs the default service to exist.
+	if platformModel == "" && !a.d.AI.Available() {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorAIEndpointNotConfigured, "no AI endpoint configured", nil)
+		return
+	}
+	platformToken := ""
+	if platformModel != "" {
+		if _, err := a.d.Store.DeploymentByServedName(platformModel); err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		claims, ok := a.claimsFromRequest(r)
+		if !ok {
+			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+			return
+		}
+		// The server calls its own authenticated entry with the asking user's
+		// own platform token when the request already carries one, and with one
+		// signed for their claims otherwise - the choice a server-origin
+		// evaluation makes.
+		platformToken = auth.BearerToken(r.Header.Get("Authorization"))
+		if !auth.IsPlatformToken(platformToken) {
+			signed, err := a.d.AuthSigner.Sign(claims)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			platformToken = signed
+		}
+	}
 	req := aihelper.AskRequest{
 		Task: body.Task, Question: strings.TrimSpace(body.Question), Locale: body.Locale,
-		ConfigID: body.ConfigID,
-		Target:   aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
+		ConfigID: body.ConfigID, PlatformModel: platformModel, PlatformToken: platformToken,
+		Target: aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
 		// The tools read the platform API as this user, with their permissions.
 		API: a.apiReaderFor(r),
 	}
@@ -174,6 +248,16 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 	req.Images = body.Images
 	if !validateAskImages(w, body) {
 		return
+	}
+	if platformModel != "" && (len(req.Images) > 0 || historyImages(req.History) > 0) {
+		// A model of this platform has no service switch to consult: whether
+		// it takes images is its own declaration, and an ask that carries
+		// images to a model that declares none is refused here rather than
+		// left to the engine to answer in its own words.
+		if image, _ := a.platformModelImageInput(platformModel); !image {
+			writeProductError(w, http.StatusConflict, ErrorAIImageInputOff, "the model in use does not declare image input", nil)
+			return
+		}
 	}
 	if !aihelper.KnownTask(req.Task) {
 		writeProductError(w, http.StatusBadRequest, ErrorAITaskInvalid, "unknown assistant task", map[string]any{"task": req.Task})

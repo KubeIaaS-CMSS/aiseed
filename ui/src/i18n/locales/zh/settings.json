@@ -711,7 +711,6 @@
     "modelLoadBlocked": "出站策略拒绝了该地址，无法拉取模型列表",
     "modelLoadAuth": "API 密钥未通过，无法拉取模型列表",
     "modelLoadHttp": "端点没有返回可识别的模型列表，请手动填写",
-    "localHint": "使用本平台网关调用这里部署的模型，数据不出平台；密钥填平台的推理令牌。地址会自动填为本平台网关。",
     "keyRequired": "请输入上游 API 密钥",
     "editService": "编辑 AI 服务",
     "updated": "已更新",
@@ -753,7 +752,6 @@
     "presetsFailed": "预设加载失败：{{detail}}",
     "retry": "重试",
     "presetName": {
-      "local": "本平台部署的模型",
       "deepseek": "DeepSeek（默认）",
       "bailian": "百炼",
       "siliconflow": "硅基流动",

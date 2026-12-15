@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type AIAskRequest, type AIConfig, type AIFinding, type AIHistoryMessage, type AIImageLimit, type AIModelFit, type AIStreamEvent } from "../api";
+import { api, type AIAskRequest, type AIConfig, type AIFinding, type AIHistoryMessage, type AIImageLimit, type AIModelFit, type AIPlatformModel, type AIStreamEvent } from "../api";
 import { APIError, apiErrorText } from "../apiError";
 import type { LiveStep } from "../components/AIAssistantParts";
 import { keepNewestImages } from "./images";
@@ -19,6 +19,13 @@ export type AssistantSubject =
   | { kind: "model"; id: number; label: string }
   | { kind: "deployment"; id: number; label: string }
   | { kind: "node"; uuid: string; label: string };
+
+/**
+ * AssistantModel is what answers: a model this platform serves, named by its
+ * served name, or a configured AI service. A platform model needs no address
+ * and no key - the server calls its own entry (ADR 0025).
+ */
+export type AssistantModel = { kind: "platform"; model: string } | { kind: "service"; id: number };
 
 /** A resource the current page shows, the tasks it offers, and what about it needs attention. */
 export interface PageSubject {
@@ -157,10 +164,16 @@ interface AssistantValue {
   imageLimit: AIImageLimit | null;
   /** services are the configured AI services the assistant can answer with. */
   services: AIConfig[];
-  /** configID is the picked service; 0 means the default. */
-  configID: number;
-  /** setConfigID picks the service for the next ask; 0 restores the default. */
-  setConfigID: (id: number) => void;
+  /** platformModels are the models this platform serves that can answer a chat. */
+  platformModels: AIPlatformModel[];
+  /**
+   * model is what the next ask is answered by: the user's pick, else the
+   * default service (null), else the first model this platform serves when no
+   * service is configured at all.
+   */
+  model: AssistantModel | null;
+  /** setModel picks what answers the next ask; null restores the default service. */
+  setModel: (model: AssistantModel | null) => void;
   /** threads are this account's kept threads, newest first; threadID is the one shown, null for a new one. */
   threads: Thread[];
   threadID: string | null;
@@ -187,10 +200,11 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   const { t: tc } = useTranslation("common");
   const [imageLimit, setImageLimit] = useState<AIImageLimit | null>(null);
   const [services, setServices] = useState<AIConfig[]>([]);
-  // Zero is the default service. The panel's picker starts here and only
-  // changes on an explicit pick, so a service list refresh never silently
-  // moves a conversation to a different provider mid-thread.
-  const [configID, setConfigID] = useState(0);
+  const [platformModels, setPlatformModels] = useState<AIPlatformModel[]>([]);
+  // The pick starts unset, which means the default service, and only changes
+  // on an explicit choice, so a list refresh never silently moves a
+  // conversation to a different model mid-thread.
+  const [pick, setPick] = useState<AssistantModel | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadID, setThreadID] = useState<string | null>(null);
   const store = useRef<{ db: ThreadDB; userID: number } | null>(null);
@@ -205,8 +219,17 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   const active = useRef<{ id: number; ac: AbortController } | null>(null);
   const turnsRef = useRef<Turn[]>([]);
   turnsRef.current = turns;
-  const configIDRef = useRef(configID);
-  configIDRef.current = configID;
+  // model is what the next ask is answered by: the user's pick, else the
+  // default service, else - when no service is configured at all - the first
+  // model this platform serves, so the assistant works out of the box on a
+  // platform that only deploys its own models.
+  const model = useMemo<AssistantModel | null>(() => {
+    if (pick) return pick;
+    if (services.length === 0 && platformModels.length > 0) return { kind: "platform", model: platformModels[0].id };
+    return null;
+  }, [pick, services, platformModels]);
+  const modelRef = useRef<AssistantModel | null>(model);
+  modelRef.current = model;
 
   useEffect(() => () => active.current?.ac.abort(), []);
 
@@ -225,9 +248,10 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
     return () => { alive = false; };
   }, [threadDB]);
 
-  // The service list and whether the picked service takes images are asked
-  // each time the panel opens, and again when the pick changes: either may
-  // have changed since, and the attach button follows the picked service.
+  // What can answer - the configured services and the models this platform
+  // serves - is asked each time the panel opens: either may have changed
+  // since. Whether the model in use takes images is asked again when the pick
+  // changes, because the attach button follows it.
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -235,17 +259,21 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
       (list) => alive && setServices(list.items),
       () => alive && setServices([]),
     );
+    api.aiPlatformModels().then(
+      (list) => alive && setPlatformModels(list),
+      () => alive && setPlatformModels([]),
+    );
     return () => { alive = false; };
   }, [open]);
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    api.aiAvailable(configID).then(
+    api.aiAvailable(model?.kind === "service" ? model.id : undefined, model?.kind === "platform" ? model.model : undefined).then(
       (a) => alive && setImageLimit(a.image_input && a.images ? a.images : null),
       () => alive && setImageLimit(null),
     );
     return () => { alive = false; };
-  }, [open, configID]);
+  }, [open, model]);
 
   // A thread is saved whenever none of its turns is streaming: a finished
   // answer, a stop or an error. Past MAX_THREADS the oldest are dropped.
@@ -300,7 +328,10 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
       (value) => !ac.signal.aborted && update(turn.id, (x) => ({ ...x, facts: { status: "done", value } })),
       (e) => !ac.signal.aborted && update(turn.id, (x) => ({ ...x, facts: { status: "error", message: (e as Error).message } })),
     );
-    const body: AIAskRequest = { task: turn.task, ...subjectRefs(turn.subject), locale, config_id: configIDRef.current || undefined };
+    const body: AIAskRequest = { task: turn.task, ...subjectRefs(turn.subject), locale };
+    const picked = modelRef.current;
+    if (picked?.kind === "platform") body.platform_model = picked.model;
+    else if (picked?.kind === "service") body.config_id = picked.id;
     if (turn.question) body.question = turn.question;
     if (turn.images?.length) body.images = turn.images;
     if (history.length) body.history = history;
@@ -426,8 +457,8 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
 
   const pageSubjects = useMemo(() => Object.values(registry).flat(), [registry]);
   const value = useMemo<AssistantValue>(
-    () => ({ open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, configID, setConfigID, threads, threadID, openThread, deleteThread }),
-    [open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, configID, threads, threadID, openThread, deleteThread],
+    () => ({ open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, platformModels, model, setModel: setPick, threads, threadID, openThread, deleteThread }),
+    [open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, platformModels, model, threads, threadID, openThread, deleteThread],
   );
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }

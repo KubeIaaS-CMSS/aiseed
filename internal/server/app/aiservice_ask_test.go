@@ -416,3 +416,47 @@ func TestPrepareUsesPickedService(t *testing.T) {
 		t.Fatalf("stale id error = %v, want ErrNotFound", err)
 	}
 }
+
+// A model this platform serves is answered through the platform's own entry
+// over loopback (ADR 0025): the ask names the served model, and no stored
+// service, address or key takes part. Without a port the server can reach
+// itself on there is nowhere to call, and the ask says so instead of falling
+// back to a configured service.
+func TestPrepareUsesPlatformModel(t *testing.T) {
+	var gotPath, gotAuth, gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		var req aihelper.ChatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		gotModel = req.Model
+		aihelpertest.WriteCompletion(w, req.Stream, finalTurn)
+	}))
+	defer srv.Close()
+
+	f := newAIFixture(t, "platform_model")
+	f.ai.loopback = func() string { return srv.URL }
+	if f.ai.Available() {
+		t.Fatal("no AI service is stored, yet the assistant reports one")
+	}
+	q, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", PlatformModel: "served-32b", PlatformToken: "platform-token"})
+	if err != nil {
+		t.Fatalf("prepare with a platform model: %v", err)
+	}
+	if _, err := q.runner.RunMessagesStream(context.Background(), q.messages, 1, aihelper.Observer{}); err != nil {
+		t.Fatalf("run with a platform model: %v", err)
+	}
+	if gotPath != "/api/v1/playground/v1/chat/completions" {
+		t.Fatalf("called %q, want the platform's own entry", gotPath)
+	}
+	if gotAuth != "Bearer platform-token" {
+		t.Fatalf("authorization = %q, want the asking user's platform token", gotAuth)
+	}
+	if gotModel != "served-32b" {
+		t.Fatalf("model sent = %q, want the served name", gotModel)
+	}
+
+	f.ai.loopback = func() string { return "" }
+	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", PlatformModel: "served-32b"}); !errors.Is(err, aihelper.ErrNoLoopback) {
+		t.Fatalf("without a loopback port err = %v, want ErrNoLoopback", err)
+	}
+}

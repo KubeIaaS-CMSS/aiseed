@@ -81,7 +81,6 @@ func TestAIPresetDictionaryWire(t *testing.T) {
 	}
 	want := `{"presets":[` +
 		`{"name":"deepseek","base_url":"https://api.deepseek.com","model":"deepseek-flash","image_input":true},` +
-		`{"name":"local","base_url":"","model":"","image_input":false},` +
 		`{"name":"bailian","base_url":"https://dashscope.aliyuncs.com/compatible-mode/v1","model":"qwen-plus","image_input":false},` +
 		`{"name":"siliconflow","base_url":"https://api.siliconflow.cn/v1","model":"deepseek-ai/DeepSeek-V3","image_input":false},` +
 		`{"name":"openrouter","base_url":"https://openrouter.ai/api/v1","model":"deepseek/deepseek-chat","image_input":false},` +

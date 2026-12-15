@@ -138,6 +138,16 @@ export interface AIAskRequest {
   locale: string;
   /** The AI service to answer with; absent or 0 uses the default service. */
   config_id?: number;
+  /**
+   * A model this platform serves. The server then answers through its own
+   * entry, with no stored service, address or key. Cannot be combined with
+   * config_id.
+   */
+  platform_model?: string;
+}
+/** AIPlatformModel is a model this platform serves that can answer a chat. */
+export interface AIPlatformModel {
+  id: string;
 }
 export interface AIStep {
   tool: string;

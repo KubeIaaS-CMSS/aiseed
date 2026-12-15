@@ -114,7 +114,6 @@ export default function AIConfigModal({
   const { t } = useTranslation("settings");
   const [form] = Form.useForm<FormValues>();
   const baseURL = Form.useWatch("base_url", form) as string | undefined;
-  const selectedPreset = Form.useWatch("preset", form) as AIPreset | undefined;
   const selectedModel = Form.useWatch("model", form) as string | undefined;
   const proxyMode = Form.useWatch("proxy_mode", form) as AIProxyMode | undefined;
   const outboundAccess = useOutboundHostAccess([baseURL ?? ""], open);
@@ -149,13 +148,6 @@ export default function AIConfigModal({
     if (!p) return;
     setServedModels([]);
     setModelLoadNote("");
-    if (value === "local") {
-      // The gateway listens on the console's address by default. Filling the
-      // origin here keeps the stored address absolute and this host-specific:
-      // the server's preset leaves it empty for exactly that reason.
-      form.setFieldsValue({ preset: value, base_url: `${window.location.origin.replace(/\/$/, "")}/v1`, model: "", image_input: false });
-      return;
-    }
     form.setFieldsValue({ preset: value, base_url: p.base_url, model: p.model, image_input: p.image_input });
   };
 
@@ -350,7 +342,6 @@ export default function AIConfigModal({
                 onChange={onPreset}
               />
             </Form.Item>
-            {selectedPreset === "local" && <Alert type="info" showIcon message={t("ai.localHint")} style={{ marginBottom: 16 }} />}
             <Form.Item label={t("ai.name")} name="name" rules={[{ required: true, whitespace: true, message: t("ai.nameRequired") }]}>
               <Input placeholder={t("ai.namePlaceholder")} />
             </Form.Item>

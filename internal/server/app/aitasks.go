@@ -36,27 +36,9 @@ const (
 // On a first turn the question is folded into the seed; on a follow-up the
 // seed stays the task's own and the question comes after the thread.
 func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
-	// A picked service answers with its own endpoint, key and model. Zero keeps
-	// the default for consoles that predate the pick; a stale or bogus id is a
-	// not-found the API layer turns into 404, never a fallback to a provider
-	// the user did not choose - asking one model and being answered by another
-	// is worse than an honest failure, because the answer looks legitimate.
-	cfg, err := a.store.DefaultAIConfig()
-	if req.ConfigID != 0 {
-		cfg, err = a.store.AIConfigByID(req.ConfigID)
-	}
+	client, err := a.clientFor(req)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) && req.ConfigID != 0 {
-			return preparedAsk{}, err
-		}
-		return preparedAsk{}, errNoAI
-	}
-	key, err := store.DecryptAIKey(a.box, cfg.APIKey)
-	if err != nil {
-		return preparedAsk{}, errNoAI
-	}
-	if carriesImages(req) && !cfg.ImageInput {
-		return preparedAsk{}, aihelper.ErrImageInputOff
+		return preparedAsk{}, err
 	}
 	if req.Question == "" && len(req.Images) > 0 {
 		req.Question = aihelper.ImageOnlyQuestion
@@ -69,11 +51,6 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 	if err != nil {
 		return preparedAsk{}, err
 	}
-	route, err := a.serviceRoute(cfg)
-	if err != nil {
-		return preparedAsk{}, errNoAI
-	}
-	client := aihelper.NewClientRouted(aihelper.Endpoint{BaseURL: cfg.BaseURL, APIKey: key, Model: cfg.Model}, a.privateHosts, route)
 	prompt := aihelper.WithPlatformReading(system, time.Now())
 	if req.Task == aihelper.TaskNodeHealth {
 		prompt += aihelper.NodeHealthClose
@@ -88,6 +65,56 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 		runner:   aihelper.NewRunner(client, askEnv{aiService: a, api: req.API}),
 		messages: messages,
 	}, nil
+}
+
+// platformEntryPath is the platform's own OpenAI-compatible entry, behind
+// management authentication. The assistant calls it over loopback with the
+// asking user's platform token, the way a server-origin evaluation reaches the
+// gateway: a request the server makes to itself needs no address it is known
+// by elsewhere (ADR 0025).
+const platformEntryPath = "/api/v1/playground/v1"
+
+// clientFor is the endpoint an ask is answered by: a model this platform
+// serves, through the platform's own entry, or a stored AI service with its
+// own address, key and route.
+func (a *aiService) clientFor(req aihelper.AskRequest) (*aihelper.Client, error) {
+	if req.PlatformModel != "" {
+		loopback := ""
+		if a.loopback != nil {
+			loopback = strings.TrimRight(strings.TrimSpace(a.loopback()), "/")
+		}
+		if loopback == "" {
+			return nil, aihelper.ErrNoLoopback
+		}
+		return aihelper.NewClientSelf(aihelper.Endpoint{BaseURL: loopback + platformEntryPath, APIKey: req.PlatformToken, Model: req.PlatformModel})
+	}
+	// A picked service answers with its own endpoint, key and model. Zero keeps
+	// the default for consoles that predate the pick; a stale or bogus id is a
+	// not-found the API layer turns into 404, never a fallback to a provider
+	// the user did not choose - asking one model and being answered by another
+	// is worse than an honest failure, because the answer looks legitimate.
+	cfg, err := a.store.DefaultAIConfig()
+	if req.ConfigID != 0 {
+		cfg, err = a.store.AIConfigByID(req.ConfigID)
+	}
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) && req.ConfigID != 0 {
+			return nil, err
+		}
+		return nil, errNoAI
+	}
+	key, err := store.DecryptAIKey(a.box, cfg.APIKey)
+	if err != nil {
+		return nil, errNoAI
+	}
+	if carriesImages(req) && !cfg.ImageInput {
+		return nil, aihelper.ErrImageInputOff
+	}
+	route, err := a.serviceRoute(cfg)
+	if err != nil {
+		return nil, errNoAI
+	}
+	return aihelper.NewClientRouted(aihelper.Endpoint{BaseURL: cfg.BaseURL, APIKey: key, Model: cfg.Model}, a.privateHosts, route), nil
 }
 
 // carriesImages reports whether an ask sends any image, in the question or

@@ -711,7 +711,6 @@
     "modelLoadBlocked": "The outbound policy refuses this address, so models cannot be loaded",
     "modelLoadAuth": "The API key was rejected, so models cannot be loaded",
     "modelLoadHttp": "The endpoint did not return a recognizable model list; enter the name manually",
-    "localHint": "Calls models served here through this platform's gateway, so data stays on the platform. Use a platform inference token as the key; the address is filled in automatically.",
     "keyRequired": "Enter the upstream API key",
     "editService": "Edit AI Service",
     "updated": "AI service updated",
@@ -753,7 +752,6 @@
     "presetsFailed": "Could not load presets: {{detail}}",
     "retry": "Retry",
     "presetName": {
-      "local": "Model served on this platform",
       "deepseek": "DeepSeek (default)",
       "bailian": "Alibaba Cloud Model Studio",
       "siliconflow": "SiliconFlow",
