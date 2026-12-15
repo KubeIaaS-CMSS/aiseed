@@ -8,9 +8,6 @@
     "details": "Usage details",
     "detailsAria": "View usage details for {{name}}"
   },
-  "breadcrumb": {
-    "platform": "Platform"
-  },
   "create": {
     "button": "Create inference token",
     "failed": "Failed to create token: {{detail}}",
@@ -152,8 +149,7 @@
     "editAria": "Edit the configuration of “{{name}}”",
     "title": "Edit the configuration of “{{name}}”",
     "help": "The token's next request uses the new configuration.",
-    "saved": "Configuration saved",
-    "saveFailed": "Could not save: {{detail}}"
+    "saved": "Configuration saved"
   },
   "priority": {
     "title": "Request priority of {{name}}",

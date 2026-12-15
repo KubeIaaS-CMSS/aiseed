@@ -126,7 +126,7 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 		if minimum, ok := k.RenewalMinimum(now); canManage && ok && minimum.Before(maxExpiry) {
 			actions.RenewExpiry = &dto.APIKeyRenewExpiry{
 				TokenExpiryPolicy:    dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maxExpiry},
-				RequiresConfirmation: status == "expired",
+				RequiresConfirmation: k.ExpiredAt(now),
 			}
 		}
 		out = append(out, dto.APIKey{

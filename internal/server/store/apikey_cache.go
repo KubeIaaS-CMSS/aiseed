@@ -112,9 +112,16 @@ func (c *apiKeyCache) remember(generation uint64, digest [sha256.Size]byte, entr
 			}
 		}
 		if len(c.verified) >= apiKeyCacheMaxEntries {
-			// Still full of live entries: start over rather than grow. The
-			// next request per key pays one slow check and repopulates.
-			clear(c.verified)
+			// Still full of live entries: evict a fraction rather than
+			// clearing everything and causing an argon2 re-verify storm.
+			evict := len(c.verified)/8 + 1
+			for key := range c.verified {
+				if evict <= 0 {
+					break
+				}
+				delete(c.verified, key)
+				evict--
+			}
 		}
 	}
 	entry.expires = c.clock().Add(apiKeyCacheTTL)

@@ -371,6 +371,7 @@ func (p *Proxy) Handler() http.HandlerFunc {
 			release, ok := p.admission.acquire(identity.KeyID, identity.MaxConcurrent, identity.MaxRPM, time.Now())
 			if !ok {
 				p.recordRejection(r, uxrecord.RejectionAdmission, ErrorTooManyRequests)
+				w.Header().Set("Retry-After", "1")
 				writeAPIError(w, r, ErrorTooManyRequests, nil)
 				return
 			}

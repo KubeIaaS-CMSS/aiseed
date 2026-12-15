@@ -1,6 +1,10 @@
 package store
 
-import "errors"
+import (
+	"errors"
+
+	"gorm.io/gorm"
+)
 
 // ErrAPIKeyAdmissionInvalid is returned when a rate limit value is negative.
 var ErrAPIKeyAdmissionInvalid = errors.New("rate limit values must be non-negative")
@@ -12,14 +16,18 @@ func (s *Store) SetAPIKeyAdmission(prefix string, maxConcurrent, maxRPM int) err
 	if maxConcurrent < 0 || maxRPM < 0 {
 		return ErrAPIKeyAdmissionInvalid
 	}
-	res := s.db.Model(&APIKey{}).Where("prefix = ?", prefix).
-		Updates(map[string]any{"max_concurrent": maxConcurrent, "max_rpm": maxRPM})
-	if res.Error != nil {
-		return res.Error
+	var k APIKey
+	err := s.db.Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		return err
 	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
+	if err := s.db.Model(&k).Updates(map[string]any{"max_concurrent": maxConcurrent, "max_rpm": maxRPM}).Error; err != nil {
+		return err
 	}
 	s.apiKeys.forget(prefix)
+	s.Bus.PublishChange("apikey", prefix, "admission")
 	return nil
 }

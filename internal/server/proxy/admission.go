@@ -10,15 +10,24 @@ import (
 // concurrent in-flight requests and a maximum number of new requests per
 // minute. Limits of zero mean no limit. The gate is in-memory and
 // per-process; it does not persist and is not shared across instances.
+//
+// The maps, each counter's reservation and every window update all happen
+// under mu: a counter deleted at zero load can never be reserved
+// afterwards, so no request ever holds a slot on state the gate forgot.
+// Only release runs outside mu, on the atomic counter it reserved under
+// mu; an entry is forgotten only at zero in-flight, when no release is
+// pending. Windows need no lock of their own once every access is under
+// mu. The critical section is a map lookup, a compare-and-swap and a 60
+// slot sum, so the per-request cost stays flat.
 type admissionGate struct {
-	mu      sync.Mutex
-	conns   map[uint]*atomic.Int64
-	windows map[uint]*slidingWindow
+	mu        sync.Mutex
+	conns     map[uint]*atomic.Int64
+	windows   map[uint]*slidingWindow
+	lastSweep int64 // unix seconds of the last idle eviction
 }
 
 // slidingWindow tracks request counts per second over a 60-second window.
 type slidingWindow struct {
-	mu      sync.Mutex
 	slots   [60]int
 	lastSec int64
 }
@@ -32,25 +41,29 @@ func newAdmissionGate() *admissionGate {
 // decrements the concurrency counter when the request ends. When the limit is
 // exceeded the counters are not touched and ok is false.
 func (g *admissionGate) acquire(keyID uint, maxConcurrent, maxRPM int, now time.Time) (release func(), ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if now.Unix()-g.lastSweep >= 60 {
+		g.sweepLocked(now)
+	}
+	var c *atomic.Int64
 	if maxConcurrent > 0 {
-		if !reserve(g.counter(keyID), int64(maxConcurrent)) {
+		c = g.counterLocked(keyID)
+		if !reserve(c, int64(maxConcurrent)) {
 			return nil, false
 		}
 	}
-
 	if maxRPM > 0 {
-		w := g.window(keyID)
-		if !w.allow(maxRPM, now) {
-			if maxConcurrent > 0 {
-				g.counter(keyID).Add(-1)
+		if !g.windowLocked(keyID).allow(maxRPM, now) {
+			if c != nil {
+				c.Add(-1)
 			}
 			return nil, false
 		}
 	}
 
 	release = func() {}
-	if maxConcurrent > 0 {
-		c := g.counter(keyID)
+	if c != nil {
 		release = func() { c.Add(-1) }
 	}
 	return release, true
@@ -71,9 +84,34 @@ func reserve(c *atomic.Int64, max int64) bool {
 	}
 }
 
-func (g *admissionGate) counter(keyID uint) *atomic.Int64 {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+// sweepLocked forgets the state of keys that carry none: no request in
+// flight and no window sample younger than the window itself. A zero
+// counter and a window whose samples have all expired are exactly the
+// state a key starts from, so forgetting loses nothing; keys whose limits
+// were edited or revoked stop arriving and would otherwise pile up for
+// the process's lifetime.
+func (g *admissionGate) sweepLocked(now time.Time) {
+	g.lastSweep = now.Unix()
+	for id, c := range g.conns {
+		if c.Load() != 0 {
+			continue
+		}
+		if w, ok := g.windows[id]; ok && !w.idle(now) {
+			continue
+		}
+		delete(g.conns, id)
+		delete(g.windows, id)
+	}
+	// A key with only an RPM limit has no counter; its window is forgotten
+	// on its own once every sample has aged out.
+	for id, w := range g.windows {
+		if _, tracked := g.conns[id]; !tracked && w.idle(now) {
+			delete(g.windows, id)
+		}
+	}
+}
+
+func (g *admissionGate) counterLocked(keyID uint) *atomic.Int64 {
 	c, ok := g.conns[keyID]
 	if !ok {
 		c = new(atomic.Int64)
@@ -82,9 +120,7 @@ func (g *admissionGate) counter(keyID uint) *atomic.Int64 {
 	return c
 }
 
-func (g *admissionGate) window(keyID uint) *slidingWindow {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+func (g *admissionGate) windowLocked(keyID uint) *slidingWindow {
 	w, ok := g.windows[keyID]
 	if !ok {
 		w = new(slidingWindow)
@@ -93,11 +129,15 @@ func (g *admissionGate) window(keyID uint) *slidingWindow {
 	return w
 }
 
+// idle reports whether the window's newest sample is at least a window
+// old, so every slot is about to be cleared on the next allow anyway.
+func (w *slidingWindow) idle(now time.Time) bool {
+	return now.Unix()-w.lastSec >= 60
+}
+
 // allow advances the window to the current second, clears expired slots, and
 // adds one if the limit has not been reached.
 func (w *slidingWindow) allow(maxRPM int, now time.Time) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	sec := now.Unix()
 	if sec != w.lastSec {
 		elapsed := sec - w.lastSec

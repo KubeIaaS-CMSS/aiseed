@@ -8,9 +8,6 @@
     "details": "用量详情",
     "detailsAria": "查看 {{name}} 的用量详情"
   },
-  "breadcrumb": {
-    "platform": "平台"
-  },
   "create": {
     "button": "创建推理令牌",
     "failed": "创建失败：{{detail}}",
@@ -152,8 +149,7 @@
     "editAria": "修改“{{name}}”的配置",
     "title": "修改“{{name}}”的配置",
     "help": "保存后该令牌的下一次请求即按新配置生效。",
-    "saved": "配置已保存",
-    "saveFailed": "保存失败：{{detail}}"
+    "saved": "配置已保存"
   },
   "priority": {
     "title": "{{name}} 的请求优先级",

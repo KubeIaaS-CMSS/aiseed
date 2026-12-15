@@ -203,6 +203,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 |---|---|---|---|---|
 | `INVALID_API_KEY` | 401 | `authentication_error` | — | 缺少 API key 或 key 无效 |
 | `MODEL_ACCESS_DENIED` | 403 | `permission_error` | `model` | 这个 API key 无权调用该模型（`params.model`） |
+| `TOO_MANY_REQUESTS` | 429 | `invalid_request_error` | — | 该 API key 的准入保护已触发（并发或每分钟新请求超过管理员设的上限），响应带 `Retry-After: 1` |
 | `MODEL_REQUIRED` | 400 | `invalid_request_error` | `model` | 请求没有指定 `model` |
 | `REQUEST_BODY_INVALID` | 400 | `invalid_request_error` | — | 请求体无法读取（如 multipart 缺 boundary、不是 JSON 对象），`params.detail` 说明原因 |
 | `REQUEST_TOO_LARGE` | 413 | `invalid_request_error` | — | 请求体超过上限（`params.max_bytes`） |

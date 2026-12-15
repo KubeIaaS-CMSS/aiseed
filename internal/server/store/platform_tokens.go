@@ -157,6 +157,23 @@ func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
 // RenewPlatformToken changes only the deadline of one token owned by the user.
 // The secret and scope remain unchanged. Confirmation is required when the
 // token has already expired because the operation makes it usable again.
+// ExpiredAt reports whether the token's deadline has passed.
+func (t PlatformToken) ExpiredAt(now time.Time) bool {
+	return t.ExpiresAt != nil && !now.Before(*t.ExpiresAt)
+}
+
+// RenewalMinimum is the exclusive lower bound for a new deadline. A
+// permanent token (nil ExpiresAt) cannot be renewed.
+func (t PlatformToken) RenewalMinimum(now time.Time) (time.Time, bool) {
+	if t.ExpiresAt == nil {
+		return time.Time{}, false
+	}
+	if t.ExpiresAt.After(now) {
+		return t.ExpiresAt.UTC(), true
+	}
+	return now.UTC(), true
+}
+
 func (s *Store) RenewPlatformToken(userID, id uint, deadline time.Time, confirmExpired bool) error {
 	var hash string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -168,16 +185,9 @@ func (s *Store) RenewPlatformToken(userID, id uint, deadline time.Time, confirmE
 			return err
 		}
 		now := time.Now().UTC()
-		if row.ExpiresAt == nil {
+		minimum, allowed := row.RenewalMinimum(now)
+		if !allowed || row.ExpiredAt(now) != confirmExpired {
 			return ErrPlatformTokenExpiryState
-		}
-		expired := !now.Before(*row.ExpiresAt)
-		if expired != confirmExpired {
-			return ErrPlatformTokenExpiryState
-		}
-		minimum := now
-		if !expired {
-			minimum = row.ExpiresAt.UTC()
 		}
 		_, maximum := TokenExpiryBounds(now)
 		if !deadline.After(minimum) || deadline.After(maximum) {

@@ -36,16 +36,11 @@ func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request)
 		item := platformTokenDTO(row)
 		item.RemainingSeconds = tokenRemaining(row.ExpiresAt, now)
 		item.Expired = row.ExpiresAt != nil && item.RemainingSeconds == nil
-		if row.ExpiresAt != nil {
-			expired := !now.Before(*row.ExpiresAt)
-			minimum := now
-			if !expired {
-				minimum = row.ExpiresAt.UTC()
-			}
+		if minimum, ok := row.RenewalMinimum(now); ok {
 			if minimum.Before(maximum) {
 				item.RenewExpiry = &dto.PlatformTokenRenewExpiry{
 					TokenExpiryPolicy:    dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
-					RequiresConfirmation: expired,
+					RequiresConfirmation: row.ExpiredAt(now),
 				}
 			}
 		}

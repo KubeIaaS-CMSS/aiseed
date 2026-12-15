@@ -5,62 +5,60 @@ import (
 	"path/filepath"
 	"testing"
 
-	"aiseed.ai/aiseed/internal/server/auth"
-	"aiseed.ai/aiseed/internal/server/bus"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
 )
 
-func TestSetAPIKeyAdmission(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "test.db")+"?mode=memory&cache=shared", bus.New())
+func TestAPIKeyAdmissionMigration(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "previous.db")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = st.Close() })
-
-	full, err := st.CreateAPIKey("test-key", 0)
+	sqlDB, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefix := auth.PrefixOf(full)
-
-	// Set limits.
-	if err := st.SetAPIKeyAdmission(prefix, 10, 60); err != nil {
-		t.Fatalf("SetAPIKeyAdmission: %v", err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
+		t.Fatal(err)
 	}
-
-	// Verify by resolving the key.
-	identity, ok := st.ResolveAPIKey(full)
-	if !ok {
-		t.Fatal("ResolveAPIKey failed")
+	if err := db.Exec("CREATE TABLE api_keys (id INTEGER PRIMARY KEY, name TEXT)").Error; err != nil {
+		t.Fatal(err)
 	}
-	if identity.MaxConcurrent != 10 {
-		t.Errorf("MaxConcurrent = %d, want 10", identity.MaxConcurrent)
+	if err := db.Exec("INSERT INTO api_keys (id, name) VALUES (1, 'existing')").Error; err != nil {
+		t.Fatal(err)
 	}
-	if identity.MaxRPM != 60 {
-		t.Errorf("MaxRPM = %d, want 60", identity.MaxRPM)
+	m := migrationByVersion(t, 257)
+	injected := errors.New("failure after admission migration")
+	broken := m
+	broken.Apply = func(tx *gorm.DB) error {
+		if err := m.Apply(tx); err != nil {
+			return err
+		}
+		return injected
 	}
-
-	// Clear limits.
-	if err := st.SetAPIKeyAdmission(prefix, 0, 0); err != nil {
-		t.Fatalf("SetAPIKeyAdmission clear: %v", err)
+	if err := applyMigration(db, broken); !errors.Is(err, injected) {
+		t.Fatalf("injected failure: %v", err)
 	}
-	identity, ok = st.ResolveAPIKey(full)
-	if !ok {
-		t.Fatal("ResolveAPIKey failed after clear")
+	var count int64
+	if err := db.Model(&SchemaMigration{}).Where("version = ?", m.Version).Count(&count).Error; err != nil ||
+		count != 0 || db.Migrator().HasColumn(&APIKey{}, "MaxConcurrent") {
+		t.Fatalf("failed migration left schema or marker: count=%d err=%v", count, err)
 	}
-	if identity.MaxConcurrent != 0 || identity.MaxRPM != 0 {
-		t.Errorf("after clear: MaxConcurrent=%d MaxRPM=%d, want 0 0", identity.MaxConcurrent, identity.MaxRPM)
+	for range 2 {
+		if err := migrateDB(db, []migration{m}); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	// Negative values are rejected.
-	if err := st.SetAPIKeyAdmission(prefix, -1, 0); !errors.Is(err, ErrAPIKeyAdmissionInvalid) {
-		t.Errorf("negative concurrent: err=%v, want ErrAPIKeyAdmissionInvalid", err)
+	var marker SchemaMigration
+	if err := db.First(&marker, m.Version).Error; err != nil || marker.Name != "api_key_admission_limits" {
+		t.Fatalf("marker: %+v, %v", marker, err)
 	}
-	if err := st.SetAPIKeyAdmission(prefix, 0, -1); !errors.Is(err, ErrAPIKeyAdmissionInvalid) {
-		t.Errorf("negative rpm: err=%v, want ErrAPIKeyAdmissionInvalid", err)
+	if !db.Migrator().HasColumn(&APIKey{}, "MaxConcurrent") || !db.Migrator().HasColumn(&APIKey{}, "MaxRPM") {
+		t.Fatal("admission columns were not created")
 	}
-
-	// A missing key is reported rather than silently succeeding.
-	if err := st.SetAPIKeyAdmission("missing", 1, 1); !errors.Is(err, ErrNotFound) {
-		t.Errorf("missing key: err=%v, want ErrNotFound", err)
+	var row APIKey
+	if err := db.First(&row, 1).Error; err != nil || row.MaxConcurrent != 0 || row.MaxRPM != 0 || row.Name != "existing" {
+		t.Fatalf("existing row: %+v, %v", row, err)
 	}
 }

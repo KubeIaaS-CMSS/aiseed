@@ -60,7 +60,7 @@ export default function KeyRenewalModal({ apiKey, onClose, onRefresh }: {
         try {
           const list = await api.apiKeys();
           const current = list.items.find((key) => key.prefix === apiKey.prefix && key.id === apiKey.id);
-          if (current?.status === "active" && current.expires_at &&
+          if (current && current.status !== "revoked" && current.expires_at &&
             Date.parse(current.expires_at) === Date.parse(deadline)) {
             saved();
             return;

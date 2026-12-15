@@ -123,16 +123,93 @@ func TestAdmissionGateConcurrentAcquire(t *testing.T) {
 	now := time.Now()
 	const max = 10
 	var wg sync.WaitGroup
+	var acquired atomic.Int64
 	for i := 0; i < 100; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			rel, ok := g.acquire(1, max, 0, now)
 			if ok {
+				acquired.Add(1)
 				rel()
 			}
 		}()
 	}
 	wg.Wait()
 	// All should succeed because each releases immediately.
+	if got := acquired.Load(); got != 100 {
+		t.Fatalf("%d of 100 immediate acquires failed", 100-got)
+	}
+	if got := g.conns[1].Load(); got != 0 {
+		t.Fatalf("counter = %d after all releases, want 0", got)
+	}
+}
+
+// The window clears only the seconds that have passed: a count from 60
+// seconds ago stops limiting, but one from 30 seconds ago still counts.
+func TestAdmissionGateWindowPartialAdvance(t *testing.T) {
+	g := newAdmissionGate()
+	base := time.Unix(1000, 0)
+	if _, ok := g.acquire(1, 0, 2, base); !ok {
+		t.Fatal("first request should succeed")
+	}
+	half := base.Add(30 * time.Second)
+	if _, ok := g.acquire(1, 0, 2, half); !ok {
+		t.Fatal("second request should succeed")
+	}
+	if _, ok := g.acquire(1, 0, 2, half.Add(time.Second)); ok {
+		t.Fatal("third request inside the window should fail")
+	}
+	// 60 seconds after the first request its slot has aged out, but the
+	// request 30 seconds ago still counts: one slot is free, not two.
+	later := base.Add(60 * time.Second)
+	if _, ok := g.acquire(1, 0, 2, later); !ok {
+		t.Fatal("the 60-second-old request should no longer count")
+	}
+	if _, ok := g.acquire(1, 0, 2, later.Add(time.Second)); ok {
+		t.Fatal("the 30-second-old request should still count")
+	}
+}
+
+// Keys that stop arriving are forgotten once their window has aged out; a
+// key with a request in flight is kept, and its limits still apply when it
+// returns after being forgotten.
+func TestAdmissionGateForgetsIdleKeys(t *testing.T) {
+	g := newAdmissionGate()
+	base := time.Unix(1000, 0)
+	release, ok := g.acquire(1, 1, 1, base)
+	if !ok {
+		t.Fatal("first request should succeed")
+	}
+	// An RPM-only key leaves just a window behind.
+	if _, ok := g.acquire(2, 0, 5, base); !ok {
+		t.Fatal("RPM-only request should succeed")
+	}
+	// 61 seconds later the next acquire sweeps: the idle RPM-only key is
+	// forgotten, the key with a request in flight is not.
+	if _, ok := g.acquire(3, 0, 0, base.Add(61*time.Second)); !ok {
+		t.Fatal("unlimited request should succeed")
+	}
+	if _, ok := g.windows[2]; ok {
+		t.Fatal("idle RPM-only key's window was not forgotten")
+	}
+	if _, ok := g.conns[1]; !ok {
+		t.Fatal("key with a request in flight was forgotten")
+	}
+	// Once it is released and aged out, the next sweep forgets it too.
+	release()
+	later := base.Add(122 * time.Second)
+	if _, ok := g.acquire(3, 0, 0, later); !ok {
+		t.Fatal("unlimited request should succeed")
+	}
+	if _, ok := g.conns[1]; ok {
+		t.Fatal("released and aged-out key was not forgotten")
+	}
+	// A forgotten key starts from a clean slate, with its limits intact.
+	if _, ok := g.acquire(1, 1, 0, later); !ok {
+		t.Fatal("returning key should acquire again")
+	}
+	if _, ok := g.acquire(1, 1, 0, later); ok {
+		t.Fatal("returning key's concurrency limit was lost with its state")
+	}
 }

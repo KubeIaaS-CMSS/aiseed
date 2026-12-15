@@ -60,9 +60,7 @@ export default function APIKeysPage() {
   // Token usage is a convenience beside the keys: while it loads, or if it
   // fails, its columns read as a dash and the table is unaffected.
   const usage = usePolling<KeyUsageList>(() => analyticsApi.keyUsage(), 60000);
-  // Key-level quality (requests, TTFT p95, errors) over the same 7 days. The
-  // backend endpoint is optional during rollout: until it exists every cell
-  // reads a dash and the rest of the table is unaffected.
+  // Key-level quality (requests, TTFT p95, errors) over the same 7 days.
   const quality = usePolling<KeyQualityList>(() => analyticsApi.keyQuality(), 60000);
   const priorityClasses = usePriorityClasses();
   const usageByPrefix = new Map((usage.data?.items ?? []).map((u) => [u.prefix, u]));
@@ -236,9 +234,11 @@ export default function APIKeysPage() {
         return (
           <div className="flex w-full items-center justify-between gap-1">
             <ZTooltip content={t("actions.details")}>
-              <Link to={`/analytics/usage?keyPrefix=${encodeURIComponent(k.prefix)}&range=7d`} aria-label={t("actions.detailsAria", { name: k.name })}>
-                <ZButton variant="ghost" size="sm" iconOnly><ConsoleIcon.chart /></ZButton>
-              </Link>
+              <ZButton variant="ghost" size="sm" iconOnly asChild>
+                <Link to={`/analytics/usage?keyPrefix=${encodeURIComponent(k.prefix)}&range=7d`} aria-label={t("actions.detailsAria", { name: k.name })}>
+                  <ConsoleIcon.chart />
+                </Link>
+              </ZButton>
             </ZTooltip>
             {(canEditScope || k.actions?.edit_admission) && <ZTooltip content={t("config.edit")}>
               <ZButton variant="ghost" size="sm" iconOnly aria-label={t("config.editAria", { name: k.name })} onClick={() => setEditing(k)}><ConsoleIcon.edit /></ZButton>
