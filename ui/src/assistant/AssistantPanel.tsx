@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { Alert, Button, Drawer, Empty, Input, Space, Spin, Tag, Tooltip, Typography } from "antd";
+import { Alert, Button, Drawer, Empty, Input, Select, Space, Spin, Tag, Tooltip, Typography } from "antd";
 import { CloseOutlined, PlusOutlined, RobotOutlined, SendOutlined, WarningOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import MarkdownContent from "../components/MarkdownContent";
@@ -30,7 +30,7 @@ const followUps: Record<AssistantTask, string[]> = {
 export default function AssistantPanel() {
   const { t } = useTranslation("ai");
   const assistant = useAssistant();
-  const { open, setOpen, turns, pageSubjects, imageLimit } = assistant;
+  const { open, setOpen, turns, pageSubjects, imageLimit, services, configID, setConfigID } = assistant;
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [imageNote, setImageNote] = useState("");
@@ -126,6 +126,24 @@ export default function AssistantPanel() {
         </Space>
       }
     >
+      {services.length > 0 && (
+        <div style={{ borderBottom: "1px solid rgba(0,0,0,0.06)", padding: "8px 12px" }}>
+          <Space size={8} style={{ width: "100%" }}>
+            <Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{t("panel.service")}</Text>
+            <Select
+              size="small"
+              value={configID}
+              onChange={(id) => setConfigID(id)}
+              style={{ flex: 1, minWidth: 0 }}
+              aria-label={t("panel.service")}
+              options={[
+                { value: 0, label: t("panel.serviceDefault") },
+                ...services.map((s) => ({ value: s.id, label: `${s.name} · ${s.model}` })),
+              ]}
+            />
+          </Space>
+        </div>
+      )}
       <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
         {showThreads ? (
           <ThreadList

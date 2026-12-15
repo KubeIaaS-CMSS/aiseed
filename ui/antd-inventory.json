@@ -1,10 +1,10 @@
 {
   "components": {
-    "Alert": 278,
+    "Alert": 279,
     "AutoComplete": 4,
     "Badge": 6,
     "Breadcrumb": 1,
-    "Button": 438,
+    "Button": 439,
     "Card": 92,
     "Checkbox": 28,
     "Col": 106,
@@ -17,7 +17,7 @@
     "Dropdown": 8,
     "Empty": 27,
     "Flex": 7,
-    "Form": 419,
+    "Form": 421,
     "Input": 130,
     "InputNumber": 54,
     "List": 2,
@@ -30,10 +30,10 @@
     "Result": 2,
     "Row": 38,
     "Segmented": 24,
-    "Select": 102,
+    "Select": 104,
     "Skeleton": 15,
     "Slider": 1,
-    "Space": 457,
+    "Space": 459,
     "Spin": 39,
     "Statistic": 5,
     "Steps": 2,
@@ -42,7 +42,7 @@
     "Tabs": 11,
     "Tag": 198,
     "Tooltip": 125,
-    "Typography": 768,
+    "Typography": 769,
     "Upload": 6,
     "antd/locale/en_US": 0,
     "antd/locale/zh_CN": 0,
@@ -50,7 +50,7 @@
     "theme": 1
   },
   "files": {
-    "ui/src/assistant/AssistantPanel.tsx": {"components":{"Alert":4,"Button":8,"Drawer":1,"Empty":1,"Input":1,"Space":12,"Spin":2,"Tag":1,"Tooltip":1,"Typography":12},"icons":5,"imports":["Alert","Button","Drawer","Empty","Input","Space","Spin","Tag","Tooltip","Typography"],"sites":43,"types":[]},
+    "ui/src/assistant/AssistantPanel.tsx": {"components":{"Alert":4,"Button":8,"Drawer":1,"Empty":1,"Input":1,"Select":1,"Space":13,"Spin":2,"Tag":1,"Tooltip":1,"Typography":13},"icons":5,"imports":["Alert","Button","Drawer","Empty","Input","Select","Space","Spin","Tag","Tooltip","Typography"],"sites":46,"types":[]},
     "ui/src/components/AcceleratorChoice.tsx": {"components":{},"icons":2,"imports":[],"sites":0,"types":[]},
     "ui/src/components/CopyButton.tsx": {"components":{},"icons":2,"imports":[],"sites":0,"types":[]},
     "ui/src/components/GPUHealth.tsx": {"components":{"Button":2,"Popover":1,"Space":3,"Tag":3,"Tooltip":1,"Typography":11},"icons":1,"imports":["Button","Popover","Space","Tag","Tooltip","Typography"],"sites":21,"types":[]},
@@ -304,7 +304,7 @@
     "ui/src/pages/scheduling/TimelineStats.tsx": {"components":{"Tag":1,"Tooltip":1,"Typography":1},"icons":1,"imports":["Tag","Tooltip","Typography"],"sites":3,"types":[]},
     "ui/src/pages/scheduling/WindowPicker.tsx": {"components":{"Segmented":0},"icons":0,"imports":["Segmented"],"sites":0,"types":[]},
     "ui/src/pages/settings/AIConfigCard.tsx": {"components":{"Alert":2,"Button":3,"Card":1,"Popconfirm":1,"Space":1,"Table":0,"Tag":1,"Tooltip":1,"Typography":1,"message":2},"icons":0,"imports":["Alert","Button","Card","Popconfirm","Space","Table","Tag","Tooltip","Typography","message"],"sites":13,"types":["ColumnsType"]},
-    "ui/src/pages/settings/AIConfigModal.tsx": {"components":{"Alert":3,"Button":3,"Form":13,"Input":5,"Modal":1,"Select":2,"Space":2,"Switch":2,"message":4},"icons":0,"imports":["Alert","Button","Form","Input","Modal","Select","Space","Switch","message"],"sites":35,"types":[]},
+    "ui/src/pages/settings/AIConfigModal.tsx": {"components":{"Alert":4,"Button":4,"Form":15,"Input":5,"Modal":1,"Select":3,"Space":3,"Switch":2,"message":4},"icons":0,"imports":["Alert","Button","Form","Input","Modal","Select","Space","Switch","message"],"sites":41,"types":[]},
     "ui/src/pages/settings/BrandingCard.tsx": {"components":{"Alert":2,"Button":4,"Card":1,"Form":5,"Input":3,"Space":2,"Upload":1,"message":3},"icons":1,"imports":["Alert","Button","Card","Form","Input","Space","Upload","message"],"sites":21,"types":[]},
     "ui/src/pages/settings/DataRetentionCard.tsx": {"components":{"Alert":4,"Button":2,"Card":3,"Form":2,"InputNumber":1,"Modal":1,"Select":1,"Skeleton":1,"Space":7,"Switch":1,"Tag":1,"Typography":8,"message":2},"icons":0,"imports":["Alert","Button","Card","Form","InputNumber","Modal","Select","Skeleton","Space","Switch","Tag","Typography","message"],"sites":34,"types":[]},
     "ui/src/pages/settings/DebugSessionCard.tsx": {"components":{"Alert":3,"Button":2,"Card":1,"Descriptions":5,"Form":5,"InputNumber":2,"Popconfirm":2,"Select":2,"Space":2,"Table":0,"Tag":2,"Typography":2,"message":4},"icons":0,"imports":["Alert","Button","Card","Descriptions","Form","InputNumber","Popconfirm","Select","Space","Table","Tag","Typography","message"],"sites":32,"types":[]},
@@ -365,5 +365,5 @@
     "ui/src/ui-kit/Spinner.tsx": {"components":{},"icons":1,"imports":[],"sites":0,"types":[]},
     "ui/src/ui-kit/feedback/index.tsx": {"components":{},"icons":1,"imports":[],"sites":0,"types":[]}
   },
-  "summary": {"antRules":183,"antdFiles":286,"cssFilesWithAntRules":11,"iconFiles":89,"iconImports":217,"sites":4179}
+  "summary": {"antRules":183,"antdFiles":286,"cssFilesWithAntRules":11,"iconFiles":89,"iconImports":217,"sites":4188}
 }

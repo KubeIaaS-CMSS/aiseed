@@ -30,7 +30,17 @@ type AIService interface {
 func (a *apiHandlers) aiAvailable(w http.ResponseWriter, r *http.Request) {
 	out := dto.AIAvailability{Available: a.d.AI != nil && a.d.AI.Available()}
 	if out.Available {
-		if cfg, err := a.d.Store.DefaultAIConfig(); err == nil && cfg.ImageInput {
+		// config_id is the service the assistant panel has picked; the image
+		// switch belongs to that service, not the default. An absent or bogus
+		// id falls back to the default so an older console still works and a
+		// stale pick does not hide the attach button for every service.
+		cfg, err := a.d.Store.DefaultAIConfig()
+		if id := parseUint(r.URL.Query().Get("config_id")); id != 0 {
+			if picked, pickErr := a.d.Store.AIConfigByID(id); pickErr == nil {
+				cfg, err = picked, nil
+			}
+		}
+		if err == nil && cfg.ImageInput {
 			out.ImageInput = true
 			out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest,
 				MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
@@ -153,7 +163,8 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	req := aihelper.AskRequest{
 		Task: body.Task, Question: strings.TrimSpace(body.Question), Locale: body.Locale,
-		Target: aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
+		ConfigID: body.ConfigID,
+		Target:   aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
 		// The tools read the platform API as this user, with their permissions.
 		API: a.apiReaderFor(r),
 	}

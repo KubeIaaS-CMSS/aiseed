@@ -538,3 +538,49 @@ test("the image check sets the switch from what the model answered", async () =>
   await waitFor(() => assert.equal(fake.calls.updated.length, 1));
   assert.equal(fake.calls.updated[0].body.image_input, true);
 });
+
+test("the local preset fills this platform's gateway and models can be picked", async () => {
+  const fake = stubAPI([stored()]);
+  fakes.push(fake);
+  const originalModels = api.aiConfigModels;
+  const originalPresets = api.aiPresets;
+  const loaded: Record<string, unknown>[] = [];
+  api.aiPresets = async () => ({
+    // The real dictionary keeps deepseek first (the new-service default) and
+    // local second; the test must open on deepseek for the pick to fire.
+    presets: [
+      DICTIONARY.presets[0],
+      { name: "local", base_url: "", model: "", image_input: false },
+      ...DICTIONARY.presets.slice(1),
+    ],
+    proxy_modes: DICTIONARY.proxy_modes,
+  });
+  api.aiConfigModels = async (body) => {
+    loaded.push(body as unknown as Record<string, unknown>);
+    return { outcome: "ok", base_url: (body as { base_url: string }).base_url, models: ["served-7b", "served-32b"] };
+  };
+  fakes.push({ restore: () => { api.aiConfigModels = originalModels; api.aiPresets = originalPresets; } });
+  renderCard();
+  const user = userEvent.setup({ document: dom.window.document });
+  await screen.findByText("primary");
+  await user.click(screen.getByRole("button", { name: common.add }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("combobox", { name: ai.preset }));
+  const localOptions = await screen.findAllByText(ai.presetName.local);
+  await user.click(localOptions[localOptions.length - 1]);
+  const base = within(dialog).getByLabelText(ai.baseUrl) as HTMLInputElement;
+  assert.equal(base.value, `${window.location.origin.replace(/\/$/, "")}/v1`);
+  // The local preset explains itself as well as filling the gateway.
+  assert.ok(await within(dialog).findByText(ai.localHint));
+
+  // Loading models offers them as a pick that fills the model field.
+  await user.click(within(dialog).getByRole("button", { name: ai.modelLoad }));
+  assert.ok((await within(dialog).findAllByText(ai.modelLoaded.replace("{{count}}", "2"))).length > 0);
+  assert.equal(loaded.length, 1);
+  assert.equal((loaded[0] as { base_url: string }).base_url, base.value);
+  await user.click(within(dialog).getByRole("combobox", { name: ai.modelPick }));
+  const modelOptions = await screen.findAllByText("served-32b");
+  await user.click(modelOptions[modelOptions.length - 1]);
+  const model = within(dialog).getByLabelText(ai.model) as HTMLInputElement;
+  assert.equal(model.value, "served-32b");
+});

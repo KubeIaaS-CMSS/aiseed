@@ -461,3 +461,37 @@ test("selfCorrectable covers only the model's own mistakes", () => {
     assert.ok(!selfCorrectable(e), e);
   }
 });
+
+// The panel's service picker sends the picked service's id with each ask,
+// so a question answered by a chosen model really reaches that model.
+test("picking a model service sends its config_id with the ask", async () => {
+  const asked: { body: Record<string, unknown>; accept: string }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "/api/v1/ai/configs") return json({ items: [
+      { id: 1, name: "Primary", preset: "deepseek", base_url: "https://api.deepseek.com/v1", model: "deepseek-flash", is_default: true, proxy_mode: "management", image_input: false },
+      { id: 7, name: "Local", preset: "local", base_url: "http://localhost/v1", model: "served-32b", is_default: false, proxy_mode: "direct", image_input: false },
+    ], total: 2 });
+    if (url.startsWith("/api/v1/ai/available")) return json({ available: true, image_input: false });
+    if (url === "/api/v1/ai/ask") {
+      asked.push({ body: JSON.parse(String(init?.body)), accept: String((init?.headers as Record<string, string>)?.Accept ?? "") });
+      return sse(frame("done", { calls: 0, usage: { prompt_tokens: 0, completion_tokens: 0 }, first_text_ms: 0, total_ms: 0 }));
+    }
+    return json({ error: `unexpected ${url}` }, 500);
+  }) as typeof fetch;
+  shell(<AIAssistant task="ask" buttonText="Ask" />);
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+  const panel = await screen.findByRole("dialog", { name: /AI Assistant/ });
+  // Wait for the service list to arrive (the picker appears only when there
+  // are services), then choose the local model. antd renders dropdown options
+  // in a portal outside the drawer.
+  const picker = await within(panel).findByRole("combobox", { name: "Model service" });
+  fireEvent.mouseDown(picker);
+  const options = await screen.findAllByText("Local · served-32b");
+  fireEvent.click(options[options.length - 1]);
+  const question = within(panel).getByRole("textbox", { name: "Question" });
+  fireEvent.change(question, { target: { value: "hello" } });
+  fireEvent.keyDown(question, { key: "Enter" });
+  await waitFor(() => assert.equal(asked.length, 1));
+  assert.equal(asked[0].body.config_id, 7);
+});

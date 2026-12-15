@@ -783,3 +783,49 @@ func TestUpdateAIConfigPresetFillsMissingAddressAndModel(t *testing.T) {
 		t.Fatalf("an explicit model was overwritten: %+v", row)
 	}
 }
+
+// TestAIConfigModelsWire verifies the model listing reaches /models on the
+// endpoint, returns the served ids, keeps the key out of the answer, and
+// reports an auth failure the console can word.
+func TestAIConfigModelsWire(t *testing.T) {
+	calls := 0
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-right" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"detail":"invalid or missing API key"}`)
+			return
+		}
+		fmt.Fprint(w, `{"object":"list","data":[{"id":"served-a"},{"id":"served-b"},{"id":""}]}`)
+	}))
+	defer endpoint.Close()
+	rig := newAIConfigRig(t)
+	rec := rig.do(t, http.MethodPost, "/api/v1/ai/configs/models",
+		fmt.Sprintf(`{"base_url":%q,"api_key":"sk-right"}`, endpoint.URL+"/v1"))
+	var got struct {
+		Outcome string   `json:"outcome"`
+		Models  []string `json:"models"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("models = %d %s (err %v)", rec.Code, rec.Body.String(), err)
+	}
+	if got.Outcome != string(aihelper.ModelsOK) || len(got.Models) != 2 || got.Models[0] != "served-a" || got.Models[1] != "served-b" {
+		t.Fatalf("models = %+v (%s)", got, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "sk-") {
+		t.Fatalf("answer echoed a key: %s", rec.Body.String())
+	}
+	if calls == 0 {
+		t.Fatal("listing never reached the endpoint")
+	}
+
+	rec = rig.do(t, http.MethodPost, "/api/v1/ai/configs/models",
+		fmt.Sprintf(`{"base_url":%q,"api_key":"sk-wrong"}`, endpoint.URL+"/v1"))
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil || got.Outcome != string(aihelper.ModelsAuth) {
+		t.Fatalf("wrong key = %d %s (err %v)", rec.Code, rec.Body.String(), err)
+	}
+}

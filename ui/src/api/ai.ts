@@ -100,6 +100,26 @@ export interface AIConfigTestResult {
   image_detail?: string;
 }
 /**
+ * AIConfigModels asks an endpoint which models it serves (POST
+ * /api/v1/ai/configs/models), to fill the model field. It takes the same
+ * values as a connection test: with an empty api_key on an edit, the stored
+ * key is used only while base_url still matches the stored address.
+ */
+export interface AIConfigModels {
+  id?: number;
+  base_url: string;
+  api_key?: string;
+  proxy_mode?: AIProxyMode;
+  proxy_url?: string;
+}
+/** The listing's answer. models are the served ids, present on ok. */
+export interface AIConfigModelsResult {
+  outcome: "ok" | "connection" | "blocked" | "auth" | "http";
+  status?: number;
+  detail?: string;
+  models?: string[];
+}
+/**
  * One assistant task about a subject named by reference (instance_uuid,
  * model_id, deployment_id or node_uuid); the server gathers its context.
  * Task "ask" is a free question. A follow-up carries the thread's earlier
@@ -116,6 +136,8 @@ export interface AIAskRequest {
   images?: string[];
   history?: AIHistoryMessage[];
   locale: string;
+  /** The AI service to answer with; absent or 0 uses the default service. */
+  config_id?: number;
 }
 export interface AIStep {
   tool: string;

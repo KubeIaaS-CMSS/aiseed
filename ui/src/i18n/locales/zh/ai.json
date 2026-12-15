@@ -125,6 +125,9 @@
   "panel": {
     "shortcut": "⌘I / Ctrl+I",
     "headerTooltip": "AI 助手（⌘I / Ctrl+I）",
+    "service": "模型服务",
+    "serviceDefault": "默认服务",
+    "noServices": "未配置 AI 服务",
     "newThread": "新对话",
     "close": "关闭",
     "about": "关于：",

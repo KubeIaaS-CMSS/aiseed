@@ -1,9 +1,10 @@
 import { readSSE } from "../../sse";
 import { getJSON, localizedResponseError, sendJSON, type List } from "../http";
-import type { AIAnswer, AIAskRequest, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIFinding, AIModelFit, AIPresetDictionary, AIStreamEvent } from "../ai";
+import type { AIAnswer, AIAskRequest, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigModels, AIConfigModelsResult, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIFinding, AIModelFit, AIPresetDictionary, AIStreamEvent } from "../ai";
 
 export const aiApi = {
-  aiAvailable: () => getJSON<AIAvailability>("/api/v1/ai/available"),
+  aiAvailable: (configID?: number) =>
+    getJSON<AIAvailability>(configID ? `/api/v1/ai/available?config_id=${configID}` : "/api/v1/ai/available"),
   aiConfigs: () =>
     getJSON<List<AIConfig>>("/api/v1/ai/configs"),
   aiPresets: () =>
@@ -14,6 +15,8 @@ export const aiApi = {
     sendJSON<AIConfig>("PATCH", `/api/v1/ai/configs/${id}`, body),
   testAIConfig: (body: AIConfigTest) =>
     sendJSON<AIConfigTestResult>("POST", "/api/v1/ai/configs/test", body),
+  aiConfigModels: (body: AIConfigModels) =>
+    sendJSON<AIConfigModelsResult>("POST", "/api/v1/ai/configs/models", body),
   deleteAIConfig: (id: number) =>
     sendJSON<AIConfigDeleteResult>("DELETE", `/api/v1/ai/configs/${id}`),
   aiAsk: (body: AIAskRequest, signal?: AbortSignal) =>

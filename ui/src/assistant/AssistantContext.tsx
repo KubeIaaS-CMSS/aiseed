@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type AIAskRequest, type AIFinding, type AIHistoryMessage, type AIImageLimit, type AIModelFit, type AIStreamEvent } from "../api";
+import { api, type AIAskRequest, type AIConfig, type AIFinding, type AIHistoryMessage, type AIImageLimit, type AIModelFit, type AIStreamEvent } from "../api";
 import { APIError, apiErrorText } from "../apiError";
 import type { LiveStep } from "../components/AIAssistantParts";
 import { keepNewestImages } from "./images";
@@ -155,6 +155,12 @@ interface AssistantValue {
   ask: (question: string, subject?: AssistantSubject, images?: string[]) => void;
   /** imageLimit is the image limits of the AI service in use, or null when it does not take images. */
   imageLimit: AIImageLimit | null;
+  /** services are the configured AI services the assistant can answer with. */
+  services: AIConfig[];
+  /** configID is the picked service; 0 means the default. */
+  configID: number;
+  /** setConfigID picks the service for the next ask; 0 restores the default. */
+  setConfigID: (id: number) => void;
   /** threads are this account's kept threads, newest first; threadID is the one shown, null for a new one. */
   threads: Thread[];
   threadID: string | null;
@@ -180,6 +186,11 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   const { t, i18n } = useTranslation("ai");
   const { t: tc } = useTranslation("common");
   const [imageLimit, setImageLimit] = useState<AIImageLimit | null>(null);
+  const [services, setServices] = useState<AIConfig[]>([]);
+  // Zero is the default service. The panel's picker starts here and only
+  // changes on an explicit pick, so a service list refresh never silently
+  // moves a conversation to a different provider mid-thread.
+  const [configID, setConfigID] = useState(0);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadID, setThreadID] = useState<string | null>(null);
   const store = useRef<{ db: ThreadDB; userID: number } | null>(null);
@@ -194,6 +205,8 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   const active = useRef<{ id: number; ac: AbortController } | null>(null);
   const turnsRef = useRef<Turn[]>([]);
   turnsRef.current = turns;
+  const configIDRef = useRef(configID);
+  configIDRef.current = configID;
 
   useEffect(() => () => active.current?.ac.abort(), []);
 
@@ -212,17 +225,27 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
     return () => { alive = false; };
   }, [threadDB]);
 
-  // Whether the service in use takes images is asked each time the panel
-  // opens: the setting may have changed since.
+  // The service list and whether the picked service takes images are asked
+  // each time the panel opens, and again when the pick changes: either may
+  // have changed since, and the attach button follows the picked service.
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    api.aiAvailable().then(
+    api.aiConfigs().then(
+      (list) => alive && setServices(list.items),
+      () => alive && setServices([]),
+    );
+    return () => { alive = false; };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    api.aiAvailable(configID).then(
       (a) => alive && setImageLimit(a.image_input && a.images ? a.images : null),
       () => alive && setImageLimit(null),
     );
     return () => { alive = false; };
-  }, [open]);
+  }, [open, configID]);
 
   // A thread is saved whenever none of its turns is streaming: a finished
   // answer, a stop or an error. Past MAX_THREADS the oldest are dropped.
@@ -277,7 +300,7 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
       (value) => !ac.signal.aborted && update(turn.id, (x) => ({ ...x, facts: { status: "done", value } })),
       (e) => !ac.signal.aborted && update(turn.id, (x) => ({ ...x, facts: { status: "error", message: (e as Error).message } })),
     );
-    const body: AIAskRequest = { task: turn.task, ...subjectRefs(turn.subject), locale };
+    const body: AIAskRequest = { task: turn.task, ...subjectRefs(turn.subject), locale, config_id: configIDRef.current || undefined };
     if (turn.question) body.question = turn.question;
     if (turn.images?.length) body.images = turn.images;
     if (history.length) body.history = history;
@@ -403,8 +426,8 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
 
   const pageSubjects = useMemo(() => Object.values(registry).flat(), [registry]);
   const value = useMemo<AssistantValue>(
-    () => ({ open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, threads, threadID, openThread, deleteThread }),
-    [open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, threads, threadID, openThread, deleteThread],
+    () => ({ open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, configID, setConfigID, threads, threadID, openThread, deleteThread }),
+    [open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, configID, threads, threadID, openThread, deleteThread],
   );
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }

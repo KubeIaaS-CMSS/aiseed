@@ -9,7 +9,13 @@ package dto
 // question, and a user turn of history carries its own; the limits are those
 // GET /api/v1/ai/available answers.
 type AIAskRequest struct {
-	Task         string      `json:"task"`
+	Task string `json:"task"`
+	// ConfigID names the AI service to answer this ask. Zero means the default
+	// service - the one the console marks and /ai/available reports - so an
+	// older console that never sends the field keeps its behaviour. A nonzero
+	// id must name a stored service; a bogus one is rejected rather than
+	// quietly answered by a different provider than the user picked.
+	ConfigID     uint        `json:"config_id,omitempty"`
 	InstanceUUID string      `json:"instance_uuid,omitempty"`
 	ModelID      uint        `json:"model_id,omitempty"`
 	DeploymentID uint        `json:"deployment_id,omitempty"`

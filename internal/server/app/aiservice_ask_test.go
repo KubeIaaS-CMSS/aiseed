@@ -364,3 +364,55 @@ func closed(events <-chan aihelper.Event) <-chan struct{} {
 	}()
 	return done
 }
+
+// TestPrepareUsesPickedService verifies that a request's ConfigID selects the
+// AI service: its model reaches the endpoint and its base address is called,
+// not the default's. A stale id must fail rather than fall back to the default,
+// so an answer never comes from a provider the user did not pick.
+func TestPrepareUsesPickedService(t *testing.T) {
+	defaultLLM := &scriptedLLM{turns: []string{finalTurn}}
+	pickedLLM := &scriptedLLM{turns: []string{finalTurn}}
+	defaultSrv := httptest.NewServer(defaultLLM)
+	defer defaultSrv.Close()
+	pickedSrv := httptest.NewServer(pickedLLM)
+	defer pickedSrv.Close()
+	box, err := auth.NewSecretbox("ai-ask-test-master-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := store.EncryptAIKey(box, "sk-test")
+	f := newAIFixture(t, "picked_service")
+	f.ai.box = box
+	f.ai.outboundAllowPrivateHosts = []string{"127.0.0.1"}
+	if _, err := f.st.CreateAIConfig(&store.AIConfig{Name: "default", BaseURL: defaultSrv.URL, APIKey: key, Model: "default-model", IsDefault: true}); err != nil {
+		t.Fatal(err)
+	}
+	picked, err := f.st.CreateAIConfig(&store.AIConfig{Name: "picked", BaseURL: pickedSrv.URL, APIKey: key, Model: "picked-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	q, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", ConfigID: picked.ID})
+	if err != nil {
+		t.Fatalf("prepare with picked service: %v", err)
+	}
+	if _, err := q.runner.RunMessagesStream(context.Background(), q.messages, 1, aihelper.Observer{}); err != nil {
+		t.Fatalf("run with picked service: %v", err)
+	}
+	if len(pickedLLM.reqs) != 1 || len(defaultLLM.reqs) != 0 {
+		t.Fatalf("calls: picked=%d default=%d, want picked called and default not", len(pickedLLM.reqs), len(defaultLLM.reqs))
+	}
+	if got := pickedLLM.reqs[0].Model; got != "picked-model" {
+		t.Fatalf("model sent = %q, want picked-model", got)
+	}
+
+	// Zero keeps the default.
+	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi"}); err != nil {
+		t.Fatalf("prepare with default: %v", err)
+	}
+
+	// A stale id is rejected, never redirected to the default.
+	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", ConfigID: 999999}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("stale id error = %v, want ErrNotFound", err)
+	}
+}

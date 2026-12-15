@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -35,8 +36,19 @@ const (
 // On a first turn the question is folded into the seed; on a follow-up the
 // seed stays the task's own and the question comes after the thread.
 func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
+	// A picked service answers with its own endpoint, key and model. Zero keeps
+	// the default for consoles that predate the pick; a stale or bogus id is a
+	// not-found the API layer turns into 404, never a fallback to a provider
+	// the user did not choose - asking one model and being answered by another
+	// is worse than an honest failure, because the answer looks legitimate.
 	cfg, err := a.store.DefaultAIConfig()
+	if req.ConfigID != 0 {
+		cfg, err = a.store.AIConfigByID(req.ConfigID)
+	}
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) && req.ConfigID != 0 {
+			return preparedAsk{}, err
+		}
 		return preparedAsk{}, errNoAI
 	}
 	key, err := store.DecryptAIKey(a.box, cfg.APIKey)

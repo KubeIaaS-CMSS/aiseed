@@ -89,6 +89,31 @@ type AIConfigTestResult struct {
 	ImageDetail string `json:"image_detail,omitempty"`
 }
 
+// AIConfigModels asks an endpoint which models it serves
+// (POST /api/v1/ai/configs/models). It takes the same form values as a
+// connection test: nothing is saved, so a wrong address costs nothing to try.
+// ID names the stored service an edit dialog started from; with an empty
+// api_key its stored key is used only while base_url still matches the stored
+// address, so a listing cannot be a way to send a stored key elsewhere.
+type AIConfigModels struct {
+	ID        uint   `json:"id,omitempty"`
+	BaseURL   string `json:"base_url"`
+	APIKey    string `json:"api_key,omitempty"`
+	ProxyMode string `json:"proxy_mode,omitempty"`
+	ProxyURL  string `json:"proxy_url,omitempty"`
+}
+
+// AIConfigModelsResult is what the listing established. Outcome is a stable
+// code the client words itself: ok, connection, blocked, auth or http. Models
+// are the served model ids, present on success. Detail is the endpoint's own
+// short answer (never the key) and Status its HTTP status when it spoke.
+type AIConfigModelsResult struct {
+	Outcome string   `json:"outcome"`
+	Status  int      `json:"status,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
+	Models  []string `json:"models,omitempty"`
+}
+
 // AIPresetDictionary is GET /api/v1/ai/presets: the providers the console
 // offers, in order and ending with custom, with the address, starting model
 // and image switch each fills in, and the proxy modes a service may use.

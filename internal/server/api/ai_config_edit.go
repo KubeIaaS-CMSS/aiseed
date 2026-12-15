@@ -188,6 +188,48 @@ func (a *apiHandlers) testAIConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// aiConfigModels lists the models an endpoint serves
+// (POST /api/v1/ai/configs/models), so the connection dialog can fill its
+// model field with names the assistant can actually call. A model served by
+// this platform exposes the same /models route on its gateway. It makes the
+// call the assistant makes, through the same outbound policy, and stores
+// nothing. The key and proxy guards are the connection test's, so an edit
+// dialog cannot turn a listing into a way to send a stored key to another
+// host.
+func (a *apiHandlers) aiConfigModels(w http.ResponseWriter, r *http.Request) {
+	var req dto.AIConfigModels
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	base, ok := validateAIBaseURL(w, req.BaseURL, true)
+	if !ok {
+		return
+	}
+	// The listing has no model field; pass the test request's shape so the
+	// key/proxy guards are literally the connection test's.
+	testReq := dto.AIConfigTest{ID: req.ID, BaseURL: req.BaseURL, APIKey: req.APIKey, ProxyMode: req.ProxyMode, ProxyURL: req.ProxyURL}
+	key, ok := a.aiConfigTestKey(w, testReq, base)
+	if !ok {
+		return
+	}
+	proxy, ok := a.aiConfigTestProxy(w, testReq)
+	if !ok {
+		return
+	}
+	client := aihelper.NewClientRouted(
+		aihelper.Endpoint{BaseURL: base, APIKey: key},
+		a.outboundPrivateHosts, a.aiServiceRoute(proxy.mode, proxy.url),
+	)
+	ctx, cancel := context.WithTimeout(r.Context(), aiConfigTestTimeout)
+	defer cancel()
+	result := client.Models(ctx)
+	out := dto.AIConfigModelsResult{
+		Outcome: string(result.Outcome), Status: result.Status, Detail: result.Detail,
+		Models: result.Models,
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // patchAIProxy turns a patch's proxy fields into the store patch. A URL with
 // no mode keeps the stored mode, which must then be custom; leaving custom
 // drops the stored proxy; an empty URL while custom keeps the stored one, and

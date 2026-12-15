@@ -429,3 +429,21 @@ func TestAIAskLimitsQuestionsInFlightPerUser(t *testing.T) {
 		t.Fatalf("after the questions ended: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestAIAskForwardsConfigID verifies the HTTP body's config_id reaches the AI
+// service as a picked service, and that omitting it leaves zero for the default.
+func TestAIAskForwardsConfigID(t *testing.T) {
+	ai := &fakeAI{available: true, result: aihelper.Result{Answer: "ok"}}
+	h, token := aiRouter(t, ai)
+	rec := aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1","config_id":42}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ask with config_id -> %d %s", rec.Code, rec.Body)
+	}
+	if ai.req.ConfigID != 42 {
+		t.Fatalf("forwarded config_id = %d, want 42", ai.req.ConfigID)
+	}
+	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1"}`)
+	if rec.Code != http.StatusOK || ai.req.ConfigID != 0 {
+		t.Fatalf("ask without config_id -> %d %s, config_id=%d", rec.Code, rec.Body, ai.req.ConfigID)
+	}
+}

@@ -509,6 +509,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			// The connection test changes nothing, so it is a POST to a verb
 			// path rather than a resource write under {id}.
 			r.Post("/ai/configs/test", a.testAIConfig)
+			r.Post("/ai/configs/models", a.aiConfigModels)
 			r.Patch("/ai/configs/{id}", a.updateAIConfig)
 			r.Delete("/ai/configs/{id}", a.deleteAIConfig)
 			r.Get("/ai/available", a.aiAvailable)

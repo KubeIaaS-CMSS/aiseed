@@ -28,6 +28,8 @@ type AskRequest struct {
 	Task     string
 	Target   Target
 	Question string
+	// ConfigID names the stored AI service to answer with; zero is the default.
+	ConfigID uint
 	// Images are the data: URLs sent with the question (ValidateImages).
 	Images  []string
 	History []Message

@@ -114,17 +114,30 @@ export default function AIConfigModal({
   const { t } = useTranslation("settings");
   const [form] = Form.useForm<FormValues>();
   const baseURL = Form.useWatch("base_url", form) as string | undefined;
+  const selectedPreset = Form.useWatch("preset", form) as AIPreset | undefined;
+  const selectedModel = Form.useWatch("model", form) as string | undefined;
   const proxyMode = Form.useWatch("proxy_mode", form) as AIProxyMode | undefined;
   const outboundAccess = useOutboundHostAccess([baseURL ?? ""], open);
   const { dictionary, error: dictionaryError, retry } = usePresetDictionary(open);
   const [submitting, setSubmitting] = useState(false);
   const [testing, setTesting] = useState<"text" | "image" | null>(null);
   const [testResult, setTestResult] = useState<AIConfigTestResult | null>(null);
+  // servedModels are the ids the endpoint at the current address provides.
+  // They offer a pick for the model field, never replace typing: a provider
+  // may add a model the dictionary did not know when the dialog opened.
+  const [servedModels, setServedModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelLoadNote, setModelLoadNote] = useState("");
 
   // A result belongs to the address it was measured against; a new dialog
   // starts without one.
   useEffect(() => {
-    if (!open) setTestResult(null);
+    if (!open) {
+      setTestResult(null);
+      setServedModels([]);
+      setModelLoadNote("");
+      setLoadingModels(false);
+    }
   }, [open]);
 
   const presets = dictionary?.presets ?? [];
@@ -133,7 +146,49 @@ export default function AIConfigModal({
 
   const onPreset = (value: AIPreset) => {
     const p = presets.find((x) => x.name === value);
-    if (p) form.setFieldsValue({ base_url: p.base_url, model: p.model, image_input: p.image_input });
+    if (!p) return;
+    setServedModels([]);
+    setModelLoadNote("");
+    if (value === "local") {
+      // The gateway listens on the console's address by default. Filling the
+      // origin here keeps the stored address absolute and this host-specific:
+      // the server's preset leaves it empty for exactly that reason.
+      form.setFieldsValue({ preset: value, base_url: `${window.location.origin.replace(/\/$/, "")}/v1`, model: "", image_input: false });
+      return;
+    }
+    form.setFieldsValue({ preset: value, base_url: p.base_url, model: p.model, image_input: p.image_input });
+  };
+
+  // loadModels asks the endpoint at the form's current address which models
+  // it serves, through the same outbound path as a connection test. The
+  // answer only fills a pick list; a failed load leaves a typed model intact.
+  const loadModels = async () => {
+    const valid = await form.validateFields(["base_url"]).catch(() => null);
+    if (!valid) return;
+    const values = form.getFieldsValue();
+    setLoadingModels(true);
+    setModelLoadNote("");
+    setServedModels([]);
+    try {
+      await outboundAccess.authorize();
+      const result = await api.aiConfigModels({
+        id: editing?.id,
+        base_url: values.base_url,
+        api_key: values.api_key || undefined,
+        ...proxyFields(values),
+      });
+      if (result.outcome !== "ok") {
+        setModelLoadNote(t(`ai.modelLoad${result.outcome[0].toUpperCase()}${result.outcome.slice(1)}`));
+        return;
+      }
+      const models = result.models ?? [];
+      setServedModels(models);
+      setModelLoadNote(t(models.length ? "ai.modelLoaded" : "ai.modelLoadEmpty", { count: models.length }));
+    } catch (e) {
+      setModelLoadNote(t("ai.modelLoadHttp", { detail: (e as Error).message }));
+    } finally {
+      setLoadingModels(false);
+    }
   };
 
   const first = presets[0];
@@ -295,6 +350,7 @@ export default function AIConfigModal({
                 onChange={onPreset}
               />
             </Form.Item>
+            {selectedPreset === "local" && <Alert type="info" showIcon message={t("ai.localHint")} style={{ marginBottom: 16 }} />}
             <Form.Item label={t("ai.name")} name="name" rules={[{ required: true, whitespace: true, message: t("ai.nameRequired") }]}>
               <Input placeholder={t("ai.namePlaceholder")} />
             </Form.Item>
@@ -307,7 +363,29 @@ export default function AIConfigModal({
               <Input placeholder="https://api.deepseek.com" />
             </Form.Item>
             <OutboundHostAccess access={outboundAccess} />
-            <Form.Item label={t("ai.model")} name="model" rules={[{ required: true, whitespace: true, message: t("ai.modelRequired") }]}>
+            <Form.Item
+              label={t("ai.model")}
+              name="model"
+              extra={
+                <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                  <Button size="small" onClick={() => void loadModels()} loading={loadingModels}>
+                    {loadingModels ? t("ai.modelLoading") : t("ai.modelLoad")}
+                  </Button>
+                  {servedModels.length > 0 && (
+                    <Select
+                      value={selectedModel || undefined}
+                      options={servedModels.map((model) => ({ value: model, label: model }))}
+                      placeholder={t("ai.modelLoaded", { count: servedModels.length })}
+                      onChange={(model) => form.setFieldsValue({ model })}
+                      aria-label={t("ai.modelPick")}
+                      allowClear
+                    />
+                  )}
+                  {modelLoadNote && <span className="text-fg-muted text-xs">{modelLoadNote}</span>}
+                </Space>
+              }
+              rules={[{ required: true, whitespace: true, message: t("ai.modelRequired") }]}
+            >
               <Input placeholder={first?.model || undefined} />
             </Form.Item>
             <Form.Item

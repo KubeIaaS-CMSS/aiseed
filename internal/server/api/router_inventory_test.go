@@ -321,6 +321,7 @@ POST /api/v1/agent-upgrades/{id}/items/{uuid}/release
 POST /api/v1/agent-upgrades/{id}/stop
 POST /api/v1/ai/ask
 POST /api/v1/ai/configs
+POST /api/v1/ai/configs/models
 POST /api/v1/ai/configs/test
 POST /api/v1/apikeys
 POST /api/v1/auth/activity
