@@ -85,7 +85,7 @@ type App struct {
 	// victoria owns the local VM/VL child processes when the server started
 	// them (ADR 0087). Nil when both stores run on external endpoints.
 	victoria *victoriaManager
-	http      *http.Server
+	http     *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
 	// trackingListener also lets shutdown close hijacked agent websocket
