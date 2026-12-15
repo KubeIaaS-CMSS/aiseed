@@ -32,8 +32,8 @@ const deployments = [
   { id: 7, name: "qwen", served_name: "qwen-chat" },
   { id: 9, name: "llama", served_name: "llama" },
 ] as unknown as import("../src/api.ts").Deployment[];
-function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: import("../src/analyticsApi.ts").KeyQuality[] = [], qualityError?: Error, policy?: ExpiryPolicy) {
-  api.apiKeys = async () => ({ items, total: items.length, expiry_policy: policy });
+function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: import("../src/analyticsApi.ts").KeyQuality[] = [], qualityError?: Error, policy?: ExpiryPolicy, createAdmission = false) {
+  api.apiKeys = async () => ({ items, total: items.length, expiry_policy: policy, ...(createAdmission ? { create_admission: true } : {}) });
   api.platformTokens = async () => ({ items: [], total: 0 });
   analyticsApi.keyUsage = async () => ({ items: [], time_zone: "UTC" });
   analyticsApi.keyQuality = async () => {
@@ -674,6 +674,36 @@ test("a token without admission rights gets no admission fields in the same dial
   const { user } = setup([{ name: "plain-app", prefix: "gw-plain0000", created_at: "2026-10-13T00:00:00Z", ...all }]);
   const row = (await screen.findByText("plain-app")).closest("tr")!;
   await user.click(within(row).getByRole("button", { name: i18n.t("apikeys:config.editAria", { name: "plain-app" }) }));
+  const dialog = await screen.findByRole("dialog");
+  assert.equal(within(dialog).queryByText(k.table.admission), null);
+  assert.equal(within(dialog).queryAllByRole("spinbutton").length, 0);
+});
+
+test("creation with admission rights offers the limit fields and submits them", async () => {
+  const { user } = setup([], [], undefined, undefined, true);
+  const sent: { name: string; admission?: { max_concurrent: number; max_rpm: number } }[] = [];
+  api.createApiKey = async (name, scope, _deadline, admission) => {
+    checkScope(scope);
+    sent.push({ name, admission });
+    return { key: "gw-ADMISSION_SECRET", name };
+  };
+  await screen.findByText(k.empty);
+  await user.click(screen.getByRole("button", { name: k.create.button }));
+  const dialog = await screen.findByRole("dialog");
+  assert.ok(within(dialog).getByText(k.table.admission));
+  const numbers = within(dialog).getAllByRole("spinbutton") as HTMLInputElement[];
+  assert.equal(numbers.length, 2);
+  await user.type(within(dialog).getByRole("textbox", { name: k.table.name }), "limited-app");
+  fireEvent.change(numbers[0], { target: { value: "4" } });
+  fireEvent.change(numbers[1], { target: { value: "120" } });
+  await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+  assert.ok(await screen.findByText("gw-ADMISSION_SECRET"));
+  assert.deepEqual(sent, [{ name: "limited-app", admission: { max_concurrent: 4, max_rpm: 120 } }]);
+});
+
+test("creation without admission rights hides the limit fields", async () => {
+  const { user } = setup();
+  await user.click(screen.getByRole("button", { name: k.create.button }));
   const dialog = await screen.findByRole("dialog");
   assert.equal(within(dialog).queryByText(k.table.admission), null);
   assert.equal(within(dialog).queryAllByRole("spinbutton").length, 0);

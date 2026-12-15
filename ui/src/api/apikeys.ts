@@ -41,6 +41,8 @@ export interface PlatformTokenList extends List<PlatformToken> {
 export interface ApiKeyList extends List<ApiKey> {
   /** Omitted by servers that do not enforce inference token expiry. */
   expiry_policy?: ApiKeyExpiryPolicy;
+  /** Whether the caller may set admission limits on created tokens. */
+  create_admission?: boolean;
 }
 
 export interface ApiKey {

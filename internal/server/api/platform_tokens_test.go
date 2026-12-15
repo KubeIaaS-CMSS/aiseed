@@ -51,7 +51,8 @@ func TestPlatformTokenAbsoluteExpiryWire(t *testing.T) {
 		`{"name":"invalid","expires_at":null,"expires_in_days":null}`,
 	} {
 		rec := rig.do(rig.session, http.MethodPost, path, body)
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"PLATFORM_TOKEN_EXPIRY_INVALID"`) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"PLATFORM_TOKEN_EXPIRY_INVALID"`) ||
+			!strings.Contains(rec.Body.String(), fmt.Sprintf(`"max":%d`, store.MaxTokenExpiryDays)) {
 			t.Fatalf("bad deadline %s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
@@ -98,6 +99,9 @@ func TestPlatformTokenRenewalAPI(t *testing.T) {
 		rec := rig.do(bearer, http.MethodPut, path, payload)
 		if rec.Code != status || (code != "" && !strings.Contains(rec.Body.String(), `"code":"`+code+`"`)) || (status == http.StatusNoContent && rec.Body.Len() != 0) {
 			t.Fatalf("renew %s: %d %s, want %d %s", payload, rec.Code, rec.Body, status, code)
+		}
+		if code == ErrorPlatformTokenExpiryInvalid && !strings.Contains(rec.Body.String(), fmt.Sprintf(`"max":%d`, store.MaxTokenExpiryDays)) {
+			t.Fatalf("renew %s: expiry refusal must carry the max param: %s", payload, rec.Body)
 		}
 	}
 	if rec := rig.do("", http.MethodPut, path, body); rec.Code != http.StatusUnauthorized {

@@ -67,7 +67,8 @@ type TokenExpiryNotice struct {
 
 type APIKeyList struct {
 	List[APIKey]
-	ExpiryPolicy TokenExpiryPolicy `json:"expiry_policy"`
+	ExpiryPolicy    TokenExpiryPolicy `json:"expiry_policy"`
+	CreateAdmission bool              `json:"create_admission"`
 }
 
 // APIKeyDeployment is a deployment a restricted API key may call.

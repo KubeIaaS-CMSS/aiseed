@@ -23,7 +23,6 @@ import { Button as ZButton } from "../components/ui/button";
 import { Input as ZInput } from "../components/ui/input";
 import { toast } from "../components/ui/toast";
 import { Tooltip as ZTooltip } from "../components/ui/tooltip";
-import { useIsAdmin } from "../components/useIsAdmin";
 import { formatClock, formatTime } from "../i18n/datetime";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
@@ -348,6 +347,7 @@ export default function APIKeysPage() {
       <CreateModal
         open={createOpen}
         expiryPolicy={expiryPolicy}
+        createAdmission={data?.create_admission}
         onClose={() => setCreateOpen(false)}
         onCreated={(key) => {
           setCreateOpen(false);
@@ -374,11 +374,13 @@ export default function APIKeysPage() {
 function CreateModal({
   open,
   expiryPolicy,
+  createAdmission,
   onClose,
   onCreated,
 }: {
   open: boolean;
   expiryPolicy?: ApiKeyExpiryPolicy;
+  createAdmission?: boolean;
   onClose: () => void;
   onCreated: (key: string) => void;
 }) {
@@ -388,7 +390,6 @@ function CreateModal({
   const expiryRange = tokenExpiryRange(expiryPolicy);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
-  const isAdmin = useIsAdmin();
   const [admConcurrent, setAdmConcurrent] = useState("");
   const [admRPM, setAdmRPM] = useState("");
 
@@ -454,7 +455,7 @@ function CreateModal({
         <Form.Item label={t("scope.label")} name="scope" initialValue={ALL_DEPLOYMENTS} rules={[scopeRule(t)]}>
           <KeyScopeInput />
         </Form.Item>
-        {isAdmin && (
+        {createAdmission && (
           <div className="mb-6">
             <div className="mb-2 text-body text-fg-default">{t("table.admission")}</div>
             <div className="flex gap-3">

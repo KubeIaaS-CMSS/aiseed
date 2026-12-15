@@ -24,11 +24,15 @@ func TestAPIKeyExpiryWire(t *testing.T) {
 	} {
 		rec := rig.do(rig.session, http.MethodPost, path, `{"name":"bad","expires_at":`+invalid+`}`)
 		var productError struct {
-			Code string `json:"code"`
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &productError); err != nil || rec.Code != http.StatusBadRequest ||
 			productError.Code != "API_KEY_EXPIRY_INVALID" {
 			t.Fatalf("expiry %s: %d %s", invalid, rec.Code, rec.Body)
+		}
+		if productError.Params["max"] != float64(store.MaxTokenExpiryDays) {
+			t.Fatalf("expiry %s: params must carry the upper bound, got %v", invalid, productError.Params)
 		}
 	}
 	for _, body := range []string{
@@ -66,13 +70,17 @@ func TestAPIKeyExpiryWire(t *testing.T) {
 		t.Helper()
 		rec := rig.do(bearer, http.MethodGet, path, "")
 		var list struct {
-			Items        []map[string]any `json:"items"`
-			Total        int              `json:"total"`
-			ExpiryPolicy map[string]any   `json:"expiry_policy"`
+			Items           []map[string]any `json:"items"`
+			Total           int              `json:"total"`
+			ExpiryPolicy    map[string]any   `json:"expiry_policy"`
+			CreateAdmission bool             `json:"create_admission"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil ||
 			rec.Code != http.StatusOK || list.Total != 3 || len(list.Items) != 3 || strings.Contains(rec.Body.String(), full) {
 			t.Fatalf("list: code=%d total=%d err=%v", rec.Code, list.Total, err)
+		}
+		if wantAdmission := bearer == rig.session; list.CreateAdmission != wantAdmission {
+			t.Fatalf("create_admission=%v, want %v", list.CreateAdmission, wantAdmission)
 		}
 		for _, row := range list.Items {
 			expires, exists := row["expires_at"]

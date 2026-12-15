@@ -68,7 +68,7 @@ func (a *apiHandlers) renewPlatformToken(w http.ResponseWriter, r *http.Request)
 	var deadline *time.Time
 	if json.Unmarshal(req.ExpiresAt, &deadline) != nil || deadline == nil {
 		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid,
-			"expires_at must be an RFC3339 timestamp in the allowed future range", nil)
+			"expires_at must be an RFC3339 timestamp in the allowed future range", map[string]any{"max": store.MaxTokenExpiryDays})
 		return
 	}
 	switch err := a.d.Store.RenewPlatformToken(claims.UserID, uint(id), *deadline, req.ConfirmExpired); {
@@ -79,7 +79,7 @@ func (a *apiHandlers) renewPlatformToken(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, store.ErrPlatformTokenExpiryInvalid):
 		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid,
-			"expires_at must be an RFC3339 timestamp in the allowed future range", nil)
+			"expires_at must be an RFC3339 timestamp in the allowed future range", map[string]any{"max": store.MaxTokenExpiryDays})
 	case errors.Is(err, store.ErrPlatformTokenExpiryState):
 		writeProductError(w, http.StatusConflict, ErrorPlatformTokenExpiryState,
 			"the platform token cannot be renewed in its current state; refresh the token list", nil)

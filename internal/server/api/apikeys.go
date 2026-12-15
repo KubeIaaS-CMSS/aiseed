@@ -66,7 +66,7 @@ func writeAPIKeyScopeError(w http.ResponseWriter, err error) {
 
 func writeAPIKeyExpiryError(w http.ResponseWriter) {
 	writeProductError(w, http.StatusBadRequest, ErrorAPIKeyExpiryInvalid,
-		"expires_at must be an RFC3339 timestamp in the allowed future range", nil)
+		"expires_at must be an RFC3339 timestamp in the allowed future range", map[string]any{"max": store.MaxTokenExpiryDays})
 }
 
 func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, error) {
@@ -150,9 +150,14 @@ func (a *apiHandlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	claims, authed := a.claimsFromRequest(r)
 	minimum, maximum := store.TokenExpiryBounds(now)
 	writeJSON(w, http.StatusOK, dto.APIKeyList{List: dto.NewList(out),
 		ExpiryPolicy: dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
+		// The same gate as the create handler's admission guard plus the
+		// caller's write capability, so the dialog only offers the fields
+		// to a caller that could actually state them.
+		CreateAdmission: authed && claims.Role == "admin" && tokenAllowsWrite(requestToken(r)) && !isAssistantRead(r),
 	})
 }
 
