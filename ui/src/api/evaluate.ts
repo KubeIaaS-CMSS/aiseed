@@ -68,6 +68,11 @@ export interface PreflightSummary {
   checks?: PreflightCheck[];
 }
 
+export interface ChatTemplateKwargsControls {
+  thinking_keys: string[];
+  reasoning_effort_options: string[];
+}
+
 export interface EvaluateResponse {
   gpu_candidates?: GPUCandidates;
   /** The instance start timeout the draft resolves to, and where it came from
@@ -89,6 +94,7 @@ export interface EvaluateResponse {
   // dictionary defaults and template projection merged, plus extra_args after
   // the moved flags left it.
   form_values?: Record<string, unknown>;
+  chat_template_kwargs?: ChatTemplateKwargsControls;
   // The form's former hardcoded constants, answered by the server.
   defaults?: { model_mount: string; master_port: number; engine: string };
   weight_sources?: WeightSourceOption[];

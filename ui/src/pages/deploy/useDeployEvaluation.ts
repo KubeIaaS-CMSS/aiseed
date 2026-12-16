@@ -9,6 +9,7 @@ import {
 } from "../../apiError.ts";
 import { applyEvaluateFormValues } from "./deployHelpers";
 import { EvaluateQuickParams } from "./evaluateQuickParams";
+import { chatTemplateKwargsKey, displayChatTemplateKwargs } from "./chatTemplateKwargsText";
 
 // Server field paths to the deploy form's own control names. Everything the
 // server attributes must land on a control the deployer can see; the wire name
@@ -111,7 +112,6 @@ export default function useDeployEvaluation({
   const flaggedFieldsRef = useRef<string[]>([]);
   // Keys an answer skipped because their control had focus.
   const deferredRef = useRef<string[]>([]);
-
   const invalidate = (message: string | null) => {
     abortRef.current?.abort();
     requestIdRef.current += 1;
@@ -171,6 +171,7 @@ export default function useDeployEvaluation({
       abortRef.current = controller;
       const requestId = ++requestIdRef.current;
       setEvaluating(true);
+      let chatTemplateBackfillPending = false;
       api
         .evaluate(request, controller.signal)
         .then((response) => {
@@ -225,16 +226,52 @@ export default function useDeployEvaluation({
           flaggedFieldsRef.current = [...flagged];
           if (fields.length) form.setFields(fields);
           if (unattributed.length) setError(unattributed.join(" · "));
+          const formValues = response.form_values;
+          const currentChatTemplate = form.getFieldValue(chatTemplateKwargsKey);
+          const chatTemplate = formValues?.[chatTemplateKwargsKey];
+          const displayedChatTemplate = typeof chatTemplate === "string"
+            ? displayChatTemplateKwargs(chatTemplate, currentChatTemplate)
+            : chatTemplate;
+          const applyDefaults = !manual && applyFormValues();
+          const extraArgs = formValues?.extra_args;
+          const movedChat = !manual && (applyDefaults || request.deployment_id) &&
+            response.moved?.some((entry) => entry.key === chatTemplateKwargsKey && entry.source === "extra_args");
+          const clearHiddenChat = !manual && chatTemplate === null;
+          if (clearHiddenChat || (movedChat && typeof displayedChatTemplate === "string" && typeof extraArgs === "string")) {
+            const backfill: Record<string, unknown> = {
+              [chatTemplateKwargsKey]: clearHiddenChat ? undefined : displayedChatTemplate,
+            };
+            if (typeof extraArgs === "string") backfill.extra_args = extraArgs;
+            const changed = Object.entries(backfill).filter(([key, value]) =>
+              key === "extra_args" ? (form.getFieldValue(key) ?? "") !== value : form.getFieldValue(key) !== value);
+            const focused = changed.map(([key]) => key).filter((key) => controlHasFocus(form, key));
+            if (focused.length) {
+              deferredRef.current = focused;
+              chatTemplateBackfillPending = true;
+              return;
+            }
+            if (changed.length) form.setFieldsValue(backfill);
+          }
           // Manual previews describe their command, not the structured draft
           // restored by explicit discard. Keep its keys and quick-param origins.
-          if (!manual && applyFormValues()) {
+          // An early chat-template clear without extra_args is a partial update.
+          if (applyDefaults && (!clearHiddenChat || typeof extraArgs === "string")) {
+            const displayResponse = typeof displayedChatTemplate === "string"
+              ? {
+                  ...response,
+                  form_values: {
+                    ...formValues,
+                    [chatTemplateKwargsKey]: displayedChatTemplate,
+                  },
+                }
+              : response;
             quickParamsRef.current.accept(
-              response,
+              displayResponse,
               String(request.engine || response.defaults?.engine || ""),
             );
             deferredRef.current = applyEvaluateFormValues(
               form,
-              response,
+              displayResponse,
               previousKeys,
               (key) => controlHasFocus(form, key),
             );
@@ -258,6 +295,7 @@ export default function useDeployEvaluation({
         })
         .finally(() => {
           if (
+            !chatTemplateBackfillPending &&
             Object.is(signal, currentSignalRef.current) &&
             !controller.signal.aborted &&
             requestId === requestIdRef.current &&

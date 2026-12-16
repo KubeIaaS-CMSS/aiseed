@@ -28,6 +28,9 @@ func TestLaunchConfigConflictCodeMatchesItsProducer(t *testing.T) {
 	if ErrorQuickParamJSON != deploy.ErrorQuickParamJSON {
 		t.Fatalf("api code %q, deploy code %q", ErrorQuickParamJSON, deploy.ErrorQuickParamJSON)
 	}
+	if ErrorQuickParamJSONObject != deploy.ErrorQuickParamJSONObject {
+		t.Fatalf("api code %q, deploy code %q", ErrorQuickParamJSONObject, deploy.ErrorQuickParamJSONObject)
+	}
 	if ErrorQuickParamPath != deploy.ErrorQuickParamPath {
 		t.Fatalf("api code %q, deploy code %q", ErrorQuickParamPath, deploy.ErrorQuickParamPath)
 	}

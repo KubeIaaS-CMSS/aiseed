@@ -27,11 +27,28 @@ func ReverseArgs(engine string, args []string) (map[string]any, []string, error)
 // one is the same walk, so there is only one, and the importer can never
 // disagree with the reader about which flag belongs to which key.
 func reverseArgs(engine string, args []string) (map[string]any, map[string]string, []string, []ArgProblem, error) {
+	return reverseLaunchArgs(engine, args, chatTemplateTemplateArgs)
+}
+
+type chatTemplateArgsMode uint8
+
+const (
+	chatTemplateTemplateArgs chatTemplateArgsMode = iota
+	chatTemplateUserArgs
+	chatTemplateOpaqueArgs
+)
+
+func reverseLaunchArgs(engine string, args []string, chatTemplateMode chatTemplateArgsMode) (map[string]any, map[string]string, []string, []ArgProblem, error) {
 	adapter, err := SelectEngine(engine)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 	byFlag := flagIndex(engine)
+	opaqueChatTemplate := chatTemplateMode == chatTemplateOpaqueArgs
+	expandVariables := chatTemplateMode == chatTemplateTemplateArgs
+	if adapter.Name() == EngineVLLM && !opaqueChatTemplate {
+		args, opaqueChatTemplate = normalizeVLLMChatTemplateArgs(args, expandVariables)
+	}
 	params := map[string]any{}
 	flags := map[string]string{}
 	residual := make([]string, 0, len(args))
@@ -50,6 +67,10 @@ func reverseArgs(engine string, args []string) (map[string]any, map[string]strin
 				flags[key] = flag
 			}
 			index += consumed
+			continue
+		}
+		if opaqueChatTemplate && flag == chatTemplateKwargsFlag {
+			residual = append(residual, token)
 			continue
 		}
 		if len(entries) != 1 {
@@ -76,6 +97,14 @@ func reverseArgs(engine string, args []string) (map[string]any, map[string]strin
 			value = args[index+1]
 		}
 		value = unquoteArgument(value)
+		if flag == chatTemplateKwargsFlag && expandVariables && strings.Contains(value, "${") {
+			residual = append(residual, token)
+			if !hasInlineValue {
+				index++
+				residual = append(residual, args[index])
+			}
+			continue
+		}
 		decoded, ok := canonicalValue(entry.spec, value)
 		if !ok {
 			// The token stays in the residual verbatim and the value token is

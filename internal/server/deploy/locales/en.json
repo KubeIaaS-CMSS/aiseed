@@ -348,5 +348,11 @@
   "enable_metrics": {
     "label": "Enable Inference Metrics",
     "help": "Expose engine inference metrics for AISeed monitoring"
+  },
+
+  "default_chat_template_kwargs": {
+    "label": "Chat Template Params",
+    "placeholder": "{}",
+    "help": "Maps to the --default-chat-template-kwargs flag (vLLM / SGLang)."
   }
 }

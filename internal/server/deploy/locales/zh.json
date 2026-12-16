@@ -348,5 +348,11 @@
   "enable_metrics": {
     "label": "推理监控指标",
     "help": "向 AISeed 提供引擎推理指标；关闭后无法查看实例级推理监控数据"
+  },
+
+  "default_chat_template_kwargs": {
+    "label": "聊天模板参数",
+    "placeholder": "{}",
+    "help": "对应启动参数 --default-chat-template-kwargs（vLLM / SGLang）。"
   }
 }
