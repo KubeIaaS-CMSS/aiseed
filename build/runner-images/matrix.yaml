@@ -365,7 +365,7 @@ items:
       装不上即构建失败）。
 
   # Out of the catalog: sglang 0.5.23 fails to serve MiniCPM-V 4.6 models
-  # (MiniCPMV4_6 object has no attribute shared_experts_config; GWKS-505), and
+  # (MiniCPMV4_6 object has no attribute shared_experts_config; tracked upstream), and
   # on a 24 GiB card its 0.88 default leaves too little for warm-up. The image
   # itself the build and the record stay; lift this flag when a fixed release
   # (r3) exists and is verified on that model.
@@ -707,8 +707,8 @@ items:
     args: {ENGINE_VERSION: "0.32.0rc1"}
     note: >-
       910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。
-      上游 gpuworks 在 2026-11-30 的 910B4 验证中发现：容器探针通过，但 vLLM worker
-      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额（上游 GWKS-544，本地尚未复验）。
+      上游在 2026-11-30 的 910B4 验证中发现：容器探针通过，但 vLLM worker
+      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额（上游已记录该问题，本地尚未复验）。
 
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
@@ -927,7 +927,7 @@ items:
         needs_hma_off: true
         disk_tier: unsupported
     note: >-
-      上游 gpuworks 的 KV 卸载验证（海光 K100_AI，2026-12-02，本地未复验）：内存层不加
+      上游的 KV 卸载验证（海光 K100_AI，2026-12-02，本地未复验）：内存层不加
       --disable-hybrid-kv-cache-manager 时引擎报 `Connector OffloadingConnector does not support HMA`
       起不来，加上后对话正常、GPU→CPU 卸载计数增长；磁盘层报
       `Unsupported spec type: TieringOffloadingSpec`（vllm-hcu 0.18.1 只注册 CPUOffloadingSpec）。
@@ -957,7 +957,7 @@ items:
         memory_tier: unsupported
         disk_tier: unsupported
     note: >-
-      上游 gpuworks 的 KV 卸载验证（海光 K100_AI，2026-11-30 至 2026-12-02，本地未复验）：内存层
+      上游的 KV 卸载验证（海光 K100_AI，2026-11-30 至 2026-12-02，本地未复验）：内存层
       在注册 KV cache 时断言失败（vllm-hcu 的 model runner 交给 OffloadingConnector 的 KV cache 不是
       每层一个张量，`offloading/worker.py:99 assert isinstance(layer_kv_cache, torch.Tensor)`）；
       磁盘层报 `Unsupported spec type: TieringOffloadingSpec`。两层都起不来。
@@ -1021,7 +1021,7 @@ items:
       kv_offload:
         disk_min_kernel: "5.14"
     note: >-
-      上游 gpuworks 的 KV 磁盘层验证（PPU ZW810E，内核 4.19.90，2026-12-02，本地未复验）：
+      上游的 KV 磁盘层验证（PPU ZW810E，内核 4.19.90，2026-12-02，本地未复验）：
       TieringOffloadingSpec 的 SharedOffloadRegion 调 madvise(MADV_POPULATE_WRITE)，本档 vLLM 没有
       EINVAL 回退，内核低于 5.14 时引擎报 `OSError: [Errno 22] Invalid argument` 起不来；同一镜像在该
       宿主上对 /dev/shm 映射调 madvise(23) 同样返回 EINVAL。内存层未实测，不声明。

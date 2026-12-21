@@ -35,7 +35,7 @@ rejected: "仅按厂商或引擎版本判断会误伤可用构建；模板重复
 
 ## 上游证据与目录兼容
 
-初始事实来自 gpuworks 固定提交，不将其列为本地硬件验收：[KV 层与 HMA/内核记录](https://github.com/flitai-io/gpuworks/commit/d03cc8006f46121d696518a5c6dfd39731694eb8)、[Ascend 镜像 dGPU 限额记录](https://github.com/flitai-io/gpuworks/commit/2dbe3163a6bffa5223616fb8a7c9d14055ef3d22)、[矩阵能力声明归一](https://github.com/flitai-io/gpuworks/commit/3e1808a501d230643eeca69f582c3860dff02491)。具体镜像、日期、设备和已知范围随矩阵项维护。
+初始事实来自上游仓库的固定提交，不将其列为本地硬件验收：KV 层与 HMA/内核记录 d03cc8006f46121d696518a5c6dfd39731694eb8、Ascend 镜像 dGPU 限额记录 2dbe3163a6bffa5223616fb8a7c9d14055ef3d22、矩阵能力声明归一 3e1808a501d230643eeca69f582c3860dff02491。具体镜像、日期、设备和已知范围随矩阵项维护。
 
 目录沿用上游 schema 7 的能力字段，分发同时生成 schema 3–6 的投影并逐份重算哈希。schema 6 的可选 `vllm_omni` 仅为完整解析、校验和投影保留；本项没有据此增加调度行为或持久化事实。手写启动命令仅从唯一可识别的引擎调用读取事实；不透明命令仍走既有的未知特征门禁，不从注释、辅助命令或脚本文本猜测 KV 配置。需要关闭 HMA 的已知构建，在可识别命令中必须满足这一前提。
 

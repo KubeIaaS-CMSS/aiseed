@@ -1,9 +1,8 @@
 # Additional accelerator CLI captures
 
-These files are imported without changing their captured content from gpuworks
-commit `32d54b3e1bb672eb2c170d568501008d38555489` on 2026-12-14.
-Original source tree: <https://github.com/flitai-io/gpuworks/tree/32d54b3e1bb672eb2c170d568501008d38555489/internal/agent/gpu/testdata>.
-This import does not represent an aiseed hardware test.
+These files are imported without changing their captured content from an
+upstream source tree at commit `32d54b3e1bb672eb2c170d568501008d38555489` on
+2026-12-14. This import does not represent an aiseed hardware test.
 
 - Iluvatar: `iluvatar-*`, sixteen MR-V100 cards, Linux amd64,
   ixsmi/driver 5.0.0, captured on `ilu-mr-v100-host`, 2026-12-07.

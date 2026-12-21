@@ -49,7 +49,6 @@ make demo
 - [指标存储切换为 VictoriaMetrics 单一存储：实施计划](metrics-victoriametrics-only-plan.md)
 - [浏览器 E2E 测试规范](../../test/e2e/browser-e2e-testing-standard.md)
 - [浏览器 E2E 组件逐项检查清单](../../test/e2e/browser-e2e-component-checklists.md)
-- [GPUWorks 对齐第 1–8 项收尾实施计划](../superpowers/plans/2026-12-16-gpuworks-parity-items-1-8.md)
 - [发布构建](release.md)
 - [贡献和文档规则](contributing.md)
 

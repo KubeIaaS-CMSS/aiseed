@@ -47,5 +47,5 @@ rejected: "运行时内添加厂商分支会破坏设备授予边界；将上游
 
 ## 上游来源
 
-以 [gpuworks 32d54b3](https://github.com/flitai-io/gpuworks/tree/32d54b3e1bb672eb2c170d568501008d38555489) 为比对快照，参照其 [Iluvatar 定义](https://github.com/flitai-io/gpuworks/blob/32d54b3e1bb672eb2c170d568501008d38555489/internal/accelerator/iluvatar.go)、[Moore Threads 定义](https://github.com/flitai-io/gpuworks/blob/32d54b3e1bb672eb2c170d568501008d38555489/internal/accelerator/mthreads.go)、[MetaX 定义](https://github.com/flitai-io/gpuworks/blob/32d54b3e1bb672eb2c170d568501008d38555489/internal/accelerator/metax.go)及各自驱动原始夹具。移植须保留这些证据的适用范围，并单独记录 aiseed 环境的实际验证结果。
+以上游仓库 32d54b3e1bb672eb2c170d568501008d38555489 为比对快照，参照其 Iluvatar、Moore Threads、MetaX 驱动定义及各自原始夹具。移植须保留这些证据的适用范围，并单独记录 aiseed 环境的实际验证结果。
 

@@ -245,7 +245,7 @@ func TestOccupiedInstanceMigrationPreservesExistingRows(t *testing.T) {
 	}
 }
 
-// A database a pre-merge gpuworks parity build migrated records 258 as
+// A database a pre-merge parity-branch build migrated records 258 as
 // canary_rules. Skipping that slot must not leave 259 to die on the missing
 // typed-limit columns, which is how the console upgrade of such an
 // installation failed to come up and rolled back.

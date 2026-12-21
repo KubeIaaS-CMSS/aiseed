@@ -127,7 +127,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 	// A callable spec with its own interface: routes and a probe that takes
 	// any answer (ADR 0100).
 	ownInterface := inferencecatalog.InferenceSpec{
-		Name: "own-interface", Engine: "callable", Image: "gpuworks/bianque:test", Weights: weights(fullTemplateID),
+		Name: "own-interface", Engine: "callable", Image: "example/bianque:test", Weights: weights(fullTemplateID),
 		GPUs:       inferencecatalog.GPUSelector{Vendor: "nvidia"},
 		Entrypoint: []string{"python3", "/opt/serve.py"}, Args: []string{"--port", "${API_PORT}"},
 		API: &inferencecatalog.APIContract{HealthProbe: inferenceapi.HealthProbeResponds, Routes: []inferenceapi.Route{
