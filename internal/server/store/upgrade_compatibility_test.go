@@ -244,3 +244,46 @@ func TestOccupiedInstanceMigrationPreservesExistingRows(t *testing.T) {
 		t.Fatalf("marker=%+v err=%v", marker, err)
 	}
 }
+
+// A database a pre-merge gpuworks parity build migrated records 258 as
+// canary_rules. Skipping that slot must not leave 259 to die on the missing
+// typed-limit columns, which is how the console upgrade of such an
+// installation failed to come up and rolled back.
+func TestOccupiedContainerLimitsMigrationRepairsColumnsForItsSuccessor(t *testing.T) {
+	db := openUpgradeCompatibilityDB(t,
+		`CREATE TABLE deployments (id INTEGER PRIMARY KEY, name TEXT, container_overrides TEXT, template_snapshot TEXT)`,
+		`INSERT INTO deployments (id, name, container_overrides, template_snapshot) VALUES (1, 'legacy', '{"docker_args":["--cpus","2"]}', '{}')`,
+	)
+	if err := db.Create(&SchemaMigration{Version: 258, Name: "canary_rules"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	pair := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259)}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := migrateDB(db, pair); err != nil {
+			t.Fatalf("start %d: %v", attempt, err)
+		}
+	}
+	for _, field := range []string{"CPULimitMillis", "MemoryLimitBytes"} {
+		if !db.Migrator().HasColumn(&Deployment{}, field) {
+			t.Fatalf("repair left %s missing", field)
+		}
+	}
+	var row struct {
+		CPULimitMillis int64
+		Overrides      string `gorm:"column:container_overrides"`
+	}
+	if err := db.Raw(`SELECT cpu_limit_millis, container_overrides FROM deployments WHERE id = 1`).Scan(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.CPULimitMillis != 2000 || row.Overrides != `{}` {
+		t.Fatalf("moved limits=%+v, want cpu 2000 and empty overrides", row)
+	}
+	var marker SchemaMigration
+	if err := db.First(&marker, 258).Error; err != nil || marker.Name != "container_resource_limits" {
+		t.Fatalf("marker=%+v err=%v", marker, err)
+	}
+	var markers int64
+	if err := db.Model(&SchemaMigration{}).Where("version = ?", 258).Count(&markers).Error; err != nil || markers != 1 {
+		t.Fatalf("marker count=%d err=%v", markers, err)
+	}
+}

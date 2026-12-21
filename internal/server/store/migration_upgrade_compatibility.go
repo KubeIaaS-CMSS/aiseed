@@ -20,6 +20,14 @@ import (
 // checks each column first. Both must run in place, before 39 inserts split
 // series rows with every current ImageSeries column; the benchmark schema
 // itself is reconciled by 41 and 42.
+//
+// Version 258 was recorded as canary_rules by pre-merge gpuworks parity
+// branch builds; the merged tree ships this number as
+// container_resource_limits. Skipping it leaves deployments and
+// inference_spec_rows without the typed-limit columns, and the next
+// migration then fails at startup with "no such column: cpu_limit_millis"
+// (ADR 0095). Replaying is bounded to column adds gated on existence, so it
+// converges on the current entities without touching existing values.
 func repairableLegacyMigration(m migration) bool {
 	switch m.Version {
 	case 27:
@@ -32,6 +40,8 @@ func repairableLegacyMigration(m migration) bool {
 		return m.Name == "remove_image_id_verification_state"
 	case 40:
 		return m.Name == "instance_image_digest_snapshot"
+	case 258:
+		return m.Name == "container_resource_limits"
 	}
 	return false
 }
