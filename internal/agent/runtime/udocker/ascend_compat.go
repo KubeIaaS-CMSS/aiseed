@@ -21,14 +21,7 @@ const affectedAscendTSD = "4f6648daad462247e23782946b1a10b3d224d42d99aa2f468bd6b
 
 const ascendCompatibilityTarget = "/opt/aiseed/runveil/libascend-compat.so"
 
-const (
-	ascendTSDIdentityEnv = "AISEED_ASCEND_TSD_FILE"
-	// ascendTSDIdentityEnvLegacy carries the same identity for the interposer
-	// still shipped in internal/assets/bin, which predates the rename and reads
-	// the pre-rename name. Its source already uses the new name, so drop this
-	// once build/runtime-assets/ascend-compat/build.sh has regenerated the asset.
-	ascendTSDIdentityEnvLegacy = "GPUWORKS_ASCEND_TSD_FILE"
-)
+const ascendTSDIdentityEnv = "AISEED_ASCEND_TSD_FILE"
 
 func (d *Driver) ascendRunveilCompatibility(spec runtime.WorkloadSpec, env map[string]string, binds []runveil.Bind) ([]runveil.Bind, error) {
 	if !isAscendSpec(spec) {
@@ -39,7 +32,6 @@ func (d *Driver) ascendRunveilCompatibility(spec runtime.WorkloadSpec, env map[s
 		return nil, fmt.Errorf("read Ascend runveil compatibility: %w", err)
 	}
 	delete(env, ascendTSDIdentityEnv)
-	delete(env, ascendTSDIdentityEnvLegacy)
 	if len(data) != 0 {
 		identity, err := qualifiedTSDIdentity(filepath.Join(d.containerDir(spec.Name), "ROOT"), binds, affectedAscendTSD)
 		if err != nil {
@@ -49,7 +41,6 @@ func (d *Driver) ascendRunveilCompatibility(spec runtime.WorkloadSpec, env map[s
 			data = nil
 		} else {
 			env[ascendTSDIdentityEnv] = identity
-			env[ascendTSDIdentityEnvLegacy] = identity
 		}
 	}
 	return d.ascendCompatibilityBinds(spec.Name, env, binds, data)

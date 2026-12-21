@@ -48,12 +48,6 @@ const (
 	// PPUEnvDeviceUUIDs preserves selected physical identities in compute order,
 	// independently of the numeric selectors consumed by inference engines.
 	PPUEnvDeviceUUIDs = "AISEED_PPU_DEVICE_UUIDS"
-	// PPUEnvDeviceUUIDsLegacy carries the same value for the hgml interposer that
-	// is still shipped in internal/assets/bin. That object predates the rename and
-	// reads the pre-rename name, and it cannot be rebuilt locally: build.sh clones
-	// gpustack-operator and compiles inside gpustack/thead-ppu-devel. Drop this
-	// once build/runtime-assets/ppu/build.sh has regenerated the asset.
-	PPUEnvDeviceUUIDsLegacy = "GPUWORKS_PPU_DEVICE_UUIDS"
 
 	// AMDLibraryTarget is libvrocm.so (the rocm-slicing-shim,
 	// build/runtime-assets/amd/): one shared object for every ROCm version,

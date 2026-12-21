@@ -273,9 +273,6 @@ func (p *PPUProber) runtimeInjection(indexes []int, rows string, resolve func(in
 			accelerator.EnvNVIDIAVisibleDevices: "void",
 			accelerator.EnvCUDAVisibleDevices:   visible,
 			accelerator.PPUEnvDeviceUUIDs:       strings.Join(deviceUUIDs, ","),
-			// The shipped interposer still reads the pre-rename name; both must
-			// carry the same list until the asset is rebuilt. See backend.go.
-			accelerator.PPUEnvDeviceUUIDsLegacy: strings.Join(deviceUUIDs, ","),
 		},
 		Grant: runtime.DeviceGrant{Devices: devices},
 	}

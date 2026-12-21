@@ -204,12 +204,6 @@ func TestPPURuntimeInjectionSelectsDevicesInRequestedOrder(t *testing.T) {
 			if len(identities) != len(tc.indexes) {
 				t.Fatalf("missing verified identities: %+v", inj)
 			}
-			// The shipped hgml interposer still reads the pre-rename name, so both
-			// keys must carry the same list until build/runtime-assets/ppu/build.sh
-			// regenerates the asset.
-			if legacy := inj.Env[accelerator.PPUEnvDeviceUUIDsLegacy]; legacy != inj.Env[accelerator.PPUEnvDeviceUUIDs] {
-				t.Fatalf("legacy device identity list %q differs from %q", legacy, inj.Env[accelerator.PPUEnvDeviceUUIDs])
-			}
 			for i, index := range tc.indexes {
 				if identities[i] != p.seen.cards[index].UUID {
 					t.Fatalf("identity order differs from selected devices: %+v", inj)
