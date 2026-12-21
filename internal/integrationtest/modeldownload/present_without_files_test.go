@@ -25,8 +25,9 @@ type staleCopy struct {
 	gone  string
 }
 
-// newStaleCopy records the copy once the node is online, so nothing has
-// handed the row to the agent yet; record false leaves the row to the caller.
+// newStaleCopy records the copy after the initial desired-state snapshot, so
+// the launch discovers the missing directory. Online registration alone does
+// not wait for that asynchronous snapshot. record false leaves the row to the caller.
 func newStaleCopy(t *testing.T, endpoint, repo, revision string, record bool) *staleCopy {
 	t.Helper()
 	env := testenv.NewWithModelEndpoint(t, endpoint)
@@ -53,6 +54,12 @@ func newStaleCopy(t *testing.T, endpoint, repo, revision string, record bool) *s
 		t.Fatal(err)
 	}
 	c := &staleCopy{env: env, node: nodes[0], model: model, gone: filepath.Join(root, "modelscope", "never-written")}
+	// SyncNode serializes with the initial replay and snapshots before the row
+	// exists. Otherwise a delayed initial replay can report the copy absent
+	// proactively, bypassing the refused-launch branch these cases must prove.
+	if err := env.Hub().SyncNode(c.node.UUID); err != nil {
+		t.Fatal(err)
+	}
 	if record {
 		c.record(t)
 	}

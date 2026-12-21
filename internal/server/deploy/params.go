@@ -340,10 +340,7 @@ func PerformanceWarnings(q LaunchConfig, extraArgs, modelArch string, gpuCount i
 	if strings.Contains(strings.ToLower(modelArch), "encoder-decoder") {
 		out = append(out, messages.NewWarning("W9", map[string]any{"model_arch": modelArch}))
 	}
-	need := q.APIServerCount + q.DP + gpuCount
-	if q.DP > 1 {
-		need++
-	}
+	need := EngineCoreNeed(q, gpuCount)
 	if q.CPUCores > 0 && need > 0 && q.CPUCores < need {
 		out = append(out, messages.NewWarning("W10", map[string]any{"cpu_cores": q.CPUCores, "required_cores": need}))
 	}
@@ -418,6 +415,12 @@ type Params struct {
 	Peers []proto.PeerRank
 	// PD is set on a PD disaggregated instance (ADR 0028).
 	PD *PDLaunch
+	// ImageKV is what the launch's image declares about the engine's native
+	// KV offload (ADR 0096); the zero value declares nothing.
+	ImageKV ImageKVOffload
+
+	// ImageCapabilities are declared by the catalog for the selected image.
+	ImageCapabilities ImageCapabilities
 	// RuntimeDriver is the container runtime the target node reports
 	// ("docker", "udocker", "host", ...); empty when no node is known.
 	RuntimeDriver string

@@ -2,7 +2,7 @@ import { getJSON, sendJSON } from "../http";
 import type { ApiKey, ApiKeyList, ApiKeyPriority, ApiKeyScope, MCPStatus, PlatformToken, PlatformTokenList, PriorityClass, PriorityClasses } from "../apikeys";
 
 export const apikeysApi = {
-  apiKeys: () => getJSON<ApiKeyList>("/api/v1/apikeys"),
+  apiKeys: (expiry?: string) => getJSON<ApiKeyList>(`/api/v1/apikeys${expiry ? `?expiry=${encodeURIComponent(expiry)}` : ""}`),
   createApiKey: (name: string, scope?: ApiKeyScope, expiresAt?: string, admission?: { max_concurrent: number; max_rpm: number }) =>
     sendJSON<{ key: string; name: string }>("POST", "/api/v1/apikeys", { name, ...scope, expires_at: expiresAt, ...admission }),
   setApiKeyScope: (prefix: string, scope: ApiKeyScope) =>
@@ -26,7 +26,7 @@ export const apikeysApi = {
     sendJSON<void>("DELETE", `/api/v1/priority-classes/${encodeURIComponent(name)}`),
   setDefaultPriorityClass: (name: string) =>
     sendJSON<PriorityClasses>("PUT", `/api/v1/priority-classes/${encodeURIComponent(name)}/default`),
-  platformTokens: () => getJSON<PlatformTokenList>("/api/v1/platform-tokens"),
+  platformTokens: (expiry?: string) => getJSON<PlatformTokenList>(`/api/v1/platform-tokens${expiry ? `?expiry=${encodeURIComponent(expiry)}` : ""}`),
   createPlatformToken: (body: { name: string; scope: PlatformToken["scope"]; expires_at?: string }) =>
     sendJSON<{ token: string; item: PlatformToken }>("POST", "/api/v1/platform-tokens", body),
   deletePlatformToken: (id: number) => sendJSON<void>("DELETE", `/api/v1/platform-tokens/${id}`),

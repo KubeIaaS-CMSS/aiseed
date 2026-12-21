@@ -141,7 +141,7 @@ func (a *apiHandlers) listKubeClusters(w http.ResponseWriter, r *http.Request) {
 	claims, _ := a.claimsFromRequest(r)
 	// The assistant reads this list as the asking administrator but never
 	// gets the apply command: it carries the enrollment token.
-	admin := claims.Role == "admin" && !isAssistantRead(r)
+	admin := claims.Role == "admin" && requestToken(r) == nil && !isAssistantRead(r)
 	views, err := a.kubeEntryViews(r.Context(), rows, admin)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

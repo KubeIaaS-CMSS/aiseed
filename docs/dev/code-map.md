@@ -24,6 +24,7 @@
 
   `planning.PullCandidatesFor` 是启动、期望状态重放、镜像页拉取、多机预拉取共用的唯一镜像候选入口；`planning.PullSettingsFor` 取一台节点适用的规则与代理，模型文件任务的候选（`PlanModelFileTasks`，hub 重放与 controller 推送共用）和 server 自己读元数据的候选（`ServerFetchCandidates`）也由 `planning` 一处算出；`controller/image_acquisition.go` 决定节点缺镜像时是否从同组节点复制，并在内存里记节点对的 3 小时冷却。
 - `store`：GORM entity + 版本化迁移（`schema_migrations`），SQLite（glebarez 驱动，全仓统一，勿混用 modernc）。单独构建的服务器所加模块的表走 `OpenWith` 的命名空间迁移：每个模块一个命名空间，步骤与标记同一事务记入 `namespace_migrations`（只在传入迁移集时建表），所建对象必须带该集的表名前缀，核心表不用保留前缀 `ee_`；本构建不认识的命名空间只告警，模块经 `ExtensionTables` 读写自己的表。
+- `benchqueue`：不开库的评测冲突与公平准入规则；`benchexec`：评测队列准入、server 发压生命周期、目标快照和逐请求明细，API 只解码与映射，app 装配单机执行器（ADR 0097）。
 - `controller`：每资源一个 reconcile 文件，手写 workqueue（`workq.go`，不引 client-go）。部署不分形态走同一套 unit 对账（`units.go` / `unit_launch.go`，ADR 0029），PD 专属的启动与漂移检查在 `pd*.go`。总线事件只把变化记进 `event_routes.go`，每 250 ms 按依赖入队：节点事件入队在该节点上有实例的部署，模型文件事件入队用到该模型的部署，节点存储状态变化只入队未稳定的部署，读失败或对象已不存在时退回入队全部部署；节点状态另走 2 秒一次、带池退避的合并（`node_status.go`）。
 - 多机与 PD 的自动放置（[ADR 0057](../adr/0057-units-placed-by-writing-the-pick-back.md)）：`planning/unit_choice.go` 挑节点（`ChooseReplicaNodes`、`ChoosePDUnits`，建立在 `SuggestUnitGroups` 的分组上），`planning/unit_trial.go` 是 API 与 controller 共用的单元试算；`api/deployments_auto_units.go`（创建与评估时补节点）与 `deployments_auto_scale.go`（按副本数扩缩、PD 增加单元、`PUT /placement-mode`）；`controller/unit_auto.go` 在单元要启动时只换放不下的 rank（复用换节点的候选与写回），`controller/pd_pinned.go` 给手动钉卡被占的 PD 单元写 `pinned_gpus_unavailable`；`store/units_auto.go` 是 `deployments.units_auto` 列的迁移与写入。
 - `netplan`：纯叶子包（只依赖 `proto`），节点网络的唯一决策处：角色 / 类型词表、按挂载与网卡清单解析每个节点每个角色走哪张网（RDMA 网络的 HCA 与 bootstrap 推断在 `rdma.go`）、管理网兜底、多机组共享的参数网络、两节点间的存储同步路径、能否承载服务、服务转发地址。
@@ -78,6 +79,7 @@
 - `modelmeta`：模型元数据。
 - `internal/server/sourceurl`：纯叶子包（仅标准库），站点规则的语法、匹配与 `Plan`（叠加、去重、回源判定）的唯一实现；`store` 按种类分派校验，`planning` 与 `modelmeta` 调用。
 - `nodeaddr`：节点地址校验。
+- `storageremount`：存储按需重新挂载的逐节点准入、有界并发与取消；通过窄接口读取事实和调用 agent，不依赖 HTTP 或 store（ADR 0099）。
 - `modelcache`：叶子包，`nfs_cache` 存储节点缓存的淘汰计划（纯函数：上限、保留空间、按最近使用从旧到新、只淘汰未被引用且有共享副本兜底的缓存）；调度准入（`planning.CachePlan`）与 controller 淘汰共用。存储与模型文件的数据结构、位置查询（`store.ModelLocation`，宿主机路径的唯一产地）在 `store/storage*.go`、`model_files.go`、`model_location.go`，见 ADR 0034。
 - `prepobs`：叶子包，模型准备的内存观测（有界、过期、不落库）：hub 持有 agent 复制进度帧（`Copies`，按会话作废、按节点反向索引），controller 持有缓存淘汰阶段（`Phases`）。controller 另记实际选中的准备节点（`controller/preparation_view.go`）；`planning.PrepareModelView` 把这些与持久化的模型文件状态归约成部署的准备视图，API 经 `Deps.Preparation`（`deployment.ModelPreparation`） 读取。失败缓存复制的重试由 `controller.RetryCacheCopy` 编排。
 - `acquisition`：部署页展示用的纯函数 resolver，只列出已持有模型的存储（`present`）、节点取模型时可保存到的存储（`targets`）与模板的权重来源（`providers`），不做选择、不做 I/O；镜像和模型怎么到达节点由节点启动时按拉取设置决定，不在这里（ADR 0048）。逐节点预估（`nodes`）在 evaluate 里由 `planning` 算出。
@@ -128,7 +130,7 @@
 - `dockerproxy`：docker 节点的代理管理，把节点代理写进 `docker.service.d/zz-aiseed-proxy.conf` 并 `daemon-reload`（不重启），上报 dockerd 实际代理、权限与是否生效。
 - `probe`：行为级 dGPU 探测（与真实实例相同的注入 builder，quota 容器探测）。
 - `terminal`：pty 终端服务（host pty linux build tag / container exec），走 proto 终端帧协议。
-- `storagemount`：叶子包，让一个存储在本节点可用并上报状态：NFS 挂载（可注入的 `mount` 命令，不经 shell）、mountinfo 解析、挂载选项白名单、按存储单飞的有时限文件系统调用（挂死的 NFS 报 `unresponsive` 而不堆积）、试挂、控制面心跳文件。
+- `storagemount`：叶子包，让一个存储在本节点可用并上报状态：NFS 挂载（可注入的 `mount` 命令，不经 shell）、mountinfo 解析、挂载选项白名单、按存储单飞的有时限文件系统调用（挂死的 NFS 报 `unresponsive` 而不堆积）、试挂、按需重新挂载（先试挂新选项，再卸载旧挂载）、控制面心跳文件。agent 的存储配置、检查、排队和挂载 gate 由 `app.storageRuntime` 持有。
 - `modelscan`：叶子包，"已完成的模型目录"校验的唯一产地（`ValidateModelDir`：可读、有非空文件、无未完成下载，不认任何布局——布局归推理模板所选引擎；完成标记名），以及共享存储的扫描（发现期按 config.json/Mistral 布局启发式识别、身份判定、未下载完痕迹、跳过原因、分页）。
 - `download` / `modelsync`：可续传多连接限速 HTTP 下载（HF/ModelScope）与节点间认证直传（server 只协调端点与一次性凭据，不中转模型字节）。
 - `netinfo` / `perftest`：网卡清单（sysfs，只读不起进程）、引擎端口范围内的主机 TCP listener（netlink sock_diag，内核只回 LISTEN socket，供调度避让）与 RDMA 带宽测试：`perftest` 运行 `ib_write_bw`，先用宿主机的，没有时解出 `assets` 内置的一份（`locate.go`），按 rail 返回带原因码的结果。
@@ -153,6 +155,7 @@
 `internal/` 顶层共享：
 
 - `proto`（控制面协议）、
+- `containerargs`（Docker 兼容容器参数的元数解析，纯叶子无仓库依赖；server 的校验、迁移与启动合并，以及 agent 的设备替换与 nerdctl 设备目录展开共用，选项消费的标签等字符串值始终原样保留）、
 - `engines`（引擎名唯一产地，纯叶子无依赖：`VLLM`/`SGLang`/`Callable`，`Callable` 承载目录自带的 Serve Adapter、无日志方言与参数字典，需要方言/字典时用 `DialectNames()` 而非 `Names()`；`deploy` 再导出为 `EngineVLLM`/`EngineSGLang`/`DefaultEngine`，因为 `modelmeta` 经 `inferenceapi` 被 `deploy` 依赖、agent 又不能依赖 server，两侧只能共用这个叶子包）、
 - `logging`（server+agent 共用的按大小轮转文件日志，`--log-file`/`--log-max-size`/`--log-keep`）、
 - `stallwatch`（server+agent 共用的卡顿记录：日志写入或存储操作等待过久时取下全部 goroutine 堆栈写成报告，无本仓库依赖）、

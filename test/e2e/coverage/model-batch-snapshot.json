@@ -1,0 +1,31 @@
+{
+  "contract_id": "aiseed/model-batch-snapshot",
+  "name": "model-batch-snapshot",
+  "priority": "P0",
+  "page_id": "models",
+  "control_id": "models.batch-delete",
+  "test_file": "test/e2e/model_batch_browser.py",
+  "test_function": "run",
+  "command": "python3 test/e2e/model_batch_browser.py --locale en",
+  "lane": "local-real-server-sqlite",
+  "identity": "admin login session",
+  "fixture": "fresh isolated server/SQLite/Chrome; metadata registrations; real independent concurrent DELETE and POST",
+  "scope": "Selection snapshot and partial-result mainline; no complete component or agent/runtime acceptance claimed.",
+  "controls": ["search", "select-current-filter", "delete-registration", "preview", "confirm", "per-item-result", "close", "reload"],
+  "required_evidence": {
+    "ui": "Localized real selection, names, confirmation and per-item result controls",
+    "request": "Real preview filter and exact frozen execution IDs with response statuses",
+    "persistence": "Independent GETs and browser reload prove original registrations absent and late match preserved",
+    "execution": "Real server deletes registrations and reports concurrent missing item independently",
+    "runtime": "Not applicable: metadata registrations have no agent or model payload",
+    "cleanup": "Scoped registrations independently absent and isolated server stopped"
+  },
+  "missing": ["deployment batch lifecycle and agent execution", "physical model files", "100-item boundary and cancellation", "complete table/dialog field, keyboard and error matrices"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; no historical PASS stored in this contract.",
+  "mainlines": [{
+    "case": "concurrent-selection-snapshot",
+    "mainline": "Select three filtered registrations, preview; independently delete one and create a late match; execute only confirmed IDs; show two successes and one failure; verify reads, reload and cleanup.",
+    "binding": "run()"
+  }]
+}

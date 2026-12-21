@@ -30,7 +30,10 @@ func LaunchEngineArgs(engine string, launch ResolvedLaunch) []string {
 	case CommandEngine:
 		args, _, _ := LaunchArgs(launch)
 		return args
-	case CommandManual:
+	case CommandManual, "":
+		// Legacy snapshots omit CommandMode; only a recognized engine
+		// invocation supplies facts for them, as for a manual command.
+		launch.CommandMode = string(CommandManual)
 		if words, ok := manualScriptEngineCommand(engine, launch); ok {
 			return words
 		}

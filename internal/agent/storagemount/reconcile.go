@@ -168,14 +168,18 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 			return failWith(st, ReasonSourceMismatch,
 				fmt.Sprintf("%s is already mounted from %s (%s), expected %s", sp.Path, e.Source, e.FSType, sp.Export))
 		}
-		return m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
+		st = m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
+		if st.State == StateReady {
+			st.MountOptions = reportableOptions(m.ownOptions(sp.Path, e.Source))
+		}
+		return st
 	}
 	if !m.o.IsRoot() {
 		st.State, st.Reason = StateUnsupported, ReasonNotRoot
 		st.Message = "the agent is not running as root and cannot mount NFS; mount the export yourself and use it as an existing shared directory"
 		return st
 	}
-	opts, err := effectiveOptions(sp.MountOptions)
+	opts, err := storagerules.EffectiveMountOptions(sp.MountOptions)
 	if err != nil {
 		return failWith(st, ReasonOther, err.Error())
 	}
@@ -216,7 +220,11 @@ func (m *Manager) reconcileNFS(ctx context.Context, sp Spec, st Status) Status {
 		}
 	}
 	m.o.Logger.Info("storagemount: mounted", "storage", sp.Name, "export", sp.Export, "path", sp.Path, "options", opts)
-	return m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
+	st = m.finishReady(ctx, sp, st, filepath.Join(sp.Path, MetaDirName))
+	if st.State == StateReady {
+		st.MountOptions = reportableOptions(opts)
+	}
+	return st
 }
 
 // finishReady fills capacity and writability once the storage path is usable. A read-only or

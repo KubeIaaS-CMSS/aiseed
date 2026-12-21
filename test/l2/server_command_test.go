@@ -31,6 +31,7 @@ func serverCommand(t *testing.T, password, bin string, args ...string) *exec.Cmd
 			}
 		}
 	}
+	args = fixtureObservationArgs(t, args)
 	cmd := exec.Command(bin, append(args, "--log-level", "warn")...)
 	cmd.Env = os.Environ()
 	return cmd

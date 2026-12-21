@@ -46,3 +46,7 @@ web terminal 受并发、空闲和 kill switch 策略，并写审计；实例 co
 路径。睡眠实例返回 503 而不是把请求发送到过期端口。日志和外部命令做脱敏，但发布验收仍需
 记录 digest、命令和环境摘要，以便复现而不泄露 secret。
 
+
+## TCP 入口与客户端声明
+
+`proxy_protocol_from` 只信任真实 TCP 对端发送 PROXY protocol v1/v2。可信对端缺少有效头、头超长或超时均拒绝；其他来源携带头也拒绝。回环、未指定和全网信任配置启动时失败。非 LOCAL 连接的客户端声明与 socket 对端分别记录，声明不能获取本机或 HTTP 代理权限，`X-Forwarded-*` 不参与来源与 Origin 判断。参见 [ADR 0098](../adr/0098-node-upgrades-and-connection-operations.md)。

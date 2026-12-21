@@ -20,9 +20,7 @@ func TestAccessLogCarriesTheProductErrorThroughTheRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { application.proxy.Close() })
-	// The app is never run, so nothing else stops it: in the clustered build
-	// its database process would keep writing into the temporary directory
-	// while the test removes it.
+	// The app is never run, so this test owns closing its background resources.
 	t.Cleanup(func() {
 		if err := application.Close(); err != nil {
 			t.Errorf("app.Close: %v", err)
@@ -35,8 +33,10 @@ func TestAccessLogCarriesTheProductErrorThroughTheRouter(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"AUTHENTICATION_REQUIRED"`) {
 		t.Fatalf("response %d %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(logs.String(), `msg="http request"`) || !strings.Contains(logs.String(), "path=/api/v1/nodes status=401") || !strings.Contains(logs.String(), "code=AUTHENTICATION_REQUIRED") {
-		t.Fatalf("access log:\n%s", logs.String())
+	for _, field := range []string{`msg="http request"`, "path=/api/v1/nodes", "status=401", "client_addr=192.0.2.1:1234", "peer_addr=192.0.2.1:1234", "code=AUTHENTICATION_REQUIRED"} {
+		if !strings.Contains(logs.String(), field) {
+			t.Fatalf("access log missing %q:\n%s", field, logs.String())
+		}
 	}
 
 }

@@ -363,6 +363,9 @@ func describeFields(t reflect.Type, seen map[reflect.Type]bool, out map[string]b
 }
 
 func typeName(t reflect.Type) string {
+	if t == rawMessageType {
+		return "RawMessage"
+	}
 	switch t.Kind() {
 	case reflect.Pointer:
 		return "*" + typeName(t.Elem())

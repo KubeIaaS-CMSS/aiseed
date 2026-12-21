@@ -15,7 +15,7 @@ type Deployment struct {
 	TemplateSpecName         string `gorm:"size:160;index"`
 	TemplateScenario         string `gorm:"size:32"`
 	TemplateDeviated         bool
-	CatalogSelectionSnapshot string `gorm:"column:template_snapshot;type:text"` // JSON deploy.CatalogSelection
+	CatalogSelectionSnapshot string `gorm:"column:template_snapshot;type:text"` // JSON deploy.CatalogSelection; carries the template layer of the container limits (cpu_limit_millis, memory_limit_bytes; ADR 0095)
 	NodeID                   uint   `gorm:"index"`                              // user-selected node (system selects GPUs)
 	NodeIDs                  string `gorm:"type:text"`                          // JSON []uint for distributed deployments; read through StoredNodeIDs
 	ServedName               string `gorm:"size:128;index"`                     // model name for /v1 routing
@@ -37,6 +37,13 @@ type Deployment struct {
 	ContainerOverrides string `gorm:"type:text"` // JSON deploy.ContainerOverrides
 	Replicas           int
 	RoutingPolicy      string `gorm:"column:routing_policy;size:32"`
+
+	// CPULimitMillis and MemoryLimitBytes are the container limits the
+	// deployment states (ADR 0095): 0 inherits the template and the site
+	// default, -1 is an explicit no limit, a positive value is the limit in
+	// millicores or bytes.
+	CPULimitMillis   int64 `gorm:"column:cpu_limit_millis;not null;default:0"`
+	MemoryLimitBytes int64 `gorm:"column:memory_limit_bytes;not null;default:0"`
 
 	VRAMLimitBytes   int64  // 0 = whole-GPU
 	PartitionBackend string `gorm:"size:48"`

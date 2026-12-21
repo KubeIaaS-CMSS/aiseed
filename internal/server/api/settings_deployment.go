@@ -55,3 +55,19 @@ func deploymentPolicyJSON(stored string) json.RawMessage {
 	}
 	return raw
 }
+
+// checkContainerResourceSetting applies the same typed decoder as launches,
+// with administrator authorization at the generic settings route boundary.
+func (a *apiHandlers) checkContainerResourceSetting(w http.ResponseWriter, r *http.Request, key string, body []byte) bool {
+	if store.SettingKey(key) != store.SettingContainerResources {
+		return true
+	}
+	if !a.requireManagementAdmin(w, r) {
+		return false
+	}
+	if err := store.CheckSettingValue(store.SettingContainerResources, string(body)); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return false
+	}
+	return true
+}

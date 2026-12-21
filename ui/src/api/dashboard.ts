@@ -24,6 +24,9 @@ export interface SchedulingCardSummary {
 }
 
 export interface DashboardSummary {
+  attention?: { total: number; active_groups: number; groups: { key: string; count: number | null; href: string }[] };
+  models?: { total: number; ready: number; preparing: number; failed: number } | null;
+  storage?: { shared_count: number; rows: { id: number; name: string; total: number | null; available: number | null; problems: number }[] } | null;
   expiring_tokens?: ExpiringToken[];
   current_metrics?: {
     utilization_pct: number | null;
@@ -49,7 +52,8 @@ export interface DashboardSummary {
   /** The scheduling overview's card summary; null when it cannot be built. */
   /** allocated = cards a deployment holds (awake + asleep), counted by the server. */
   cards?: (SchedulingCardSummary & { allocated: number }) | null;
-  tasks?: { batches: { active: number; waiting: number } | null; benchmarks: number };
+  /** benchmarks counts admitted runs (pending, running); benchmarks_queued the runs waiting for a conflicting one to end. */
+  tasks?: { batches: { active: number; waiting: number } | null; benchmarks: number; benchmarks_queued: number };
   by_vendor: CapacityGroup[];
   label_keys: string[];
   label_key: string;

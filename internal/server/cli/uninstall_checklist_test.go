@@ -48,8 +48,8 @@ func checklistListen(t *testing.T) serverconfig.Listen {
 // secret-bearing columns ensure checklist projections stay safe.
 func serverChecklistFixture(t *testing.T) (selfinstall.Layout, *sql.DB) {
 	t.Helper()
-	layout := selfinstall.NewLayout(t.TempDir(), "", "")
-	layout.UnitDir, layout.LaunchdDir = t.TempDir(), t.TempDir()
+	layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
+	layout.UnitDir, layout.LaunchdDir = uninstallTempDir(t), uninstallTempDir(t)
 	if err := os.MkdirAll(layout.DataDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestUninstallCLIPreviewsPersistedWorkloadsWithoutChangingDatabase(t *testin
 	}
 	streams, out := uninstallStreams("", false)
 	err = runUninstallCLI(context.Background(), []string{"--dir", layout.Dir, "--dry-run", "--json"}, streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-		return selfinstall.New(layout, selfinstall.Deps{Run: new(uninstallRecordingRunner)}, streams).Uninstall(ctx, req, nil)
+		return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: new(uninstallRecordingRunner)}, streams).Uninstall(ctx, req, nil)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func runChecklistFixture(t *testing.T, layout selfinstall.Layout, args []string)
 	t.Helper()
 	streams, out := uninstallStreams("", false)
 	err := runUninstallCLI(t.Context(), append([]string{"--dir", layout.Dir, "--json"}, args...), streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-		return selfinstall.New(layout, selfinstall.Deps{Run: new(checklistRunner), Euid: func() int { return 1000 }}, streams).Uninstall(ctx, req, nil)
+		return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: new(checklistRunner), Euid: func() int { return 1000 }}, streams).Uninstall(ctx, req, nil)
 	})
 	return out.Bytes(), err
 }
@@ -313,7 +313,7 @@ func TestUninstallCLIStopsWhenCleanupPlanCannotBeDisplayed(t *testing.T) {
 	streams, _ := uninstallStreams("", false)
 	streams.Out = rejectUninstallPlan{}
 	err := runUninstallCLI(t.Context(), []string{"--dir", layout.Dir, "--yes"}, streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-		return selfinstall.New(layout, selfinstall.Deps{Run: new(checklistRunner), Euid: func() int { return 1000 }}, streams).Uninstall(ctx, req, nil)
+		return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: new(checklistRunner), Euid: func() int { return 1000 }}, streams).Uninstall(ctx, req, nil)
 	})
 	if err == nil || !strings.Contains(err.Error(), "plan") {
 		t.Fatalf("output failure hidden: %v", err)
@@ -335,7 +335,7 @@ func TestUninstallCLIRechecksInventoryAfterConfirmation(t *testing.T) {
 		}
 	}}
 	err := runUninstallCLI(t.Context(), []string{"--dir", layout.Dir, "--purge=false"}, streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-		return selfinstall.New(layout, selfinstall.Deps{Run: new(checklistRunner), Euid: func() int { return 1000 }}, streams).Uninstall(ctx, req, nil)
+		return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: new(checklistRunner), Euid: func() int { return 1000 }}, streams).Uninstall(ctx, req, nil)
 	})
 	if err == nil || !strings.Contains(err.Error(), "--keep-resources") || !strings.Contains(out.String(), "arrived-during-confirmation") {
 		t.Fatalf("confirmation race not caught: %v %s", err, out)
@@ -363,7 +363,7 @@ func TestUninstallCLICancelledConfirmationPreservesInstallation(t *testing.T) {
 	before := checklistTree(t, layout.Dir)
 	streams, _ := uninstallStreams("no\n", true)
 	err := runUninstallCLI(t.Context(), []string{"--dir", layout.Dir, "--purge=false"}, streams, func(ctx context.Context, _ selfinstall.Layout, req selfinstall.UninstallRequest, streams *selfinstall.IO) (selfinstall.UninstallReport, error) {
-		return selfinstall.New(layout, selfinstall.Deps{Run: new(checklistRunner)}, streams).Uninstall(ctx, req, nil)
+		return selfinstall.New(layout, selfinstall.Deps{SystemdUnitSearchDirs: []string{layout.UnitDir}, Run: new(checklistRunner)}, streams).Uninstall(ctx, req, nil)
 	})
 	if err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Fatalf("expected cancellation: %v", err)
@@ -379,7 +379,7 @@ func TestUninstallCLIPrivateWALSnapshotIsRemovedAndDoesNotTouchSource(t *testing
 		t.Fatal(err)
 	}
 	before := checklistTree(t, layout.Dir)
-	snapshots := t.TempDir()
+	snapshots := uninstallTempDir(t)
 	t.Setenv("TMPDIR", snapshots)
 	raw, err := runChecklistFixture(t, layout, []string{"--dry-run"})
 	if err != nil || !strings.Contains(string(raw), "only-in-WAL") {
@@ -436,7 +436,7 @@ func TestUninstallCLIChangingWALProducesUnknownAndCleansSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	snapshots := t.TempDir()
+	snapshots := uninstallTempDir(t)
 	t.Setenv("TMPDIR", snapshots)
 	stop, done, started := make(chan struct{}), make(chan error, 1), make(chan struct{})
 	go func() {
@@ -483,7 +483,7 @@ func TestUninstallCLISnapshotBudgetProducesUnknown(t *testing.T) {
 	if err := os.Truncate(filepath.Join(layout.DataDir, "aiseed.db"), 257<<20); err != nil {
 		t.Fatal(err)
 	}
-	snapshots := t.TempDir()
+	snapshots := uninstallTempDir(t)
 	t.Setenv("TMPDIR", snapshots)
 	raw, err := runChecklistFixture(t, layout, []string{"--dry-run"})
 	if err != nil || !strings.Contains(string(raw), `"id":"server.database","status":"unknown"`) {

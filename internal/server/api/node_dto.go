@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
+	"strings"
 	"time"
 
 	"aiseed.ai/aiseed/internal/accelerator"
@@ -31,9 +33,11 @@ func nodeDuplicateSeenAt(n *store.Node) *time.Time {
 
 // nodeView is n as the API shows it, with the registered scheduling
 // holders' answer for it.
-func (a *apiHandlers) nodeView(n *store.Node) dto.Node {
+func (a *apiHandlers) nodeView(n *store.Node, r *http.Request) dto.Node {
 	view := a.nodeConnectionView(*n)
-	return nodeDTO(&view, false, a.nodeHold(n))
+	out := nodeDTO(&view, false, a.nodeHold(n))
+	a.limitNodeAddressActions(r, &out)
+	return out
 }
 
 func (a *apiHandlers) nodeViewWithToken(n *store.Node) dto.Node {
@@ -50,51 +54,53 @@ func (a *apiHandlers) nodeHold(n *store.Node) store.NodeHold {
 
 func nodeDTO(n *store.Node, includeToken bool, hold store.NodeHold) dto.Node {
 	d := dto.Node{
-		UUID:                  n.UUID,
-		Scheduling:            nodeSchedulingName(n.Scheduling),
-		SchedulingBy:          string(n.SchedulingBy),
-		CordonReason:          n.CordonReason(),
-		Uncordon:              nodeUncordon(n, hold),
-		Name:                  n.Name,
-		State:                 n.ConnectionState(),
-		Hostname:              n.Hostname,
-		OS:                    n.OS,
-		Kernel:                n.Kernel,
-		Arch:                  n.Arch,
-		CPUModel:              n.CPUModel,
-		CPUCores:              n.CPUCores,
-		MemTotalGiB:           float64(n.MemTotalKB) * 1024 / bytesPerGiB,
-		DiskTotalGiB:          float64(n.DiskTotalKB) * 1024 / bytesPerGiB,
-		GPUCount:              n.GPUCount,
-		GPUVendor:             nodeDTOGPUVendor(n),
-		GPUDriver:             nodeDTOGPUDriver(n),
-		NvidiaDriver:          n.NvidiaDriver,
-		Framework:             n.Framework,
-		FrameworkVersion:      n.FrameworkVersion,
-		RuntimeDriver:         n.RuntimeDriver,
-		RuntimePreference:     n.RuntimePreference,
-		RuntimeChoices:        nodeDTORuntimeChoices(n),
-		RuntimePlugin:         n.RuntimePlugin,
-		Runtimes:              nodeDTORuntimes(n),
-		PartitionCapabilities: partitioncap.ForNode(n),
-		ManagementAddress:     managementIP(*n),
-		ServerURL:             n.ServerURL,
-		ConnectMode:           n.ConnectMode,
-		ServerDialAddress:     n.ServerDialAddress,
-		ServerDialListen:      n.ServerDialListen,
-		AgentVersion:          n.AgentVersion,
-		LastRemoteAddr:        n.LastRemoteAddr,
-		LastRejectReason:      n.LastRejectReason,
-		LastRejectAt:          utcTimePtr(n.LastRejectAt),
-		LastSeenAt:            utcTimePtr(n.LastSeenAt),
-		RecoveryPhase:         n.RecoveryPhase,
-		RecoveryAttempts:      n.RecoveryAttempts,
-		LastProbeAt:           utcTimePtr(n.LastProbeAt),
-		LastRecoveryError:     n.LastRecoveryError,
-		LastRecoveryCode:      n.LastRecoveryCode,
-		HasSSHCredential:      n.HasSSHCredential,
-		CreatedAt:             utcTime(n.CreatedAt),
-		GPUs:                  make([]dto.GPU, 0, len(n.GPUs)),
+		UUID:                      n.UUID,
+		Scheduling:                nodeSchedulingName(n.Scheduling),
+		SchedulingBy:              string(n.SchedulingBy),
+		CordonReason:              n.CordonReason(),
+		Uncordon:                  nodeUncordon(n, hold),
+		Name:                      n.Name,
+		State:                     n.ConnectionState(),
+		Hostname:                  n.Hostname,
+		OS:                        n.OS,
+		Kernel:                    n.Kernel,
+		Arch:                      n.Arch,
+		CPUModel:                  n.CPUModel,
+		CPUCores:                  n.CPUCores,
+		MemTotalGiB:               float64(n.MemTotalKB) * 1024 / bytesPerGiB,
+		DiskTotalGiB:              float64(n.DiskTotalKB) * 1024 / bytesPerGiB,
+		GPUCount:                  n.GPUCount,
+		GPUVendor:                 nodeDTOGPUVendor(n),
+		GPUDriver:                 nodeDTOGPUDriver(n),
+		NvidiaDriver:              n.NvidiaDriver,
+		Framework:                 n.Framework,
+		FrameworkVersion:          n.FrameworkVersion,
+		RuntimeDriver:             n.RuntimeDriver,
+		RuntimePreference:         n.RuntimePreference,
+		RuntimeChoices:            nodeDTORuntimeChoices(n),
+		RuntimePlugin:             n.RuntimePlugin,
+		Runtimes:                  nodeDTORuntimes(n),
+		PartitionCapabilities:     partitioncap.ForNode(n),
+		ManagementAddress:         managementIP(*n),
+		ServerURL:                 n.ServerURL,
+		ServerURLEditable:         nodeServerURLEditable(n),
+		ServerDialAddressEditable: nodeServerDialAddressEditable(n),
+		ConnectMode:               n.ConnectMode,
+		ServerDialAddress:         n.ServerDialAddress,
+		ServerDialListen:          n.ServerDialListen,
+		AgentVersion:              n.AgentVersion,
+		LastRemoteAddr:            n.LastRemoteAddr,
+		LastRejectReason:          n.LastRejectReason,
+		LastRejectAt:              utcTimePtr(n.LastRejectAt),
+		LastSeenAt:                utcTimePtr(n.LastSeenAt),
+		RecoveryPhase:             n.RecoveryPhase,
+		RecoveryAttempts:          n.RecoveryAttempts,
+		LastProbeAt:               utcTimePtr(n.LastProbeAt),
+		LastRecoveryError:         n.LastRecoveryError,
+		LastRecoveryCode:          n.LastRecoveryCode,
+		HasSSHCredential:          n.HasSSHCredential,
+		CreatedAt:                 utcTime(n.CreatedAt),
+		GPUs:                      make([]dto.GPU, 0, len(n.GPUs)),
 	}
 	if hold.Held() {
 		pe := hold.ProductError()
@@ -245,4 +251,46 @@ func nodeUncordon(n *store.Node, hold store.NodeHold) string {
 		return nodeUncordonConfirm
 	}
 	return nodeUncordonAllowed
+}
+
+// nodeServerURLEditable says the node keeps a server address an
+// administrator may change: one given at enrollment for an agent that dials
+// the server. A node the server dials keeps none (ADR 0098), and a
+// Kubernetes or Slurm node enrolls itself without one: it is never
+// reinstalled on its host, so no host install command may appear for it.
+func nodeServerURLEditable(n *store.Node) bool {
+	return n.ConnectMode != "server_dial" && n.KubeClusterID == 0 && n.SlurmClusterID == 0 && n.SlurmNode == "" && strings.TrimSpace(n.ServerURL) != ""
+}
+
+// fillNodeAgentServerURL sets, on each node whose server address can change,
+// the address its agent reports dialing right now when that differs from the
+// recorded one, for an administrator to adopt. The server never adopts it on
+// its own: anyone holding the node's token could report any address, and the
+// recorded one drives SSH recovery and the reinstall command.
+func (a *apiHandlers) fillNodeAgentServerURL(out []dto.Node) {
+	if a.d.NodeRuntime == nil {
+		return
+	}
+	for i := range out {
+		if !out[i].ServerURLEditable {
+			continue
+		}
+		dialed := a.d.NodeRuntime.DialedServerURL(out[i].UUID)
+		if dialed != "" && dialed != strings.TrimRight(out[i].ServerURL, "/") {
+			out[i].AgentServerURL = dialed
+		}
+	}
+}
+
+func nodeServerDialAddressEditable(n *store.Node) bool {
+	return n.ConnectMode == "server_dial" && n.KubeClusterID == 0 && n.SlurmClusterID == 0 && n.SlurmNode == ""
+}
+
+// limitNodeAddressActions applies the caller's authorization to resource
+// eligibility before any list, detail or mutation response reaches the UI.
+func (a *apiHandlers) limitNodeAddressActions(r *http.Request, view *dto.Node) {
+	if claims, ok := a.claimsFromRequest(r); !ok || claims.Role != "admin" {
+		view.ServerURLEditable = false
+		view.ServerDialAddressEditable = false
+	}
 }

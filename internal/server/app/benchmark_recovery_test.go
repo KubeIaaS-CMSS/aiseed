@@ -1,14 +1,16 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-func TestNewRecoversOnlyServerOriginBenchmarkRuns(t *testing.T) {
+func TestRunRecoversOnlyServerOriginBenchmarkRuns(t *testing.T) {
 	dir := t.TempDir()
 	cfg := Config{MetricsVictoriaMetricsURL: startTestVM(t), LogsVictoriaLogsURL: startTestVL(t),
 		Addr:          "127.0.0.1:0",
@@ -26,11 +28,11 @@ func TestNewRecoversOnlyServerOriginBenchmarkRuns(t *testing.T) {
 	// three lines down) rather than leak it ticking against a closed db for
 	// the rest of the test binary.
 	defer first.proxy.Close()
-	serverRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"})
+	serverRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "node-1", State: "running"})
+	agentRun, err := first.Store().CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "node-1", State: "running"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +47,30 @@ func TestNewRecoversOnlyServerOriginBenchmarkRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { second.proxy.Close(); _ = second.Store().Close() })
+	t.Cleanup(func() { _ = second.Close() })
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- second.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		recovered, err := second.Store().GetBenchmarkRun(serverRun.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recovered.State == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Run did not recover interrupted benchmark")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	serverRun, _ = second.Store().GetBenchmarkRun(serverRun.ID)
 	agentRun, _ = second.Store().GetBenchmarkRun(agentRun.ID)
 	points, _ := second.Store().ListBenchmarkPoints(serverRun.ID)

@@ -63,10 +63,10 @@ def remember_containers(report, document):
 def cleanup(server, token, report, holder, *, request, inspect,
             inject_node_delete_timeout=False):
     """Reclaim every owned resource; one failure must not skip the rest."""
-    cleanup_ok = True
+    cleanup_ok = not report.get("remaining_resources")
     errors = []
     steps = []
-    remaining = []
+    remaining = list(report.get("remaining_resources") or [])
     report["remaining_resources"] = remaining
 
     def observe(path):

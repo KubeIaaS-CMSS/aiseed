@@ -1,0 +1,83 @@
+{
+  "contract_id": "aiseed/assistant-controlled-changes",
+  "name": "assistant-controlled-changes",
+  "priority": "P0",
+  "page_id": "assistant",
+  "control_id": "assistant.change-card",
+  "test_file": "test/e2e/assistant_changes_browser.py",
+  "test_function": "run",
+  "command": "python3 test/e2e/assistant_changes_browser.py --locale en",
+  "lane": "local-real-server-sqlite",
+  "identity": "admin login session",
+  "fixture": "fresh isolated real server/SQLite/Chrome; strict external OpenAI SSE tool fixture; management APIs and persistence are real",
+  "scope": "Bounded business mainlines only. This manifest does not claim complete page or shared-component acceptance.",
+  "controls": [
+    "permission.read_only",
+    "permission.confirm",
+    "permission.auto_reversible",
+    "permission.auto_all",
+    "question",
+    "new-thread",
+    "send",
+    "card.exact-request",
+    "confirm",
+    "ignore",
+    "result",
+    "reload"
+  ],
+  "required_evidence": {
+    "ui": "actual localized controls and result state",
+    "request": "method/path/body/status from the real browser request",
+    "persistence": "independent GET and reload",
+    "execution": "N/A: priority-class management has no agent workload",
+    "runtime": "N/A: no container or inference action is part of this case",
+    "cleanup": "owned processes closed and scoped API resources independently absent; private diagnosis state explicitly retained"
+  },
+  "missing": [
+    "deployment create/start/stop/scale and actual agent execution are outside this case; see deployment-replicas-assistant.json",
+    "natural five-minute approval expiry",
+    "network unknown-result/cancel browser workflow",
+    "cross-user and cross-session isolation in browser",
+    "complete assistant combobox/card/keyboard/focus/error/style component matrix",
+    "LLM HTTP failure/malformed SSE and teardown failure before context release"
+  ],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; no historical PASS is stored in this contract.",
+  "mainlines": [
+    {
+      "case": "read-only",
+      "mainline": "A valid create tool call in read_only mode is refused and independent GET stays unchanged.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "ignore",
+      "mainline": "confirm mode creates a pending exact-action card; keyboard Ignore leaves no persisted class; replay returns 409.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "confirm",
+      "mainline": "Keyboard Confirm executes the saved action; independent GET reads the created value and replay is refused.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "auto-reversible",
+      "mainline": "Creation runs automatically; irreversible deletion still needs confirmation.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "auto-all",
+      "mainline": "Create then delete execute in order with HTTP 201/204 and no remaining class.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "failure-stops",
+      "mainline": "Missing-resource delete fails with 404 and the subsequent creation is skipped without mutation.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "forbidden",
+      "mainline": "Credential issuance is refused in auto_all; the real token collection remains empty.",
+      "binding": "run() and its local helpers"
+    }
+  ]
+}

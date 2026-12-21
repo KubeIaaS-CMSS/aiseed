@@ -23,20 +23,6 @@ import (
 // cache). The API validates shapes; whether a definition actually mounts is
 // answered by an agent through storage.probe.
 
-func (a *apiHandlers) listStorages(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.d.Store.ListStorages()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	nodes, _ := a.d.Store.NodesForStorageStatus()
-	out := make([]dto.Storage, 0, len(rows))
-	for i := range rows {
-		out = append(out, a.storageDTO(&rows[i], nodes, false))
-	}
-	writeJSON(w, http.StatusOK, dto.NewList(out))
-}
-
 func (a *apiHandlers) getStorage(w http.ResponseWriter, r *http.Request) {
 	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
@@ -44,7 +30,9 @@ func (a *apiHandlers) getStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes, _ := a.d.Store.NodesForStorageStatus()
-	writeJSON(w, http.StatusOK, a.storageDTO(row, nodes, r.URL.Query().Get("all_nodes") == "1"))
+	out := a.storageDTO(row, nodes, r.URL.Query().Get("all_nodes") == "1")
+	a.fillRemount(&out, nodes)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // storageDTO renders a storage with its node summary: how many of the nodes it
@@ -52,43 +40,31 @@ func (a *apiHandlers) getStorage(w http.ResponseWriter, r *http.Request) {
 // 1000-node fleet does not render 1000 rows by default. nodes are every node,
 // read once by the caller for all the storages it renders.
 func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all bool) dto.Storage {
-	out := dto.Storage{
-		UpdatedAt: &row.UpdatedAt,
-		ID:        row.ID, Name: row.Name, Type: row.Type, Enabled: row.Enabled, IsDefault: row.IsDefault,
-		AllNodes: row.AllNodes, Path: row.Path, Export: row.Export, MountOptions: row.MountOptions,
-		CachePath: row.CachePath, CacheMaxBytes: row.CacheMaxBytes,
-		TotalBytes: row.TotalBytes, AvailableBytes: row.AvailableBytes,
-		Targets: []dto.StorageTarget{}, Nodes: dto.StorageNodes{Problems: []dto.StorageNodeStatus{}},
-		DeploymentIDs: []uint{},
-	}
-	byID := map[uint]*store.Node{}
-	for i := range nodes {
-		byID[nodes[i].ID] = &nodes[i]
-	}
 	targets, _ := a.d.Store.StorageNodes(row.ID)
-	for _, target := range targets {
-		item := dto.StorageTarget{OverrideOnly: target.OverrideOnly, LabelKey: target.LabelKey, LabelValue: target.LabelValue, Path: target.Path,
-			CachePath: target.CachePath, CacheMaxBytes: target.CacheMaxBytes, Existing: target.Existing}
-		if node := byID[target.NodeID]; node != nil {
-			item.NodeUUID, item.NodeName = node.UUID, nodeDisplayName(node)
-		}
-		out.Targets = append(out.Targets, item)
-	}
 	states := map[uint]store.StorageNodeState{}
 	if rows, err := a.d.Store.StorageNodeStates(row.ID); err == nil {
 		for _, state := range rows {
 			states[state.NodeID] = state
 		}
 	}
+	return a.storageDTOWithFacts(row, nodes, targets, states, all)
+}
+
+// fillStorageNodeStatuses is shared by storage details and dashboard
+// snapshots; its inputs are already loaded and it never reads the store.
+func (a *apiHandlers) fillStorageNodeStatuses(out *dto.Storage, row *store.Storage, nodes []store.Node, targets []store.StorageNode, states map[uint]store.StorageNodeState, all bool) {
 	out.Writable = row.Type == proto.StorageLocal
 	for i := range nodes {
 		view := a.nodeConnectionView(nodes[i])
 		node := &view
-		if !store.StorageAppliesTo(row, targets, node) {
+		onNode, applies := store.StorageOnNode(row, targets, node)
+		if !applies {
 			continue
 		}
 		status := dto.StorageNodeStatus{NodeUUID: node.UUID, NodeName: nodeDisplayName(node), State: "unknown"}
+		var reported *store.StorageNodeState
 		if state, ok := states[node.ID]; ok {
+			reported = &state
 			status.NeedsOwnDirectory = store.NodeNeedsOwnDirectory(row.Type, &state)
 			updated := state.UpdatedAt
 			status.State, status.Reason, status.Message = state.State, state.Reason, state.Message
@@ -104,9 +80,11 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		fillStorageNodeCapacity(&status, node, row.ID)
 		// A node that is not connected reports nothing: its last state is stale
 		// and a node that never reported is not "unknown" but offline.
-		if node.State == store.NodeStateOffline || node.State == store.NodeStateConnecting {
+		online := node.State != store.NodeStateOffline && node.State != store.NodeStateConnecting
+		if !online {
 			status.State, status.NeedsOwnDirectory = "offline", false
 		}
+		status.Checks = []dto.StorageNodeCheck{mountOptionsCheck(row, onNode.Existing, online, reported)}
 		out.Nodes.Total++
 		if status.State == proto.StorageStateReady {
 			out.Nodes.Ready++
@@ -117,6 +95,31 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 			out.Nodes.All = append(out.Nodes.All, status)
 		}
 	}
+}
+
+func (a *apiHandlers) storageDTOWithFacts(row *store.Storage, nodes []store.Node, targets []store.StorageNode, states map[uint]store.StorageNodeState, all bool) dto.Storage {
+	out := dto.Storage{
+		UpdatedAt: &row.UpdatedAt,
+		ID:        row.ID, Name: row.Name, Type: row.Type, Enabled: row.Enabled, IsDefault: row.IsDefault,
+		AllNodes: row.AllNodes, Path: row.Path, Export: row.Export, MountOptions: row.MountOptions,
+		CachePath: row.CachePath, CacheMaxBytes: row.CacheMaxBytes,
+		TotalBytes: row.TotalBytes, AvailableBytes: row.AvailableBytes,
+		Targets: []dto.StorageTarget{}, Nodes: dto.StorageNodes{Problems: []dto.StorageNodeStatus{}},
+		DeploymentIDs: []uint{},
+	}
+	byID := map[uint]*store.Node{}
+	for i := range nodes {
+		byID[nodes[i].ID] = &nodes[i]
+	}
+	for _, target := range targets {
+		item := dto.StorageTarget{OverrideOnly: target.OverrideOnly, LabelKey: target.LabelKey, LabelValue: target.LabelValue, Path: target.Path,
+			CachePath: target.CachePath, CacheMaxBytes: target.CacheMaxBytes, Existing: target.Existing}
+		if node := byID[target.NodeID]; node != nil {
+			item.NodeUUID, item.NodeName = node.UUID, nodeDisplayName(node)
+		}
+		out.Targets = append(out.Targets, item)
+	}
+	a.fillStorageNodeStatuses(&out, row, nodes, targets, states, all)
 	out.ModelCount, _ = a.d.Store.CountModelsInStorage(row.ID)
 	if inUse, err := a.d.Store.StorageUsers(row.ID, storageRemovalExcludedStates); err == nil {
 		out.DeploymentIDs = append(out.DeploymentIDs, inUse.DeploymentIDs...)

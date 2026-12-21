@@ -42,9 +42,10 @@ type overviewSnapshot struct {
 // overviewCache holds the last build. rebuilds counts the builds, which the
 // tests and the fleet perf case read.
 type overviewCache struct {
-	mu       sync.Mutex
-	snapshot *overviewSnapshot
-	rebuilds atomic.Int64
+	dashboard dashboardCache
+	mu        sync.Mutex
+	snapshot  *overviewSnapshot
+	rebuilds  atomic.Int64
 	// sharing is the fleet's sharing stats (scheduling_timeline_sharing.go).
 	sharing sharingCache
 	// activity is the scheduling activity's answers per range

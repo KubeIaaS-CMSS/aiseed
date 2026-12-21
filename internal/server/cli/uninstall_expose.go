@@ -15,12 +15,12 @@ import (
 
 // uninstallExpose closes only the connector belonging to this installation.
 // The server's upgrade lock is held by the caller throughout this operation.
-func uninstallExpose(ctx context.Context, layout selfinstall.Layout, runner selfinstall.Runner, streams *selfinstall.IO, unitDir string) ([]string, error) {
+func uninstallExpose(ctx context.Context, layout selfinstall.Layout, runner selfinstall.Runner, streams *selfinstall.IO, unitDir string, searchDirs ...string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	unitPath := filepath.Join(unitDir, expose.SystemdUnitName)
-	owned, err := uninstallExposeUnitOwned(unitPath, layout)
+	owned, err := uninstallExposeUnitOwned(unitPath, layout, searchDirs...)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func uninstallExpose(ctx context.Context, layout selfinstall.Layout, runner self
 // Match the complete generated command, never a substring of a path. A unit
 // referencing only one of our binary/data paths is ambiguous and must block
 // deletion of a potentially shared installation.
-func uninstallExposeUnitOwned(path string, layout selfinstall.Layout) (bool, error) {
+func uninstallExposeUnitOwned(path string, layout selfinstall.Layout, searchDirs ...string) (bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -121,7 +121,7 @@ func uninstallExposeUnitOwned(path string, layout selfinstall.Layout) (bool, err
 		}
 	}
 	if len(commands) == 1 && commands[0] == want {
-		if err := selfinstall.CheckUninstallServiceOverrides(path); err != nil {
+		if err := selfinstall.CheckUninstallServiceOverrides(path, searchDirs...); err != nil {
 			return false, err
 		}
 		return true, nil

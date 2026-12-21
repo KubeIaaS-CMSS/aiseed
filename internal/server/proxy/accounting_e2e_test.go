@@ -40,6 +40,10 @@ func newAccountingProxy(t *testing.T, upstream http.Handler) (p *Proxy, acct *Ac
 // caller (its engine, its catalog selection snapshot); the model, node,
 // served name and state are filled in here.
 func newAccountingProxyFor(t *testing.T, upstream http.Handler, shape *store.Deployment) (p *Proxy, acct *Accountant, apiKey string, depID uint, closeUpstream func()) {
+	return newAccountingProxyWithLaunch(t, upstream, shape, "")
+}
+
+func newAccountingProxyWithLaunch(t *testing.T, upstream http.Handler, shape *store.Deployment, desired string) (p *Proxy, acct *Accountant, apiKey string, depID uint, closeUpstream func()) {
 	t.Helper()
 	upstreamServer := httptest.NewServer(upstream)
 	t.Cleanup(upstreamServer.Close)
@@ -68,6 +72,7 @@ func newAccountingProxyFor(t *testing.T, upstream http.Handler, shape *store.Dep
 	if _, err := st.CreateInstance(&store.Instance{
 		UUID: "omni-instance", DeploymentID: dep.ID, NodeID: node.ID,
 		State: proto.InstRunning, APIPort: 30000, Ports: "[30000]",
+		DesiredStateJSON: desired,
 	}); err != nil {
 		t.Fatal(err)
 	}

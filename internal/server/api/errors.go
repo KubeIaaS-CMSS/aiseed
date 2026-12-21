@@ -45,6 +45,8 @@ const (
 	ErrorAuthenticationRequired                 = "AUTHENTICATION_REQUIRED"
 	ErrorManagementOriginRejected               = "MANAGEMENT_ORIGIN_REJECTED"
 	ErrorAdministratorRequired                  = "ADMINISTRATOR_REQUIRED"
+	ErrorServerDialAddressNotApplicable         = messages.ErrorServerDialAddressNotApplicable
+	ErrorServerURLNotApplicable                 = messages.ErrorServerURLNotApplicable
 	ErrorHostAddressRequired                    = "HOST_ADDRESS_REQUIRED"
 	ErrorHostAddressInvalid                     = "HOST_ADDRESS_INVALID"
 	ErrorServerOutboundPolicyInvalid            = "SERVER_OUTBOUND_POLICY_INVALID"
@@ -102,10 +104,10 @@ const (
 	ErrorTerminalTargetUnsupported              = "TERMINAL_TARGET_UNSUPPORTED"
 	ErrorProviderActionInvalid                  = "PROVIDER_ACTION_INVALID"
 	ErrorDigestImageUnsupported                 = "DIGEST_IMAGE_UNSUPPORTED"
-	ErrorDeploymentNotActive                    = "DEPLOYMENT_NOT_ACTIVE"
-	ErrorDeploymentDeleting                     = "DEPLOYMENT_DELETING"
+	ErrorDeploymentNotActive                    = messages.ErrorDeploymentNotActive
+	ErrorDeploymentDeleting                     = messages.ErrorDeploymentDeleting
 	ErrorServedNameInUse                        = messages.ErrorServedNameInUse
-	ErrorRestartStrategyInvalid                 = "RESTART_STRATEGY_INVALID"
+	ErrorRestartStrategyInvalid                 = messages.ErrorRestartStrategyInvalid
 	ErrorReplicasTooFew                         = messages.ErrorReplicasTooFew
 	ErrorReplicasBodyShape                      = "REPLICAS_BODY_SHAPE"
 	ErrorReplicasRemoveInvalid                  = messages.ErrorReplicasRemoveInvalid
@@ -140,13 +142,13 @@ const (
 	ErrorModelSourceIDRequired                  = "MODEL_SOURCE_ID_REQUIRED"
 	ErrorQuickRegisterFieldsRequired            = "QUICK_REGISTER_FIELDS_REQUIRED"
 	ErrorQuickRegisterSourceUnsupported         = "QUICK_REGISTER_SOURCE_UNSUPPORTED"
-	ErrorModelIDInvalid                         = "MODEL_ID_INVALID"
+	ErrorModelIDInvalid                         = messages.ErrorModelIDInvalid
 	ErrorDeploymentIDInvalid                    = "DEPLOYMENT_ID_INVALID"
 	ErrorEventCursorInvalid                     = "EVENT_CURSOR_INVALID"
 	ErrorEventLimitInvalid                      = "EVENT_LIMIT_INVALID"
 	ErrorListPageInvalid                        = "LIST_PAGE_INVALID"
 	ErrorListFilterInvalid                      = "LIST_FILTER_INVALID"
-	ErrorModelInUse                             = "MODEL_IN_USE"
+	ErrorModelInUse                             = messages.ErrorModelInUse
 	ErrorModelInferenceConfigInvalid            = "MODEL_INFERENCE_CONFIG_INVALID"
 	ErrorModelSourceIDInvalid                   = "MODEL_SOURCE_ID_INVALID"
 	ErrorModelSourceIDFixed                     = "MODEL_SOURCE_ID_FIXED"
@@ -328,7 +330,7 @@ const (
 	ErrorBenchmarkAgentArrivalUnsupported       = "BENCHMARK_AGENT_ARRIVAL_UNSUPPORTED"
 	ErrorBenchmarkAgentInteractivityUnsupported = "BENCHMARK_AGENT_INTERACTIVITY_UNSUPPORTED"
 	ErrorBenchmarkAgentEvidenceUnsupported      = "BENCHMARK_AGENT_EVIDENCE_UNSUPPORTED"
-	ErrorSettingJSONInvalid                     = "SETTING_JSON_INVALID"
+	ErrorSettingJSONInvalid                     = messages.ErrorSettingJSONInvalid
 	ErrorCommunityCatalogJSONInvalid            = "COMMUNITY_CATALOG_JSON_INVALID"
 	ErrorCommunityCatalogSchemaInvalid          = "COMMUNITY_CATALOG_SCHEMA_INVALID"
 	ErrorNetworkRewriteInvalid                  = "NETWORK_REWRITE_INVALID"
@@ -376,6 +378,7 @@ const (
 	ErrorDockerArgUseEnvField        = "DOCKER_ARG_USE_ENV_FIELD"
 	ErrorDockerArgUseMountField      = "DOCKER_ARG_USE_MOUNT_FIELD"
 	ErrorDockerArgUseEntrypointField = "DOCKER_ARG_USE_ENTRYPOINT_FIELD"
+	ErrorDockerArgUseResourceField   = "DOCKER_ARG_USE_RESOURCE_FIELD"
 	ErrorShmSizeWithHostIPC          = "SHM_SIZE_WITH_HOST_IPC"
 	// The data-parallel codes are produced by each engine's topology
 	// validation in deploy and spelled out here for the same inventory reason;

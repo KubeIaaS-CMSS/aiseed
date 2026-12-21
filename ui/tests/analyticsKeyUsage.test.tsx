@@ -77,10 +77,20 @@ afterEach(() => {
 });
 after(() => closeChannels());
 
+async function showToday(user: ReturnType<typeof userEvent.setup>) {
+  const card = screen.getByText(k.gateway.title).closest(".ant-card") as HTMLElement;
+  await user.click(within(card).getByRole("button", { name: locale.common.resourceTable.settings }));
+  const checkbox = await screen.findByRole("checkbox", { name: k.table.tokensToday });
+  assert.equal(checkbox.getAttribute("aria-checked"), "false", "today's column starts hidden");
+  await user.click(checkbox);
+  await user.keyboard("{Escape}");
+  await screen.findByRole("columnheader", { name: k.table.tokensToday });
+}
+
 test("the table has today's and the last 7 days' tokens (input + output) per key, a dash for a key with no usage record", async () => {
   const user = mount(async () => fx.keyUsage);
   await screen.findByText("live-app");
-  await showTodayColumn(user);
+  await showToday(user);
   await waitFor(() => assert.ok(within(cell("gw-live00000", k.table.tokensToday)).queryByRole("link")));
   assert.equal(cell("gw-live00000", k.table.tokensToday).textContent, compact(1_230_000));
   assert.equal(cell("gw-live00000", k.table.tokens7d).textContent, compact(9_250_000));
@@ -105,7 +115,7 @@ test("hovering a number breaks it into input, cache hits and output", async () =
 test("a number opens that key in Usage analytics over the same period", async () => {
   const user = mount(async () => fx.keyUsage);
   await screen.findByText("live-app");
-  await showTodayColumn(user);
+  await showToday(user);
   const week = await within(cell("gw-live00000", k.table.tokens7d)).findByRole("link");
   assert.equal(week.getAttribute("href"), "/analytics/usage?keyPrefix=gw-live00000&range=7d");
   const today = within(cell("gw-live00000", k.table.tokensToday)).getByRole("link");
@@ -121,7 +131,7 @@ test("while the usage is loading, and when it fails, the keys table stays and th
   let failed = false;
   const user = mount(async () => { await gate; failed = true; throw new Error("stats unavailable"); });
   await screen.findByText("live-app");
-  await showTodayColumn(user);
+  await showToday(user);
   assert.equal(cell("gw-live00000", k.table.tokensToday).textContent, "—");
   release();
   await waitFor(() => assert.ok(failed, "the usage request failed"));

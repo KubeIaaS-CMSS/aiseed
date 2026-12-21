@@ -1,0 +1,31 @@
+{
+  "label": "批量操作",
+  "selectFilter": "选择当前筛选",
+  "filterSelected": "已选择当前筛选",
+  "selected": "已选择 {{count}} 项",
+  "clear": "清空选择",
+  "confirmTitle": "{{action}}：确认范围",
+  "scope": "服务器选中 {{count}} 个资源（最多 {{maximum}} 个）。",
+  "registrationOnly": "仅删除登记，模型文件保留在磁盘上。",
+  "resolving": "正在解析选择范围…",
+  "confirm": "确认批量操作",
+  "strategy": "重启策略",
+  "strategyLabel": {
+    "rolling": "滚动重启",
+    "all": "同时重启"
+  },
+  "action": {
+    "modelDelete": "删除登记",
+    "start": "启动所选",
+    "stop": "停止所选",
+    "restart": "重启所选",
+    "delete": "删除所选"
+  },
+  "status": {
+    "eligible": "可执行",
+    "ineligible": "不可执行",
+    "succeeded": "成功",
+    "failed": "失败",
+    "not_executed": "未执行"
+  }
+}

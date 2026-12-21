@@ -34,9 +34,13 @@ func replaysPreemption(dep *store.Deployment, r *http.Request) bool {
 	return err == nil && !facts.stream
 }
 
-// serveResolved serves a request whose deployment and target are chosen,
-// replaying it if a preemption cuts it off (replaysPreemption).
+// serveResolved serves a request whose deployment and target are chosen:
+// on a declared route as it came (serveCustomRoute), else replaying it if a
+// preemption cuts it off (replaysPreemption).
 func (p *Proxy) serveResolved(w http.ResponseWriter, r *http.Request, modelName, affinity string, dep *store.Deployment, tgt target) {
+	if p.serveCustomRoute(w, r, modelName, dep.ID, p.routesOf(dep), tgt) {
+		return
+	}
 	if replaysPreemption(dep, r) {
 		p.serveReplayingPreemption(w, r, modelName, affinity, dep, tgt)
 		return
@@ -66,7 +70,8 @@ func (p *Proxy) serveReplayingPreemption(w http.ResponseWriter, r *http.Request,
 		r.Body = body
 		var rejection *refusal
 		var asleep bool
-		dep, tgt, rejection, asleep = p.selectForRequest(r.Context(), modelName, affinity)
+		// The request was taken once: its replay is never refused as busy.
+		dep, tgt, rejection, asleep = p.selectForRequest(withBusyDeclaration(r.Context(), false), modelName, affinity)
 		if rejection != nil && asleep {
 			dep, tgt, rejection, asleep = p.holdForWake(r.Context(), w, modelName, affinity, dep)
 		}

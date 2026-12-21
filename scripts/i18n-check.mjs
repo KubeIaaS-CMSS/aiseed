@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { benchmarkErrorDeclarations } from "./i18n-benchmark-codes.mjs";
 import { missingProtectedTerms } from "./i18n-terms.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -535,9 +536,10 @@ const benchmarkBackendPath = path.join(root, "internal/server/store/benchmark.go
 const benchmarkFrontendPath = path.join(root, "ui/src/pages/evaluations/evaluationUtils.ts");
 const benchmarkBackendSource = fs.readFileSync(benchmarkBackendPath, "utf8");
 const benchmarkFrontendSource = fs.readFileSync(benchmarkFrontendPath, "utf8");
-const benchmarkErrorCodes = new Set(
-  [...benchmarkBackendSource.matchAll(/\bBenchmarkError\w+\s*=\s*"([A-Z0-9_]+)"/g)].map((match) => match[1]),
-);
+const benchmarkDeclarations = benchmarkErrorDeclarations(benchmarkBackendSource,
+  productErrorSources.filter((_, index) => path.dirname(productErrorSourceFiles[index]) === messagesDir));
+const benchmarkErrorCodes = benchmarkDeclarations.codes;
+errors.push(...benchmarkDeclarations.errors);
 const frontendBenchmarkErrorCodes = new Set(
   [...benchmarkFrontendSource.matchAll(/"(BENCHMARK_[A-Z0-9_]+)"/g)].map((match) => match[1]),
 );

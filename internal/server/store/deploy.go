@@ -3,7 +3,6 @@ package store
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -130,6 +129,9 @@ func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes
 				return err
 			}
 		}
+		if err := checkSharedDirectoryDeletion(tx, FileRef{ModelID: out.ID, StorageID: storageID, NodeID: nodeID}); err != nil {
+			return err
+		}
 		if err := tx.Where("model_id = ? AND storage_id = ? AND node_id = ?", out.ID, storageID, nodeID).First(&mf).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			mf = ModelFile{ModelID: out.ID, StorageID: storageID, NodeID: nodeID, Path: path, State: proto.MFRegistered, Acquisition: proto.ModelAcquireRegistered, SizeBytes: sizeBytes, Downloaded: sizeBytes}
 			if err := tx.Create(&mf).Error; err != nil {
@@ -138,6 +140,9 @@ func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes
 		} else if err != nil {
 			return err
 		} else {
+			if mf.State == proto.MFDeleting {
+				return ErrCacheDeletionPending
+			}
 			if err := tx.Model(&mf).Updates(map[string]any{"path": path, "state": proto.MFRegistered, "acquisition": proto.ModelAcquireRegistered, "size_bytes": sizeBytes, "downloaded": sizeBytes, "message": ""}).Error; err != nil {
 				return err
 			}
@@ -253,42 +258,7 @@ func (s *Store) FindModelArtifact(sourceID, source, revision, subfolder string) 
 // DeleteModel removes an unused model and its derived node/profile rows. A
 // deployment keeps the model definition authoritative, even after it stops.
 func (s *Store) DeleteModel(id uint) error {
-	var model Model
-	if err := s.db.First(&model, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-		return ErrNotFound
-	} else if err != nil {
-		return err
-	}
-	var deployments int64
-	if err := s.db.Model(&Deployment{}).Where("model_id = ?", id).Count(&deployments).Error; err != nil {
-		return err
-	}
-	if deployments > 0 {
-		return fmt.Errorf("%w: model is used by %d deployment(s)", ErrReferenced, deployments)
-	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := checkNoCacheDeletion(tx.Where("model_id = ?", id)); err != nil {
-			return err
-		}
-		if err := tx.Where("model_id = ?", id).Delete(&ModelFile{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("model_id = ?", id).Delete(&Profile{}).Error; err != nil {
-			return err
-		}
-		result := tx.Delete(&Model{}, id)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrNotFound
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	s.Bus.PublishChange("model", uintKey(id), "deleted")
-	return nil
+	return s.DeleteModelWithStoppedDeployments(id, nil)
 }
 
 // ---- deployments ----
@@ -452,15 +422,10 @@ func (s *Store) DeleteDeployment(id uint) error {
 	var removals []InstanceEvent
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var dep Deployment
-		if err := tx.Select("ID", "Name", "ServedName").First(&dep, id).Error; err != nil {
+		if err := tx.Select("id", "name", "served_name").First(&dep, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
-			return err
-		}
-		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&DeletedDeployment{
-			ID: dep.ID, Name: dep.Name, ServedName: dep.ServedName, DeletedAt: time.Now().UTC(),
-		}).Error; err != nil {
 			return err
 		}
 		var insts []Instance
@@ -475,38 +440,21 @@ func (s *Store) DeleteDeployment(id uint) error {
 			}
 			removals = append(removals, removed...)
 		}
-		if err := tx.Where("deployment_id = ?", id).Delete(&DeploymentNodeRequirement{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("deployment_id = ?", id).Delete(&LifecycleSchedule{}).Error; err != nil {
-			return err
-		}
 		var err error
-		if scopedKeys, err = dropDeploymentGrants(tx, id); err != nil {
-			return err
-		}
-		result := tx.Delete(&Deployment{}, id)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrNotFound
-		}
-		return nil
+		scopedKeys, err = deleteDeploymentRecordsTx(tx, &dep)
+		return err
 	})
-	for _, prefix := range scopedKeys {
-		s.apiKeys.forget(prefix)
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		for _, ev := range removals {
-			s.observe(ev, nil)
-		}
-		for _, uuid := range deletedInstances {
-			s.Bus.PublishChange("instance", uuid, "deleted")
-		}
-		s.Bus.PublishChange("deployment", uintKey(id), "deleted")
+	s.publishDeletedDeployments([]uint{id}, scopedKeys)
+	for _, ev := range removals {
+		s.observe(ev, nil)
 	}
-	return err
+	for _, uuid := range deletedInstances {
+		s.Bus.PublishChange("instance", uuid, "deleted")
+	}
+	return nil
 }
 
 // UpdateDeploymentLaunchConfig rewrites the three columns that together are a

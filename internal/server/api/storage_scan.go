@@ -14,6 +14,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/deployment"
 	"aiseed.ai/aiseed/internal/server/messages"
+	"aiseed.ai/aiseed/internal/server/modelmeta"
 	"aiseed.ai/aiseed/internal/server/rpccontext"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -237,13 +238,14 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 		return result, err
 	}
 	nestedEntry := false
-	if err := validateModelMetadata(reg.Metadata); err != nil {
+	warning, err := modelmeta.AdmitDirectory(reg.Metadata, reg.Directory, item.Force)
+	if err != nil {
 		return result, err
 	}
-	if reg.Metadata != nil {
-		if len(reg.Metadata.Entries) == 0 {
-			return result, errors.New("directory does not identify exactly one model entry")
-		}
+	if warning != nil {
+		result.DirectoryWarning = &dto.ProductMessage{Code: warning.Code(), Params: warning.Params(), Message: warning.Error()}
+	}
+	if reg.Metadata != nil && len(reg.Metadata.Entries) == 1 {
 		// This directory is an entry inside a confirmed repository. It holds
 		// the entry's files directly, whereas a remote subfolder artifact keeps
 		// that subfolder beneath its root. Do not equate those two layouts.

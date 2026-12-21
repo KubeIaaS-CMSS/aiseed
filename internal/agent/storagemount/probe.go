@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"aiseed.ai/aiseed/internal/storagerules"
 )
@@ -21,11 +22,22 @@ type ProbeResult struct {
 	TotalBytes, AvailableBytes int64
 }
 
-// Probe tests a storage definition and leaves nothing mounted behind. NFS types are mounted on a
+// Probe tests a storage definition and cleans up its trial mount. Cleanup failure fails the
+// probe and retains ownership for reconciliation to retry, including after restart. NFS types are mounted on a
 // temporary mount point (spec.Path is not touched), read, written and unmounted again. Local,
 // shared_dir and Existing storages are checked in place without creating anything. A read-only
 // storage is OK with Writable false.
 func (m *Manager) Probe(ctx context.Context, spec Spec) ProbeResult {
+	// A trial mount is owned until cleanup completes. Keep reconciliation from
+	// treating an active trial as stale; Remount already holds this lock.
+	if !m.recMu.lockWithin(ctx, m.o.MountTimeout) {
+		return probeFail(ReasonOther, "the storage check holds the storages; try again later", "")
+	}
+	defer m.recMu.Unlock()
+	return m.probe(ctx, spec)
+}
+
+func (m *Manager) probe(ctx context.Context, spec Spec) ProbeResult {
 	if spec.Path != "" {
 		if err := storagerules.CheckPathForm(spec.Path); err != nil {
 			return probeFail(ReasonPermission, err.Error(), "")
@@ -147,7 +159,7 @@ func (m *Manager) probeNFS(ctx context.Context, spec Spec) ProbeResult {
 	if err := storagerules.ValidateExport(spec.Export); err != nil {
 		return probeFail(ReasonOther, err.Error(), "")
 	}
-	opts, err := effectiveOptions(spec.MountOptions)
+	opts, err := storagerules.EffectiveMountOptions(spec.MountOptions)
 	if err != nil {
 		return probeFail(ReasonOther, err.Error(), "")
 	}
@@ -163,7 +175,10 @@ func (m *Manager) probeNFS(ctx context.Context, spec Spec) ProbeResult {
 		return probeFail(ReasonOther, "cannot create a temporary mount point: "+err.Error(), "")
 	}
 	key := "p:" + tmp
-	res, err := m.runMount(ctx, key, spec.Export, tmp, opts, false)
+	// Record before dispatch: even a timed-out mount can finish later, and
+	// failed cleanup must remain retryable after an agent restart.
+	m.recordMount(tmp, spec.Export, opts)
+	res, err := m.runMount(ctx, key, spec.Export, tmp, opts, true)
 	if err != nil {
 		// The mount may have completed anyway (or finish later); clean up whatever is there.
 		st := failErr(Status{}, err, "mount")
@@ -179,8 +194,10 @@ func (m *Manager) probeNFS(ctx context.Context, spec Spec) ProbeResult {
 		return out
 	}
 	if res.err != nil || res.timedOut {
-		os.Remove(tmp)
 		reason, msg := mountFailure(res, m.o.MountTimeout)
+		if note := m.cleanupProbe(context.WithoutCancel(ctx), key, tmp); note != "" {
+			msg += " " + note
+		}
 		return probeFail(reason, msg, truncate(strings.TrimSpace(string(res.out)), 400))
 	}
 
@@ -188,6 +205,8 @@ func (m *Manager) probeNFS(ctx context.Context, spec Spec) ProbeResult {
 	out.Output = truncate(strings.TrimSpace(string(res.out)), 400)
 	// Clean up even when ctx is already cancelled.
 	if note := m.cleanupProbe(context.WithoutCancel(ctx), key, tmp); note != "" {
+		out.OK = false
+		out.Reason = ReasonOther
 		out.Message = strings.TrimSpace(out.Message + " " + note)
 	}
 	return out
@@ -212,19 +231,54 @@ func (m *Manager) probeMounted(ctx context.Context, key, tmp string) ProbeResult
 // cleanupProbe unmounts and removes the temporary mount point. It returns a note when something
 // was left behind.
 func (m *Manager) cleanupProbe(ctx context.Context, key, tmp string) string {
-	if _, mounted := m.mountAt(tmp); !mounted {
-		_ = os.Remove(tmp)
-		return ""
+	// A command still running under the probe guard may create the mount
+	// later. Leave both ownership and its directory for reconciliation.
+	deadline := time.NewTimer(m.o.CallTimeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, busy := m.g.blockedSince(key); !busy {
+			break
+		}
+		select {
+		case <-deadline.C:
+			return "the probe mount at " + tmp + " could not be cleaned up (a probe call is still running)"
+		case <-ctx.Done():
+			return "the probe mount at " + tmp + " could not be cleaned up: " + ctx.Err().Error()
+		case <-ticker.C:
+		}
 	}
-	out, cmdErr, err := m.runUmount(ctx, key+":umount", tmp)
-	switch {
-	case err != nil:
-		m.o.Logger.Warn("storagemount: probe umount did not return", "path", tmp)
-		return "the probe mount at " + tmp + " could not be unmounted (no response)"
-	case cmdErr != nil:
-		m.o.Logger.Warn("storagemount: probe umount failed", "path", tmp, "err", cmdErr)
-		return "the probe mount at " + tmp + " could not be unmounted: " + truncate(strings.TrimSpace(string(out)), 200)
+	entries, err := m.readMounts()
+	if err != nil {
+		return "the probe mount at " + tmp + " could not be inspected for cleanup: " + err.Error()
 	}
-	_ = os.Remove(tmp)
+	if _, mounted := FindMount(entries, tmp); mounted {
+		out, cmdErr, err := m.runUmount(ctx, "m:"+tmp, tmp)
+		switch {
+		case err != nil:
+			m.o.Logger.Warn("storagemount: probe umount did not return", "path", tmp)
+			return "the probe mount at " + tmp + " could not be unmounted (no response)"
+		case cmdErr != nil:
+			m.o.Logger.Warn("storagemount: probe umount failed", "path", tmp, "err", cmdErr)
+			return "the probe mount at " + tmp + " could not be unmounted: " + truncate(strings.TrimSpace(string(out)), 200)
+		}
+	}
+	if err := m.removeProbeDir(tmp); err != nil {
+		return "the probe mount point at " + tmp + " could not be removed: " + err.Error()
+	}
+	m.forgetMount(tmp)
 	return ""
+}
+
+// removeProbeDir only removes an empty scratch directory, never export data.
+func (m *Manager) removeProbeDir(path string) error {
+	if filepath.Dir(path) != filepath.Clean(m.o.ProbeDir) || !strings.HasPrefix(filepath.Base(path), "aiseed-probe-") {
+		return nil
+	}
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }

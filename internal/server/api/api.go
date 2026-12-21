@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/slurmcluster"
 )
 
@@ -17,7 +18,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
 	}
-	a := &apiHandlers{d: d, sessionPolicy: policy, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	a := &apiHandlers{d: d, sessionPolicy: policy}
 	a.slurm = slurmcluster.New()
 
 	r := chi.NewRouter()
@@ -57,6 +58,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 	// endpoint, including /v1/models and the batch files.
 	if d.ProxyV1 != nil {
 		r.Handle("/v1/*", d.ProxyV1)
+		r.Handle(inferenceapi.ServePrefix+"*", d.ProxyV1)
 	}
 
 	r.Route("/api/v1", func(r chi.Router) {
@@ -142,6 +144,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.With(a.managementAdmin).Post("/nodes/precheck", a.precheckNode)
 			r.With(a.managementAdmin).Post("/nodes/install", a.installNode)
 			r.Get("/nodes/{uuid}", a.getNode)
+			r.Get("/nodes/{uuid}/deletion-preview", a.nodeDeletionPreview)
 			r.Get("/nodes/{uuid}/fs", a.nodeFSList)
 			r.Post("/nodes/{uuid}/doctor", a.nodeDoctor)
 			r.Patch("/nodes/{uuid}/runtime", a.updateNodeRuntime)
@@ -170,6 +173,8 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Get("/nodes/{uuid}/ssh", a.getNodeSSH)
 			r.With(a.managementAdmin).Put("/nodes/{uuid}/ssh", a.putNodeSSH)
 			r.With(a.managementAdmin).Delete("/nodes/{uuid}/ssh", a.deleteNodeSSH)
+			r.With(a.managementAdmin).Put("/nodes/{uuid}/server-dial-address", a.putNodeServerDialAddress)
+			r.With(a.managementAdmin).Put("/nodes/{uuid}/server-url", a.putNodeServerURL)
 			r.With(a.managementAdmin).Post("/nodes/{uuid}/recovery/probe", a.probeNodeRecovery)
 			r.With(a.managementAdmin).Post("/nodes/{uuid}/connection-diagnostics", a.nodeConnectionDiagnostics)
 			r.With(a.managementAdmin).Post("/nodes/{uuid}/token/regenerate", a.regenerateNodeToken)
@@ -179,6 +184,8 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			// Models.
 			r.Get("/models", a.listModels)
 			r.Get("/models/catalog", a.modelCatalog)
+			r.With(a.managementAdmin).Post("/models/batch/delete", a.batchModelsDelete)
+			r.With(a.managementAdmin).Post("/models/batch/delete/preview", a.previewBatchModelsDelete)
 			r.Post("/models", a.createModel)
 			r.Post("/models/quick-register", a.quickRegisterModel)
 			r.Post("/models/local/preview", a.previewLocalModel)
@@ -188,6 +195,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Get("/models/{id}/logo", a.getModelLogo)
 			r.Get("/models/presence", a.modelPresence)
 			r.Get("/models/{id}", a.getModel)
+			r.Get("/models/{id}/deletion-preview", a.modelDeletionPreview)
 			r.With(a.managementAdmin).Delete("/models/{id}", a.deleteModel)
 			r.Patch("/models/{id}", a.updateModel)
 			r.Patch("/models/{id}/inference-config", a.updateModelInferenceConfig)
@@ -236,6 +244,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.With(a.managementAdmin).Patch("/storages/{id}", a.patchStorage)
 			r.With(a.managementAdmin).Patch("/storages/{id}/node-overrides", a.patchStorageNodeOverrides)
 			r.With(a.managementAdmin).Post("/storages/{id}/cache/reconcile", a.reconcileStorageCache)
+			r.With(a.managementAdmin).Post("/storages/{id}/remount", a.remountStorage)
 			r.With(a.managementAdmin).Delete("/storages/{id}", a.deleteStorage)
 			r.Get("/storages/{id}/control-planes", a.storageControlPlanes)
 			r.Get("/storages/{id}/model-files", a.storageModelFiles)
@@ -271,6 +280,14 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.With(a.managementAdmin).Post("/inference-templates/sync", a.syncInferenceTemplates)
 			r.With(a.managementAdmin).Post("/inference-templates/official", a.uploadOfficialInferenceCatalog)
 			r.Get("/deployments", a.listDeployments)
+			r.Post("/deployments/batch/start", a.batchDeploymentAction("start", false))
+			r.Post("/deployments/batch/start/preview", a.batchDeploymentAction("start", true))
+			r.Post("/deployments/batch/stop", a.batchDeploymentAction("stop", false))
+			r.Post("/deployments/batch/stop/preview", a.batchDeploymentAction("stop", true))
+			r.Post("/deployments/batch/restart", a.batchDeploymentAction("restart", false))
+			r.Post("/deployments/batch/restart/preview", a.batchDeploymentAction("restart", true))
+			r.Post("/deployments/batch/delete", a.batchDeploymentAction("delete", false))
+			r.Post("/deployments/batch/delete/preview", a.batchDeploymentAction("delete", true))
 			r.Get("/routing-policies", a.routingPolicies)
 			r.Post("/deployments/preflight", a.distributedPreflight)
 			r.Post("/deployments", a.createDeployment)
@@ -290,6 +307,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Put("/deployments/{id}/pd", a.updatePD)
 			r.Put("/deployments/{id}/replicas", a.scaleReplicas)
 			r.Post("/deployments/{id}/restart", a.restartDeployment)
+			r.Post("/deployments/{id}/image-sources/refresh", a.refreshDeploymentImageSources)
 			r.Post("/deployments/{id}/takeover", a.takeoverDeployment)
 			r.Post("/deployments/{id}/units/retry", a.retryUnit)
 			r.Post("/deployments/{id}/units/suggest", a.suggestUnit)
@@ -514,6 +532,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Delete("/ai/configs/{id}", a.deleteAIConfig)
 			r.Get("/ai/available", a.aiAvailable)
 			r.Post("/ai/ask", a.aiAsk)
+			r.Post("/ai/changes/{id}/decision", a.aiChangeDecision)
 			r.Get("/ai/instances/{uuid}/findings", a.aiInstanceFindings)
 			r.Get("/ai/models/{id}/fit", a.aiModelFit)
 

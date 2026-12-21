@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/modelmeta"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -49,19 +50,20 @@ func callNodeFSReadFile(ctx context.Context, call func(context.Context, string, 
 }
 
 type localModelPreview struct {
-	NodeUUID        string                   `json:"node_uuid"`
-	Path            string                   `json:"path"`
-	SourceID        string                   `json:"source_id"`
-	Name            string                   `json:"name"`
-	Arch            string                   `json:"arch,omitempty"`
-	Precision       string                   `json:"precision,omitempty"`
-	ContextLength   int64                    `json:"context_length,omitempty"`
-	WeightBytes     int64                    `json:"weight_bytes"`
-	Operations      []inferenceapi.Operation `json:"operations"`
-	InputModalities []string                 `json:"input_modalities,omitempty"`
-	ConfigRaw       string                   `json:"config_raw,omitempty"`
-	README          string                   `json:"readme,omitempty"`
-	READMETruncated bool                     `json:"readme_truncated,omitempty"`
+	NodeUUID         string                   `json:"node_uuid"`
+	Path             string                   `json:"path"`
+	SourceID         string                   `json:"source_id"`
+	Name             string                   `json:"name"`
+	Arch             string                   `json:"arch,omitempty"`
+	Precision        string                   `json:"precision,omitempty"`
+	ContextLength    int64                    `json:"context_length,omitempty"`
+	WeightBytes      int64                    `json:"weight_bytes"`
+	Operations       []inferenceapi.Operation `json:"operations"`
+	InputModalities  []string                 `json:"input_modalities,omitempty"`
+	ConfigRaw        string                   `json:"config_raw,omitempty"`
+	README           string                   `json:"readme,omitempty"`
+	READMETruncated  bool                     `json:"readme_truncated,omitempty"`
+	DirectoryWarning *dto.ProductMessage      `json:"directory_warning,omitempty"`
 }
 
 func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) {
@@ -72,12 +74,13 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		NodeUUID string `json:"node_uuid"`
 		Path     string `json:"path"`
+		Force    bool   `json:"force"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	preview, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path)
+	preview, err := a.buildLocalModelPreviewWithForce(r.Context(), req.NodeUUID, req.Path, req.Force)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -86,6 +89,10 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path string) (localModelPreview, error) {
+	return a.buildLocalModelPreviewWithForce(ctx, nodeUUID, path, false)
+}
+
+func (a *apiHandlers) buildLocalModelPreviewWithForce(ctx context.Context, nodeUUID, path string, force bool) (localModelPreview, error) {
 	path = strings.TrimSpace(path)
 	if nodeUUID == "" || path == "" {
 		return localModelPreview{}, productError(ErrorLocalModelFieldsRequired, "node_uuid and path are required", nil)
@@ -97,7 +104,8 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err != nil {
 		return localModelPreview{}, fmt.Errorf("validate local model: %w", err)
 	}
-	if err := validateModelMetadata(reg.Metadata); err != nil {
+	warning, err := modelmeta.AdmitDirectory(reg.Metadata, reg.Directory, force)
+	if err != nil {
 		return localModelPreview{}, err
 	}
 	dir, err := a.modelDirFromMetadata(ctx, nodeUUID, path, reg.Metadata)
@@ -108,7 +116,11 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if sourceID == "." || sourceID == string(filepath.Separator) || sourceID == "" {
 		sourceID = path
 	}
-	return localModelPreview{NodeUUID: nodeUUID, Path: reg.Path, SourceID: sourceID, Name: sourceID, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: reg.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, nil
+	out := localModelPreview{NodeUUID: nodeUUID, Path: reg.Path, SourceID: sourceID, Name: sourceID, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: reg.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}
+	if warning != nil {
+		out.DirectoryWarning = &dto.ProductMessage{Code: warning.Code(), Message: warning.Error(), Params: warning.Params()}
+	}
+	return out, nil
 }
 
 // modelDir is what a model directory on a node says about the model: its
@@ -190,6 +202,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		SourceID  string `json:"source_id"`
 		Name      string `json:"name"`
 		StorageID uint   `json:"storage_id"`
+		Force     bool   `json:"force"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -197,7 +210,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	if !validateName(w, req.Name) {
 		return
 	}
-	preview, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path)
+	preview, err := a.buildLocalModelPreviewWithForce(r.Context(), req.NodeUUID, req.Path, req.Force)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -231,7 +244,9 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, a.modelDTO(m, true))
+	out := a.modelDTO(m, true)
+	out.DirectoryWarning = preview.DirectoryWarning
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) {
@@ -244,6 +259,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		NodeUUID  string `json:"node_uuid"`
 		Path      string `json:"path"`
 		StorageID uint   `json:"storage_id"`
+		Force     bool   `json:"force"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -273,7 +289,8 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	if err := validateModelMetadata(reg.Metadata); err != nil {
+	warning, err := modelmeta.AdmitDirectory(reg.Metadata, reg.Directory, req.Force)
+	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
@@ -290,7 +307,14 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "registered"})
+	var notice *dto.ProductMessage
+	if warning != nil {
+		notice = &dto.ProductMessage{Code: warning.Code(), Message: warning.Error(), Params: warning.Params()}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Status           string              `json:"status"`
+		DirectoryWarning *dto.ProductMessage `json:"directory_warning,omitempty"`
+	}{Status: "registered", DirectoryWarning: notice})
 }
 
 // fsListResponse is the agent's fs.list answer (proto.RPCFSList).
@@ -313,9 +337,10 @@ type fsEntry struct {
 }
 
 type registerPathResponse struct {
-	Path      string                `json:"path"`
-	SizeBytes int64                 `json:"size_bytes"`
-	Metadata  *modelmetadata.Report `json:"metadata,omitempty"`
+	Path      string                        `json:"path"`
+	SizeBytes int64                         `json:"size_bytes"`
+	Metadata  *modelmetadata.Report         `json:"metadata,omitempty"`
+	Directory *modelmetadata.DirectoryFacts `json:"directory,omitempty"`
 	// Revision is the commit a huggingface download left in the directory,
 	// when all its files share one; agents that predate it send none.
 	Revision string `json:"revision,omitempty"`
@@ -334,7 +359,7 @@ func callNodeFSList(ctx context.Context, call func(context.Context, string, stri
 }
 
 func callNodeRegisterPath(ctx context.Context, call func(context.Context, string, string, any) (json.RawMessage, error), nodeUUID, path string, inspectMetadata bool) (registerPathResponse, error) {
-	raw, err := call(ctx, nodeUUID, proto.RPCRegisterPath, map[string]any{"path": path, "inspect_metadata": inspectMetadata})
+	raw, err := call(ctx, nodeUUID, proto.RPCRegisterPath, map[string]any{"path": path, "inspect_metadata": inspectMetadata, "inspect_directory": true})
 	if err != nil {
 		return registerPathResponse{}, err
 	}

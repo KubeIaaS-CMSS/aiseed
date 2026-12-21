@@ -77,7 +77,7 @@ func TestAcceptedBatchKeepsDeploymentScopeAfterKeyExpires(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { cancel(); svc.Wait() }()
-		handler := dataPlane(px.ModelsHandler(), svc.V1Handler(batchAuth(px)), px.Handler())
+		handler := dataPlane(px.ModelsHandler(), px.KeyHandler(), svc.V1Handler(batchAuth(px)), px.Handler())
 		request := func(key, method, path, body string) *httptest.ResponseRecorder {
 			req := httptest.NewRequest(method, path, strings.NewReader(body))
 			req.Header.Set("Authorization", "Bearer "+key)

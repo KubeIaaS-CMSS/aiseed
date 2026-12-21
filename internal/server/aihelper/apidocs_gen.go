@@ -19,7 +19,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/agent/upgrade-errors": "最近 agent 升级失败记录",
 
-	"/api/v1/ai/available": "AI 助手是否可用（是否已配置 LLM）：`{available, image_input, images?}`。当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边）",
+	"/api/v1/ai/available": "AI 助手是否可用（是否已配置 LLM）：`{available, image_input, images?, permission_modes, default_permission_mode}`。当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边）",
 
 	"/api/v1/ai/configs": "AI 助手 LLM 接入配置列表。每行含 `proxy_mode`（`management` 管理节点出站代理 / `direct` 直连 / `custom` 自定义代理）、`proxy_url`（仅 `custom`，登录信息打码）与 `image_input`（模型是否接受图片），不含密钥",
 
@@ -191,6 +191,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/models/{}": "模型详情",
 
+	"/api/v1/models/{}/deletion-preview": "删除前只读检查：关联部署、可删除 ID 与资格，见[关联删除预览](#关联删除预览)",
+
 	"/api/v1/models/{}/logo": "模型 logo 图片",
 
 	"/api/v1/monitor/deployments/{}": "服务监控快照；`range` 为 `15m/1h/6h/24h/168h/720h`（默认 `1h`），也可使用 `from`+`to`。含请求、延迟、副本、`health`、供日志查询的 `log_instances`、指标来源 `sources`（engine/gateway）；PD 另有 `pd` 的降级、Prefill 统计与 `kv_transfer`。未知部署 404；已删除的部署 404 `MONITOR_DEPLOYMENT_DELETED`，`params` 含 `deployment_id`、`name`、`served_name`。见[服务监控返回值](#服务监控返回值)",
@@ -224,6 +226,8 @@ var routeDocs = map[string]string{
 	"/api/v1/nodes/facets": "筛选项及节点数量分布；查询参数 `q`、`state`、`label` 同节点列表，返回用户标签、系统标签与卡型号分布（含已报告的 `arch_id`），见[节点列表](#节点列表的筛选与返回字段)",
 
 	"/api/v1/nodes/{}": "节点详情（含 GPU 列表；管理员额外含 token）",
+
+	"/api/v1/nodes/{}/deletion-preview": "删除前只读检查：关联部署、可删除 ID 与资格，见[关联删除预览](#关联删除预览)",
 
 	"/api/v1/nodes/{}/fs": "节点文件系统浏览（本地模型注册用）",
 

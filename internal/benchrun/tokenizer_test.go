@@ -24,6 +24,15 @@ import (
 	"aiseed.ai/aiseed/pkg/bench/tokenizer"
 )
 
+// Darwin's os.UserCacheDir uses HOME/Library/Caches; Unix uses XDG_CACHE_HOME.
+func isolateTokenizerTestCache(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_CACHE_HOME", root)
+	t.Setenv("LocalAppData", root)
+}
+
 func testTokenizerRef(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "tokenizer.json")
@@ -37,7 +46,7 @@ func TestControlledLengthsRequireTokenizerBeforeAnyInference(t *testing.T) {
 	for _, kind := range []string{"random", "agentic"} {
 		for _, source := range []string{"missing", "download failure", "invalid file"} {
 			t.Run(kind+"/"+source, func(t *testing.T) {
-				t.Setenv("XDG_CACHE_HOME", t.TempDir())
+				isolateTokenizerTestCache(t)
 				var inference atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path == "/tokenizer.json" {
@@ -80,7 +89,7 @@ func TestNaturalImportedWorkloadCanRunWithoutTokenizer(t *testing.T) {
 }
 
 func TestTokenizerTransportFailureDoesNotPublishCredentials(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerTestCache(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	server.Close()
 	ref := strings.Replace(server.URL, "http://", "http://tokenizer-user:tokenizer-password@", 1) + "/tokenizer.json?access_token=tokenizer-query-secret"
@@ -98,7 +107,7 @@ func TestTokenizerTransportFailureDoesNotPublishCredentials(t *testing.T) {
 }
 
 func TestTokenizerCancellationPreservesContextSemantics(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerTestCache(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	e := &execution{run: Run{TokenizerRef: "http://example.invalid/tokenizer.json"}, hooks: Hooks{Warn: func(string) {}}}
@@ -154,7 +163,7 @@ type tokenizerRoundTrip func(*http.Request) (*http.Response, error)
 func (f tokenizerRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestTransientTokenizerDNSDoesNotFailBenchmark(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	isolateTokenizerTestCache(t)
 	endpoint := &fakeEndpoint{}
 	server := endpoint.serve(t)
 	original := http.DefaultClient

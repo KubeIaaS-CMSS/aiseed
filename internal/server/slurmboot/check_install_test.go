@@ -1,8 +1,11 @@
 package slurmboot
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,7 +15,7 @@ import (
 
 // agentStub is the agent binary the installer downloads: configure records
 // what the real one would (the enrollment token from stdin, the node's Slurm
-// name, no node token), run does nothing.
+// name, no node token), and run stays alive for the installer's startup check.
 const agentStub = `#!/bin/sh
 if [ "$1" = configure ]; then
   shift
@@ -26,8 +29,13 @@ if [ "$1" = configure ]; then
   else
     printf 'SERVER=%s\nTOKEN=%s\n' "$server" "$token" > "$state/aiseed-agent.conf"
   fi
+  exit 0
 fi
-exit 0
+if [ "$1" = run ] && [ "$#" -eq 3 ] && [ "$2" = --state ] && [ -d "$3" ]; then
+  exec sleep 300
+fi
+echo "agent fixture: unsupported arguments: $*" >&2
+exit 2
 `
 
 // realInstaller serves the server's own install.sh and an agent binary stub
@@ -36,6 +44,38 @@ exit 0
 // installer writes goes to a file, not /etc.
 func (w *world) realInstaller() {
 	w.t.Helper()
+	w.t.Cleanup(func() {
+		// A systemd fixture does not start a process. The nohup fallback does,
+		// and its PID file belongs to this world's isolated install directory.
+		raw, err := os.ReadFile(filepath.Join(w.p.InstallDir, "aiseed-agent.pid"))
+		if errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil || pid <= 1 {
+			w.t.Fatalf("invalid fixture agent PID: %q", raw)
+		}
+		process, err := os.FindProcess(pid)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		defer process.Release()
+		if err := process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			w.t.Fatal(err)
+		}
+		w.waitFor("the fixture agent to exit", func() bool {
+			out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "stat=").Output()
+			var exited *exec.ExitError
+			if errors.As(err, &exited) && exited.ExitCode() == 1 && len(strings.TrimSpace(string(out))) == 0 {
+				return true
+			}
+			// An exited orphan may await its container init's reaper.
+			return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
+		})
+	})
 	w.write(filepath.Join(w.state, "real-installer"), installscript.Script)
 	w.write(filepath.Join(w.state, "agent-binary"), agentStub)
 	w.remove("tee")

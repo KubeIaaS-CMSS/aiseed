@@ -29,6 +29,17 @@ type routeAttempt struct {
 	affinity     string
 	deploymentID uint
 	accountant   *Accountant
+	// admission is the request's, which every replica it tries is leased
+	// for.
+	admission admission
+	// prioritized is whether the first replica schedules by priority
+	// (candidate.prioritized). A resend goes only to a replica that does
+	// the same: the priority written into the body, and the
+	// X-AISeed-Priority-Scheduling header set for the first replica, stay
+	// true of the one that answers.
+	prioritized bool
+	// avoided holds upgrade routing preferences when this request was routed.
+	avoided map[string]bool
 }
 
 type retryTransport struct {
@@ -69,7 +80,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		publicName := publicNameFor(req.Context())
-		next := t.pickNext(a, publicName != "")
+		next := t.pickNext(a, opaqueRequest(req.Context()) || publicName != "")
 		if next == nil {
 			return nil, err
 		}
@@ -97,7 +108,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		clone.Body = body
 		clone.ContentLength = req.ContentLength
 		clone.GetBody = req.GetBody
-		if next.c.modelName != a.modelName {
+		if !opaqueRequest(req.Context()) && next.c.modelName != a.modelName {
 			if err := t.rename(clone, a, next.c.modelName, publicName); err != nil {
 				next.release(outcomeCanceled)
 				a.current = nil
@@ -135,12 +146,34 @@ func (a *routeAttempt) releaseRenamed() {
 
 // pickNext leases the next replica to retry on. One whose engine answers
 // under another name is taken only when the body can be renamed for it,
-// which needs the public name the client asked for.
+// which needs the public name the client asked for, and one that schedules
+// otherwise than the first replica is not taken at all. A resend is never
+// refused for being busy: a replica already took the request.
 func (t *retryTransport) pickNext(a *routeAttempt, rename bool) *lease {
+	adm := a.admission.waiting()
+	compatible := func(c candidate) bool {
+		return (rename || c.modelName == a.modelName) && c.prioritized == a.prioritized
+	}
 	return leaseUntil(func(excluded map[string]bool) *lease {
-		return t.balancer.pickBy(a.policy, a.candidates, a.affinity, excluded, t.hub.Online)
+		if len(a.avoided) > 0 {
+			// Prefer only untried, compatible siblings that are not cooling. A
+			// healthy avoided replica must remain reachable within the retry budget.
+			others := make([]candidate, 0, len(a.candidates))
+			for _, c := range a.candidates {
+				if !excluded[c.instanceUUID] && !a.avoided[c.instanceUUID] && compatible(c) {
+					others = append(others, c)
+				}
+			}
+			if t.balancer.anyServing(others, t.hub.Online) {
+				if l, _ := t.balancer.pickBy(a.policy, others, a.affinity, excluded, t.hub.Online, adm); l != nil {
+					return l
+				}
+			}
+		}
+		l, _ := t.balancer.pickBy(a.policy, a.candidates, a.affinity, excluded, t.hub.Online, adm)
+		return l
 	}, a.tried, func(l *lease) bool {
-		if l.c.modelName != a.modelName && !rename {
+		if !compatible(l.c) {
 			return false
 		}
 		return t.awake == nil || t.awake(l)

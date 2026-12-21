@@ -23,6 +23,12 @@ func (c *Controller) cacheEvent(ev bus.Event) {
 		return
 	}
 	switch ev.Topic {
+	case "modelfile":
+		if ev.Reason == proto.MFDeleting {
+			if parsed, ok := store.ParseModelFileKey(ev.Key); ok && !parsed.LegacyFormatted {
+				c.cacheQ.add("directory/" + strconv.FormatUint(uint64(parsed.ID), 10))
+			}
+		}
 	case store.StorageCacheTopic:
 		if ev.Reason == "requested" {
 			c.cacheQ.add(ev.Key + "/0")
@@ -71,6 +77,16 @@ func (c *Controller) cacheWorker(ctx context.Context) {
 }
 
 func (c *Controller) cacheWork(ctx context.Context, key string) error {
+	if key == "recover-directories" {
+		err := c.recoverDirectoryDeletions()
+		if err != nil && ctx.Err() == nil {
+			c.cacheQ.addAfter(key, c.retryBackoff)
+		}
+		return err
+	}
+	if strings.HasPrefix(key, "directory/") {
+		return c.reconcileDirectoryDeletion(ctx, key)
+	}
 	if key == "waiting" {
 		ops, err := c.store.WaitingCacheOperations(nil)
 		if err != nil {

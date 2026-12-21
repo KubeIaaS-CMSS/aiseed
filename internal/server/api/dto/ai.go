@@ -9,17 +9,11 @@ package dto
 // question, and a user turn of history carries its own; the limits are those
 // GET /api/v1/ai/available answers.
 type AIAskRequest struct {
-	Task string `json:"task"`
-	// ConfigID names the AI service to answer this ask. Zero means the default
-	// service - the one the console marks and /ai/available reports - so an
-	// older console that never sends the field keeps its behaviour. A nonzero
-	// id must name a stored service; a bogus one is rejected rather than
-	// quietly answered by a different provider than the user picked.
+	PermissionMode string `json:"permission_mode,omitempty"`
+	Task           string `json:"task"`
+	// ConfigID names the AI service to answer this ask. Zero means the default service.
 	ConfigID uint `json:"config_id,omitempty"`
-	// PlatformModel names a model this platform serves. The ask is then
-	// answered by the platform itself, through its own entry over loopback
-	// with the asking user's platform token: no stored service, no address, no
-	// key. It cannot be combined with config_id - one ask has one model.
+	// PlatformModel names a model this platform serves.
 	PlatformModel string      `json:"platform_model,omitempty"`
 	InstanceUUID  string      `json:"instance_uuid,omitempty"`
 	ModelID       uint        `json:"model_id,omitempty"`
@@ -42,9 +36,11 @@ type AIMessage struct {
 // answer, and whether the service in use takes images - with the limits an
 // ask's images must keep - so the console offers pasting only then.
 type AIAvailability struct {
-	Available  bool          `json:"available"`
-	ImageInput bool          `json:"image_input"`
-	Images     *AIImageLimit `json:"images,omitempty"`
+	PermissionModes       []string      `json:"permission_modes"`
+	DefaultPermissionMode string        `json:"default_permission_mode"`
+	Available             bool          `json:"available"`
+	ImageInput            bool          `json:"image_input"`
+	Images                *AIImageLimit `json:"images,omitempty"`
 }
 
 // AIImageLimit bounds the images of one ask: per message, per request (the
@@ -60,10 +56,11 @@ type AIImageLimit struct {
 // AIAnswer is the answer and how the model reached it: every tool it called,
 // the LLM round trips and the tokens they cost.
 type AIAnswer struct {
-	Answer string   `json:"answer"`
-	Steps  []AIStep `json:"steps"`
-	Calls  int      `json:"calls"`
-	Usage  AIUsage  `json:"usage"`
+	Changes []AIChangeCard `json:"changes,omitempty"`
+	Answer  string         `json:"answer"`
+	Steps   []AIStep       `json:"steps"`
+	Calls   int            `json:"calls"`
+	Usage   AIUsage        `json:"usage"`
 }
 
 type AIStep struct {

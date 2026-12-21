@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/agentupgrade"
@@ -29,6 +31,14 @@ func (*upgradeAPITransport) PushAgentUpgrade(context.Context, string, string, st
 func (*upgradeAPITransport) RequestAgentUpgrade(context.Context, string, string) error {
 	return errors.New("unexpected pull: handler must only record intent")
 }
+
+// upgradeAPIGateway answers that nothing serves on the nodes, so the handler
+// never waits on a drain.
+type upgradeAPIGateway struct{}
+
+func (upgradeAPIGateway) ServedElsewhere(uint, []string) bool { return false }
+func (upgradeAPIGateway) Avoid(uint, []string) func()         { return func() {} }
+func (upgradeAPIGateway) InstancesInFlight([]string) int      { return 0 }
 
 func newAgentUpgradeAPIRig(t *testing.T) (*imageManifestRun, *agentupgrade.Service) {
 	t.Helper()
@@ -53,7 +63,7 @@ func newAgentUpgradeAPIRigForTarget(t *testing.T, target string) (*imageManifest
 			tr.connections[uuid] = agentupgrade.Connection{SessionID: "old-" + uuid, Version: "old-build", Caps: []string{proto.CapUpgradePush}, Ready: true}
 		}
 	}
-	svc, err := agentupgrade.New(r.store, agentupgrade.Config{TargetVersion: target, ArtifactDir: t.TempDir(), Transport: tr, BinaryAvailable: func(name string) bool { return name == "aiseed-agent-linux-amd64" }, ReadBinary: func(name string) ([]byte, error) {
+	svc, err := agentupgrade.New(r.store, agentupgrade.Config{TargetVersion: target, ArtifactDir: t.TempDir(), Transport: tr, Gateway: upgradeAPIGateway{}, BinaryAvailable: func(name string) bool { return name == "aiseed-agent-linux-amd64" }, ReadBinary: func(name string) ([]byte, error) {
 		if name != "aiseed-agent-linux-amd64" {
 			return nil, fmt.Errorf("no artifact %s", name)
 		}
@@ -202,6 +212,9 @@ func TestAgentUpgradeRoutesAuthAndValidation(t *testing.T) {
 		{"GET", "/api/v1/agent-upgrades/no-id", "", 400},
 		{"GET", "/api/v1/agent-upgrades/999999", "", 404},
 		{"GET", "/api/v1/agent-upgrades/999999/items?state=bogus", "", 400},
+		// The stage a node drains in is a phase like any other: the filter
+		// takes it (the run is missing, so 404, not a rejected value).
+		{"GET", "/api/v1/agent-upgrades/999999/items?state=draining", "", 404},
 		{"POST", "/api/v1/agent-upgrades/999999/stop", "", 404},
 		{"DELETE", "/api/v1/agent-upgrades", "", 405},
 	} {
@@ -369,5 +382,158 @@ func TestNodeUpgradeFiltersRespectReleaseDirection(t *testing.T) {
 	rec = r.do(http.MethodGet, "/api/v1/nodes?page=1&agent_upgrade=check", "", "")
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &p) != nil || p.Total != 1 || len(p.Items) != 1 || p.Items[0].UUID != "upgrade-a" || p.Items[0].AgentEligibility != "unknown_version" || p.AgentFleet.Check != 1 || p.AgentFleet.Offline != 1 {
 		t.Fatalf("only an online Agent can need attention: %s", rec.Body)
+	}
+}
+
+// The batch object gives the platform's slots and no blocked_by_item; a
+// queued node of a running batch says what it waits for, as a code with the
+// node it waits on: here a node that serves a deployment with the one in a
+// slot. The preview and the batch list keep blocked_by_item for another
+// batch's queue (ADR 0090 decision 8).
+func TestAgentUpgradeRunAndItemsWireSlotsAndWaits(t *testing.T) {
+	r, svc := newAgentUpgradeAPIRig(t)
+	model, err := r.store.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/shared", Revision: "main", Name: "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := r.store.NodeByUUID("upgrade-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.store.NodeByUUID("upgrade-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := r.store.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: a.ID, ServedName: "shared", Engine: "vllm", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for uuid, node := range map[string]uint{"replica-a": a.ID, "replica-b": b.ID} {
+		if _, err := r.store.CreateInstance(&store.Instance{UUID: uuid, DeploymentID: d.ID, NodeID: node, State: proto.InstRunning, APIPort: 30001}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, body := previewUpgradeRequest(t, r)
+	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); rec.Code != 202 {
+		t.Fatalf("create %d %s", rec.Code, rec.Body)
+	}
+	held, err := r.store.AgentUpgradeItem(1, "upgrade-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if claimed, err := r.store.ClaimAgentUpgrade(held.ID, "old-upgrade-a", now, now.Add(17*time.Minute), store.AgentUpgradeSlots{Limit: agentupgrade.DefaultSlots, RunLimit: 1}); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	// A success elsewhere in the batch opens it, so the conflict is the
+	// reason upgrade-b waits rather than the first node.
+	if err := r.store.DB().Model(&store.AgentUpgradeItem{}).Where("run_id = ? AND node_uuid = ?", 1, "upgrade-offline").Updates(map[string]any{"phase": "succeeded", "started_at": now}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// The view judges conflicts by the dispatch's last read: run the
+	// dispatch, as the leader does, until upgrade-b is seen waiting.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go svc.Run(ctx)
+	wire := func() map[string]string {
+		t.Helper()
+		items := r.do(http.MethodGet, "/api/v1/agent-upgrades/1/items?page=1&page_size=20", "", "")
+		var page struct {
+			Items []map[string]json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal(items.Body.Bytes(), &page); err != nil || len(page.Items) != 3 {
+			t.Fatalf("items %d %s", items.Code, items.Body)
+		}
+		waits := map[string]string{}
+		for _, i := range page.Items {
+			var uuid string
+			_ = json.Unmarshal(i["node_uuid"], &uuid)
+			waits[uuid] = string(i["wait"])
+		}
+		return waits
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	waits := wire()
+	for waits["upgrade-b"] == "" && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		waits = wire()
+	}
+	if got, want := waits["upgrade-b"], `{"code":"conflicts_with","run_id":1,"node_uuid":"upgrade-a","name":"upgrade-a"}`; got != want {
+		t.Fatalf("upgrade-b wait = %s; want %s", got, want)
+	}
+	if waits["upgrade-a"] != "" || waits["upgrade-offline"] != "" {
+		t.Fatalf("waits = %v; only a queued node that waits has one", waits)
+	}
+	run := r.do(http.MethodGet, "/api/v1/agent-upgrades/1", "", "")
+	if run.Code != 200 {
+		t.Fatalf("run %d %s", run.Code, run.Body)
+	}
+	if want := `"slots":{"limit":8,"in_use":1}`; !strings.Contains(run.Body.String(), want) {
+		t.Fatalf("run wire lacks %s: %s", want, run.Body)
+	}
+	if strings.Contains(run.Body.String(), "blocked_by_item") {
+		t.Fatalf("the batch object no longer names a blocking item: %s", run.Body)
+	}
+	var decoded dto.AgentUpgradeRun
+	if err := json.Unmarshal(run.Body.Bytes(), &decoded); err != nil || decoded.Slots != (dto.AgentUpgradeSlots{Limit: 8, InUse: 1}) {
+		t.Fatalf("run round trip = %+v, %v", decoded.Slots, err)
+	}
+	preview := r.do(http.MethodPost, "/api/v1/agent-upgrades/preview", "application/json", `{"node_uuids":["upgrade-offline"]}`)
+	if want := `"blocked_by_item":{"run_id":1,"node_uuid":"upgrade-b","name":"upgrade-b","reason":"active_run"}`; !strings.Contains(preview.Body.String(), want) {
+		t.Fatalf("preview lacks %s: %s", want, preview.Body)
+	}
+	list := r.do(http.MethodGet, "/api/v1/agent-upgrades", "", "")
+	if want := `"blocked_by_item":{"run_id":1,"node_uuid":"upgrade-b","name":"upgrade-b","reason":"active_run"}`; !strings.Contains(list.Body.String(), want) {
+		t.Fatalf("list lacks %s: %s", want, list.Body)
+	}
+}
+
+func TestServerUpgradeSlotRefusalWireNamesCountAndBound(t *testing.T) {
+	r, _ := newAgentUpgradeAPIRig(t)
+	_, body := previewUpgradeRequest(t, r)
+	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Code)
+	}
+	items, err := r.store.AgentUpgradeItems(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chosen store.AgentUpgradeItem
+	for _, item := range items {
+		if item.NodeUUID == "upgrade-a" {
+			chosen = item
+		}
+	}
+	if chosen.ID == 0 {
+		t.Fatal("missing queued node")
+	}
+	now := time.Now().UTC()
+	if claimed, err := r.store.ClaimAgentUpgrade(chosen.ID, "old-upgrade-a", now, now.Add(17*time.Minute), store.AgentUpgradeSlots{Limit: agentupgrade.DefaultSlots, RunLimit: 1, HeldSince: now.Add(-5 * time.Minute)}); err != nil || !claimed {
+		t.Fatalf("claim=%v err=%v", claimed, err)
+	}
+	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades/1/stop", "application/json", `{}`); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Code)
+	}
+	server := &upgradingServer{}
+	r.deps.Server = server
+	r.router = Router(r.deps)
+	rec := r.do(http.MethodPost, "/api/v1/updates/server/upload", "application/octet-stream", "archive")
+	var wire struct {
+		Code   string          `json:"code"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusConflict || wire.Code != ErrorServerUpgradeWaitsForAgent || len(server.archives) != 0 {
+		t.Fatalf("status=%d code=%s", rec.Code, wire.Code)
+	}
+	var params map[string]any
+	if err := json.Unmarshal(wire.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{"count": float64(1), "minutes": float64(22), "node": "upgrade-a", "reason": "AGENT_UPGRADE_ACTIVE", "run_id": float64(1)}
+	if !reflect.DeepEqual(params, expected) {
+		t.Fatalf("params=%s", wire.Params)
 	}
 }

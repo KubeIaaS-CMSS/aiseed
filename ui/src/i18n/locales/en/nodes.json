@@ -324,6 +324,12 @@
       "runtime": "Runtime",
       "storage": "Storage",
       "network": "Network"
+    },
+    "containerLimits": "Container limits",
+    "containerLimitsStatus": {
+      "supported": "Supported",
+      "unsupported": "Unsupported",
+      "unknown": "Unknown (offline)"
     }
   },
   "accelerators": {
@@ -983,7 +989,8 @@
       "cancelled": "Cancelled before starting",
       "interrupted": "Interrupted",
       "unconfirmed": "Unconfirmed",
-      "unknown": "Status unavailable"
+      "unknown": "Status unavailable",
+      "draining": "Draining requests"
     },
     "eligibility": {
       "eligible": "Eligible",
@@ -1025,7 +1032,8 @@
       "agent_failed": "The Agent reported an upgrade failure.",
       "artifact_unavailable": "The fixed target artifact is unavailable.",
       "confirmation_timeout": "The target version was not confirmed within the observation window.",
-      "target_registered": "A new Agent session confirmed the target version."
+      "target_registered": "A new Agent session confirmed the target version.",
+      "drain_incomplete": "The drain ran out of time with requests still running; the agent restart cut them."
     },
     "activeBlock": "{{name}} is part of an active upgrade batch. Wait for it to finish or view its progress.",
     "activeHelp": "The execution slot remains reserved until the current attempt is confirmed. Other batches cannot start in parallel.",
@@ -1038,6 +1046,33 @@
       "rolled_back": "Verified by the system: the Agent later reported a rollback.",
       "node_removed": "Verified by the system: the node was removed from the platform, so no upgrade can still be running.",
       "reconnected_old_version": "Verified by the system: the node later reconnected on its previous version, so the upgrade did not take effect."
+    },
+    "historyTitle": "Recent Agent upgrades",
+    "selectBatch": "Select an upgrade batch",
+    "slots": "{{inUse}} of {{limit}} upgrade slots in use across the platform.",
+    "wait": {
+      "own_attempt_held": "Waiting for this node's upgrade in batch {{run}} to settle.",
+      "first_node_pending": "Waiting for {{name}}: the batch upgrades one node first, then several at once.",
+      "first_node_pending_none": "Waiting for the batch's first node to start.",
+      "conflicts_with": "Waiting for {{name}}: the two serve the same deployment and are not upgraded together.",
+      "slots_full": "Waiting for a free upgrade slot.",
+      "unknown": "Waiting to start."
+    },
+    "pausedRepeatedUnknown": "The 2 most recently finished nodes did not confirm their upgrade, so the batch is paused. Check them or the target version, then continue.",
+    "pausedArtifact": "The Agent package is unavailable, so the batch is paused. Restore it, then continue.",
+    "settled": {
+      "target_registered": "Upgraded",
+      "rolled_back": "Rolled back",
+      "agent_failed": "Upgrade failed",
+      "reconnected_old_version": "Did not take effect",
+      "still_old_version": "Did not take effect",
+      "node_removed": "Node removed",
+      "operator_verified": "Verified by an administrator"
+    },
+    "summary": "{{eligible}} nodes will be upgraded; {{skipped}} skipped.",
+    "summaryAll": "{{eligible}} nodes will be upgraded.",
+    "warning": {
+      "interrupt": "Several nodes are upgraded at once, never two that serve the same deployment. The Agent restarts during the upgrade: deployments with a replica on another node are drained first, and in-flight requests of the others are cut."
     }
   },
   "cardScheduling": {
@@ -1459,5 +1494,31 @@
     "copy": "Copy command",
     "copied": "Command copied",
     "manualCopyTitle": "Copy command"
+  },
+  "serverURLEdit": {
+    "edit": "Edit",
+    "title": "Edit management node address",
+    "label": "Management node address",
+    "hint": "Only the platform record changes; the agent configuration on the node stays unchanged. SSH recovery and reinstall commands use this address.",
+    "required": "Enter the management node address",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Saved management node address: {{address}}",
+    "saveFailed": "Could not change the management node address: {{detail}}",
+    "agentDials": "The agent connects to {{address}}",
+    "adopt": "Adopt",
+    "adoptConfirm": "Adopt {{address}}? SSH recovery will point the agent at it."
+  },
+  "serverDialAddressEdit": {
+    "edit": "Edit",
+    "title": "Edit compute node address",
+    "label": "Compute node address",
+    "hint": "A bare host uses the agent's listen port {{port}}; enter “host:port” behind a port mapping.",
+    "hintNoPort": "A bare host uses the agent's listen port; enter “host:port” behind a port mapping.",
+    "required": "Enter the compute node address",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Compute node address changed to {{address}}",
+    "saveFailed": "Could not change the compute node address: {{detail}}"
   }
 }

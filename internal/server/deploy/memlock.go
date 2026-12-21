@@ -1,6 +1,10 @@
 package deploy
 
-import "strings"
+import (
+	"strings"
+
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
+)
 
 // memlockUnlimitedArgs lift the container's locked-memory limit entirely. The
 // host RDMA network, a template spec's memlock_unlimited and Engram shared
@@ -28,7 +32,9 @@ func launchDockerArgs(template, own []string, p Params, memlockUnlimited bool) [
 // either "--ulimit memlock=..." or "--ulimit=memlock=..." form (and the
 // single-token "--ulimit memlock=..." the deploy form's editor allows).
 func hasMemlockUlimit(args []string) bool {
-	for index, arg := range args {
+	args = dockerlimits.OptionArgs(args)
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := args[index]
 		if dockerOptionName(strings.TrimSpace(arg)) != "--ulimit" {
 			continue
 		}

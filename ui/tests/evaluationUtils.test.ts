@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
+import { benchmarkSeriesName, bestPoint, deletedTargetLabelKeys, durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, interactivity, metricCardState, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, pointLoadLabel, pointMeetsSLA, pointParameterLabel, pointSLAValues, pointSLAViolations, pointTimingValue, verdictPresentation } from "../src/pages/evaluations/evaluationUtils.ts";
 import type { BenchmarkMeta, BenchmarkPoint, BenchmarkRun } from "../src/api.ts";
 
 test("parseNumbers accepts Chinese separators and rejects invalid values", () => {
@@ -43,7 +43,7 @@ test("list verdicts use the lightweight persisted best-point summary", () => {
 });
 
 test("truncated verdict is honest and offers a doubled search limit", () => {
-	const run = { state: "done", mode: "saturation", verdict: { kind: "truncated", saturation_concurrency: 32, headroom_pct: 22 }, points: [{ seq: 1, concurrency: 32, output_tput: 638 }] } as BenchmarkRun;
+	const run = { state: "done", ended: true, mode: "saturation", verdict: { kind: "truncated", saturation_concurrency: 32, headroom_pct: 22 }, points: [{ seq: 1, concurrency: 32, output_tput: 638 }] } as BenchmarkRun;
 	const presentation = verdictPresentation(run);
 	assert.equal(presentation.title, "No Saturation Point Found");
 	assert.match(presentation.description, /rising.*22%/);
@@ -51,7 +51,7 @@ test("truncated verdict is honest and offers a doubled search limit", () => {
 });
 
 test("SLA verdict names the persisted maximum feasible concurrency", () => {
-	const run = { state: "done", mode: "sla", verdict: { kind: "sla_met", best_point_seq: 1, sla_max_concurrency: 11 }, points: [{ seq: 1, concurrency: 11, output_tput: 200, request_tput: 8 }] } as BenchmarkRun;
+	const run = { state: "done", ended: true, mode: "sla", verdict: { kind: "sla_met", best_point_seq: 1, sla_max_concurrency: 11 }, points: [{ seq: 1, concurrency: 11, output_tput: 200, request_tput: 8 }] } as BenchmarkRun;
 	assert.equal(verdictPresentation(run).title, "Maximum compliant concurrency is 11");
 });
 
@@ -79,7 +79,7 @@ test("live cards use current cumulative sample and terminal cards use verdict po
 	assert.ok(Math.abs(live.successRate - 200 / 3) < 1e-10);
 	const waiting = { ...running, progress: { ...running.progress, sample: { ...running.progress!.sample!, success: 0, errors: 0 } } } as BenchmarkRun;
 	assert.equal(metricCardState(waiting).kind, "waiting");
-	const done = { state: "done", mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 }, points: [{ seq: 1, concurrency: 2, success: 3, errors: 1, output_tput: 20, total_tput: 24, request_tput: 1, p50_ttft: 5, p50_tpot: 2 }] } as BenchmarkRun;
+	const done = { state: "done", ended: true, mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 }, points: [{ seq: 1, concurrency: 2, success: 3, errors: 1, output_tput: 20, total_tput: 24, request_tput: 1, p50_ttft: 5, p50_tpot: 2 }] } as BenchmarkRun;
 	assert.equal(metricCardState(done).kind, "formal");
 	assert.equal(metricCardState(done).values?.successRate, 75);
 	assert.equal(metricCardState(done).values?.interactivity, 500);
@@ -107,7 +107,7 @@ test("open-loop points are named by arrival rate and in-flight cap", () => {
 	assert.equal(pointLoadLabel({ ...point, concurrency: 16 }), "R=2.5 req/s · C≤16");
 	assert.equal(pointParameterLabel(point), "R=2.5 req/s · ISL=128 · OSL=32");
 	assert.equal(pointLoadLabel({ concurrency: 4 }), "C=4");
-	const grid = { mode: "grid", state: "done", verdict: { kind: "grid_done", best_point_seq: 2 }, points: [{ seq: 1, success: 1, concurrency: 0, request_rate: 1, target_isl: 8, output_tput: 10, p99_ttft: 50 }, { seq: 2, success: 1, concurrency: 0, request_rate: 4, target_isl: 8, output_tput: 30, p99_ttft: 90 }] } as BenchmarkRun;
+	const grid = { mode: "grid", state: "done", ended: true, verdict: { kind: "grid_done", best_point_seq: 2 }, points: [{ seq: 1, success: 1, concurrency: 0, request_rate: 1, target_isl: 8, output_tput: 10, p99_ttft: 50 }, { seq: 2, success: 1, concurrency: 0, request_rate: 4, target_isl: 8, output_tput: 30, p99_ttft: 90 }] } as BenchmarkRun;
 	assert.equal(verdictPresentation(grid).description, "Best measured point in this run: R=4 req/s × ISL 8, output 30 tok/s; best measured TTFT P99 at R=1 req/s: 50 ms.");
 });
 
@@ -157,7 +157,7 @@ test("session completion and missing timing samples gate the same points as the 
  const legacy = { ...point, long_tail: undefined };
  assert.equal(pointMeetsSLA({ search: { max_p99_ttft: 100 } } as BenchmarkRun, legacy), true);
  assert.equal(pointMeetsSLA({ search: { min_session_completion: 0.5 } } as BenchmarkRun, legacy), false);
- const run = { state: "done", mode: "grid", verdict: { kind: "grid_done" }, points: [point] } as BenchmarkRun;
+ const run = { state: "done", ended: true, mode: "grid", verdict: { kind: "grid_done" }, points: [point] } as BenchmarkRun;
  assert.equal(bestPoint(run), undefined);
  assert.match(verdictPresentation(run).description, /No measured point/);
 });
@@ -182,12 +182,12 @@ test("changing load modes clears experience constraints from form state", () => 
 
 test("grid verdict TTFT uses observed completed samples rather than unknown zero or canceled results", () => {
 	const run = {
-		state: "done", mode: "grid", verdict: { kind: "grid_done", best_point_seq: 2 },
+		state: "done", ended: true, mode: "grid", verdict: { kind: "grid_done", best_point_seq: 2 },
 		points: [
-			{ seq: 1, state: "done", concurrency: 1, success: 1, output_tput: 10, p99_ttft: 0, long_tail: { evidence: { version: 1, all: { ttft: { count: 0, p99_ms: 0 } } } } },
-			{ seq: 2, state: "done", concurrency: 2, success: 1, output_tput: 20, p99_ttft: 900, long_tail: { evidence: { version: 1, all: { ttft: { count: 1, p99_ms: 80 } } } } },
-			{ seq: 3, state: "canceled", concurrency: 4, success: 1, output_tput: 5, p99_ttft: 1 },
-			{ seq: 4, state: "failed", concurrency: 8, success: 1, output_tput: 5, p99_ttft: 2 },
+			{ seq: 1, state: "done", ended: true, concurrency: 1, success: 1, output_tput: 10, p99_ttft: 0, long_tail: { evidence: { version: 1, all: { ttft: { count: 0, p99_ms: 0 } } } } },
+			{ seq: 2, state: "done", ended: true, concurrency: 2, success: 1, output_tput: 20, p99_ttft: 900, long_tail: { evidence: { version: 1, all: { ttft: { count: 1, p99_ms: 80 } } } } },
+			{ seq: 3, state: "canceled", ended: true, concurrency: 4, success: 1, output_tput: 5, p99_ttft: 1 },
+			{ seq: 4, state: "failed", ended: true, concurrency: 8, success: 1, output_tput: 5, p99_ttft: 2 },
 			{ seq: 5, concurrency: 16, success: 1, output_tput: 5, p99_ttft: 120 },
 		],
 	} as unknown as BenchmarkRun;
@@ -196,9 +196,9 @@ test("grid verdict TTFT uses observed completed samples rather than unknown zero
 
 test("grid verdict leaves TTFT unknown when no completed point has an observable sample", () => {
 	const run = {
-		state: "done", mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 },
+		state: "done", ended: true, mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 },
 		points: [
-			{ seq: 1, state: "done", concurrency: 1, success: 1, output_tput: 10, p99_ttft: 0, long_tail: { evidence: { version: 1, all: { ttft: { count: 0, p99_ms: 0 } } } } },
+			{ seq: 1, state: "done", ended: true, concurrency: 1, success: 1, output_tput: 10, p99_ttft: 0, long_tail: { evidence: { version: 1, all: { ttft: { count: 0, p99_ms: 0 } } } } },
 			{ seq: 2, concurrency: 2, success: 1, output_tput: 5, p99_ttft: 0 },
 			{ seq: 3, state: "running", concurrency: 4, success: 1, output_tput: 5, p99_ttft: 1 },
 		],
@@ -210,17 +210,17 @@ test("saturation verdict shares TTFT availability and preserves legacy nonzero o
 	const base = { seq: 1, concurrency: 2, success: 1, request_tput: 2, p99_ttft: 7 };
 	const measured = { version: 1, all: { ttft: { count: 1, p99_ms: 80 } } };
 	for (const [point, expected] of [
-		[{ ...base, state: "done", long_tail: { evidence: measured } }, "80"],
+		[{ ...base, state: "done", ended: true, long_tail: { evidence: measured } }, "80"],
 		[{ ...base, long_tail: { evidence: measured } }, "80"],
-		[{ ...base, state: "canceled", long_tail: { evidence: measured } }, "—"],
-		[{ ...base, state: "failed", long_tail: { evidence: measured } }, "—"],
+		[{ ...base, state: "canceled", ended: true, long_tail: { evidence: measured } }, "—"],
+		[{ ...base, state: "failed", ended: true, long_tail: { evidence: measured } }, "—"],
 		[{ ...base, state: "running", long_tail: { evidence: measured } }, "—"],
-		[{ ...base, state: "done", long_tail: { evidence: { version: 1, all: { ttft: { count: 1, p99_ms: 0 } } } } }, "0"],
-		[{ ...base, state: "done", long_tail: { evidence: { version: 1, all: { ttft: { count: 0, p99_ms: 0 } } } } }, "—"],
+		[{ ...base, state: "done", ended: true, long_tail: { evidence: { version: 1, all: { ttft: { count: 1, p99_ms: 0 } } } } }, "0"],
+		[{ ...base, state: "done", ended: true, long_tail: { evidence: { version: 1, all: { ttft: { count: 0, p99_ms: 0 } } } } }, "—"],
 		[{ ...base, p99_ttft: 80 }, "80"],
 		[{ ...base, p99_ttft: 0 }, "—"],
 	] as const) {
-		const run = { state: "done", mode: "saturation", verdict: { kind: "saturated", best_point_seq: 1, saturation_concurrency: 2 }, points: [point] } as unknown as BenchmarkRun;
+		const run = { state: "done", ended: true, mode: "saturation", verdict: { kind: "saturated", best_point_seq: 1, saturation_concurrency: 2 }, points: [point] } as unknown as BenchmarkRun;
 		assert.ok(verdictPresentation(run).description.endsWith(`TTFT P99 ${expected} ms.`), JSON.stringify(point));
 	}
 });
@@ -243,13 +243,13 @@ test("a positive sample count cannot make a nonfinite timing pass an SLA limit",
 
 
 test("session completion verdict preserves the actual and required rates as percentages", () => {
- const run = { state: "done", mode: "sla", verdict: { kind: "sla_none", violated: [{ metric: "session_completion", actual: 0.75, limit: 0.95 }] } } as BenchmarkRun;
+ const run = { state: "done", ended: true, mode: "sla", verdict: { kind: "sla_none", violated: [{ metric: "session_completion", actual: 0.75, limit: 0.95 }] } } as BenchmarkRun;
  assert.match(verdictPresentation(run).description, /actual 75%, limit 95%/);
 });
 
 
 test("running grid applies experience gates and does not invent a closest recommendation", () => {
-	const complete = { seq: 1, state: "done", concurrency: 1, success: 4, output_tput: 10, long_tail: { evidence: { version: 1, plan: { planned_sessions: 4 }, outcomes: { completed_sessions: 4 }, all: { ttft: { count: 0 }, tpot: { count: 0 }, last_output_latency: { count: 0 } } } } };
+	const complete = { seq: 1, state: "done", ended: true, concurrency: 1, success: 4, output_tput: 10, long_tail: { evidence: { version: 1, plan: { planned_sessions: 4 }, outcomes: { completed_sessions: 4 }, all: { ttft: { count: 0 }, tpot: { count: 0 }, last_output_latency: { count: 0 } } } } };
 	const incomplete = { ...complete, seq: 2, concurrency: 2, output_tput: 20, long_tail: { evidence: { version: 1, plan: { planned_sessions: 4 }, outcomes: { completed_sessions: 3 }, all: { ttft: { count: 0 }, tpot: { count: 0 }, last_output_latency: { count: 0 } } } } };
 	const run = { state: "running", mode: "grid", search: { min_session_completion: .95 }, points: [complete, incomplete] } as unknown as BenchmarkRun;
 	assert.equal(bestPoint(run)?.seq, 1);
@@ -257,7 +257,7 @@ test("running grid applies experience gates and does not invent a closest recomm
 });
 
 test("running grid honors objective aliases, completed work and lower-load ties", () => {
-	const base = { state: "done", success: 1, concurrency: 4, request_rate: 4, output_tput: 10, request_tput: 5, total_tput: 100 };
+	const base = { state: "done", ended: true, success: 1, concurrency: 4, request_rate: 4, output_tput: 10, request_tput: 5, total_tput: 100 };
 	const points = [
 		{ ...base, seq: 1, output_tput: 30, request_tput: 1, total_tput: 50 },
 		{ ...base, seq: 2 },
@@ -306,11 +306,11 @@ test("versioned token lengths use measured distributions and preserve zero inste
 test("formal token rates cannot turn missing aggregate evidence into measured zero, while request rate stays known", () => {
 	const metric = { count: 0, mean_ms: 0, p50_ms: 0, p99_ms: 0 };
 	for (const [input, output, expected] of [[0, 2, undefined], [2, 0, undefined], [2, 2, 0]] as const) {
-		const point = { seq: 1, state: "failed", success: 2, errors: 0, output_tput: 0, total_tput: 0, request_tput: 2,
+		const point = { seq: 1, state: "failed", ended: true, success: 2, errors: 0, output_tput: 0, total_tput: 0, request_tput: 2,
 			long_tail: { evidence: { version: 1, all: { success: 2, ttft: metric, tpot: metric, last_output_latency: metric,
 				tokens: { input: { count: input, total: 0 }, output: { count: output, total: 0 } } } } },
 		} as unknown as BenchmarkPoint;
-		const state = metricCardState({ state: "failed", verdict: { kind: "failed", best_point_seq: 1 }, points: [point] } as BenchmarkRun);
+		const state = metricCardState({ state: "failed", ended: true, verdict: { kind: "failed", best_point_seq: 1 }, points: [point] } as BenchmarkRun);
 		assert.equal(state.values?.outputTput, expected);
 		assert.equal(state.values?.totalTput, expected);
 		assert.equal(state.values?.requestTput, 2);
@@ -320,10 +320,10 @@ test("formal token rates cannot turn missing aggregate evidence into measured ze
 test("terminal recommendations never recreate an invalid point rejected by the server", () => {
 	const base = { success: 3, concurrency: 1, request_tput: 2, output_tput: 100 };
 	const invalid = ["failed", "canceled", "running"].map((state, index) => ({ ...base, state, seq: index + 1 }));
-	const run = { state: "failed", mode: "grid", verdict: { kind: "failed" }, points: invalid } as unknown as BenchmarkRun;
+	const run = { state: "failed", ended: true, mode: "grid", verdict: { kind: "failed" }, points: invalid } as unknown as BenchmarkRun;
 	assert.equal(bestPoint(run), undefined);
 	assert.equal(metricCardState(run).values, undefined);
-	const completed = { ...base, seq: 4, state: "done", output_tput: 10 };
+	const completed = { ...base, seq: 4, state: "done", ended: true, output_tput: 10 };
 	assert.equal(bestPoint({ ...run, points: [...invalid, completed] } as BenchmarkRun)?.seq, 4);
 	assert.equal(bestPoint({ ...run, points: [...invalid, { ...completed, state: "" }] } as BenchmarkRun)?.seq, 4);
 });
@@ -332,7 +332,7 @@ test("running SLA excludes invalid persisted points from both feasible and close
 	const base = { success: 3, concurrency: 1, output_tput: 100, p99_ttft: 200 };
 	const invalid = ["failed", "canceled", "running"].map((state, index) => ({ ...base, seq: index + 1, state, request_tput: 1000, p99_ttft: 1 }));
 	const completed = [
-		{ ...base, seq: 4, state: "done", request_tput: 4 },
+		{ ...base, seq: 4, state: "done", ended: true, request_tput: 4 },
 		{ ...base, seq: 5, request_tput: 5, output_tput: 1 },
 	];
 	const run = { state: "running", mode: "sla", search: { objective: "rps" }, points: [...invalid, ...completed] } as unknown as BenchmarkRun;
@@ -361,4 +361,52 @@ test("benchmark failures render from the code and fall back to the English messa
 	// An unknown code and an uncoded run keep the server's text.
 	assert.equal(benchmarkErrorText(t, "boom", { code: "SOMETHING_NEW", message: "boom" }), "boom");
 	assert.equal(benchmarkErrorText(t, "all 3 warmup requests failed"), "all 3 warmup requests failed");
+});
+
+test("a target deleted while queued is named in the reader's language", async () => {
+	const { createInstance } = await import("i18next");
+	const { benchmarkErrorText } = await import("../src/pages/evaluations/evaluationUtils.ts");
+	const zh = (await import("../src/i18n/locales/zh/evaluations.json", { with: { type: "json" } })).default;
+	const en = (await import("../src/i18n/locales/en/evaluations.json", { with: { type: "json" } })).default;
+	const i18n = createInstance();
+	await i18n.init({ lng: "zh", fallbackLng: false, defaultNS: "evaluations", interpolation: { escapeValue: false }, resources: { zh: { evaluations: zh }, en: { evaluations: en } } });
+	// The kinds the server's admission recheck names (internal/server/benchexec/admission.go).
+	const targets = { deployment: "12", instance: "inst-7f3a", node: "node-b2c4" };
+	for (const [what, id] of Object.entries(targets)) {
+		const failure = { code: "BENCHMARK_TARGET_GONE", params: { what, id }, message: `The evaluation's ${what} ${id} was deleted while the evaluation was queued.` };
+		const zhText = benchmarkErrorText(i18n.getFixedT("zh"), failure.message, failure);
+		assert.ok(zhText.includes(id), zhText);
+		assert.doesNotMatch(zhText.replace(id, ""), /[A-Za-z]/, `zh names the ${what} in English: ${zhText}`);
+		const enText = benchmarkErrorText(i18n.getFixedT("en"), failure.message, failure);
+		assert.ok(enText.includes(`(${what} ${id})`), enText);
+	}
+	// A run whose stored credential was refused while it waited says why in
+	// the reader's language, from the code and its reason; a reason this
+	// console has no sentence for falls back to the code's own.
+	const lapsed = { code: "BENCHMARK_CREDENTIAL_EXPIRED", params: { reason: "session_ended" }, message: "The sign-in session ended while the evaluation was queued." };
+	assert.equal(benchmarkErrorText(i18n.getFixedT("zh"), lapsed.message, lapsed), zh.benchmarkErrorReason.BENCHMARK_CREDENTIAL_EXPIRED.session_ended);
+	assert.equal(benchmarkErrorText(i18n.getFixedT("en"), lapsed.message, lapsed), en.benchmarkErrorReason.BENCHMARK_CREDENTIAL_EXPIRED.session_ended);
+	const unknown = { ...lapsed, params: { reason: "a_later_reason" } };
+	assert.equal(benchmarkErrorText(i18n.getFixedT("zh"), unknown.message, unknown), zh.benchmarkError.BENCHMARK_CREDENTIAL_EXPIRED);
+});
+
+test("the metric cards follow the server's ended", () => {
+	const point = { seq: 1, concurrency: 2, success: 3, errors: 1, output_tput: 20, total_tput: 24, request_tput: 1, p50_ttft: 5, p50_tpot: 2 };
+	const unknownState = { state: "archived", ended: true, mode: "grid", verdict: { kind: "grid_done", best_point_seq: 1 }, points: [point] } as unknown as BenchmarkRun;
+	assert.equal(metricCardState(unknownState).kind, "formal");
+	const notEnded = { ...unknownState, state: "done", ended: false } as unknown as BenchmarkRun;
+	assert.notEqual(metricCardState(notEnded).kind, "formal");
+});
+
+
+test("queue durations retain small observed waits and use two readable units", () => {
+	assert.equal(durationText(undefined, 5), "5 ms");
+	assert.equal(durationText(undefined, 90_500), "1 min 30 s");
+	assert.equal(durationText(undefined, 3_900_000), "1 h 5 min");
+});
+
+test("a queued run claims no position unless the server supplied one", () => {
+	const run = { state: "queued", ended: false } as BenchmarkRun;
+	assert.equal(verdictPresentation(run).title, "Queued");
+	assert.equal(verdictPresentation({ ...run, queue: { position: 3, blockers: [], expires_at: "2026-12-15T00:00:00Z" } }).title, "Queued · Position 3");
 });

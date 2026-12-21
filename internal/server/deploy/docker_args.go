@@ -3,6 +3,7 @@ package deploy
 import (
 	"strings"
 
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 	"aiseed.ai/aiseed/internal/server/messages"
 )
 
@@ -27,6 +28,11 @@ const (
 	// ErrorDockerArgUseEntrypointField reports --entrypoint, which the
 	// deployment's entrypoint override states.
 	ErrorDockerArgUseEntrypointField = "DOCKER_ARG_USE_ENTRYPOINT_FIELD"
+	// ErrorDockerArgUseResourceField reports a CPU or memory limit (--cpus,
+	// --cpu-quota, --cpu-period, -m/--memory, --memory-swap,
+	// --memory-reservation), which the deployment's and the template spec's
+	// container limit fields state (ADR 0095).
+	ErrorDockerArgUseResourceField = "DOCKER_ARG_USE_RESOURCE_FIELD"
 	// ErrorShmSizeWithHostIPC reports a shared memory size together with
 	// --ipc=host: the container then uses the host's /dev/shm and the size
 	// would have no effect.
@@ -54,14 +60,23 @@ var managedDockerOptions = map[string]string{
 	"--volume":      ErrorDockerArgUseMountField,
 	"--mount":       ErrorDockerArgUseMountField,
 	"--entrypoint":  ErrorDockerArgUseEntrypointField,
+	// Pinning (--cpuset-cpus) is placement, not a limit, and stays allowed.
+	"--cpus":               ErrorDockerArgUseResourceField,
+	"--cpu-quota":          ErrorDockerArgUseResourceField,
+	"--cpu-period":         ErrorDockerArgUseResourceField,
+	"--memory":             ErrorDockerArgUseResourceField,
+	"--memory-swap":        ErrorDockerArgUseResourceField,
+	"--memory-reservation": ErrorDockerArgUseResourceField,
+	"--cgroup-conf":        ErrorDockerArgUseResourceField,
+	"--cgroup-manager":     ErrorDockerArgUseResourceField,
 }
 
 // managedDockerShortOptions are the single-letter spellings of the managed
 // options above, and shortValueOptions the docker run letters that take a
 // value, after which the rest of a combined short token is that value.
 var (
-	managedDockerShortOptions = map[byte]string{'d': "--detach", 'a': "--attach", 'p': "--publish", 'P': "--publish-all", 'e': "--env", 'v': "--volume"}
-	shortValueOptions         = "acehlmpuvw"
+	managedDockerShortOptions = map[byte]string{'d': "--detach", 'a': "--attach", 'p': "--publish", 'P': "--publish-all", 'e': "--env", 'v': "--volume", 'm': "--memory", 'H': "--host", 'n': "--namespace"}
+	shortValueOptions         = "acehlmpuvwHn"
 )
 
 // ValidateDockerArgs judges one layer's docker args together with that same
@@ -72,9 +87,10 @@ var (
 // are judged: arguments the launch adds itself (the compute network's RDMA
 // options) are the platform's, not a restatement of them.
 //
-// Options that hand the container the host (--privileged, --pid) are not
-// refused: deployments are written by administrators, and some images need
-// them. DockerArgHostAccessWarnings names them on the preview instead.
+// Options that hand the container the host (--privileged, --pid, ...) are
+// not judged here: whether they are refused depends on who wrote the layer
+// and on the platform security setting (ADR 0095), so DockerArgHostAccess
+// lists them and the deployment layer decides.
 func ValidateDockerArgs(args []string, shmBytes int64) error {
 	if errs := DockerArgErrors(args, shmBytes); len(errs) > 0 {
 		return errs[0]
@@ -86,15 +102,25 @@ func ValidateDockerArgs(args []string, shmBytes int64) error {
 // argument order, so a form shows all of them at once instead of one per
 // correction.
 func DockerArgErrors(args []string, shmBytes int64) []error {
+	rows := args
+	args, sources := dockerlimits.OptionArgv(rows)
 	var errs []error
-	for index, arg := range args {
-		token := strings.TrimSpace(arg)
+	if err := dockerlimits.ValidateOptionSyntax(args); err != nil {
+		errs = append(errs, messages.NewProductError(ErrorDockerArgPlatformManaged, "docker args may only state options; image and command are platform-owned", map[string]any{"arg": err.(*dockerlimits.OptionSyntaxError).Argument, "option": "image/command"}))
+	}
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := rows[sources[index]]
+		token := strings.TrimSpace(args[index])
 		option := dockerOptionName(token)
 		if option == "" {
 			continue
 		}
-		if code, managed := managedDockerOptions[option]; managed {
-			errs = append(errs, messages.NewProductError(code, "docker arg "+token+" restates "+option+", which the deployment does not take from docker args", map[string]any{"arg": token, "option": option}))
+		code, managed := managedDockerOptions[option]
+		if dockerlimits.RuntimeContextOption(option) {
+			code, managed = ErrorDockerArgPlatformManaged, true
+		}
+		if managed {
+			errs = append(errs, messages.NewProductError(code, "docker arg "+token+" restates "+option+", which the deployment does not take from docker args", map[string]any{"arg": strings.TrimSpace(arg), "option": option}))
 			continue
 		}
 		if option == "--ipc" && shmBytes > 0 && dockerOptionValue(args, index) == "host" {
@@ -104,38 +130,26 @@ func DockerArgErrors(args []string, shmBytes int64) []error {
 	return errs
 }
 
-// DockerArgHostAccessWarnings names each docker arg that hands the container
-// the host: --privileged (every device, the host's kernel interfaces) and
-// --pid (the host's or another container's processes, which the container can
-// then read and signal). They are allowed, so the preview says what they do.
-func DockerArgHostAccessWarnings(args []string) []messages.Warning {
-	var warnings []messages.Warning
-	for index, arg := range args {
-		token := strings.TrimSpace(arg)
-		var code string
-		switch dockerOptionName(token) {
-		case "--privileged":
-			if value, stated := inlineDockerOptionValue(token); stated && value == "false" {
-				continue
-			}
-			code = messages.WarningDockerArgPrivileged
-		case "--pid":
-			if dockerOptionValue(args, index) == "" {
-				continue
-			}
-			code = messages.WarningDockerArgSharedPID
-		default:
-			continue
+// DockerArgsStateResourceLimits reports whether args state a CPU or memory
+// limit option. A launch resolved before limits became typed fields carried
+// them this way, and its record still does.
+func DockerArgsStateResourceLimits(args []string) bool {
+	args = dockerlimits.OptionArgs(args)
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := args[index]
+		if managedDockerOptions[dockerOptionName(strings.TrimSpace(arg))] == ErrorDockerArgUseResourceField {
+			return true
 		}
-		warnings = append(warnings, messages.NewWarning(code, map[string]any{"arg": token, "option": dockerOptionName(token)}))
 	}
-	return warnings
+	return false
 }
 
 // DockerArgsShareHostIPC answers whether docker args put the container in the
 // host's IPC namespace, where /dev/shm is the host's own and no size applies.
 func DockerArgsShareHostIPC(args []string) bool {
-	for index, arg := range args {
+	args = dockerlimits.OptionArgs(args)
+	for _, index := range dockerlimits.OptionIndexes(args) {
+		arg := args[index]
 		if dockerOptionName(strings.TrimSpace(arg)) == "--ipc" && dockerOptionValue(args, index) == "host" {
 			return true
 		}
@@ -188,21 +202,7 @@ func dockerOptionName(token string) string {
 // around it here. A space after "=" belongs to the value, and a row that
 // names no option is passed as written. Nothing is unquoted.
 func splitDockerArgRows(args []string) []string {
-	var out []string // nil for no args, as the launch had before
-	for _, arg := range args {
-		token := strings.TrimSpace(arg)
-		at := strings.IndexAny(token, " =")
-		switch {
-		case !strings.HasPrefix(token, "-"):
-			out = append(out, arg)
-			continue
-		case at < 0 || token[at] == '=':
-			out = append(out, token)
-			continue
-		}
-		out = append(out, token[:at], strings.TrimSpace(token[at+1:]))
-	}
-	return out
+	return dockerlimits.OptionArgs(args)
 }
 
 // dockerOptionValue answers the value of the option at args[index], in any of
@@ -219,16 +219,4 @@ func dockerOptionValue(args []string, index int) string {
 		return strings.TrimSpace(args[index+1])
 	}
 	return ""
-}
-
-// inlineDockerOptionValue answers the value a token carries itself, after "="
-// or a space, for a flag option such as --privileged=false.
-func inlineDockerOptionValue(token string) (string, bool) {
-	if _, value, ok := strings.Cut(token, "="); ok {
-		return strings.TrimSpace(value), true
-	}
-	if _, value, ok := strings.Cut(token, " "); ok {
-		return strings.TrimSpace(value), true
-	}
-	return "", false
 }

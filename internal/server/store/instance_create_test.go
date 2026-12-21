@@ -3,6 +3,7 @@ package store
 import (
 	"testing"
 
+	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/bus"
 )
 
@@ -29,7 +30,11 @@ func TestCreateInstancesWritesAGenerationWholeOrNotAtAll(t *testing.T) {
 	sub := st.Bus.Subscribe(16, "instance")
 	t.Cleanup(sub.Close)
 
-	reads := [][]InstanceModelFile{{{ModelID: 1, ModelFileID: 7, HostPath: "/opt/aiseed/models/m"}}, {{ModelID: 1, ModelFileID: 7, HostPath: "/opt/aiseed/models/m"}}}
+	file, err := st.UpsertModelFile(&ModelFile{ModelID: 1, NodeID: node.ID, Path: "/opt/aiseed/models/m", State: proto.MFPresent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := [][]InstanceModelFile{{{ModelID: 1, ModelFileID: file.ID, HostPath: file.Path}}, {{ModelID: 1, ModelFileID: file.ID, HostPath: file.Path}}}
 	err = st.CreateInstances([]*Instance{
 		{UUID: "leader", DeploymentID: dep.ID, NodeID: node.ID},
 		{UUID: "taken", DeploymentID: dep.ID, NodeID: node.ID},
@@ -80,7 +85,7 @@ func TestCreateInstancesWritesAGenerationWholeOrNotAtAll(t *testing.T) {
 	}
 	leader, _ := st.InstanceByUUID("leader")
 	recorded, err := st.InstanceModelFiles([]uint{leader.ID})
-	if err != nil || len(recorded[leader.ID]) != 1 || recorded[leader.ID][0].HostPath != "/opt/aiseed/models/m" || recorded[leader.ID][0].ModelFileID != 7 {
+	if err != nil || len(recorded[leader.ID]) != 1 || recorded[leader.ID][0].HostPath != file.Path || recorded[leader.ID][0].ModelFileID != file.ID {
 		t.Fatalf("leader reads = %+v err=%v", recorded, err)
 	}
 	// Deleting the instance takes its records with it.

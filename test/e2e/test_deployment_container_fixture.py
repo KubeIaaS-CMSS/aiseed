@@ -8,6 +8,15 @@ import deployment_container_fixture as fixture
 
 
 class DeploymentCleanupTest(unittest.TestCase):
+    def test_cleanup_preserves_failure_from_another_owned_subsystem(self):
+        remaining = {"kind": "LLM-fixture", "state": "listener still open"}
+        report = {"remaining_resources": [remaining]}
+        request = mock.Mock(side_effect=AssertionError("no owned API resources"))
+        self.assertFalse(fixture.cleanup(SimpleNamespace(base="http://local"), "token", report,
+                                         {}, request=request, inspect=mock.Mock()))
+        self.assertEqual(report["remaining_resources"], [remaining])
+        request.assert_not_called()
+
     def test_revoked_key_can_remain_in_the_audit_list(self):
         report = {"owned_key_name": "owned-key"}
         revoked = [False]

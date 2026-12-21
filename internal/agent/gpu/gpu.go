@@ -117,8 +117,42 @@ func ResolveInjection(ctx context.Context, p Prober, req InjectionRequest) Runti
 	// The grant's vendor is the backend's, written here for every backend.
 	if len(req.Indexes) > 0 && inj.UnsupportedReason == "" && inj.Failure == nil {
 		inj.Grant.Vendor = accelerator.NormalizeVendor(p.Vendor())
+		// The off values travel in the grant, which the driver renders
+		// (runtime.WorkloadSpec.GrantedEnv), not in the workload's env.
+		inj.Grant.OffEnv = offRuntimeEnv(inj.Grant.Vendor)
 	}
 	return inj
+}
+
+// UngrantedLaunch is what a launch granted no cards carries where the
+// vendor's cards reach this target through the NVIDIA Container Toolkit
+// (accelerator.RuntimeGPUPlugin): a grant that says so, so that the
+// toolkit's selection is void (runtime.WorkloadSpec.DockerRunEnv) and the
+// vendor's off values are written (GrantedEnv) (ADR 0095).
+// ok is false for any other vendor or target; a pod is not given one, as
+// its cards are named in the selection itself.
+func UngrantedLaunch(p Prober, target runtime.Target) (inj RuntimeInjection, ok bool) {
+	vendor := accelerator.NormalizeVendor(p.Vendor())
+	if accelerator.RuntimeGPUPlugin(vendor, target.Name) != accelerator.PluginNVIDIAContainerToolkit {
+		return RuntimeInjection{}, false
+	}
+	return RuntimeInjection{Grant: runtime.DeviceGrant{ToolkitNode: true, OffEnv: offRuntimeEnv(vendor)}}, true
+}
+
+// offRuntimeEnv is the value written for each of the vendor's device
+// switches and platform-owned keys a workload does not state.
+func offRuntimeEnv(vendor string) map[string]string {
+	var env map[string]string
+	for _, key := range accelerator.VendorRuntimeEnv(vendor) {
+		if key.Prefix || (key.Class != accelerator.RuntimeEnvDeviceSwitch && key.Class != accelerator.RuntimeEnvPlatformOwned) {
+			continue
+		}
+		if env == nil {
+			env = map[string]string{}
+		}
+		env[key.Key] = key.Off
+	}
+	return env
 }
 
 // AcceleratorPortProber is an optional Prober extension for accelerators
@@ -227,9 +261,26 @@ func busScanRoot() string {
 // Prefer physical native evidence over an answering compatibility CLI.
 // NewFor remains authoritative when an operator explicitly chooses a backend.
 func firstAvailableWithBus(probers []Prober, onBus func(string) bool) Prober {
+	// Monitoring-only candidates yield to physically present workload vendors.
+	// Unknown third-party probers keep their registered priority.
+	workload := map[string]bool{}
+	for _, definition := range accelerator.Vendors() {
+		workload[definition.ID] = len(definition.Runtimes) > 0
+	}
+	fallbackEligible := func(vendor string) bool {
+		carries, known := workload[vendor]
+		return !known || carries
+	}
 	for _, p := range probers {
 		if p == nil || !p.Available() {
 			continue
+		}
+		if carries, known := workload[p.Vendor()]; known && !carries {
+			for _, other := range probers {
+				if other != nil && workload[other.Vendor()] && onBus(other.Vendor()) {
+					return other
+				}
+			}
 		}
 		// A CUDA-compatible CLI can answer even when a native driver has failed.
 		// Without a physical NVIDIA card, retain the earlier native PCI owner so
@@ -240,14 +291,14 @@ func firstAvailableWithBus(probers []Prober, onBus func(string) bool) Prober {
 				if native != nil && native.Vendor() == p.Vendor() {
 					break
 				}
-				if native != nil && onBus(native.Vendor()) {
+				if native != nil && fallbackEligible(native.Vendor()) && onBus(native.Vendor()) {
 					return native
 				}
 			}
 		}
 		if p.Vendor() == accelerator.VendorAMD {
 			for _, other := range probers {
-				if other != nil && other.Vendor() != accelerator.VendorAMD && onBus(other.Vendor()) {
+				if other != nil && other.Vendor() != accelerator.VendorAMD && fallbackEligible(other.Vendor()) && onBus(other.Vendor()) {
 					return other
 				}
 			}
@@ -340,7 +391,7 @@ func defaultProbers() []Prober {
 	// Keep the existing automatic-probe order stable. AMD is an explicit
 	// choice on mixed-vendor nodes; inserting it before NVIDIA would silently
 	// change which vendor the single-prober agent reports in auto mode.
-	return []Prober{&HygonProber{}, &AscendProber{}, &PPUProber{}, &KunlunProber{}, &SMIProber{}, &AppleProber{}, &AMDProber{}}
+	return []Prober{&HygonProber{}, &AscendProber{}, &PPUProber{}, &KunlunProber{}, &IluvatarProber{}, &MooreThreadsProber{}, &MetaXProber{}, &SMIProber{}, &AppleProber{}, &AMDProber{}}
 }
 
 func firstAvailable(probers []Prober) Prober {

@@ -17,6 +17,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/planning"
+	"aiseed.ai/aiseed/internal/server/storageremount"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/version"
 )
@@ -456,4 +457,104 @@ func modelsDiskUsage(paths []proto.PathUsage) (int64, int64) {
 
 func storageRefFromQuery(r *http.Request) uint {
 	return parseUint(r.URL.Query().Get("storage_id"))
+}
+
+// remountStorage remounts a storage on the requested nodes and answers every
+// node, in the order asked.
+func (a *apiHandlers) remountStorage(w http.ResponseWriter, r *http.Request) {
+	var req dto.StorageRemountRequest
+	if !decodeStrictJSONBody(w, r, &req) {
+		return
+	}
+	storage, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	if detail := storageremount.InvalidNodes(req.NodeUUIDs); detail != "" {
+		writeProductError(w, http.StatusBadRequest, messages.ErrorFieldInvalid, "node_uuids: "+detail,
+			map[string]any{"field": "node_uuids", "detail": detail})
+		return
+	}
+	service := storageremount.Service{
+		Nodes:   remountReader{a: a, storage: storage},
+		Call:    a.d.CallNode,
+		Capable: a.nodeHasCap,
+	}
+	results, err := service.Remount(r.Context(), storage.ID, req.NodeUUIDs)
+	switch {
+	case errors.Is(err, storageremount.ErrNoNodeRPC):
+		writeProductError(w, http.StatusServiceUnavailable, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := dto.StorageRemountResponse{Results: make([]dto.StorageRemountResult, len(results))}
+	for i, res := range results {
+		out.Results[i] = dto.StorageRemountResult{NodeUUID: res.NodeUUID, Remounted: res.Remounted,
+			MountOptions: res.MountOptions, Error: remountMessage(res.Error)}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// remountReader reads, for one storage, what the remount decision needs about
+// each named node: the same rows and the same mount-options check the detail
+// page shows, read again when the request is answered.
+type remountReader struct {
+	a       *apiHandlers
+	storage *store.Storage
+}
+
+func (r remountReader) RemountNodes(storageID uint, uuids []string) (map[string]storageremount.Node, error) {
+	if storageID != r.storage.ID {
+		return nil, errors.New("remount reader asked about another storage")
+	}
+	st := r.a.d.Store
+	nodes, err := st.NodesByUUID(uuids)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := st.StorageNodes(storageID)
+	if err != nil {
+		return nil, err
+	}
+	var nodeIDs []uint
+	for _, node := range nodes {
+		nodeIDs = append(nodeIDs, node.ID)
+	}
+	rows, err := st.StorageNodeStatesForNodes(storageID, nodeIDs)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[uint]store.StorageNodeState, len(rows))
+	for _, state := range rows {
+		states[state.NodeID] = state
+	}
+	readers, err := st.LiveReadersBySelectedNodes(storageID, nodeIDs)
+	if err != nil {
+		return nil, err
+	}
+	transfers, err := st.StorageTransferUsersByNode(storageID, nodeIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]storageremount.Node, len(nodes))
+	for _, node := range nodes {
+		view := r.a.nodeConnectionView(node)
+		onNode, applies := store.StorageOnNode(r.storage, targets, &view)
+		facts := storageremount.Node{Applies: applies, Name: nodeDisplayName(&view)}
+		if applies {
+			facts.Online = view.State != store.NodeStateOffline && view.State != store.NodeStateConnecting
+			var reported *store.StorageNodeState
+			if state, ok := states[node.ID]; ok {
+				reported = &state
+			}
+			facts.Check = remountCheck(mountOptionsCheck(r.storage, onNode.Existing, facts.Online, reported))
+			facts.Check.Transfers = transfers[node.ID]
+			facts.Readers = readers[node.ID]
+		}
+		out[node.UUID] = facts
+	}
+	return out, nil
 }

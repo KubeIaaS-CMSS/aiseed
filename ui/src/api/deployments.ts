@@ -1,3 +1,4 @@
+import type { BatchCapabilities } from "./resourceBatch";
 import type { Eligibility, ScheduleCapabilities } from "../deploymentCapabilities";
 import type { YieldPolicy } from "../yieldPolicyApi";
 import type { ListPage } from "./http";
@@ -42,6 +43,7 @@ export type DeploymentListItem = Pick<
   | "name"
   | "template_id"
   | "template_deviated"
+  | "image_sources_outdated"
   | "engine"
   | "image"
   | "model_id"
@@ -61,6 +63,7 @@ export type DeploymentListItem = Pick<
   | "replicas"
   | "ready_replicas"
   | "health"
+  | "routes"
   | "operations"
   | "created_at"
 > & {
@@ -70,6 +73,7 @@ export type DeploymentListItem = Pick<
 };
 
 export type DeploymentPage = ListPage<DeploymentListItem> & {
+  bulk?: BatchCapabilities;
   /** Runtime nodes across all deployments, independent of filters and paging. */
   node_options?: Array<{ uuid: string; name: string }>;
 };
@@ -90,6 +94,8 @@ export interface DeploymentRuntimeNode {
 }
 
 export interface Deployment {
+ image_sources_outdated?: boolean;
+  routes?: import("../inferenceApi").DeclaredRoute[];
   warnings?: ProductWarning[];
   operations?: Array<
     Pick<

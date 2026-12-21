@@ -20,6 +20,11 @@ type nodeDeleteResponse struct {
 }
 
 func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
+	ids, parseErr := relatedDeletionIDs(r)
+	if parseErr != nil {
+		writeRelatedDeletionInputError(w)
+		return
+	}
 	force := false
 	if values, present := r.URL.Query()["force"]; present {
 		var err error
@@ -55,6 +60,16 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	if running != 0 {
 		writeProductError(w, http.StatusConflict, ErrorNodeDeleteHasInstances, "stop deployments before deleting the node", nil)
 		return
+	}
+	if len(ids) > 0 {
+		if err := a.d.Store.CheckNodeRelatedDeletion(uuid, ids); err != nil {
+			if errors.Is(err, store.ErrStateChanged) {
+				writeRelatedDeletionChanged(w)
+			} else {
+				a.writeNodeDeleteError(w, err)
+			}
+			return
+		}
 	}
 	// Keep the agent available to finish an unresolved deletion. Hold the
 	// reservation across SSH uninstall so no new eviction or launch can start
@@ -92,7 +107,11 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.d.Store.DeleteNode(uuid); err != nil {
+	if err := a.d.Store.DeleteNodeWithStoppedDeployments(uuid, ids); err != nil {
+		if errors.Is(err, store.ErrStateChanged) {
+			writeRelatedDeletionChanged(w)
+			return
+		}
 		if !force {
 			err = wrapProductError(ErrorNodeDeleteCleanupFailed,
 				"agent uninstalled, but node record cleanup failed: "+err.Error(), map[string]any{"detail": err.Error()}, err)
@@ -143,4 +162,31 @@ func (a *apiHandlers) writeNodeDeleteError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	}
 	writeErr(w, status, err)
+}
+
+func (a *apiHandlers) nodeDeletionPreview(w http.ResponseWriter, r *http.Request) {
+	uuid := chi.URLParam(r, "uuid")
+	rows, err := a.d.Store.NodeDeletionPlan(uuid)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	node, err := a.d.Store.NodeByUUID(uuid)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	instances, err := a.d.Store.InstancesForNode(node.ID)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	idle := true
+	for _, inst := range instances {
+		if inst.State != proto.InstRemoving && inst.State != proto.InstPendingRemoval {
+			idle = false
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, relatedDeletionDTO(rows, idle, false))
 }

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card, Form, Input, Modal, Radio, Tag, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
-import { api, usePolling, type PlatformToken } from "../../api";
+import { api, useQueryPolling, type PlatformToken } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { Button as ZButton } from "../../components/ui/button";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
@@ -22,10 +22,10 @@ const ColumnsIcon = ConsoleIcon.settings;
  * credential for the management API and MCP, as opposed to the gateway keys
  * that call deployed models.
  */
-export default function PlatformTokensCard() {
+export default function PlatformTokensCard({ expiry = "" }: { expiry?: string }) {
   const { t } = useTranslation("apikeys");
   const { t: tCommon } = useTranslation("common");
-  const { data, refetch, loading, error, updatedAt } = usePolling(api.platformTokens, 15000);
+  const { data, refetch, loading, error, updatedAt } = useQueryPolling(() => api.platformTokens(expiry || undefined), 15000, expiry);
   const expiryRange = tokenExpiryRange(data?.expiry_policy);
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
@@ -116,6 +116,7 @@ export default function PlatformTokensCard() {
       />
       <CreateModal
         open={createOpen}
+ scopes={data?.scopes ?? []}
         expiryRange={expiryRange}
         onClose={() => setCreateOpen(false)}
         onCreated={(token) => {
@@ -130,8 +131,9 @@ export default function PlatformTokensCard() {
   );
 }
 
-function CreateModal({ open, expiryRange, onClose, onCreated }: {
+function CreateModal({ open, scopes, expiryRange, onClose, onCreated }: {
   open: boolean;
+ scopes: PlatformToken["scope"][];
   expiryRange?: TokenExpiryRange;
   onClose: () => void;
   onCreated: (token: string) => void;
@@ -182,10 +184,7 @@ function CreateModal({ open, expiryRange, onClose, onCreated }: {
         </Form.Item>
         <Form.Item label={t("platform.scope")} name="scope" extra={t("platform.scopeHelp")}>
           <Radio.Group
-            options={[
-              { value: "read", label: t("platform.scopes.read") },
-              { value: "write", label: t("platform.scopes.write") },
-            ]}
+            options={scopes.map((value) => ({value, label: t(`platform.scopes.${value}`)}))}
           />
         </Form.Item>
         {expiryRange && (

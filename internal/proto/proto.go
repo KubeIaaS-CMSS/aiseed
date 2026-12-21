@@ -139,6 +139,12 @@ const (
 	// the model's host path, so the server names a launch with no alias
 	// only on an agent that advertises this.
 	CapLaunchNameVerbatim = "launch.name_verbatim"
+	// CapLaunchResourceLimits: the agent's runtime enforces a launch's
+	// container CPU and memory limits (ResolvedLaunch.Resources, ADR 0095). An
+	// agent without it says why in Hello.ResourceLimitsUnavailable.
+	CapLaunchResourceLimits = "launch.resource_limits"
+	// CapHealthProbeResponds means the agent understands readiness on any 2xx–4xx reply.
+	CapHealthProbeResponds = "launch.health_probe_responds"
 )
 
 // Server capabilities, advertised in the server's Hello.Caps.
@@ -263,10 +269,18 @@ type Hello struct {
 	// HostSystemUUID is the host's firmware system UUID, normalized with
 	// NormalizeHostSystemUUID (see host_system_uuid.go for when it is empty).
 	HostSystemUUID string `json:"host_system_uuid,omitempty"`
+	// ServerURL is the control-plane address this connection dialed,
+	// normalized with NormalizeServerURL (see server_url.go).
+	ServerURL string `json:"server_url,omitempty"`
 	// ManagedDirGroups are the managed directory groups on the node
 	// (ManagedDirGroupKey), so the server can name the ones whose deployment
 	// is gone in its replay (DesiredState.ReleasedDirGroups).
 	ManagedDirGroups []string `json:"managed_dir_groups,omitempty"`
+	// ResourceLimitsUnavailable is why the agent does not declare
+	// CapLaunchResourceLimits: ErrorResourceLimitsRuntimeUnsupported or
+	// ErrorResourceLimitsCgroupUnavailable. Empty when it declares the capability,
+	// and from an agent older than it.
+	ResourceLimitsUnavailable string `json:"resource_limits_unavailable,omitempty"`
 }
 
 // Reject explains why a connection is being closed. It is sent before the

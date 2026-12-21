@@ -111,6 +111,7 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		NNodes: max(dep.NNodes, 1), NodeRank: dep.NodeRank, DistGroup: dep.DistGroup, DistRole: dep.DistRole,
 		MasterAddr: dep.MasterAddr, MasterPort: dep.MasterPort,
 	}
+	deployment.KeepStoredContainerResources(&req, dep)
 	healthCheck, tokenize, priority := dep.HealthCheck, !dep.TokenizeDisabled, dep.PriorityScheduling
 	req.HealthCheck, req.TokenizeEnabled, req.PriorityScheduling = &healthCheck, &tokenize, &priority
 	if dep.VRAMLimitBytes > 0 {

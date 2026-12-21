@@ -1,5 +1,5 @@
 import type { LiveStep } from "../components/AIAssistantParts";
-import type { AIStreamEvent, AIFinding, AIModelFit } from "../api";
+import type { AIChangeCard, AIStreamEvent, AIFinding, AIModelFit } from "../api";
 
 /** MAX_THREADS is how many threads a browser keeps per account; the oldest goes first. */
 export const MAX_THREADS = 30;
@@ -24,6 +24,7 @@ export interface StoredTurn {
   text: string;
   reasoning: string;
   steps: LiveStep[];
+  changes?: AIChangeCard[];
   done?: DoneInfo;
   message?: string;
 }

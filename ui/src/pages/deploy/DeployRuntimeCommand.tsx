@@ -286,6 +286,7 @@ export default function DeployRuntimeCommand({
                       mounts: launch.mounts || [],
                       docker_args: launch.docker_args || [],
                       shm_bytes: launch.shm_bytes,
+                      resources: "resources" in launch ? launch.resources : undefined,
                     },
                     null,
                     2,

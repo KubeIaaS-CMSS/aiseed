@@ -5,7 +5,7 @@ export interface PlatformToken {
   id: number;
   name: string;
   prefix: string;
-  scope: "read" | "write";
+  scope: "read" | "write" | "reversible_write" | "all_write";
   created_at: string;
   expires_at: string | null;
   remaining_seconds?: number;
@@ -35,6 +35,7 @@ export interface ApiKeyExpiryPolicy {
 }
 
 export interface PlatformTokenList extends List<PlatformToken> {
+ scopes?: PlatformToken["scope"][];
   expiry_policy?: ApiKeyExpiryPolicy;
 }
 

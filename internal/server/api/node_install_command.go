@@ -18,6 +18,9 @@ import (
 // itself is returned. A node the server dials gets the offline package's
 // command, which names no server.
 func nodeInstallCommandFor(n *store.Node) string {
+	if n.KubeClusterID != 0 || n.SlurmClusterID != 0 || n.SlurmNode != "" {
+		return ""
+	}
 	serverURL := strings.TrimRight(strings.TrimSpace(n.ServerURL), "/")
 	if n.Token == "" || (serverURL == "" && n.ConnectMode != "server_dial") {
 		// Nothing to hand over: a node registered before the server knew

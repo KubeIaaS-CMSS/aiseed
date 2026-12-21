@@ -14,6 +14,7 @@ Linux 发布包自带 VictoriaMetrics 与 VictoriaLogs 二进制（ADR 0087）�
 - 数据落在 `<data_dir>/victoria-data/vm/` 与 `<data_dir>/victoria-data/vl/`；日志写入 server 日志（标注 `source=victoriametrics` / `source=victorialogs`）。
 - 保留期由设置页「数据保留」卡片的 `vm_retention_days` / `vl_retention_days` 控制（默认 30 天，范围 1–365），保存后 server 用新参数重启子进程生效，重启期间写入走磁盘缓冲不丢数据。最小可用磁盘空间由 `min_free_disk_space_mb` 控制（默认 10240 MB）。
 - 子进程崩溃时 server 指数退避重启（1s–30s），期间写入走缓冲；**不会因观测存储故障退出 server**。只有启动阶段起不来才 fail-fast。
+- server 停止时先取消指标和日志写入的重试退避，最终批次仍投递，暂时失败则留在磁盘缓冲；排空请求与队列后再停止 VM/VL。Linux 上直接强制结束 server 也会结束其 VM/VL 子进程，释放目录锁；强制结束不保证刷新尚在内存中的数据。
 
 几点约束：
 

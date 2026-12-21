@@ -72,8 +72,9 @@ type rankLaunch struct {
 	port          int
 	modelHostPath string
 	// reads are the model files the instance mounts.
-	reads  []store.InstanceModelFile
-	extras instanceExtras
+	reads      []store.InstanceModelFile
+	modelFiles []store.ModelFile
+	extras     instanceExtras
 }
 
 // launchGeneration launches one generation of a unit on the picked nodes:
@@ -202,9 +203,11 @@ func (c *Controller) recordRankWait(dep *store.Deployment, refusal *scheduler.Re
 func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch) (err error) {
 	insts := make([]*store.Instance, 0, len(launches))
 	reads := make([][]store.InstanceModelFile, 0, len(launches))
+	var modelFiles []store.ModelFile
 	observation := c.observationFor(dep)
 	for _, launch := range launches {
 		reads = append(reads, launch.reads)
+		modelFiles = append(modelFiles, launch.modelFiles...)
 		startTimeout := launch.plan.Resolved.StartTimeoutSeconds
 		if startTimeout <= 0 {
 			startTimeout = c.instanceStartTimeout(dep)
@@ -238,7 +241,7 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		reserved++
 	}
-	if err := c.store.CreateInstances(insts, reads); err != nil {
+	if err := c.store.CreateInstances(insts, reads, modelFiles...); err != nil {
 		return err
 	}
 	persisted = true
@@ -323,7 +326,7 @@ func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *
 			ports = append(ports, metricsPort)
 		}
 	}
-	return &rankLaunch{node: node, plan: plan, port: port, modelHostPath: modelHostPath, reads: files.reads(),
+	return &rankLaunch{node: node, plan: plan, port: port, modelHostPath: modelHostPath, reads: files.reads(), modelFiles: files.snapshots(),
 		extras: instanceExtras{Ports: ports, ExplainNetwork: topology.NNodes > 1, Unit: unit}}, nil, nil, nil
 }
 

@@ -12,11 +12,13 @@ import { NodeDuplicateIdentityTag } from "../../components/NodeDuplicateIdentity
 import NodeNetworksCard from "../../components/NodeNetworksCard";
 import NodePullProxy from "../../components/NodePullProxy";
 import { NodeSSHAccess } from "../../components/NodeRecoveryControls";
+import { NodeServerDialAddress, NodeServerURL } from "../../components/NodeConnectionAddresses";
 import RuntimeFallbackNotice from "../../components/RuntimeFallbackNotice";
 import SlurmNodeNotice from "../../components/SlurmNodeNotice";
 import RuntimePluginStatus from "../../components/RuntimePluginStatus";
 import { SystemLabelTags } from "../../components/SystemLabelTags";
 import { formatTime } from "../../i18n/datetime";
+import { apiErrorText, APIError } from "../../apiError";
 import { runtimeLabel } from "../../nodeDisplay";
 import DetailSection from "../../components/detail/DetailSection";
 import NodeDiskUsage from "./NodeDiskUsage";
@@ -42,6 +44,7 @@ export default function NodeBasicTab({
   onUpdated: (node: Node) => void;
 }) {
   const { t } = useTranslation("nodes");
+  const { t: tCommon } = useTranslation("common");
   const labels = Object.entries(node.labels ?? {});
   return (
     <>
@@ -136,6 +139,10 @@ export default function NodeBasicTab({
               <SlurmNodeNotice node={node} />
               <GPUIsolationNotice node={node} />
               <UCXNetlinkHangNotice node={node} />
+              <dl><dt>{t("detail.containerLimits")}</dt><dd>
+                {t(`detail.containerLimitsStatus.${node.container_resource_limits?.status || "unknown"}`)}
+                {node.container_resource_limits?.code && <div>{apiErrorText(tCommon, new APIError(node.container_resource_limits.code, node.container_resource_limits.params || {}, node.container_resource_limits.code, 200))}</div>}
+              </dd></dl>
             </Space>
           </Descriptions.Item>
           <Descriptions.Item label={t("detail.runtimePlugin")}>
@@ -162,8 +169,12 @@ export default function NodeBasicTab({
           </Descriptions.Item>
           <Descriptions.Item label={t("detail.managementAddress")}>{node.management_address || "—"}</Descriptions.Item>
           <Descriptions.Item label={t("detail.sourceAddress")}>{node.last_remote_addr || "—"}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.serverExternalAddress")}>{node.server_url || "—"}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.agentExternalAddress")}>{node.server_dial_address || "—"}</Descriptions.Item>
+          <Descriptions.Item label={t("detail.serverExternalAddress")}>
+            <NodeServerURL node={node} onUpdated={onUpdated} />
+          </Descriptions.Item>
+          <Descriptions.Item label={t("detail.agentExternalAddress")}>
+            <NodeServerDialAddress node={node} onUpdated={onUpdated} />
+          </Descriptions.Item>
           <Descriptions.Item label={t("detail.agentListenAddress")}>
             {node.server_dial_listen ||
               (node.server_dial_address ? `:${node.server_dial_address.split(":").pop()}` : "—")}

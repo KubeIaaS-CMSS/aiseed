@@ -2,9 +2,9 @@
 """Platform token scope × expiry options on isolated real server/SQLite + Chrome.
 
 E2E standard: test/e2e/browser-e2e-testing-standard.md
-Run: make test-e2e-platform-token-options (all eight combinations, English).
-Use E2E_LOCALE=zh; E2E_TOKEN_CASE=write-30 selects one independent case.
-After build: python3 test/e2e/platform_token_options.py --case write-30 --locale en
+Run: make test-e2e-platform-token-options (all twelve representative cases, English).
+Use E2E_LOCALE=zh; E2E_TOKEN_CASE=all_write-30 selects one independent case.
+After build: python3 test/e2e/platform_token_options.py --case all_write-30 --locale en
 Optional --server-bin/--artifact-dir; artifacts default to secrets/e2e/<runId>.
 No GPU, existing server, management mock or wall-clock expiry waiting. Future
 expiry persistence and currently-valid authorization are covered; actual expiry
@@ -40,11 +40,42 @@ CASES = {
     "read-30": ("read", 30),
     "read-90": ("read", 90),
     "read-365": ("read", 365),
-    "write-0": ("write", 0),
-    "write-30": ("write", 30),
-    "write-90": ("write", 90),
-    "write-365": ("write", 365),
+    "reversible_write-0": ("reversible_write", 0),
+    "reversible_write-30": ("reversible_write", 30),
+    "reversible_write-90": ("reversible_write", 90),
+    "reversible_write-365": ("reversible_write", 365),
+    "all_write-0": ("all_write", 0),
+    "all_write-30": ("all_write", 30),
+    "all_write-90": ("all_write", 90),
+    "all_write-365": ("all_write", 365),
 }
+
+
+def priority_classes(response):
+    # This endpoint returns class bounds and policies, rather than a List total.
+    check(response.status == 200, f"priority classes HTTP {response.status}")
+    body = response.json()
+    check(isinstance(body, dict) and set(body) == {
+        "items", "min_value", "max_value", "policies", "default_policy", "ceiling_policies",
+    }, "unexpected priority classes envelope")
+    check(type(body["min_value"]) is int and type(body["max_value"]) is int
+          and body["min_value"] <= body["max_value"], "invalid priority bounds")
+    policies, ceiling = body["policies"], body["ceiling_policies"]
+    check(isinstance(policies, list) and policies and all(isinstance(v, str) for v in policies)
+          and body["default_policy"] in policies, "invalid priority policies")
+    check(isinstance(ceiling, list) and all(v in policies for v in ceiling), "invalid ceiling policies")
+    items = body["items"]
+    check(isinstance(items, list), "priority classes items must be a list")
+    fields = {"name", "display_name", "description", "value", "builtin", "default", "deletable", "created_at"}
+    for item in items:
+        check(isinstance(item, dict) and set(item) == fields, "unexpected priority class fields")
+        check(all(isinstance(item[k], str) for k in ("name", "display_name", "description", "created_at"))
+              and bool(item["name"]), "invalid priority class identity")
+        check(type(item["value"]) is int and body["min_value"] <= item["value"] <= body["max_value"],
+              "priority class outside bounds")
+        check(all(type(item[k]) is bool for k in ("builtin", "default", "deletable")), "invalid priority flags")
+    check(len({item["name"] for item in items}) == len(items), "duplicate priority classes")
+    return items
 
 
 def select_expiry(page, dialog, expiry, day):
@@ -146,10 +177,12 @@ def exercise_token_field_inventory(dialog, k, platform, mutations, today):
     expect(required).to_have_count(1)
     expect(required).to_have_text(name_label)
     read = dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)
-    write = dialog.get_by_role("radio", name=platform["scopes"]["write"], exact=True)
-    expect(dialog.get_by_role("radio")).to_have_count(4)
+    writes = [dialog.get_by_role("radio", name=platform["scopes"][scope], exact=True)
+              for scope in ("reversible_write", "all_write")]
+    expect(dialog.get_by_role("radio")).to_have_count(5)
     expect(read).to_be_checked()
-    expect(write).not_to_be_checked()
+    for write in writes:
+        expect(write).not_to_be_checked()
     expect(read).not_to_have_attribute("aria-required", "true")
     expect(dialog.get_by_text(scope_label, exact=True)).to_be_visible()
     group = dialog.get_by_role("radiogroup", name=expiry["label"], exact=True)
@@ -166,7 +199,7 @@ def exercise_token_field_inventory(dialog, k, platform, mutations, today):
     return {
         "fields": [
             {"label": name_label, "type": "textbox", "required": True, "value": "", "unit": None, "range": None},
-            {"label": scope_label, "type": "radio", "required": False, "value": "read", "options": ["read", "write"]},
+            {"label": scope_label, "type": "radio", "required": False, "value": "read", "options": ["read", "reversible_write", "all_write"]},
             {"label": expiry["label"], "type": "radio", "value": "date", "options": ["date", "none"]},
             {"label": expiry["date"], "type": "date", "required": True, "value": today.isoformat()},
         ],
@@ -247,7 +280,7 @@ def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform
     stored = check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
     check(secret not in page.content() and secret not in json.dumps(stored), "minimal secret leaked")
     button(row, platform["revoke"]).click()
-    popup = page.get_by_role("tooltip").filter(has_text=platform["revokeConfirm"].replace("{{name}}", min_name))
+    popup = page.get_by_role("dialog").filter(has_text=platform["revokeConfirm"].replace("{{name}}", min_name))
     delete_path = f"{TOKEN_PATH}/{item['id']}"
     with page.expect_response(lambda r: urlsplit(r.url).path == delete_path and r.request.method == "DELETE") as deleted:
         button(popup, platform["revoke"]).click()
@@ -717,18 +750,18 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "rejected name wrote a token")
     report["name_required"]["stored"] = []
     # Only one case pays for the constraint sweep: it depends on server rules, not on the option this
-    # case picked, and repeating it eight times would only lengthen the run.
+    # case picked, and repeating it twelve times would only lengthen the run.
     if case == "read-0":
         exercise_server_constraints(page, server, report)
     dialog = exercise_minimal_token(page, context, server, artifacts, dialog, k, platform, report)
     submit = button(dialog, k["actions"]["create"])
-    expect(dialog.get_by_role("radio")).to_have_count(4)
+    expect(dialog.get_by_role("radio")).to_have_count(5)
     expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).to_be_checked()
     dialog.get_by_label(k["table"]["name"], exact=True).fill(name)
     recorded = list(mutations)
     # Choose the opposite first so returning to read and no-expiry is exercised
     # through real interactions, rather than only accepting their defaults.
-    for selected_scope in ["write" if scope == "read" else "read", scope]:
+    for selected_scope in ["all_write" if scope == "read" else "read", scope]:
         radio = dialog.get_by_role("radio", name=platform["scopes"][selected_scope], exact=True)
         radio.check()
         expect(radio).to_be_checked()
@@ -805,29 +838,36 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
         check(collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",)) == initial_keys, "denied write had side effects")
         permission = {"write_status": code, "body": result, "side_effects": "none"}
     else:
-        check(code == 201 and set(result) == {"name", "key"} and result["name"] == key_name, "write scope failed real mutation")
-        artifacts.remember(result["key"])
-        check(result["key"].startswith("gw-"), "mutation did not return inference credential")
-        all_keys = collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",))
-        rows = [key for key in all_keys if key["name"] == key_name]
-        check([key for key in all_keys if key["name"] != key_name] == initial_keys, "write changed unrelated keys")
-        check(len(rows) == 1 and rows[0]["name"] == key_name and result["key"].startswith(rows[0]["prefix"]), "write not independently persisted")
-        code, deleted = http(server.base, "DELETE", keys_path + "/" + rows[0]["prefix"], copied)
-        # Removing an inference key revokes it: the product answers
-        # {"status":"revoked"}, which apikey_validation_test.go pins too. Expecting
-        # "deleted" here was the test's assumption, not the contract.
-        check(code == 200 and deleted == {"status": "revoked"},
-              f"write bearer cannot remove owned inference key (HTTP {code}: {deleted})")
-        # Revoking keeps the record: the probe key stays in the list carrying a
-        # revoked_at stamp, and the unrelated baseline keys are untouched. The
-        # earlier expectation that the row disappears was the test's.
-        after_cleanup = collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",))
-        revoked = [key for key in after_cleanup
-                   if key["name"] == key_name and key.get("revoked_at")]
-        check(len(revoked) == 1, f"write probe was not left revoked: {after_cleanup}")
-        untouched = [key for key in after_cleanup if key["name"] != key_name]
-        check(untouched == initial_keys, f"revoking changed unrelated keys: {untouched}")
-        permission = {"write_status": 201, "persisted": rows, "delete_status": code, "cleanup": "independent GET equals baseline"}
+        # Token scopes deliberately exclude credential administration. Prove
+        # both this boundary and the separate reversible/irreversible actions.
+        check(code == 403 and result["code"] == "PLATFORM_TOKEN_READ_ONLY"
+              and result["params"] == {"scope": scope}, "credential creation escaped scope boundary")
+        check(collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",)) == initial_keys,
+              "forbidden credential creation had side effects")
+        classes_path = "/api/v1/priority-classes"
+        class_name = "e2e-" + uuid.uuid4().hex[:20]
+        baseline = priority_classes(page.request.get(server.base + classes_path))
+        code, created_class = http(server.base, "POST", classes_path, copied,
+                                   {"name": class_name, "value": 5})
+        check(code == 201 and created_class["name"] == class_name and created_class["value"] == 5,
+              "write scope failed reversible priority-class creation")
+        stored = priority_classes(page.request.get(server.base + classes_path))
+        check([row for row in stored if row["name"] == class_name] == [created_class],
+              "priority class was not independently persisted")
+        code, deleted = http(server.base, "DELETE", classes_path + "/" + class_name, copied)
+        if scope == "reversible_write":
+            check(code == 403 and deleted["code"] == "PLATFORM_TOKEN_READ_ONLY"
+                  and deleted["params"] == {"scope": scope}, "reversible scope deleted a resource")
+            check(priority_classes(page.request.get(server.base + classes_path)) == stored,
+                  "denied deletion changed priority classes")
+            cleaned = page.request.delete(server.base + classes_path + "/" + class_name)
+            check(cleaned.status == 204, "session cleanup of priority class failed")
+        else:
+            check(code == 204 and deleted is None, "all-write scope failed irreversible deletion")
+        check(priority_classes(page.request.get(server.base + classes_path)) == baseline,
+              "priority-class cleanup did not restore baseline")
+        permission = {"credential_create_status": 403, "reversible_create_status": 201,
+                      "irreversible_delete_status": code, "cleanup": "independent GET equals baseline"}
     code, denied = http(server.base, "GET", TOKEN_PATH, copied)
     check(code == 403 and denied["code"] == "PLATFORM_TOKEN_NOT_ALLOWED" and denied["params"] == {"scope": scope}, "bearer accessed session-only token management")
     used = platform_tokens(page.request.get(server.base + TOKEN_PATH))
@@ -837,7 +877,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
         "expiry": "currently valid; exact expiration boundary NOT COVERED"})
     button(row, platform["revoke"]).click()
     confirmation = platform["revokeConfirm"].replace("{{name}}", name)
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    popup = page.get_by_role("dialog").filter(has_text=confirmation)
     confirm = button(popup, platform["revoke"])
     expect(confirm).to_be_in_viewport(ratio=1)
     delete_path = f"{TOKEN_PATH}/{item['id']}"
@@ -853,11 +893,10 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     page.reload()
     expect(page.get_by_text(platform["empty"], exact=True)).to_be_visible()
     expect(row).to_have_count(0)
-    # Revoking the platform token does not revoke the inference key it created
-    # earlier: that row keeps its own revoked_at stamp. What must hold is that
-    # the unrelated baseline keys are untouched.
+    # Scope refusals and priority-class probes leave inference credentials
+    # unchanged, including after platform token revocation.
     keys_after_token_revoke = collection(page.request.get(server.base + keys_path), extra_fields=("expiry_policy",))
-    check([key for key in keys_after_token_revoke if key["name"] != key_name] == initial_keys,
+    check(keys_after_token_revoke == initial_keys,
           f"revoked write had side effects: {keys_after_token_revoke}")
     minimal_delete = report["minimal_create"]["delete_path"]
     check(mutations == [{"method": "POST", "path": TOKEN_PATH}, {"method": "DELETE", "path": minimal_delete}]
@@ -866,14 +905,18 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     check(not errors, "browser errors: " + str(errors))
     # 12.7's last two halves, after the strict mutation list above so that list keeps describing
     # only the writes this case drives through the UI.
-    exercise_revoke_impact(page, server, platform, report["run_id"], report["evidence"])
+    artifacts.stop_trace(context)
+    report["sensitive_phase"] = True
+    exercise_revoke_impact(page, server, platform, report["run_id"], report["evidence"], artifacts)
+    report["sensitive_phase"] = False
+    artifacts.start_trace(context)
     check(page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow")
     page.screenshot(path=artifacts.directory / "revoked.png")
     report["evidence"].append({"layer": "cleanup", "method": "DELETE", "path": delete_path, "status": 204,
         "get_after_reload": "empty", "revoked_bearer_get_and_post": 401, "inference_keys": "unchanged baseline", "mutations": mutations})
 
 
-def exercise_revoke_impact(page, server, platform, run_id, evidence):
+def exercise_revoke_impact(page, server, platform, run_id, evidence, artifacts):
     """12.7 items 3 and 4 for the platform token, whose revoke is a real removal.
 
     Item 3 (a reference blocks deletion) has no object on this resource. deletePlatformToken
@@ -884,8 +927,8 @@ def exercise_revoke_impact(page, server, platform, run_id, evidence):
     before removing it - that is the resource's contract, not untested ground.
 
     Item 4 has two halves and both are measured here. The allowed removal is checked against the
-    server's own set rather than a fixed total, because eight combinations each leave their own
-    rows behind: the revoked id must be absent and the set must shrink by exactly one. The failed
+    server's own set rather than a fixed total, because other owned fixtures may still have
+    rows: the revoked id must be absent and the set must shrink by exactly one. The failed
     half revokes an id that does not exist, requires 404, and then makes a live token actually
     authenticate - which is stronger than comparing fields, because Store.DeletePlatformToken
     (internal/server/store/platform_tokens.go:129) drops the row and then calls
@@ -895,6 +938,7 @@ def exercise_revoke_impact(page, server, platform, run_id, evidence):
     made = None
     witness_id = None
     witness_secret = None
+    owned_ids = []
     try:
         def create(name):
             response = page.request.post(server.base + TOKEN_PATH,
@@ -907,8 +951,12 @@ def exercise_revoke_impact(page, server, platform, run_id, evidence):
             item = body.get("item") or {}
             ident = item.get("id")
             secret = body.get("token")
-            check(isinstance(ident, int) and ident > 0, '12.7 fixture token has no id')
-            check(bool(secret), '12.7 fixture token has no plaintext to authenticate with')
+            if isinstance(secret, str) and secret:
+                artifacts.remember(secret)
+            check(type(ident) is int and ident > 0, '12.7 fixture token has no id')
+            owned_ids.append(ident)
+            check(isinstance(secret, str) and bool(secret),
+                  '12.7 fixture token has no plaintext to authenticate with')
             return ident, secret
 
         made, _ = create(f'e2e-{run_id}-127-target')
@@ -969,9 +1017,25 @@ def exercise_revoke_impact(page, server, platform, run_id, evidence):
             'reference_block_absent': 'no in-use error exists for this resource',
         }})
     finally:
-        for ident in (made, witness_id):
-            if ident:
-                page.request.delete(server.base + f'{TOKEN_PATH}/{ident}')
+        failures = []
+        for ident in owned_ids:
+            try:
+                cleaned = page.request.delete(server.base + f'{TOKEN_PATH}/{ident}')
+                if cleaned.status not in (204, 404):
+                    failures.append(f'token {ident} HTTP {cleaned.status}')
+            except Exception as exc:
+                failures.append(f'token {ident} transport {type(exc).__name__}')
+        remaining_owned = None
+        try:
+            remaining = {row['id'] for row in platform_tokens(page.request.get(server.base + TOKEN_PATH))}
+            remaining_owned = sorted(remaining.intersection(owned_ids))
+            if remaining_owned:
+                failures.append('retained an owned token')
+        except Exception as exc:
+            failures.append(f'readback {type(exc).__name__}')
+        evidence.append({'layer': 'cleanup', 'fixture_token_ids': owned_ids,
+                         'remaining_owned': remaining_owned, 'failures': failures})
+        check(not failures, '12.7 token cleanup failed: ' + '; '.join(failures))
 
 
 def main():
@@ -981,6 +1045,7 @@ def main():
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
     parser.add_argument("--victoria-bin-dir", type=Path, default=ROOT / "data/victoria-bin")
     parser.add_argument("--artifact-dir", type=Path)
+    parser.add_argument("--browser-executable", type=Path, help="Chrome executable; defaults to the installed Chrome channel")
     args = parser.parse_args()
     os.umask(0o077)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
@@ -1010,7 +1075,9 @@ def main():
         report["base_url"] = server.base
         report["owned_server_pid"] = server.process.pid
         with sync_playwright() as play:
-            browser = play.chromium.launch(channel="chrome", headless=True)
+            browser = play.chromium.launch(channel=None if args.browser_executable else "chrome",
+                                           executable_path=str(args.browser_executable) if args.browser_executable else None,
+                                           headless=True)
             context = browser.new_context(viewport=report["viewport"], timezone_id=BROWSER_TIMEZONE, permissions=["clipboard-read", "clipboard-write"],
                 locale="zh-CN" if args.locale == "zh" else "en-US")
             page = context.new_page()

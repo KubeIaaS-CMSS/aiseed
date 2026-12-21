@@ -48,12 +48,10 @@ func (a *apiHandlers) listDeployments(w http.ResponseWriter, r *http.Request) {
 	nodeOptions := map[string]dto.DeploymentNodeOption{}
 	for i := range deps {
 		runtimeNodes, _ := deploymentRuntimeNodes(rows, rows.Instances(deps[i].ID))
-		nodeMatches := len(nodes) == 0
 		for _, node := range runtimeNodes {
 			nodeOptions[node.NodeUUID] = dto.DeploymentNodeOption{UUID: node.NodeUUID, Name: node.NodeName}
-			nodeMatches = nodeMatches || nodes[node.NodeUUID]
 		}
-		if nodeMatches && deploymentMatches(rows, states, &deps[i], query) {
+		if deploymentNodeMatches(rows, &deps[i], nodes) && deploymentMatches(rows, states, &deps[i], query) {
 			matched = append(matched, &deps[i])
 		}
 	}
@@ -95,7 +93,7 @@ func (a *apiHandlers) listDeployments(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(options, func(a, b dto.DeploymentNodeOption) int {
 		return cmp.Or(compareText(a.Name, b.Name), cmp.Compare(a.UUID, b.UUID))
 	})
-	writeJSON(w, http.StatusOK, dto.DeploymentPage{ListPage: page, NodeOptions: options})
+	writeJSON(w, http.StatusOK, dto.DeploymentPage{ListPage: page, NodeOptions: options, Bulk: deploymentBatchCapabilities()})
 }
 
 // deploymentListSorts names the orders GET /deployments offers; the
@@ -162,7 +160,7 @@ func deploymentListItem(d dto.Deployment, preparation *dto.ModelNodePresence) dt
 	return dto.DeploymentListItem{
 		Preparation: preparation, ID: d.ID, Name: d.Name, TemplateID: d.TemplateID, TemplateDeviated: d.TemplateDeviated,
 		Engine: d.Engine, Image: d.Image, ModelID: d.ModelID, ModelName: d.ModelName, ServedName: d.ServedName,
-		NodeUUID: d.NodeUUID, NodeName: d.NodeName, NodeNames: d.NodeNames,
+		NodeUUID: d.NodeUUID, NodeName: d.NodeName, NodeNames: d.NodeNames, ImageSourcesOutdated: d.ImageSourcesOutdated,
 		// The row shows where the replicas run as well as where they were
 		// asked to run; both come from the DTO so the row and the drawer can
 		// never disagree about either.
@@ -170,6 +168,6 @@ func deploymentListItem(d dto.Deployment, preparation *dto.ModelNodePresence) dt
 		DesiredState: d.DesiredState, RuntimeState: d.RuntimeState, State: d.State,
 		AsleepReplicas: d.AsleepReplicas, SleepLevel: d.SleepLevel, Sleepable: d.Sleepable, Replicas: d.Replicas,
 		ReadyReplicas: d.ReadyReplicas, Health: d.Health,
-		Operations: d.Operations, CreatedAt: d.CreatedAt,
+		Operations: d.Operations, Routes: d.Routes, CreatedAt: d.CreatedAt,
 	}
 }

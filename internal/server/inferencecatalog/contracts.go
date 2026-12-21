@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"aiseed.ai/aiseed/internal/engines"
 	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/messages"
@@ -121,6 +122,11 @@ func validateExecutableContract(modelID string, spec *InferenceSpec) error {
 	if spec.API != nil {
 		if err := validateAPIContract(where, spec.API); err != nil {
 			return err
+		}
+		// A registered engine speaks the registered operations; only a
+		// callable one serves interfaces of its own (ADR 0100).
+		if len(spec.API.Routes) > 0 && spec.Engine != engines.Callable {
+			return fmt.Errorf("%s api.routes are only for engine %s, not %s", where, engines.Callable, spec.Engine)
 		}
 	}
 	if err := validateMetricsPort(modelID, spec); err != nil {

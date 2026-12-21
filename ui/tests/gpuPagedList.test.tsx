@@ -162,3 +162,14 @@ test("unknown capacity stays unknown while measured zero usage remains visible",
     assert.equal(capacity?.parentElement?.querySelector(".ant-descriptions-item-content")?.textContent, "—");
   });
 });
+
+
+test("dashboard allocation URL sends the initial server filter and clears through the table", async () => {
+ renderPage("/gpus?allocation_state=unusable");
+ await waitFor(()=>assert.deepEqual(queries[0]?.extra,{allocation_state:["unusable"]}));
+ await waitFor(()=>assert.equal(screen.getAllByRole("row").slice(1).length,6));
+ assert.equal(queries[0].page,1);
+ await userEvent.setup().click(screen.getByRole("button", {name:`Filter by ${gpus.column.allocationState}`}));
+ fireEvent.click(await screen.findByRole("checkbox", {name:new RegExp(gpus.allocation.unusable)}));
+ await waitFor(()=>assert.deepEqual(queries.at(-1)?.extra,{}));
+});

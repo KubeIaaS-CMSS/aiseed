@@ -55,15 +55,50 @@ const (
 	// device names of two nodes, say). The command cannot be edited from the
 	// form; no params.
 	WarningManualDraftUnavailable = "MANUAL_DRAFT_UNAVAILABLE"
-	// WarningDockerArgPrivileged: a docker arg runs the container privileged
-	// (every device, the host's kernel interfaces). It is allowed; the warning
-	// says what it does. Params: arg (the token as written), option.
-	WarningDockerArgPrivileged = "DOCKER_ARG_PRIVILEGED"
-	// WarningDockerArgSharedPID: a docker arg (--pid) puts the container in
-	// the host's or another container's process namespace, whose processes it
-	// can then read and signal. Allowed and warned the same way. Params: arg,
-	// option.
-	WarningDockerArgSharedPID = "DOCKER_ARG_SHARED_PID"
+	// WarningDockerArgHostAccess: a docker arg takes host access (ADR 0095
+	// decision 2) and is accepted: the template layer states it, the
+	// platform setting container_host_access allows it, or an edit keeps
+	// what the deployment already states. Params: arg (the token as
+	// written), option. Its refusal is ErrorDockerArgHostAccessRefused.
+	WarningDockerArgHostAccess = "DOCKER_ARG_HOST_ACCESS"
+	// WarningMountHostPathHostAccess: an extra mount of a protected host
+	// directory (ADR 0095), accepted the same ways. Params:
+	// host_path, protected. Its refusal is
+	// ErrorMountHostPathHostAccessRefused.
+	WarningMountHostPathHostAccess = "MOUNT_HOST_PATH_HOST_ACCESS"
+	// WarningEnvHostAccess: an environment key turns on a vendor runtime's
+	// device switch (ADR 0095), accepted the same ways as
+	// WarningDockerArgHostAccess. Params: key. Its refusal is
+	// ErrorEnvHostAccessRefused.
+	WarningEnvHostAccess = "ENV_HOST_ACCESS"
+	// WarningEnvPlatformOwned: an environment key the platform owns (ADR
+	// 0095 decision 8) is accepted because the template layer states it or
+	// an edit keeps what the deployment already states. Params: key. Its
+	// refusal is ErrorEnvPlatformOwnedRefused.
+	WarningEnvPlatformOwned = "ENV_PLATFORM_OWNED"
+	// WarningEnvIgnored: an environment key picks the cards a vendor's
+	// runtime hands over, which the platform alone decides; the agent makes
+	// it unread at every start (ADR 0095). Params: key.
+	WarningEnvIgnored = "ENV_IGNORED"
+	// WarningEnvVendorRuntimeOption: an environment key chooses among what
+	// the node's administrator set up for the vendor's runtime, such as
+	// extra mount lists (ADR 0095). Params: key.
+	WarningEnvVendorRuntimeOption = "ENV_VENDOR_RUNTIME_OPTION"
+	// WarningDockerArgAnnotation: a docker arg states an OCI annotation
+	// whose key does not ask for CDI devices; the runtime still reads it
+	// (ADR 0095). One that asks for CDI devices is host access
+	// (DOCKER_ARG_HOST_ACCESS_REFUSED). Params: arg (the token as written).
+	WarningDockerArgAnnotation = "DOCKER_ARG_ANNOTATION"
+	// Container CPU and memory limit warnings (ADR 0095; their error
+	// siblings are in container_resources.go).
+	// WarningContainerMemoryLimitTight: the memory limit {limit_gib} GiB
+	// leaves less than {want_gib} GiB, the floor plus the /dev/shm headroom
+	// and the engine's process overhead.
+	WarningContainerMemoryLimitTight = "CONTAINER_MEMORY_LIMIT_TIGHT"
+	// WarningContainerCPULimitBelowEngineNeed: the CPU limit {limit_cores}
+	// cores is below the {required_cores} the API servers, DP ranks and GPU
+	// workers need; the engine starts, only slower.
+	WarningContainerCPULimitBelowEngineNeed = "CONTAINER_CPU_LIMIT_BELOW_ENGINE_NEED"
 )
 
 // WarningKubeEnginePortsOutside: an edit of a Kubernetes entry's engine_ports

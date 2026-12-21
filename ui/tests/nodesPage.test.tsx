@@ -126,6 +126,7 @@ function gpuInfo(index: number): Node["gpus"][number] {
 }
 
 const originals = {
+  nodeDeletionPreview: api.nodeDeletionPreview,
   me: api.me,
   agentUpgradeRuns: api.agentUpgradeRuns,
   agentUpgradePreview: api.agentUpgradePreview,
@@ -181,6 +182,7 @@ function nodesServer(nodes: Node[]) {
 }
 
 function stubApi(nodes: Node[]) {
+  api.nodeDeletionPreview = async () => ({ related_deployments: [], eligible_ids: [], limit: 100, can_delete: true, can_delete_with_related: false });
   pageQueries = [];
   api.me = async () => ({ role: "admin" }) as never;
   api.agentUpgradeRuns = async () => ({ items: [], total: 0, page: 1, page_size: 20 });
@@ -457,6 +459,12 @@ function deleteModalButtons(): HTMLButtonElement[] {
   return Array.from(deleteModal().querySelectorAll(".ant-modal-footer button")) as HTMLButtonElement[];
 }
 
+async function confirmNodeDeletion() {
+  const confirm = within(deleteModal()).getByRole("button", { name: "Delete", exact: true }) as HTMLButtonElement;
+  await waitFor(() => assert.equal(confirm.disabled, false, "deletion preview permits confirmation"));
+  fireEvent.click(confirm);
+}
+
 test("the name opens the detail; row actions are Terminal and a More dropdown; Terminal is disabled offline", async () => {
   stubApi([onlineNode, offlineNode]);
   renderPage();
@@ -512,7 +520,7 @@ test("confirming the dialog deletes the node and reports success", async () => {
   row.getByRole("button", { name: "More" }).click();
   (await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }))).click();
   await waitFor(() => assert.ok(deleteModal()));
-  deleteModalButtons().find((b) => b.textContent === "Delete")!.click();
+  await confirmNodeDeletion();
   await waitFor(() => assert.equal(deleted, onlineNode.uuid));
   await waitFor(() => assert.ok(screen.getByText("Node deleted")));
 });
@@ -534,7 +542,7 @@ test("force removal is explicit and warns that the remote agent may still run", 
   checkbox.click();
   await waitFor(() => assert.equal(checkbox.checked, true));
   assert.ok(screen.getByRole("alert").textContent?.includes("agent may still be running"));
-  deleteModalButtons().find((b) => b.textContent === "Delete")!.click();
+  await confirmNodeDeletion();
   await waitFor(() => assert.deepEqual(request, { uuid: onlineNode.uuid, force: true }));
   await waitFor(() => screen.getByText("Management records deleted; the agent may still be running"));
 });
@@ -558,7 +566,7 @@ test("normal deletion without SSH retains the dialog and offers an explicit forc
   assert.ok(dialog.getByText("Normal removal uninstalls the agent over SSH before deleting the node record."));
   const checkbox = dialog.getByRole("checkbox", { name: /Force removal/ }) as HTMLInputElement;
   assert.equal(checkbox.checked, false);
-  dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await confirmNodeDeletion();
   const explanation = "Normal deletion requires SSH to uninstall the agent, but this node has no saved SSH credentials. The node record was retained. Configure SSH credentials and retry, or uninstall the agent manually and then select Force removal to delete its management record.";
   await screen.findByText(`Failed to delete node: ${explanation}`);
   assert.deepEqual(requests, [`/api/v1/nodes/${onlineNode.uuid}`]);
@@ -569,7 +577,7 @@ test("normal deletion without SSH retains the dialog and offers an explicit forc
   await waitFor(() => assert.equal(checkbox.checked, true));
   assert.ok(dialog.getByText("The agent may still be running on the node. Stop it manually when the node is accessible."));
   const previousMessages = new Set(screen.queryAllByText("Management records deleted; the agent may still be running"));
-  dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await confirmNodeDeletion();
   await waitFor(() => assert.deepEqual(requests, [`/api/v1/nodes/${onlineNode.uuid}`, `/api/v1/nodes/${onlineNode.uuid}?force=true`]));
   await waitFor(() => {
     const newMessage = screen.queryAllByText("Management records deleted; the agent may still be running")
@@ -590,7 +598,8 @@ test("SSH uninstall failure explains recovery steps while keeping the deletion d
   await waitFor(() => screen.getByText("gpu-a100-node-01"));
   rowOf("gpu-a100-node-01").getByRole("button", { name: "More" }).click();
   (await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }))).click();
-  within(await waitFor(() => deleteModal())).getByRole("button", { name: "Delete", exact: true }).click();
+  await waitFor(() => deleteModal());
+  await confirmNodeDeletion();
   const explanation = "Normal deletion could not confirm that the agent was uninstalled over SSH. The node and SSH credentials were retained. Fix the SSH connection or credentials and retry, or uninstall the agent manually and then select Force removal to delete its management record. Details: SSH unreachable";
   await screen.findByText(`Failed to delete node: ${explanation}`);
   assert.deepEqual(requests, [`/api/v1/nodes/${onlineNode.uuid}`]);
@@ -601,6 +610,10 @@ test("SSH uninstall failure explains recovery steps while keeping the deletion d
 
 test("uninstall failure keeps the dialog open and allows an explicit force retry", async () => {
   stubApi([onlineNode]);
+  let releasePreview!: () => void;
+  const pendingPreview = new Promise<void>((resolve) => { releasePreview = resolve; });
+  const preview = api.nodeDeletionPreview;
+  api.nodeDeletionPreview = async (...args) => { await pendingPreview; return preview(...args); };
   const requests: boolean[] = [];
   api.deleteNode = async (_uuid: string, force = false) => {
     requests.push(force);
@@ -612,12 +625,19 @@ test("uninstall failure keeps the dialog open and allows an explicit force retry
   rowOf("gpu-a100-node-01").getByRole("button", { name: "More" }).click();
   (await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }))).click();
   await waitFor(() => assert.ok(deleteModal()));
-  deleteModalButtons().find((b) => b.textContent === "Delete")!.click();
+  const confirm = within(deleteModal()).getByRole("button", { name: "Delete", exact: true }) as HTMLButtonElement;
+  assert.equal(confirm.disabled, true, "the dialog awaits its reference preview");
+  fireEvent.click(confirm);
+  assert.deepEqual(requests, [], "a pending preview cannot delete the node");
+  await act(async () => { releasePreview(); });
+  await confirmNodeDeletion();
   await waitFor(() => screen.getByText(/Failed to delete node: SSH unreachable/));
   assert.deepEqual(requests, [false]);
   assert.ok(deleteModal());
-  (screen.getByRole("checkbox", { name: /Force removal/ }) as HTMLInputElement).click();
-  within(deleteModal()).getByRole("button", { name: "Delete", exact: true }).click();
+  const force = screen.getByRole("checkbox", { name: /Force removal/ }) as HTMLInputElement;
+  fireEvent.click(force);
+  await waitFor(() => assert.equal(force.checked, true));
+  await confirmNodeDeletion();
   await waitFor(() => assert.deepEqual(requests, [false, true]));
 });
 
@@ -635,7 +655,7 @@ test("the delete dialog prevents duplicate submissions while SSH uninstall is pe
   rowOf("gpu-a100-node-01").getByRole("button", { name: "More" }).click();
   (await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }))).click();
   await waitFor(() => assert.ok(deleteModal()));
-  deleteModalButtons().find((b) => b.textContent === "Delete")!.click();
+  await confirmNodeDeletion();
   await waitFor(() => assert.equal(requests, 1));
   const checkbox = screen.getByRole("checkbox", { name: /Force removal/ }) as HTMLInputElement;
   await waitFor(() => assert.equal(checkbox.disabled, true));

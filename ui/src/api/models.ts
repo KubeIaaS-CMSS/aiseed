@@ -1,3 +1,4 @@
+import type { BatchCapabilities } from "./resourceBatch";
 import type { ModelStoragePresence } from "../storageTypes";
 import type { ProductMessage } from "../apiError";
 import type { InferenceAPIOperation } from "../inferenceApi";
@@ -67,9 +68,11 @@ export interface Model {
   storages?: ModelStoragePresence[];
   /** On a registration's answer only: why the management node read no metadata. */
   metadata_notice?: ProductMessage;
+  directory_warning?: ProductMessage;
 }
 
 export interface LocalModelPreview {
+  directory_warning?: ProductMessage;
   node_uuid: string;
   path: string;
   source_id: string;
@@ -137,5 +140,6 @@ export interface WeightSourceProbe {
 
 /** One page of GET /models?page=…, with the summary of every model. */
 export interface ModelPage extends ListPage<ModelListItem> {
+  bulk?: BatchCapabilities;
   summary: { registered: number; ready_files: number; sources: number; weight_gib: number };
 }

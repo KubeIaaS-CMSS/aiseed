@@ -1,9 +1,13 @@
 package runtime
 
 import (
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"aiseed.ai/aiseed/internal/accelerator"
+	"aiseed.ai/aiseed/internal/containerargs"
 )
 
 // DeviceAccessAll is read, write and mknod: what a compute device needs.
@@ -45,6 +49,17 @@ type DeviceGrant struct {
 	// ToolkitDevices are the host indexes asked of the NVIDIA Container
 	// Toolkit, which renumbers them from zero inside the container.
 	ToolkitDevices []int
+	// ToolkitNode says the node's cards are handed over by the NVIDIA
+	// Container Toolkit and none were granted: the toolkit's selection is
+	// still voided (DockerRunEnv), so that a container granted no cards
+	// does not get every card its own selection names (ADR 0095).
+	ToolkitNode bool
+	// OffEnv is the off value of each device switch and platform-owned key
+	// the grant's vendor's runtime reads (ADR 0095). A driver
+	// writes it for each key the workload does not state (GrantedEnv), so
+	// that an image's own cannot turn one on; it is part of the grant, not
+	// of the workload's environment.
+	OffEnv map[string]string
 	// Devices are the device nodes handed over, in the backend's order.
 	Devices []Device
 	// Groups are host group ids the workload's process joins to open them.
@@ -81,6 +96,7 @@ func (g DeviceGrant) Clone() DeviceGrant {
 	g.Devices = append([]Device(nil), g.Devices...)
 	g.Groups = append([]int(nil), g.Groups...)
 	g.Replaces.Devices = append([]string(nil), g.Replaces.Devices...)
+	g.OffEnv = maps.Clone(g.OffEnv)
 	return g
 }
 
@@ -126,6 +142,50 @@ func (s WorkloadSpec) DockerRunArgs() []string {
 	return append(s.OwnDockerArgs(), s.Grant.DockerDeviceArgs()...)
 }
 
+// DockerRunEnv is the workload's environment as the drivers whose CLI takes
+// `docker run` options (docker, nerdctl) pass it. Where the grant names
+// toolkit devices, the toolkit's selection variable is void, whatever the
+// workload or its image says: those CLIs hand the granted cards to the
+// toolkit on their own (docker appends its own value after the container's,
+// nerdctl names them to the hook), so the container's value is read only by
+// a node whose default runtime is the toolkit's, which would then add every
+// card it names (ADR 0095). A pod is different: its spec carries
+// the granted cards in that variable, so the kube driver does not use this.
+func (s WorkloadSpec) DockerRunEnv() map[string]string {
+	env := s.GrantedEnv()
+	if len(s.Grant.ToolkitDevices) == 0 && !s.Grant.ToolkitNode {
+		return env
+	}
+	if len(s.Grant.OffEnv) == 0 {
+		copied := make(map[string]string, len(env)+1)
+		maps.Copy(copied, env)
+		env = copied
+	}
+	env[accelerator.EnvNVIDIAVisibleDevices] = toolkitSelectsNothing
+	return env
+}
+
+// GrantedEnv is the workload's environment with the grant's off values
+// (DeviceGrant.OffEnv) for the keys it does not state; a key it states
+// keeps its value, an empty one included. The workload's own map is not
+// edited: with no off values it is returned as it is, otherwise a copy.
+func (s WorkloadSpec) GrantedEnv() map[string]string {
+	if len(s.Grant.OffEnv) == 0 {
+		return s.Env
+	}
+	env := make(map[string]string, len(s.Env)+len(s.Grant.OffEnv))
+	maps.Copy(env, s.Env)
+	for key, value := range s.Grant.OffEnv {
+		if _, stated := s.Env[key]; !stated {
+			env[key] = value
+		}
+	}
+	return env
+}
+
+// toolkitSelectsNothing is the toolkit's selection value for no device.
+const toolkitSelectsNothing = "void"
+
 // OwnDockerArgs is the workload's own options without the accelerator
 // settings its grant replaces. The granted selection is authoritative: an
 // image-level `--gpus all` does not remain beside the cards the scheduler
@@ -149,20 +209,23 @@ func (s WorkloadSpec) OwnDockerArgs() []string {
 // either spelling (`--opt value`, `--opt=value`).
 func withoutDockerOption(args []string, option string) []string {
 	result := make([]string, 0, len(args))
-	for index := 0; index < len(args); index++ {
+	start := 0
+	for _, index := range containerargs.OptionIndexes(args) {
 		arg := args[index]
 		if strings.HasPrefix(arg, option+"=") {
+			result = append(result, args[start:index]...)
+			start = index + 1
 			continue
 		}
 		if arg == option {
+			result = append(result, args[start:index]...)
+			start = index + 1
 			if index+1 < len(args) {
-				index++
+				start++
 			}
-			continue
 		}
-		result = append(result, arg)
 	}
-	return result
+	return append(result, args[start:]...)
 }
 
 // withoutDockerDevices removes only --device mappings whose host source
@@ -174,28 +237,27 @@ func withoutDockerDevices(args, paths []string) []string {
 		managed[filepath.Clean(path)] = true
 	}
 	result := make([]string, 0, len(args))
-	for index := 0; index < len(args); index++ {
+	start := 0
+	for _, index := range containerargs.OptionIndexes(args) {
 		arg := args[index]
 		if arg == "--device" {
 			if index+1 == len(args) {
-				result = append(result, arg)
 				continue
 			}
 			value := args[index+1]
 			if managedDockerDevice(value, managed) {
-				index++
+				result = append(result, args[start:index]...)
+				start = index + 2
 				continue
 			}
-			result = append(result, arg, value)
-			index++
 			continue
 		}
 		if value, ok := strings.CutPrefix(arg, "--device="); ok && managedDockerDevice(value, managed) {
-			continue
+			result = append(result, args[start:index]...)
+			start = index + 1
 		}
-		result = append(result, arg)
 	}
-	return result
+	return append(result, args[start:]...)
 }
 
 func managedDockerDevice(value string, managed map[string]bool) bool {
@@ -226,7 +288,7 @@ type OwnOptions struct {
 // (`--opt value`, `--opt=value`).
 func ParseOwnOptions(args []string) OwnOptions {
 	var own OwnOptions
-	for i := 0; i < len(args); i++ {
+	for _, i := range containerargs.OptionIndexes(args) {
 		key, value, joined := strings.Cut(args[i], "=")
 		var into *[]string
 		switch key {
@@ -243,8 +305,7 @@ func ParseOwnOptions(args []string) OwnOptions {
 			if i+1 >= len(args) {
 				continue
 			}
-			i++
-			value = args[i]
+			value = args[i+1]
 		}
 		*into = append(*into, value)
 	}

@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"aiseed.ai/aiseed/internal/server/hardwarecatalog"
 	"encoding/json"
 
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
@@ -83,6 +84,11 @@ type InferenceSpecDTO struct {
 	ShmBytes           int64          `json:"shm_bytes,omitempty"`         // the /dev/shm size the engine needs; omitted when the spec states none
 	MemlockUnlimited   bool           `json:"memlock_unlimited,omitempty"` // the engine needs unlimited locked memory; omitted when false
 	StartTimeoutSec    int            `json:"start_timeout_sec,omitempty"` // the instance start timeout the spec states; omitted when none
+	// CPULimitMillis and MemoryLimitBytes are the template layer of the
+	// container limits (ADR 0095): -1 no limit, a positive amount the limit;
+	// omitted when the spec states none and the site default applies.
+	CPULimitMillis   int64 `json:"cpu_limit_millis,omitempty"`
+	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
 	// DockerArgs are extra docker run options the spec's engine needs, applied
 	// before the deployment's own docker_args. Omitted when none.
 	DockerArgs     []string          `json:"docker_args,omitempty"`
@@ -131,9 +137,11 @@ type Placement struct {
 }
 
 type APIContract struct {
-	HealthEndpoint string         `json:"health_endpoint,omitempty"`
-	Operations     []APIOperation `json:"operations"`
-	Metrics        *APIMetrics    `json:"metrics,omitempty"`
+	HealthProbe    string          `json:"health_probe,omitempty"`
+	Routes         []DeclaredRoute `json:"routes,omitempty"`
+	HealthEndpoint string          `json:"health_endpoint,omitempty"`
+	Operations     []APIOperation  `json:"operations"`
+	Metrics        *APIMetrics     `json:"metrics,omitempty"`
 	// RequestStats is api.request_stats: reply field path to request stat
 	// name, or {"to": name, "scale": factor} when it scales.
 	RequestStats inferenceapi.MetricMap `json:"request_stats,omitempty"`
@@ -276,4 +284,14 @@ type InferenceTemplateImportResult struct {
 	Models        int              `json:"models"`
 	PackageDigest string           `json:"package_digest"`
 	Warnings      []messages.Issue `json:"warnings,omitempty"`
+}
+
+// TemplateChips projects the planning catalog for the template chip selector.
+func TemplateChips() []TemplateChip {
+	rows := hardwarecatalog.List()
+	items := make([]TemplateChip, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, TemplateChip{Vendor: row.Vendor, Name: row.Name, CC: row.CC, Category: row.Category, Architecture: row.Architecture, ArchID: row.ArchID})
+	}
+	return items
 }

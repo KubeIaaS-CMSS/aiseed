@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/node/ssh-related-deletion-and-late-reference",
+  "name": "Real SSH uninstall with explicit stopped deployments and late model reference rollback",
+  "priority": "P0",
+  "page_id": "nodes",
+  "control_id": "nodes.related-deletion.ssh",
+  "test_file": "test/e2e/node_ssh_deletion_browser.py",
+  "test_function": "run",
+  "helper_file": "test/e2e/node_ssh_fixture.py",
+  "command": "python3 test/e2e/node_ssh_deletion_browser.py --docker-host <dedicated-socket> --fixture-image <openssh-image> --fixture-root <owned-root> --relay-address <private-interface> --ssh-address <isolated-daemon-address> --docker-cli <owned-cli> --server-bin <server> --agent-bin <agent> --victoria-bin-dir <directory> --browser-executable <chrome> --locale en",
+  "lane": "isolated-docker-real-openssh-ws-agent",
+  "identity": "admin browser, isolated OpenSSH root account and real agent",
+  "fixture": "Fresh server/SQLite, OpenSSH and real agent in one owned container, real dedicated Docker fake-engine; synthetic GPU discovery only",
+  "scope": "New model reference after preview rolls back deletion of the originally confirmed stopped deployment. Normal node deletion confirms both stopped deployments and really uninstalls its agent through SSH, preserving model bytes.",
+  "controls": ["model-row-menu", "model-related-preview", "related-checkbox", "delete-confirmation", "error-recovery", "cancel", "node-row-menu", "node-related-preview", "force-unchecked", "normal-delete-confirmation", "reload"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "cleanup"],
+  "missing": ["systemd service uninstall", "SSH failure", "reference changes during SSH uninstall", "real GPU inference", "complete component inventory"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/parity-ssh-*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "late-reference-rollback-and-normal-ssh-related-deletion",
+    "mainline": "Run and stop a real Docker workload. Preview model deletion, add another real stopped deployment, submit the stale exact selection and prove 409 plus rollback. Refresh the node preview, explicitly confirm both stopped deployments without force, then prove actual SSH agent shutdown, identity removal, management records absent and original model bytes unchanged.",
+    "binding": "run()"
+  }]
+}

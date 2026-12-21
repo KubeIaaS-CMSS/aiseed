@@ -98,5 +98,15 @@
 | [0092](0092-pre-routing-rejection-diagnostics.md) | 公网 `/v1` 的路由前拒绝用响应 request ID 可反查：独立有界队列与明细采样，每日 `rej_`/`rejcnt_` 表，只存阶段/稳定码/状态/入口/路径/已确认身份，不存请求体或 trace ID；flush 与请求记录共享事务 | 2026-12-09 | 已接受（已实施） |
 | [0093](0093-inference-api-key-admission-limits.md) | 推理 API 令牌准入保护：`api_keys` 增加 `max_concurrent`/`max_rpm` 两列，代理进程内原子并发计数与 60 秒滑动窗口，认证后路由前检查，超限返回 429 并记入 `admission` 拒绝阶段；管理接口仅管理员，不取消已接受工作 | 2026-12-10 | 已接受（已实施） |
 | [0094](0094-served-name-takeover.md) | 服务名接管：`POST /deployments/{id}/takeover` 在单个事务内把 A 的对外模型名与 `api_key_deployments` 授权移到就绪的 B，A 保留运行但无服务名，调用方与令牌无需改动；回退即反向再执行一次；是稳定模型服务身份（ADR 0089 决策 2）的第一步，不含自动编排 | 2026-12-10 | 已接受（已实施） |
+| [0095](0095-container-resources-and-host-access.md) | 推理容器的资源上限与宿主访问边界 | 2026-12-12 | 已接受，待实施 |
+| [0096](0096-image-version-capabilities.md) | 镜像版本承载已知运行能力与兼容限制 | 2026-12-12 | 已接受，待实施 |
+| [0097](0097-benchmark-conflict-queue.md) | 评测冲突由持久化队列与事务准入协调 | 2026-12-12 | 已接受，待实施 |
+| [0098](0098-node-upgrades-and-connection-operations.md) | 节点升级排空、连接地址管理与四层入口 | 2026-12-12 | 已接受，待实施 |
+| [0099](0099-storage-remount-and-model-operations.md) | 存储重新挂载与模型目录的受控管理 | 2026-12-12 | 已接受，待实施 |
+| [0100](0100-deployment-routes-and-gateway-cooperation.md) | 部署专属地址、自带 API 路由与繁忙协作 | 2026-12-12 | 已接受，待实施 |
+| [0101](0101-assistant-controlled-changes.md) | AI 助手通过现有用例执行受控修改 | 2026-12-12 | 已接受，待实施 |
+| [0102](0102-additional-accelerator-families.md) | 新增天数智芯、摩尔线程与沐曦接入 | 2026-12-12 | 已接受，待实施 |
+| [0103](0103-tenant-identity-and-resource-governance.md) | 租户、账号与资源治理的独立实施边界 | 2026-12-12 | 提议中，等待用户确认后方可实施 |
+| [0104](0104-local-adr-decision-records.md) | 决策记录随功能变更在本仓库 ADR 中强制校验 | 2026-12-12 | 已接受（已实施） |
 
 说明：0012–0014 原分别与 0004、0004、0006 撞号，2026-09-03 整理时按创建顺序重新编号；历史提交信息与 MR 描述中的旧编号不再准确。原 0024（节点网络对象）同理，因与数据面 lane 的 0024 撞号，2026-09-30 改为 0030；此前引用「ADR 0024」指网络对象的文字已随之更新，`CLAUDE.md` 与 `todo.md` 中的「ADR 0024」指数据面 lane。

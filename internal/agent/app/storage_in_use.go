@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // pathUses counts the directories something is working in right now. The
@@ -47,7 +49,7 @@ func (u *pathUses) within(dir string) bool {
 // inUse reports whether anything on this node reads or writes under a
 // storage's directory, which is what keeps the agent from forcing a hung
 // mount of it off (storagemount: recoverStuck). It counts what the node's
-// users answer (storageUsers) and the peer transfers sending from it.
+// users answer (storageUsers) and the peer transfers or storage-file streams using it.
 //
 // Not counted, deliberately: the short calls that go through the mount
 // manager's guard (storageDo: heartbeat, trash sweep, scan page, peers,
@@ -65,13 +67,50 @@ func (s *storageRuntime) inUse(_ uint, path string) bool {
 	return s.reads.within(clean)
 }
 
-// holdRead marks path as being read by a peer transfer until the returned
-// function is called.
+// holdRead marks path as in use by a peer transfer or a storage-file stream
+// until the returned function is called.
 func (s *storageRuntime) holdRead(path string) (release func()) {
 	if s == nil {
 		return func() {}
 	}
 	return s.reads.hold(path)
+}
+
+// holdPath admits a model stream before it touches files and keeps its path
+// occupied for the whole operation. Register before releasing the entry gate
+// so a remount cannot slip between the backing check and the first read/write.
+func (s *storageRuntime) holdPath(ctx context.Context, path string, wait time.Duration) (string, func(), error) {
+	leave, err := s.enter(ctx, path, wait)
+	if err != nil {
+		return "", nil, err
+	}
+	defer leave()
+	var root string
+	err = s.do(0, "model_path/"+path, s.limits().marker, func() error {
+		resolved, err := copyCanonicalPath(path)
+		if err == nil {
+			root = resolved
+		}
+		return err
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if s.mountPointOf(root) != s.mountPointOf(path) {
+		leaveRoot, err := s.enter(ctx, root, wait)
+		if err != nil {
+			return "", nil, err
+		}
+		defer leaveRoot()
+	}
+	for _, candidate := range []string{path, root} {
+		if err := s.checkBacking(ctx, candidate); err != nil {
+			return "", nil, err
+		}
+	}
+	// Callers use the canonical path we admitted, including when the original
+	// path was a local alias into a configured share.
+	return root, s.holdRead(root), nil
 }
 
 // storageUsers are the node's own answers to "does something work under this

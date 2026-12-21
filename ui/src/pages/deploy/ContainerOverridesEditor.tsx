@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { api, usePolling } from "../../api";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import ContainerResourceLimitControl from "./ContainerResourceLimitControl";
 import ModelPicker from "./ModelPicker";
 
 type Props = {
@@ -76,12 +77,15 @@ export default function ContainerOverridesEditor({
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   return (
     <Space direction="vertical" size={8} style={{ width: "100%" }}>
-      <Form.Item
-        label={t("containerOverrides.environment")}
-        htmlFor={envAddID}
-        extra={t("containerOverrides.environmentHelp")}
-        style={{ marginBottom: 0 }}
-      >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[{name: "container_cpu_millis", label: t("containerResources.cpu"), scale: 1000}, {name: "container_memory_bytes", label: t("containerResources.memory"), scale: 2 ** 30}].map((resource) =>
+          <Form.Item key={resource.name} name={resource.name} label={resource.label}>
+            <ContainerResourceLimitControl label={resource.label} scale={resource.scale} />
+          </Form.Item>)}
+      </div>
+      <div>
+        <label htmlFor={envAddID}>{t("containerOverrides.environment")}</label>
+        <div className="text-fg-muted">{t("containerOverrides.environmentHelp")}</div>
         <Form.List name={envName}>
           {(fields, { add, remove }) => (
             <Space direction="vertical" style={{ width: "100%" }} size={4}>
@@ -135,7 +139,7 @@ export default function ContainerOverridesEditor({
             </Space>
           )}
         </Form.List>
-      </Form.Item>
+      </div>
       <Form.Item
         label={t("containerOverrides.envUnset")}
         htmlFor={envUnsetID}

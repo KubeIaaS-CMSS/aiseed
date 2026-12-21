@@ -1,0 +1,24 @@
+{
+  "contract_id": "aiseed/benchmark/conflict-queue",
+  "name": "Persisted benchmark conflict queue, cancellation and automatic admission",
+  "priority": "P0",
+  "page_id": "evaluations",
+  "control_id": "evaluations.conflict-queue",
+  "test_file": "test/e2e/benchmark_queue_browser.py",
+  "test_function": "exercise_queue",
+  "command": "python3 test/e2e/benchmark_queue_browser.py --locale en",
+  "lane": "local-real-server-sqlite-openai-fixture",
+  "identity": "admin browser session",
+  "fixture": "Fresh server/SQLite/executor with audited OpenAI endpoint; one held measured request makes the conflict deterministic",
+  "scope": "External endpoint with server-origin load. No managed deployment, agent, container or GPU execution is claimed.",
+  "controls": ["new-evaluation", "external-target", "tokenizer-upload", "start", "conflict-cancel", "conflict-queue", "queued-detail", "cancel-run", "reload", "lifecycle"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "cleanup"],
+  "missing": ["server-restart recovery", "queue expiry and expired credentials", "managed deployment or agent-origin load", "start-anyway override", "multiple blockers and fairness matrix", "complete component keyboard/focus/loading/error matrices"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "conflict-cancel-queue-admit",
+    "mainline": "Hold a real measured request. Browser conflict dialog names the blocking run, cancel sends no write, explicit Queue submits the identical draft with conflict_policy=queue. Independent GET and reload prove queued state without execution. Cancel one queued run; a second queued run starts after the holder ends. Check observed wait against timestamps and measurement throughput against its own timing window, then reclaim only run-owned records.",
+    "binding": "exercise_queue()"
+  }]
+}

@@ -82,3 +82,9 @@ agent 每次使用 runtime 前会检查专用用户能否“穿越”（x）stat
 - web terminal（Web 终端）受 kill switch（总开关）、并发上限、空闲超时和审计策略约束。
 
 安全模型中的取舍（反代 TLS 依赖、token 在目标进程可见性、信任边界）见[安全模型说明](../explanation/security-model.md)。生产部署还应备份数据库和 master key，并轮换 admin 密码/API key。
+
+## 容器宿主访问
+
+部署作者的 `docker_args`、额外挂载和厂商运行时环境变量默认不能扩大宿主访问。管理员可在安全设置开启 `container_host_access`（`PATCH /api/v1/security/settings`）；默认关闭，普通成员只读，通用 settings 路由不能替代此部分更新。开启后仍显示具体风险项。模板由管理员维护，模板层只给出告警。
+
+存量部署保持相同配置可继续编辑、重启、唤醒和扩缩；新增、扩大或克隆重新按当前策略检查。选卡变量由 agent 授予覆盖，平台独占注入变量始终拒绝新覆盖。更多参数边界见 [启动配置来源](deployment-launch-sources.md)。

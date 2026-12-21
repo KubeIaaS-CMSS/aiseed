@@ -45,6 +45,7 @@ func startRestartableRig(t *testing.T, name string) *restartableRig {
 	port := freePort(t)
 	base := "http://127.0.0.1:" + port
 	dataDir, logDir := t.TempDir(), t.TempDir()
+	configPath := fixtureObservationConfig(t, filepath.Join(dataDir, "l2-server.yaml"), "")
 	rig := &restartableRig{base: base}
 	var server *exec.Cmd
 	starts := 0
@@ -57,7 +58,7 @@ func startRestartableRig(t *testing.T, name string) *restartableRig {
 			cmd = serverCommand(t, "multiproc-password", serverBin, "serve", "--addr", "127.0.0.1:"+port, "--data", dataDir)
 			first = false
 		} else {
-			cmd = exec.Command(serverBin, "serve", "--addr", "127.0.0.1:"+port, "--data", dataDir, "--log-level", "warn")
+			cmd = exec.Command(serverBin, "serve", "--config", configPath, "--addr", "127.0.0.1:"+port, "--data", dataDir, "--log-level", "warn")
 			cmd.Env = os.Environ()
 		}
 		f, err := os.Create(filepath.Join(logDir, fmt.Sprintf("server-%d.log", starts)))

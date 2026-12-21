@@ -153,3 +153,14 @@ func TestWithoutDockerDevicesPreservesUnmanagedMappingsAndMalformedOption(t *tes
 		t.Fatalf("withoutDockerDevices = %v, want %v", got, want)
 	}
 }
+
+func TestDeviceGrantPreservesConsumedOptionPayloads(t *testing.T) {
+	args := []string{"--label", "--gpus", "--hostname", "--runtime=nvidia", "--label", "--device=/dev/kfd", "--label", "--cap-add=IPC_LOCK", "--label", "--ulimit=memlock=-1"}
+	spec := WorkloadSpec{DockerArgs: args, Grant: DeviceGrant{Replaces: Replaced{ToolkitRequest: true, RuntimeClass: true, Devices: []string{"/dev/kfd"}}}}
+	if got := spec.OwnDockerArgs(); !reflect.DeepEqual(got, args) {
+		t.Fatalf("consumed values changed: got=%q want=%q", got, args)
+	}
+	if got := ParseOwnOptions(args); !reflect.DeepEqual(got, OwnOptions{}) {
+		t.Fatalf("consumed values became device requirements: %+v", got)
+	}
+}

@@ -36,8 +36,8 @@ function preview(): AgentUpgradePreview {
   return { target_version: "dev-target", manifest_fingerprint: "sha256:sealed", node_uuids: nodes.map((node) => node.node_uuid), nodes, counts: { eligible: 25 } };
 }
 function backend(initial: AgentUpgradeRun[] = []) {
-  const state = { runs: initial, items: [item()], previews: [] as unknown[], created: [] as AgentUpgradeCreate[], stopped: 0, released: [] as string[] };
-  api.agentUpgradeRuns = async () => ({ items: state.runs, total: state.runs.length, page: 1, page_size: 20, blocked_by_item: state.runs.find((r) => r.blocked_by_item)?.blocked_by_item });
+  const state = { blocker: undefined as AgentUpgradePreview["blocked_by_item"], runs: initial, items: [item()], previews: [] as unknown[], created: [] as AgentUpgradeCreate[], stopped: 0, released: [] as string[] };
+  api.agentUpgradeRuns = async () => ({ items: state.runs, total: state.runs.length, page: 1, page_size: 20, blocked_by_item: state.blocker });
   api.agentUpgradeRun = async (id) => { const value = state.runs.find((r) => r.id === id); if (!value) throw new Error("batch missing"); return value; };
   api.agentUpgradeItems = async (_id, page = 1, pageSize = 20, phase = "") => {
     const matched = state.items.filter((entry) => !phase || entry.phase === phase);
@@ -103,7 +103,7 @@ test("a lost create response can retry with the same idempotency key and a refre
 
 test("persisted partial results survive remount and read-only users can inspect without mutation actions", async () => {
   const blocker = { run_id: 7, node_uuid: "node-a", name: "unconfirmed node", reason: "unconfirmed" };
-  backend([run({ state: "finished", blocked_by_item: blocker, counts: counts({ total: 2, processed: 2, succeeded: 1, unconfirmed: 1, queued: 0, active: 0 }) })]);
+  backend([run({ state: "finished", counts: counts({ total: 2, processed: 2, succeeded: 1, unconfirmed: 1, queued: 0, active: 0 }) })]);
   const user = userEvent.setup(); const view = mount(false);
   await user.click(screen.getByRole("button", { name: k.history }));
   await screen.findByText(k.processingNotSuccess);
@@ -131,7 +131,7 @@ test("stop cancels only queued nodes and preserves the active observation", asyn
 
 test("unconfirmed release requires an inspection note and failed release retains the form", async () => {
   const blocker = { run_id: 7, node_uuid: "node-a", name: "unconfirmed node", reason: "unconfirmed" };
-  const state = backend([run({ state: "finished", blocked_by_item: blocker, counts: counts({ total: 1, processed: 1, unconfirmed: 1, active: 0, queued: 0 }) })]);
+  const state = backend([run({ state: "finished", counts: counts({ total: 1, processed: 1, unconfirmed: 1, active: 0, queued: 0 }) })]);
   state.items = [item({ phase: "unconfirmed" })];
   const release = api.releaseAgentUpgrade; let calls = 0;
   api.releaseAgentUpgrade = async (...args) => { calls++; if (calls === 1) throw new Error("node still busy"); return release(...args); };
@@ -168,7 +168,7 @@ test("query and preview failures expose retry, and SSE refreshes the persisted r
 });
 
 test("a paused run can preview an atomic handoff after all uncertain attempts are resolved", async () => {
-  const state = backend([run({ state: "paused", counts: counts({ active: 0, queued: 2 }), blocked_by_item: { run_id: 7, node_uuid: "node-a", reason: "active_run" } })]);
+  const state = backend([run({ state: "paused", counts: counts({ active: 0, queued: 2 }) })]);
   state.items = [item({ phase: "queued" })];
   let continued = 0;
   api.continueAgentUpgradePreview = async (id) => { assert.equal(id, 7); continued++; return preview(); };
@@ -187,15 +187,17 @@ test("a paused run can preview an atomic handoff after all uncertain attempts ar
   assert.equal(state.created[0].source_run_id, 7);
 });
 
-test("an interrupted run can confirm its own queued handoff but another run remains blocked", async () => {
-  const state = backend([run({ state: "interrupted", counts: counts({ active: 0, queued: 2 }), blocked_by_item: { run_id: 7, node_uuid: "node-a", reason: "active_run" } })]);
+test("continuing delegates another batch's queue conflict to the server preview", async () => {
+  const state = backend([run({ state: "interrupted", counts: counts({ active: 0, queued: 2 }) })]);
   state.items = [item({ phase: "queued" })];
-  mount(true, 7);
+  api.continueAgentUpgradePreview = async () => ({ ...preview(), blocked_by_item: { run_id: 8, node_uuid: "other", name: "other batch node", reason: "active_run" } });
+  const user = userEvent.setup(); mount(true, 7);
   await screen.findByText("node outside current page");
-  assert.equal((screen.getByRole("button", { name: k.continue }) as HTMLButtonElement).disabled, false);
-  state.runs = [run({ state: "interrupted", counts: counts({ active: 0, queued: 2 }), blocked_by_item: { run_id: 8, node_uuid: "other", reason: "active_run" } })];
-  await act(async () => Events.emit("agent_upgrade"));
-  await waitFor(() => assert.equal((screen.getByRole("button", { name: k.continue }) as HTMLButtonElement).disabled, true));
+  await user.click(screen.getByRole("button", { name: k.continue }));
+  const modal = screen.getAllByRole("dialog").at(-1)!;
+  assert.ok(await within(modal).findByText(k.activeBlock.replace("{{name}}", "other batch node")));
+  assert.equal((within(modal).getByRole("button", { name: k.start }) as HTMLButtonElement).disabled, true);
+  assert.equal(state.created.length, 0);
 });
 
 test("an all-skipped preview cannot create an upgrade even after consent", async () => {
@@ -380,10 +382,11 @@ test("a whole-fleet request previews every node, fixes the range to what came ba
 
 test("a whole-fleet request while a batch blocks the fleet shows what blocks it and previews nothing", async () => {
   const blocker = { run_id: 7, node_uuid: "node-a", name: "stuck-node", reason: "unconfirmed" };
-  const state = backend([run({ state: "finished", blocked_by_item: blocker as never })]);
+  const state = backend([run({ state: "paused", counts: counts({ active: 0, queued: 2 }) })]);
+state.blocker = { ...blocker, reason: "active_run" };
   const view = render(<I18nextProvider i18n={i18n}><AgentUpgradeManager isAdmin selectedNodeUUIDs={[]} upgradeAllRequest={0} /></I18nextProvider>);
   await waitFor(() => assert.ok(screen.getByRole("button", { name: k.history }).className.includes("dangerous")));
   view.rerender(<I18nextProvider i18n={i18n}><AgentUpgradeManager isAdmin selectedNodeUUIDs={[]} upgradeAllRequest={1} /></I18nextProvider>);
-  assert.ok(await screen.findByText(k.blocked.replace("{{name}}", "stuck-node")));
+  assert.ok(await screen.findByText(k.activeBlock.replace("{{name}}", "stuck-node")));
   assert.deepEqual(state.previews, []);
 });

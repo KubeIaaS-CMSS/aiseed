@@ -15,6 +15,9 @@ import { EvaluateQuickParams } from "./evaluateQuickParams";
 // and the form name differ only where noted here.
 const formFieldName: Record<string, string> = {
   node_uuids: "distributed_nodes",
+  "container_resources.cpu_millis": "container_cpu_millis",
+  "container_resources.memory_bytes": "container_memory_bytes",
+  "container_resources": "container_memory_bytes",
   // The automatic placement of a multi-node or PD request: nothing to place
   // on, a missing TP, units that span nodes - beside the auto / manual switch.
   placement_mode: "units_placement",

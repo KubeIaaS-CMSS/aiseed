@@ -57,7 +57,8 @@ type ModelFile struct {
 	ModelID   uint `gorm:"index:idx_mf,unique,priority:1"`
 	StorageID uint `gorm:"index:idx_mf,unique,priority:2"`
 	NodeID    uint `gorm:"index:idx_mf,unique,priority:3"`
-	// WriterNodeID is the node that writes a shared row (download or copy).
+	// WriterNodeID is the node that writes a shared row (download or copy),
+	// or its fixed receipt owner while an adopted directory is deleting.
 	WriterNodeID uint `gorm:"index"`
 	// DownloadDeploymentID depends on the state, and every reader of a
 	// canceled row must go through WithdrawnWithService:

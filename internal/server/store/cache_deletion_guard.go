@@ -22,7 +22,7 @@ func checkNoCacheDeletion(scope *gorm.DB) error {
 // Keep the effective directories and membership needed to finish deletion.
 // Budget changes do not affect the identity of the operation or its bytes.
 func checkCacheDeletionTargets(tx *gorm.DB, before, after Storage, oldTargets, newTargets []StorageNode) error {
-	pendingNodes := tx.Model(&ModelFile{}).Select("node_id").Where("storage_id = ? AND state = ?", before.ID, proto.MFDeleting)
+	pendingNodes := tx.Model(&ModelFile{}).Select("CASE WHEN node_id = 0 THEN writer_node_id ELSE node_id END").Where("storage_id = ? AND state = ?", before.ID, proto.MFDeleting)
 	var nodes []Node
 	if err := tx.Where("id IN (?)", pendingNodes).Find(&nodes).Error; err != nil {
 		return err
@@ -44,7 +44,7 @@ func checkCacheDeletionTargets(tx *gorm.DB, before, after Storage, oldTargets, n
 // Labels can remove membership just as a storage selector edit can. Restrict
 // these reads to storages with an outstanding deletion on this node.
 func checkCacheDeletionLabels(tx *gorm.DB, nodeID uint, labels map[string]string) error {
-	pendingStorages := tx.Model(&ModelFile{}).Select("storage_id").Where("node_id = ? AND state = ?", nodeID, proto.MFDeleting)
+	pendingStorages := tx.Model(&ModelFile{}).Select("storage_id").Where("(node_id = ? OR (node_id = 0 AND writer_node_id = ?)) AND state = ?", nodeID, nodeID, proto.MFDeleting)
 	var storages []Storage
 	if err := tx.Where("id IN (?)", pendingStorages).Find(&storages).Error; err != nil || len(storages) == 0 {
 		return err

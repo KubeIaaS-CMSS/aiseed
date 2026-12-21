@@ -8,6 +8,7 @@ import Cloud from "@hugeicons/core-free-icons/CloudIcon";
 import Container from "@hugeicons/core-free-icons/ContainerIcon";
 import Cube from "@hugeicons/core-free-icons/CubeIcon";
 import DashboardSquare01 from "@hugeicons/core-free-icons/DashboardSquare01Icon";
+import DashboardSpeed01 from "@hugeicons/core-free-icons/DashboardSpeed01Icon";
 import Database01 from "@hugeicons/core-free-icons/Database01Icon";
 import Global from "@hugeicons/core-free-icons/GlobalIcon";
 import Hierarchy from "@hugeicons/core-free-icons/HierarchyIcon";
@@ -113,4 +114,5 @@ export const ConsoleIcon = {
   decision: createHugeIcon(GitBranch),
   locked: createHugeIcon(Locked),
   chart: createHugeIcon(ChartLineData02),
+  admission: createHugeIcon(DashboardSpeed01),
 };

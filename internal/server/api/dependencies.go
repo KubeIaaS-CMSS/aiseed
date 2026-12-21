@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
@@ -273,10 +274,19 @@ type Deps struct {
 	Extensions ExtensionDeps
 
 	// Management-plane authentication. Data-plane /v1 uses API keys separately.
-	AuthSigner           *auth.TokenSigner
-	AISecretbox          *auth.Secretbox
-	BenchmarkArtifactDir string
+	AuthSigner  *auth.TokenSigner
+	AISecretbox *auth.Secretbox
+	Benchmarks  BenchmarkHooks
 }
+
+// BenchmarkHooks are the benchmark artifacts and executor used by the API.
+type BenchmarkHooks struct {
+	ArtifactDir string
+	Executions  BenchmarkExecutions
+}
+
+// BenchmarkExecutions cancels an execution and waits for it to stop.
+type BenchmarkExecutions interface{ Cancel(id uint) error }
 
 // PeerSyncHooks groups explicitly sourced model/image operations
 // so the API dependency surface remains stable as the peer protocol grows.
@@ -305,12 +315,18 @@ type ModelTransfers interface {
 // NVIDIA instance pods to their own card (nil when strict, not reported, or
 // the node is offline; read from the live session, never stored).
 type NodeRuntimeHooks interface {
+	// DialedServerURL is the agent-reported URL for its current connection, never stored.
+	DialedServerURL(uuid string) string
 	NVIDIAIsolation(uuid string) *proto.NVIDIAIsolation
 	// UCXNetlinkHang is whether a node's kernel hangs UCX (NIXL): nil when it
 	// does not, was not reported, or the node is offline; live, never stored.
 	UCXNetlinkHang(uuid string) *proto.UCXNetlinkHang
 	RuntimeProxy(uuid string) *proto.RuntimeProxyStatus
 	RestartRuntime(ctx context.Context, uuid string) (*proto.RuntimeProxyStatus, error)
+	// ResourceLimitsUnavailable is why the node's agent cannot enforce
+	// container limits (a proto.ErrorResourceLimits* code), "" when it can,
+	// predates saying so, or the node is offline; live, never stored.
+	ResourceLimitsUnavailable(uuid string) string
 }
 type apiHandlers struct {
 	sessionPolicy        auth.SessionPolicy
@@ -323,8 +339,6 @@ type apiHandlers struct {
 	gpuCacheGeneration   uint64
 	networkSearch        networkSearchCache
 	overview             overviewCache // the scheduling overview (scheduling_overview.go)
-	benchmarkMu          sync.Mutex
-	benchmarkExecutions  map[uint]*benchmarkExecution
 	serverUpgradeMu      sync.Mutex
 	verifiedRunningBuild atomic.Pointer[dto.ServerBuildInfo]
 	progressMu           sync.Mutex
@@ -341,6 +355,7 @@ type apiHandlers struct {
 	// aiAsks and mcpCalls count each user's questions and MCP tool calls
 	// in flight (ai.go, mcp.go).
 	aiAsks, mcpCalls inFlightLimiter
+	aiChanges        aihelper.PendingChanges
 	// slurm is what the server keeps of each Slurm entry in memory: its list
 	// digests, its one-time setup codes and what was seen of its setup
 	// (slurmcluster.Memory, one Forget for a deleted entry).

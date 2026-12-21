@@ -23,6 +23,11 @@ func platformTokenDTO(t store.PlatformToken) dto.PlatformToken {
 }
 
 func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request) {
+	expiry, err := listValues(r, "expiry", []string{"expiring"})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	claims, _ := a.claimsFromRequest(r)
 	rows, err := a.d.Store.ListPlatformTokens(claims.UserID)
 	if err != nil {
@@ -33,6 +38,9 @@ func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request)
 	now := time.Now().UTC()
 	minimum, maximum := store.TokenExpiryBounds(now)
 	for _, row := range rows {
+		if expiry["expiring"] && !tokenIsExpiring(row.ExpiresAt, now) {
+			continue
+		}
 		item := platformTokenDTO(row)
 		item.RemainingSeconds = tokenRemaining(row.ExpiresAt, now)
 		item.Expired = row.ExpiresAt != nil && item.RemainingSeconds == nil
@@ -46,7 +54,7 @@ func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request)
 		}
 		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, dto.PlatformTokenList{List: dto.NewList(items),
+	writeJSON(w, http.StatusOK, dto.PlatformTokenList{List: dto.NewList(items), Scopes: []string{store.PlatformTokenRead, store.PlatformTokenReversibleWrite, store.PlatformTokenAllWrite},
 		ExpiryPolicy: dto.TokenExpiryPolicy{MinExclusive: minimum, MaxInclusive: maximum},
 	})
 }
@@ -107,8 +115,8 @@ func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request
 	if req.Scope == "" {
 		req.Scope = store.PlatformTokenRead
 	}
-	if req.Scope != store.PlatformTokenRead && req.Scope != store.PlatformTokenWrite {
-		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenScopeInvalid, "scope must be read or write", map[string]any{"scope": req.Scope})
+	if !store.ValidPlatformTokenScope(req.Scope) {
+		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenScopeInvalid, "unknown platform token scope", map[string]any{"scope": req.Scope})
 		return
 	}
 	expires, ok := platformTokenExpiry(w, req, time.Now().UTC())

@@ -153,8 +153,8 @@ func TestStopKillsAProcessThatIgnoresSIGTERM(t *testing.T) {
 	if err := p.Stop(context.Background()); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
-		t.Fatalf("Stop took %s; a child ignoring SIGTERM must be killed at the deadline", elapsed)
+	if elapsed := time.Since(started); elapsed < opts.StopTimeout || elapsed > 3*time.Second {
+		t.Fatalf("Stop took %s; a child ignoring SIGTERM must survive until the %s kill deadline", elapsed, opts.StopTimeout)
 	}
 	if answersHealth(port) {
 		t.Fatalf("the child still answers on port %d after Stop", port)

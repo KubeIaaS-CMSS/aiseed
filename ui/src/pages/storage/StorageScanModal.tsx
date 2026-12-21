@@ -1,10 +1,12 @@
+import { message } from "../../ui-kit/feedback";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Checkbox, Collapse, Modal, Space, Switch, Table, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Checkbox, Collapse, Modal, Space, Switch, Table, Tag, Tooltip, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
 import { productMessageText } from "../../apiError";
 import type { Storage, StorageImportItem, StorageImportResult, StorageScanCandidate, StorageScanSkipped } from "../../storageTypes";
 import { storageErrorText } from "../../storageDisplay";
+import { Button as ForceButton } from "../../components/ui/button";
 import { formatBytes } from "../../format";
 
 const pageLimit = 200;
@@ -39,6 +41,7 @@ export default function StorageScanModal({ storage, onClose, onImported }: {
 }) {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");
+  const { t: tModels } = useTranslation("models");
   const [candidates, setCandidates] = useState<StorageScanCandidate[]>([]);
   const [skipped, setSkipped] = useState<StorageScanSkipped[]>([]);
   const [cursor, setCursor] = useState<string | undefined>();
@@ -104,9 +107,9 @@ export default function StorageScanModal({ storage, onClose, onImported }: {
     return next;
   });
 
-  const doImport = async () => {
-    if (!storage) return;
-    const items = candidates.filter((c) => selected.has(c.rel_path) && selectable(c)).map(importItem);
+  const doImport = async (forcePath?: string) => {
+    if (!storage || importing) return;
+    const items = candidates.filter((c) => (forcePath ? c.rel_path === forcePath : selected.has(c.rel_path)) && selectable(c)).map((c) => ({ ...importItem(c), ...(forcePath ? { force: true } : {}) }));
     if (items.length === 0) return;
     setImporting(true);
     setError(null);
@@ -154,7 +157,10 @@ export default function StorageScanModal({ storage, onClose, onImported }: {
             type={result.failed.length > 0 ? "warning" : "success"}
             showIcon
             message={t("scan.result", { imported: result.imported.length, created: result.imported.filter((i) => i.created).length, failed: result.failed.length })}
-            description={result.failed.length > 0 ? <ul style={{ margin: 0, paddingLeft: 18 }}>{result.failed.map((f) => <li key={f.rel_path}><Typography.Text code>{f.rel_path}</Typography.Text> {f.error_detail ? productMessageText(tCommon, f.error_detail) : f.error}</li>)}</ul> : undefined}
+            description={<>
+              {result.failed.length > 0 && <ul style={{ margin: 0, paddingLeft: 18 }}>{result.failed.map((f) => <li key={f.rel_path}><Typography.Text code>{f.rel_path}</Typography.Text> {f.error_detail ? productMessageText(tCommon, f.error_detail) : f.error} {f.error_detail?.params?.force_allowed === true && <ForceButton variant="secondary" size="sm" disabled={importing} onClick={() => void doImport(f.rel_path)}>{tModels("register.force")}</ForceButton>}</li>)}</ul>}
+              {result.imported.filter((item) => item.directory_warning).map((item) => <div key={item.rel_path}><code>{item.rel_path}</code> {productMessageText(tCommon, item.directory_warning!)}</div>)}
+            </>}
           />
         )}
         <Space wrap align="center">

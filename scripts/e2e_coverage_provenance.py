@@ -38,6 +38,7 @@ def _literal_path(node, current, contract):
 
 def scalar_bindings(root, contract):
     """Recognize literal digest calls in the declared entry/driver and main delegation."""
+    root = root.resolve()
     paths = [contract.get("test_file"), contract.get("details", {}).get("driver_file")]
     bindings, seen = {}, set()
     while paths:
@@ -79,6 +80,7 @@ def scalar_bindings(root, contract):
 
 def _model_fixture_paths(root, value):
     """The replica protocol records paths relative to the shared MODEL_DIR."""
+    root = root.resolve()
     declaration = source_file(root, "test/e2e/deployment_lifecycle.py")
     if not declaration:
         return []

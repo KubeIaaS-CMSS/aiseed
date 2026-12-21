@@ -6,6 +6,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -62,6 +63,13 @@ func historyImages(history []aihelper.Message) int {
 // a service not marked as taking them a 409 the console can explain, images
 // the service refused a 422, and anything else the service failing.
 func writeAskErr(w http.ResponseWriter, err error, req aihelper.AskRequest) bool {
+	if err != nil {
+		if cards := changeCards(req.API); len(cards) > 0 {
+			writeJSON(w, http.StatusBadGateway, dto.AIChangeFailure{Code: messages.ErrorAIChangeUnavailable, Error: "The answer failed after platform actions; inspect their results before continuing.", Changes: cards})
+			return false
+		}
+	}
+
 	switch {
 	case err == nil:
 		return true

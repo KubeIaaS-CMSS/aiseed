@@ -1,3 +1,4 @@
+import type { BatchPreview, BatchRequest, BatchResult } from "../resourceBatch";
 import { getJSON, listQueryString, sendJSON, type CursorPage, type List, type ListQuery } from "../http";
 import type { CatalogTemplateExport } from "../inferenceTemplates";
 import type { DistributedPreflightResponse } from "../evaluate";
@@ -37,6 +38,9 @@ function editDeployment(id: number, body: DeploymentEditBody, opts: { dryRun?: b
 }
 
 export const deploymentsApi = {
+  previewDeploymentsBatch: (action: string, body: BatchRequest) => sendJSON<BatchPreview>("POST", `/api/v1/deployments/batch/${encodeURIComponent(action)}/preview`, body),
+  executeDeploymentsBatch: (action: string, body: BatchRequest) => sendJSON<BatchResult>("POST", `/api/v1/deployments/batch/${encodeURIComponent(action)}`, body),
+
   deployments: () => getJSON<List<Deployment>>("/api/v1/deployments"),
   deploymentsPage: (query: ListQuery) => getJSON<DeploymentPage>(`/api/v1/deployments?${listQueryString(query)}`),
   deployment: (id: number) => getJSON<Deployment>(`/api/v1/deployments/${id}`),
@@ -113,6 +117,7 @@ export const deploymentsApi = {
   // shape: "rolling" (the server's default) one at a time, each draining
   // while its replacement starts; "all" stops every instance at once. Every
   // replica gets its retry budget back.
+  refreshDeploymentImageSources: (id: number) => sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/image-sources/refresh`, {}),
   restartDeployment: (id: number, strategy: "rolling" | "all" = "rolling") =>
     sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/restart`, { strategy }),
   // takeoverServedName moves another deployment's served name (and the keys

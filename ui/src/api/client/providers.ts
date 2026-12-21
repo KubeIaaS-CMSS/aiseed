@@ -9,7 +9,7 @@ export const providersApi = {
   providerHPCClusters: (id: number, fresh = false) => getJSON<ProviderHPCClusterList>(`/api/v1/providers/${id}/hpc-clusters${fresh ? "?fresh=1" : ""}`),
 
   providerKinds: () => getJSON<ProviderKindList>("/api/v1/providers/kinds"),
-  providers: () => getJSON<List<CloudProvider>>("/api/v1/providers"),
+  providers: (query?: { state?: string; category?: string }) => getJSON<List<CloudProvider>>(`/api/v1/providers${query ? `?${new URLSearchParams(Object.entries(query).filter(([, value]) => !!value) as [string, string][])}` : ""}`),
   provider: (id: number) => getJSON<ProviderEditConfig>(`/api/v1/providers/${id}`),
   addProvider: (body: {
     kind: string;

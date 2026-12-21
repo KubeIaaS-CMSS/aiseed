@@ -69,7 +69,7 @@ const (
 	MFPresent     = "present"
 	MFRegistered  = "registered"
 	MFFailed      = "failed"
-	// MFDeleting is a cache removal whose durable agent acknowledgement is pending.
+	// MFDeleting is a file removal whose durable agent acknowledgement is pending.
 	MFDeleting         = "deleting"
 	MFInsufficientDisk = "insufficient_disk_space"
 	MFDownloadRequired = "download_required"

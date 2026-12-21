@@ -3,8 +3,8 @@
 # to stop a path from triggering, delete or narrow its line in this file.
 #
 # contract	same diff must also change docs/ or docs/adr/ (docs-en/ does not count)
-# decision	same source branch must have a aiseed-artifacts MR whose plan.md
-#		frontmatter has non-empty decision and rejected
+# decision	same committed diff must add/update a numbered docs/adr/ record
+#		with explicit decision and rejected frontmatter (ADR 0104)
 #
 # Internal fixes (event bus, scheduler tweaks, refactors) are not listed.
 # Adding one is a change to this file, reviewed like any other rule.

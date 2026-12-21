@@ -1,10 +1,14 @@
 package api
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/messages"
+	"aiseed.ai/aiseed/internal/server/storageremount"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -126,4 +130,107 @@ func cachePathMatches(storage *store.Storage, targets []store.StorageNode, node 
 		}
 	}
 	return expected != "" && actual != "" && filepath.Clean(expected) == filepath.Clean(actual)
+}
+
+// storageCheckMountOptions is the id of the check that a node's mount of a
+// storage has the storage's options now (ADR 0099).
+const storageCheckMountOptions = "mount_options"
+
+// mountOptionsCheck compares what a node reported it mounted a storage with
+// against the storage's options now, with the agent's defaults: both sides
+// go through storagerules.EffectiveMountOptions (Storage.ComparableMountOptions), so a storage whose options
+// were never changed is never reported outdated. state is the node's last
+// report, nil when it has none; existing is a node that uses a mount already
+// there, which the agent neither mounts nor unmounts.
+func mountOptionsCheck(storage *store.Storage, existing, online bool, state *store.StorageNodeState) dto.StorageNodeCheck {
+	check := dto.StorageNodeCheck{ID: storageCheckMountOptions}
+	skip := func(code, fallback string) dto.StorageNodeCheck {
+		check.Status, check.Message = proto.CheckSkip, &dto.ProductMessage{Code: code, Message: fallback}
+		return check
+	}
+	switch {
+	case (storage.Type != proto.StorageNFS && storage.Type != proto.StorageNFSCache) || existing:
+		check.Status = proto.CheckNA
+		return check
+	case !online:
+		return skip(messages.CheckStorageMountOptionsNodeOffline, "the node is offline; only its last report is known")
+	case state == nil || state.State != proto.StorageStateReady:
+		return skip(messages.CheckStorageMountOptionsNotMounted, "the storage is not mounted on the node")
+	case state.MountOptions == "":
+		return skip(messages.CheckStorageMountOptionsUnknown, "the node did not report the options it mounted the storage with")
+	}
+	wanted, err := storage.ComparableMountOptions()
+	if errors.Is(err, store.ErrMountOptionsTooLong) {
+		// Saved before the options were limited: what a node could report
+		// would be cut off, so there is nothing to compare with.
+		return skip(messages.CheckStorageMountOptionsUnknown, err.Error())
+	}
+	if err != nil {
+		// The storage's options were validated when saved; a rule tightened
+		// since leaves nothing to compare with.
+		return skip(messages.CheckStorageMountOptionsUnknown, "the storage's mount options are not valid any more: "+err.Error())
+	}
+	if state.MountOptions == wanted {
+		check.Status = proto.CheckPass
+		return check
+	}
+	check.Status = proto.CheckWarn
+	check.Message = &dto.ProductMessage{Code: messages.CheckStorageMountOptionsOutdated,
+		Params:  map[string]any{"mounted": state.MountOptions, "wanted": wanted},
+		Message: fmt.Sprintf("the node mounted the storage with %s; its options are now %s", state.MountOptions, wanted)}
+	return check
+}
+
+// fillRemount sets can_remount and remount_blocked on the node rows of a
+// storage's detail. nodes are the nodes storageDTO rendered the rows from;
+// the live readers are read once for the storage.
+func (a *apiHandlers) fillRemount(out *dto.Storage, nodes []store.Node) {
+	readers, err := a.d.Store.LiveReadersByNode(out.ID)
+	if err != nil {
+		return // the rows stay without an answer rather than a wrong one
+	}
+	ids := make(map[string]uint, len(nodes))
+	for i := range nodes {
+		ids[nodes[i].UUID] = nodes[i].ID
+	}
+	var nodeIDs []uint
+	for _, id := range ids {
+		nodeIDs = append(nodeIDs, id)
+	}
+	transfers, err := a.d.Store.StorageTransferUsersByNode(out.ID, nodeIDs)
+	if err != nil {
+		return
+	}
+	fill := func(rows []dto.StorageNodeStatus) {
+		for i := range rows {
+			row := &rows[i]
+			check := storageremount.Check{}
+			for _, c := range row.Checks {
+				if c.ID == storageCheckMountOptions {
+					check = remountCheck(c)
+				}
+			}
+			check.Transfers = transfers[ids[row.NodeUUID]]
+			blocked := storageremount.Decide(check, row.State != "offline", a.nodeHasCap(row.NodeUUID, proto.CapStorageRemount), readers[ids[row.NodeUUID]])
+			can := blocked == nil
+			row.CanRemount, row.RemountBlocked = &can, remountMessage(blocked)
+		}
+	}
+	fill(out.Nodes.Problems)
+	fill(out.Nodes.All)
+}
+
+func remountCheck(check dto.StorageNodeCheck) storageremount.Check {
+	out := storageremount.Check{Status: check.Status}
+	if check.Message != nil {
+		out.Code = check.Message.Code
+	}
+	return out
+}
+
+func remountMessage(refusal *storageremount.Refusal) *dto.ProductMessage {
+	if refusal == nil {
+		return nil
+	}
+	return &dto.ProductMessage{Code: refusal.Code, Params: refusal.Params, Message: refusal.Message}
 }

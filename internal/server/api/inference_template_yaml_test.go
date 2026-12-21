@@ -109,15 +109,31 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		MemlockUnlimited: true,
 		StartTimeoutSec:  5400,
 		DockerArgs:       []string{"--cap-add=SYS_PTRACE", "--security-opt=seccomp=unconfined"},
+		CPULimitMillis:   16_000,
+		MemoryLimitBytes: 512 << 30,
 		Dirs:             []deploy.ManagedDir{{Name: "session-state", MountPath: "/state", LimitBytes: 400 << 30, Retain: deploy.ManagedDirRetainDeployment}},
 	}
 	scripted := inferencecatalog.InferenceSpec{
 		Name: "scripted", Engine: "vllm", Image: "aiseed/vllm:test", Weights: weights(fullTemplateID),
 		GPUs:           inferencecatalog.GPUSelector{Vendor: "ascend"},
 		PreStartScript: "set -e\necho preparing\n  indented line\n",
+		// -1 is "no limit", apart from 0 (the site default): the round trip
+		// must keep the sentinel.
+		CPULimitMillis: -1, MemoryLimitBytes: -1,
 		API: &inferencecatalog.APIContract{Operations: []inferenceapi.Operation{{Type: inferenceapi.OperationChat}, {Type: inferenceapi.OperationImageEdit, MaxReferenceImages: 4}},
 			Metrics:      &inferenceapi.Metrics{Format: "json", Map: inferenceapi.MetricMap{"totals.output_tokens": {To: "generation_tokens_total"}}},
 			RequestStats: inferenceapi.MetricMap{"timings.prompt_ms": {To: "prefill_seconds", Scale: 0.001}}},
+	}
+	// A callable spec with its own interface: routes and a probe that takes
+	// any answer (ADR 0100).
+	ownInterface := inferencecatalog.InferenceSpec{
+		Name: "own-interface", Engine: "callable", Image: "gpuworks/bianque:test", Weights: weights(fullTemplateID),
+		GPUs:       inferencecatalog.GPUSelector{Vendor: "nvidia"},
+		Entrypoint: []string{"python3", "/opt/serve.py"}, Args: []string{"--port", "${API_PORT}"},
+		API: &inferencecatalog.APIContract{HealthProbe: inferenceapi.HealthProbeResponds, Routes: []inferenceapi.Route{
+			{Name: "inference", Path: "/api/v4/bianque-inference"},
+			{Name: "files", Path: "/files/*", Upstream: "/data/*", Methods: []string{"GET", "HEAD"}},
+		}},
 	}
 	full := inferencecatalog.InferenceModel{
 		ModelID: fullTemplateID, Source: "user", DisplayTitle: "Full", ParameterCount: "70B", Architecture: "Qwen3ForCausalLM",
@@ -126,7 +142,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		KVBytesPerToken: map[string]int64{"vllm": 49152, "sglang": 12284},
 		ContextLength:   40960, ReleaseDate: "2026-09-29",
 		Unsupported: []inferencecatalog.UnsupportedGPU{{GPUs: inferencecatalog.GPUSelector{Vendor: "nvidia", CC: "<8.0"}, Quantization: "fp8", Reason: "no fp8 tensor cores"}},
-		Specs:       []inferencecatalog.InferenceSpec{accelerated, scripted},
+		Specs:       []inferencecatalog.InferenceSpec{accelerated, scripted, ownInterface},
 	}
 	return inferencecatalog.FlatCatalog{Models: []inferencecatalog.InferenceModel{full, {ModelID: fullDraftID, Source: "user", DisplayTitle: "Full draft"}}}
 }
@@ -288,7 +304,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(before.Specs) != 2 || before.PackageDigest == "" {
+	if len(before.Specs) != 3 || before.PackageDigest == "" {
 		t.Fatalf("fixture import stored %+v", before)
 	}
 	for _, spec := range before.Specs {
@@ -304,7 +320,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 	text := response.Body.String()
 	for _, want := range []string{
 		"tokenizer_ref: ms://Acme/Tokenizer@0123456789abcdef0123456789abcdef01234567",
-		"runtime_weight_bytes: 70000000000", "pd_mode: vllm-nixl", "shm_bytes: 429496729600", "memlock_unlimited: true", "start_timeout_sec: 5400", "docker_args:", "--cap-add=SYS_PTRACE", "kv_bytes_per_token:", "model_config:", "unsupported:",
+		"runtime_weight_bytes: 70000000000", "pd_mode: vllm-nixl", "shm_bytes: 429496729600", "memlock_unlimited: true", "start_timeout_sec: 5400", "docker_args:", "--cap-add=SYS_PTRACE", "cpu_limit_millis: 16000", "memory_limit_bytes: 549755813888", "cpu_limit_millis: -1", "memory_limit_bytes: -1", "kv_bytes_per_token:", "model_config:", "unsupported:",
 		"arch_id: sm_90", "readme_zh_cn: README.zh-CN.md", "resolver: |", "pre_start_script: |", "request_defaults:", "format: json",
 	} {
 		if !strings.Contains(text, want) {

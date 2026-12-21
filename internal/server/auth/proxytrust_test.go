@@ -90,3 +90,19 @@ func TestProxyTrustAsksSameHostOnlyForLocalPeers(t *testing.T) {
 		t.Fatalf("sameHost asked %d times for listed or remote peers", calls)
 	}
 }
+
+func TestRelayedClientNeverBecomesTrustedProxy(t *testing.T) {
+	for _, remote := range []string{"127.0.0.1:1234", "[::1]:1234", "192.0.2.10:1234"} {
+		calls := 0
+		proxies, _ := NewProxyTrust("127.0.0.1/32,::1/128,192.0.2.10/32", func() bool { calls++; return true })
+		r := httptest.NewRequest(http.MethodGet, "http://console.test/", nil)
+		r.RemoteAddr = remote
+		r = r.WithContext(WithRelayedPeer(r.Context(), "192.0.2.20:4321"))
+		if proxies.Peer(r) || calls != 0 {
+			t.Fatalf("relayed %s gained proxy or same-host trust", remote)
+		}
+		if SocketPeer(r) != "192.0.2.20:4321" || !Relayed(r) {
+			t.Fatal("socket peer lost")
+		}
+	}
+}

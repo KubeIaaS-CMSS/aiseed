@@ -92,6 +92,46 @@ func TestSimulatedNodeStreamsOnlyItsOwnFiles(t *testing.T) {
 	}
 }
 
+func TestSimulatedNodeRemovesOnlyItsOwnModelDirectory(t *testing.T) {
+	s := newSimulatedNode(t, true)
+	target := filepath.Join(s.ModelsRoot(), "registered")
+	writeModel(t, target, "owned model")
+	params := proto.DirectoryRemoveParams{Path: target, DeletionID: "simulated-removal"}
+	result, err := s.OnRPC(t.Context(), proto.RPCStorageDirectoryRemove, mustRaw(t, params))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, ok := result.(proto.DirectoryRemoveResult); !ok || !receipt.Removed || receipt.Path != target {
+		t.Fatalf("removal receipt = %+v", result)
+	}
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("owned model remains: %v", err)
+	}
+	// A replay uses its receipt and leaves the newly registered directory intact.
+	writeModel(t, target, "replacement")
+	if _, err := s.OnRPC(t.Context(), proto.RPCStorageDirectoryRemove, mustRaw(t, params)); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(target, "model.safetensors"))
+	if err != nil || string(content) != "replacement" {
+		t.Fatalf("replay changed replacement: %q %v", content, err)
+	}
+	link := filepath.Join(s.ModelsRoot(), "escape")
+	if err := os.Symlink(filepath.Dir(s.outside), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Dir(s.outside), filepath.Join(link, "secret.txt")} {
+		params.Path, params.DeletionID = path, "outside-removal"
+		if _, err := s.OnRPC(t.Context(), proto.RPCStorageDirectoryRemove, mustRaw(t, params)); err == nil {
+			t.Fatalf("outside directory %q: %v", path, err)
+		}
+	}
+	content, err = os.ReadFile(s.outside)
+	if err != nil || string(content) != "host secret" {
+		t.Fatalf("outside content changed: %q %v", content, err)
+	}
+}
+
 // TestSimulatedNodeConfinesWhatTheServerPushes: a desired state cannot move
 // a simulated node's models root or make it download; the download is
 // failed, not left waiting.

@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+	"strings"
 )
 
 // Index size scales with tensor count, unlike config.json. Bound its I/O
@@ -36,18 +37,18 @@ func readCheckpointIndex(ctx context.Context, files FileView, name string) ([]st
 	dec := json.NewDecoder(bufio.NewReaderSize(reader, checkpointIndexBufferBytes))
 	dec.UseNumber()
 	if err := expectJSONDelimiter(dec, '{'); err != nil {
-		return nil, true, err
+		return nil, true, normalizeCheckpointIndexError(err)
 	}
 	shards := map[string]bool{}
 	seenMap := false
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
-			return nil, true, err
+			return nil, true, normalizeCheckpointIndexError(err)
 		}
 		if key != "weight_map" {
 			if err := skipJSONValue(dec); err != nil {
-				return nil, true, err
+				return nil, true, normalizeCheckpointIndexError(err)
 			}
 			continue
 		}
@@ -56,30 +57,30 @@ func readCheckpointIndex(ctx context.Context, files FileView, name string) ([]st
 		}
 		seenMap = true
 		if err := expectJSONDelimiter(dec, '{'); err != nil {
-			return nil, true, err
+			return nil, true, normalizeCheckpointIndexError(err)
 		}
 		for dec.More() {
 			if _, err := dec.Token(); err != nil {
-				return nil, true, err
+				return nil, true, normalizeCheckpointIndexError(err)
 			}
 			var target string
 			if err := dec.Decode(&target); err != nil {
-				return nil, true, err
+				return nil, true, normalizeCheckpointIndexError(err)
 			}
 			shards[target] = true
 		}
 		if err := expectJSONDelimiter(dec, '}'); err != nil {
-			return nil, true, err
+			return nil, true, normalizeCheckpointIndexError(err)
 		}
 	}
 	if err := expectJSONDelimiter(dec, '}'); err != nil {
-		return nil, true, err
+		return nil, true, normalizeCheckpointIndexError(err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		if err == nil {
 			err = errors.New("data after checkpoint index")
 		}
-		return nil, true, err
+		return nil, true, normalizeCheckpointIndexError(err)
 	}
 	paths := make([]string, 0, len(shards))
 	for path := range shards {
@@ -87,6 +88,17 @@ func readCheckpointIndex(ctx context.Context, files FileView, name string) ([]st
 	}
 	slices.Sort(paths)
 	return paths, true, nil
+}
+
+func normalizeCheckpointIndexError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &syntaxErr) && strings.Contains(fmt.Sprint(syntaxErr), "unexpected end of JSON input") {
+		return fmt.Errorf("%w: %v", io.ErrUnexpectedEOF, err)
+	}
+	return err
 }
 
 func expectJSONDelimiter(dec *json.Decoder, want json.Delim) error {

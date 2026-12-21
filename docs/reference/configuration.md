@@ -57,12 +57,13 @@ usage_report: false        # 不发日报，自动检查不带节点数/GPU型�
 |---|---|---|---|
 | `listen.console` | 首启检测 | Web 控制台与管理 API 的 `IP:端口` 列表 | `--addr`（替换整个 listen 节，所有功能用这一个地址） |
 | `listen.agent` | 同 console | agent 长连接、安装脚本、agent 下载；安装命令指向这里 | 同上 |
-| `listen.gateway` | 同 console | OpenAI 兼容 `/v1` | 同上 |
+| `listen.gateway` | 同 console | OpenAI 兼容 `/v1` 与部署地址 `/serve/<服务名>/` | 同上 |
 | `data_dir` | `./data` | 数据库、master.key、指标与日志库、推理目录包等 | `--data`（数据库路径另可 `--db`） |
 | `log.file` / `max_size` / `keep` | `<data>/logs/aiseed-server.log`、10MB、20 | 服务自身日志的文件与轮转（`max_size` 用 KB/MB/GB，1024 进制）；留空的项取默认值 | `--log-file`、`--log-max-size`、`--log-keep` |
 | `log.level` | info | 日志级别：`debug` / `info` / `warn` / `error`，其他值按 info | `--log-level` |
 | `log.store_level` | info | server 自身日志写入 VL（`source=server`）的最低级别：`debug` / `info` / `warn` / `error` / `off`；与 `log.level` 独立，`off` 关闭写入。默认 info 便于调试，生产可设 warn 降低写入量 | `--log-store-level` |
 | `log.stall_report_after` | 3s | 一次日志写入或存储操作等待超过这个时长时，把全部 goroutine 的堆栈记为卡顿报告（`<data>/diagnostics/stalls/`）；`0` 关闭，见[排障](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈) | `--stall-report-after` |
+| `proxy_protocol_from` | 空 | 必须提供 PROXY protocol v1/v2 头的 TCP 对端 IP/CIDR；禁止回环、未指定和全网地址，与 HTTP 代理信任独立 | `--proxy-protocol-from` |
 | `trusted_proxies` | 空（install 写入 `127.0.0.1/32, ::1/128`） | 允许提供 `X-Forwarded-For` / `-Host` / `-Proto` / `-Port` 的代理；公网入口（`aiseed expose`）启用期间另外信任来自本机的连接，不必列出（[ADR 0049](../adr/0049-expose-trusts-same-host-connector.md)） | `--trusted-proxies` |
 | `tls_cert_file` / `tls_key_file` | 空 | 原生 HTTPS 的 PEM 证书链和私钥路径，必须同时设置。非维护监听使用 TLS 1.2 以上；要求显式监听 IP，不支持通配地址。本机 `127.0.0.1` / `::1` 维护入口保留 HTTP，见[生产部署](../how-to/deploy-production.md#原生-https) | — |
 | `outbound_restrict_private_hosts` | `false` | 管理节点 HTTP 出站的私网严格模式；默认关闭，普通私网及本机回环无需白名单。设为 `true` 后，仅允许 `outbound_allow_private_hosts` 授权的私网目标。保存后下一次请求生效；特殊元数据、链路本地和保留地址始终拒绝 | — |
@@ -135,7 +136,7 @@ peer_relay:
 - 相同 `IP:端口` 合并成一个监听、按路径分流；某地址不承载的功能返回 404：
   - 控制台：Web UI、`/api/v1/*`（不含 `/api/v1/agent/connect`）、playground；
   - 节点接入：`/api/v1/agent/connect`、`/install.sh`、`/dl/*`；
-  - 推理 API：`/v1`、`/v1/*`；
+  - 推理 API：`/v1`、`/v1/*`，以及部署地址 `/serve/*`；
   - `/healthz` 所有监听都应答。
 - 首次启动时 `listen` 为空：按默认路由检测本机地址（没有默认路由则取第一个处于 up 状态、非回环、非虚拟网卡且非链路本地的 IPv4），
   以 `<IP>:8800` 写回文件；仍找不到就启动失败，提示安装时用 `--addr` 指定。
@@ -429,3 +430,9 @@ udocker-bundle 对应的变量，只在需要临时覆盖文件中的值时使�
 - `AISEED_EXPOSE_CONNECTOR_SPEC`：连接器服务（`aiseed expose run`）拉起公网入口连接器辅助进程（`aiseed expose connector-host`）时，用环境变量传递启动请求，避免凭据出现在命令行。
 - `AISEED_PARTITION_PROBE_BACKEND`、`AISEED_PARTITION_PROBE_QUOTA_MIB`：agent 启动 dGPU 探针容器时注入给探针程序的输入，不是 agent 读取的配置。
 - `__AISEED_AGENT_PROCESS_OK__`、`__AISEED_AGENT_PROCESS_WARN__`：云厂商 SSH 安装后检查命令回显的标记字符串，不是环境变量。
+
+### 四层 TCP 入口
+
+HAProxy 等 TCP 入口可配置 `proxy_protocol_from: [192.0.2.10]`，并使用 `send-proxy-v2`。只有列出的实际 socket 对端可以发送 PROXY protocol v1/v2；这些对端必须在 5 秒内发送有效头（v1 最长 107 字节，v2 最长 4 KiB），未列出的来源发送头会被拒绝。健康检查也必须发送有效头；原生 TLS 的头在 TLS 握手之前发送。
+
+此配置不叠加 `trusted_proxies`：非 LOCAL 连接使用头中声明的客户端作为来源，忽略全部 `X-Forwarded-*`，即使声明客户端是回环地址也不授予本机信任。LOCAL 保留真实 socket 对端。实际本机回环维护连接无需发送头；不支持把回环或全网地址列为 TCP 入口。

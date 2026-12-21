@@ -160,6 +160,11 @@ var monitorAggregations = map[string]bool{"": true, "avg": true, "sum": true, "m
 
 // monitorOverview serves GET /api/v1/monitor/overview.
 func (a *apiHandlers) monitorOverview(w http.ResponseWriter, r *http.Request) {
+	attention, err := listValues(r, "attention", []string{"failed"})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	svc, rng, ok := a.monitorWindow(w, r)
 	if !ok {
 		return
@@ -172,6 +177,15 @@ func (a *apiHandlers) monitorOverview(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if attention["failed"] {
+		services := make([]dto.MonitorServiceRow, 0, len(out.Services))
+		for _, service := range out.Services {
+			if failedService(service) {
+				services = append(services, service)
+			}
+		}
+		out.Services = services
 	}
 	writeJSON(w, http.StatusOK, out)
 }

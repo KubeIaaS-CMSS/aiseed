@@ -1,0 +1,67 @@
+{
+  "contract_id": "aiseed/model-directory-local",
+  "name": "model-directory-local",
+  "priority": "P0",
+  "page_id": "models",
+  "control_id": "models.register-local",
+  "test_file": "test/e2e/model_directory_browser.py",
+  "test_function": "run",
+  "command": "python3 test/e2e/model_directory_browser.py --locale en",
+  "lane": "local-real-server-sqlite",
+  "identity": "admin login session",
+  "fixture": "fresh isolated real server/SQLite/Chrome; real WS agent with driver=none and owned tiny-model directories",
+  "scope": "Bounded business mainlines only. This manifest does not claim complete page or shared-component acceptance.",
+  "controls": [
+    "source",
+    "node",
+    "path",
+    "source_id",
+    "name",
+    "force",
+    "preview",
+    "register",
+    "delete-on-node",
+    "confirmation",
+    "reload"
+  ],
+  "required_evidence": {
+    "ui": "actual localized controls and result state",
+    "request": "method/path/body/status from the real browser request",
+    "persistence": "independent GET and reload",
+    "execution": "real WS agent inspects/deletes directory bytes",
+    "runtime": "physical owned-directory hashes and absence",
+    "cleanup": "owned processes closed and scoped API resources independently absent; private diagnosis state explicitly retained"
+  },
+  "missing": [
+    "concurrent active-deployment references",
+    "shared-storage directory workflow",
+    "stale-preview race",
+    "path input and NodePicker complete field/keyboard/empty/error matrices",
+    "delete dialog focus/Escape/layout and name+impact contract",
+    "physical cleanup of retained private state after seven days"
+  ],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; no historical PASS is stored in this contract.",
+  "mainlines": [
+    {
+      "case": "empty-refusal",
+      "mainline": "Empty directory preview returns MODEL_DIRECTORY_EMPTY and offers no force action; no files or registrations change.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "valid-delete",
+      "mainline": "Select real WS agent and path, preview/register, read independently after reload, delete the complete model directory and verify absence.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "force-retains",
+      "mainline": "Unknown payload rejects normal preview, explicit force registers it; removal clears only the registration and preserves hashes.",
+      "binding": "run() and its local helpers"
+    },
+    {
+      "case": "changed-retains",
+      "mainline": "Remove owned config after normal registration; deletion retains the remaining bytes and clears presence.",
+      "binding": "run() and its local helpers"
+    }
+  ]
+}

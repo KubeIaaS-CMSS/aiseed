@@ -5,39 +5,54 @@ import (
 	"reflect"
 	"testing"
 
+	"aiseed.ai/aiseed/internal/server/dockerlimits"
 	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/netplan"
 )
 
+// managedDockerArgSpellings is each spelling of a managed docker option and
+// the code and option name it is refused with.
+var managedDockerArgSpellings = []struct {
+	args   []string
+	code   string
+	option string
+}{
+	{[]string{"--name", "mine"}, ErrorDockerArgPlatformManaged, "--name"},
+	{[]string{"-d"}, ErrorDockerArgPlatformManaged, "--detach"},
+	{[]string{"-dit"}, ErrorDockerArgPlatformManaged, "--detach"},
+	{[]string{"--rm"}, ErrorDockerArgPlatformManaged, "--rm"},
+	{[]string{"--restart=always"}, ErrorDockerArgPlatformManaged, "--restart"},
+	{[]string{"--network", "bridge"}, ErrorDockerArgPlatformManaged, "--network"},
+	{[]string{"--net=host"}, ErrorDockerArgPlatformManaged, "--net"},
+	{[]string{"-p", "8000:8000"}, ErrorDockerArgPlatformManaged, "--publish"},
+	{[]string{"-p8000:8000"}, ErrorDockerArgPlatformManaged, "--publish"},
+	{[]string{"-P"}, ErrorDockerArgPlatformManaged, "--publish-all"},
+	{[]string{"--gpus", "all"}, ErrorDockerArgPlatformManaged, "--gpus"},
+	{[]string{"--runtime=nvidia"}, ErrorDockerArgPlatformManaged, "--runtime"},
+	// The deploy form's editor keeps one argument per row, so a row can
+	// carry its value after a space.
+	{[]string{"--shm-size 8g"}, ErrorDockerArgUseShmField, "--shm-size"},
+	{[]string{"--shm-size=8g"}, ErrorDockerArgUseShmField, "--shm-size"},
+	{[]string{"-e", "A=1"}, ErrorDockerArgUseEnvField, "--env"},
+	{[]string{"--env-file", "/etc/env"}, ErrorDockerArgUseEnvField, "--env-file"},
+	{[]string{"-v", "/data:/data"}, ErrorDockerArgUseMountField, "--volume"},
+	{[]string{"--mount", "type=bind,src=/a,dst=/b"}, ErrorDockerArgUseMountField, "--mount"},
+	{[]string{"--entrypoint=/bin/sh"}, ErrorDockerArgUseEntrypointField, "--entrypoint"},
+	// Container limits are typed fields (ADR 0095), in every spelling
+	// docker takes.
+	{[]string{"--cpus=2.5"}, ErrorDockerArgUseResourceField, "--cpus"},
+	{[]string{"--cpus 2"}, ErrorDockerArgUseResourceField, "--cpus"},
+	{[]string{"--cpu-quota", "200000"}, ErrorDockerArgUseResourceField, "--cpu-quota"},
+	{[]string{"--cpu-period=100000"}, ErrorDockerArgUseResourceField, "--cpu-period"},
+	{[]string{"--memory", "64g"}, ErrorDockerArgUseResourceField, "--memory"},
+	{[]string{"-m", "64g"}, ErrorDockerArgUseResourceField, "--memory"},
+	{[]string{"-m64g"}, ErrorDockerArgUseResourceField, "--memory"},
+	{[]string{"--memory-swap=-1"}, ErrorDockerArgUseResourceField, "--memory-swap"},
+	{[]string{"--memory-reservation", "32g"}, ErrorDockerArgUseResourceField, "--memory-reservation"},
+}
+
 func TestValidateDockerArgsRejectsEachManagedSpelling(t *testing.T) {
-	cases := []struct {
-		args   []string
-		code   string
-		option string
-	}{
-		{[]string{"--name", "mine"}, ErrorDockerArgPlatformManaged, "--name"},
-		{[]string{"-d"}, ErrorDockerArgPlatformManaged, "--detach"},
-		{[]string{"-dit"}, ErrorDockerArgPlatformManaged, "--detach"},
-		{[]string{"--rm"}, ErrorDockerArgPlatformManaged, "--rm"},
-		{[]string{"--restart=always"}, ErrorDockerArgPlatformManaged, "--restart"},
-		{[]string{"--network", "bridge"}, ErrorDockerArgPlatformManaged, "--network"},
-		{[]string{"--net=host"}, ErrorDockerArgPlatformManaged, "--net"},
-		{[]string{"-p", "8000:8000"}, ErrorDockerArgPlatformManaged, "--publish"},
-		{[]string{"-p8000:8000"}, ErrorDockerArgPlatformManaged, "--publish"},
-		{[]string{"-P"}, ErrorDockerArgPlatformManaged, "--publish-all"},
-		{[]string{"--gpus", "all"}, ErrorDockerArgPlatformManaged, "--gpus"},
-		{[]string{"--runtime=nvidia"}, ErrorDockerArgPlatformManaged, "--runtime"},
-		// The deploy form's editor keeps one argument per row, so a row can
-		// carry its value after a space.
-		{[]string{"--shm-size 8g"}, ErrorDockerArgUseShmField, "--shm-size"},
-		{[]string{"--shm-size=8g"}, ErrorDockerArgUseShmField, "--shm-size"},
-		{[]string{"-e", "A=1"}, ErrorDockerArgUseEnvField, "--env"},
-		{[]string{"--env-file", "/etc/env"}, ErrorDockerArgUseEnvField, "--env-file"},
-		{[]string{"-v", "/data:/data"}, ErrorDockerArgUseMountField, "--volume"},
-		{[]string{"--mount", "type=bind,src=/a,dst=/b"}, ErrorDockerArgUseMountField, "--mount"},
-		{[]string{"--entrypoint=/bin/sh"}, ErrorDockerArgUseEntrypointField, "--entrypoint"},
-	}
-	for _, tc := range cases {
+	for _, tc := range managedDockerArgSpellings {
 		err := ValidateDockerArgs(tc.args, 0)
 		var productErr *messages.ProductError
 		if !errors.As(err, &productErr) {
@@ -49,10 +64,46 @@ func TestValidateDockerArgsRejectsEachManagedSpelling(t *testing.T) {
 	}
 }
 
+// Every spelling of a container limit that ValidateDockerArgs refuses is taken
+// out by dockerlimits.Split, the conversion the migration and legacy launches
+// use, so the args it keeps validate: a migrated launch never fails with
+// DOCKER_ARG_USE_RESOURCE_FIELD. The two keep their own option parsers; this
+// pins them to the same spellings, inside a bundle of short options too.
+func TestDockerLimitsSplitTakesOutEveryRefusedLimitSpelling(t *testing.T) {
+	checked := 0
+	for _, tc := range managedDockerArgSpellings {
+		if tc.code != ErrorDockerArgUseResourceField {
+			continue
+		}
+		checked++
+		args := append([]string{"--ipc=host"}, tc.args...)
+		kept, _, splitErr := dockerlimits.Split(args)
+		if splitErr != nil {
+			if !reflect.DeepEqual(kept, args) {
+				t.Errorf("refused conversion changed %v to %v", args, kept)
+			}
+			continue
+		}
+		if err := ValidateDockerArgs(kept, 0); err != nil {
+			t.Errorf("%v: kept %v is refused: %v", tc.args, kept, err)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no container limit spelling in the table")
+	}
+	kept, limits, _ := dockerlimits.Split([]string{"-itm", "8g"})
+	if !reflect.DeepEqual(kept, []string{"-it"}) || limits.MemoryBytes != 8<<30 {
+		t.Fatalf("bundle: kept %v limits %+v", kept, limits)
+	}
+	if err := ValidateDockerArgs(kept, 0); err != nil {
+		t.Fatalf("bundle: kept %v is refused: %v", kept, err)
+	}
+}
+
 func TestValidateDockerArgsKeepsOrdinaryOptions(t *testing.T) {
 	args := []string{
 		"--ipc=host", "--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK",
-		"--device", "/dev/infiniband", "-it", "-m", "64g", "-u", "1000", "--security-opt", "seccomp=unconfined",
+		"--device", "/dev/infiniband", "-it", "--cpuset-cpus", "0-15", "-u", "1000", "--security-opt", "seccomp=unconfined",
 	}
 	if err := ValidateDockerArgs(args, 0); err != nil {
 		t.Fatalf("ordinary docker args rejected: %v", err)
@@ -155,9 +206,10 @@ func TestContainerOverridesDecodeAndValidateShm(t *testing.T) {
 	}
 }
 
-// Every refused arg is answered at once, in argument order, and an allowed
-// host-access option ahead of them does not hide them: the deploy form shows
-// them all beside the docker args field.
+// Every refused arg is answered at once, in argument order, and a
+// host-access option ahead of them (judged by the deployment layer, ADR 0095)
+// does not hide them: the deploy form shows them all beside the docker args
+// field.
 func TestDockerArgErrorsAnswersEveryRefusedArg(t *testing.T) {
 	args := []string{"--shm-size 256g", "--network=host ", "--name Qwen3.8_INT", "--privileged",
 		"--device=/dev/kfd", "--group-add video ", "--cap-add=SYS_PTRACE", "--security-opt seccomp=unconfined"}
@@ -181,35 +233,103 @@ func TestDockerArgErrorsAnswersEveryRefusedArg(t *testing.T) {
 	}
 }
 
-func TestDockerArgHostAccessWarnings(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want []string // the arg param of each warning
-	}{
-		{[]string{"--privileged"}, []string{"--privileged"}},
-		{[]string{" --privileged "}, []string{"--privileged"}},
-		{[]string{"--privileged=true"}, []string{"--privileged=true"}},
-		{[]string{"--privileged=false"}, nil},
-		{[]string{"--pid=host"}, []string{"--pid=host"}},
-		{[]string{"--pid host"}, []string{"--pid host"}},
-		{[]string{"--pid", "host"}, []string{"--pid"}},
-		{[]string{"--pid=container:abc"}, []string{"--pid=container:abc"}},
-		{[]string{"--pid"}, nil},
-		{[]string{"--cap-add=SYS_PTRACE", "--ipc=host", "--group-add", "video"}, nil},
-		{[]string{"--privileged", "--pid=host"}, []string{"--privileged", "--pid=host"}},
-	} {
-		warnings := DockerArgHostAccessWarnings(tc.args)
-		if len(warnings) != len(tc.want) {
-			t.Fatalf("%q: warnings = %+v, want %q", tc.args, warnings, tc.want)
+func TestDockerLabelPayloadIsNotAResourceOrHostAccessOption(t *testing.T) {
+	for _, args := range [][]string{{"--label", "--cpus=2"}, {"-il", "--memory=8g"}, {"--label", "--privileged"}, {"--hostname", "--ipc=host"}} {
+		if err := ValidateDockerArgs(args, 1<<30); err != nil {
+			t.Errorf("payload in %v was refused: %v", args, err)
 		}
-		for i, w := range warnings {
-			want := messages.WarningDockerArgSharedPID
-			if w.Params["option"] == "--privileged" {
-				want = messages.WarningDockerArgPrivileged
-			}
-			if w.Code != want || w.Params["arg"] != tc.want[i] {
-				t.Fatalf("%q: warnings[%d] = %+v, want %s for %q", tc.args, i, w, want, tc.want[i])
-			}
+		if DockerArgsStateResourceLimits(args) || DockerArgsShareHostIPC(args) || len(DockerArgHostAccess(args)) > 0 {
+			t.Errorf("payload in %v was treated as an option", args)
 		}
+	}
+}
+
+func TestUnifiedCgroupOptionsCannotOverrideTypedResources(t *testing.T) {
+	for _, args := range [][]string{{"--cgroup-conf=memory.max=max"}, {"--cgroup-conf", "cpu.max=max"}, {"--cgroup-conf memory.swap.max=max"}} {
+		var product *messages.ProductError
+		if err := ValidateDockerArgs(args, 0); !errors.As(err, &product) || product.Code() != ErrorDockerArgUseResourceField {
+			t.Errorf("%v: err=%v", args, err)
+		}
+	}
+}
+
+func TestDockerArgsCannotSelectAnImageBeforePlatformLimits(t *testing.T) {
+	for _, args := range [][]string{{"--", "alpine:3", "sleep", "3600"}, {"alpine:3", "sleep", "3600"}, {"--label=x", "alpine:3"}, {"--read-only", "alpine:3"}, {"--unknown-option", "value"}} {
+		var product *messages.ProductError
+		if err := ValidateDockerArgs(args, 0); !errors.As(err, &product) || product.Code() != ErrorDockerArgPlatformManaged {
+			t.Errorf("%v: err=%v", args, err)
+		}
+	}
+	for _, args := range [][]string{{"--label", "alpine:3"}, {"--label", "--"}, {"--label", "--cpus=2"}, {"--ulimit memlock=-1"}} {
+		if err := ValidateDockerArgs(args, 0); err != nil {
+			t.Errorf("valid value %v refused: %v", args, err)
+		}
+	}
+}
+
+func TestResolveLaunchKeepsConsumedDockerRowsLiteral(t *testing.T) {
+	for _, payload := range []string{"--label --privileged", "--label --use-api-socket", "--label --cgroup-conf=memory.max=max", "--label --cgroup-manager=none"} {
+		args := []string{"--label", payload}
+		launch, err := ResolveLaunch(ResolveLaunchInput{Engine: vLLMEngine{}, Params: Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1}, ContainerOverrides: ContainerOverrides{DockerArgs: args}})
+		if err != nil || !reflect.DeepEqual(launch.DockerArgs, args) {
+			t.Errorf("%q: argv=%q err=%v, want literal %q", payload, launch.DockerArgs, err, args)
+		}
+		if got := DockerArgHostAccess(launch.DockerArgs); len(got) != 0 {
+			t.Errorf("literal payload became host access: %+v", got)
+		}
+		if err := ValidateDockerArgs(launch.DockerArgs, 0); err != nil {
+			t.Errorf("literal payload became managed option: %v", err)
+		}
+	}
+	for _, args := range [][]string{{"--label x=y", "--cgroup-conf memory.max=max"}, {"--label", "--label --privileged", "--cgroup-manager=none"}} {
+		_, err := ResolveLaunch(ResolveLaunchInput{Engine: vLLMEngine{}, Params: Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1}, ContainerOverrides: ContainerOverrides{DockerArgs: args}})
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != ErrorDockerArgUseResourceField {
+			t.Errorf("real resource option %q: err=%v", args, err)
+		}
+	}
+	if items := DockerArgHostAccess([]string{"--label", "--label --privileged", "--use-api-socket"}); len(items) != 1 || items[0].Option != "--use-api-socket" {
+		t.Errorf("real host option hidden: %+v", items)
+	}
+}
+
+func TestRuntimeContextRemainsPlatformOwned(t *testing.T) {
+	for _, arg := range []string{"--host=unix:///other.sock", "-H/other.sock", "-itH/other.sock", "--address=/other.sock", "--namespace=other", "-nother", "--data-root=/other", "--context=other", "--config=/other", "--snapshotter=other", "--storage-driver=other", "--cni-path=/other", "--cni-netconfpath=/other", "--cdi-spec-dirs=/other"} {
+		_, err := ResolveLaunch(ResolveLaunchInput{Engine: vLLMEngine{}, Params: Params{ModelPath: "/model", APIPort: 30000, AssignedGPUs: 1, TensorParallel: 1}, ContainerOverrides: ContainerOverrides{DockerArgs: []string{arg}}})
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != ErrorDockerArgPlatformManaged {
+			t.Errorf("runtime override %q: %v", arg, err)
+		}
+	}
+	if got := DockerArgHostAccess([]string{"--userns-remap=host"}); len(got) != 1 || got[0].Option != "--userns-remap" {
+		t.Errorf("userns-remap bypassed host policy: %+v", got)
+	}
+}
+
+func TestDockerOptionPayloadCannotSuppressPlatformInjection(t *testing.T) {
+	for _, payload := range []string{"--ulimit=memlock=1024", "--cap-add=IPC_LOCK", "--device=/dev/infiniband"} {
+		args := []string{"--label", payload}
+		if hasMemlockUlimit(args) || hasIPCLockCapability(args) || hasDockerArgValue(args, "--device", "/dev/infiniband") {
+			t.Errorf("label payload suppressed platform option: %q", payload)
+		}
+	}
+	args := launchDockerArgs(nil, []string{"--label", "--ulimit=memlock=1024"}, Params{}, true)
+	want := []string{"--label", "--ulimit=memlock=1024", "--ulimit", "memlock=-1:-1"}
+	if !reflect.DeepEqual(args, want) {
+		t.Errorf("launch args = %q, want %q", args, want)
+	}
+}
+
+func TestDockerPolicyErrorsKeepAuthoredRowPositions(t *testing.T) {
+	args := []string{"--label safe=value", "--label", "--label --privileged", "--use-api-socket"}
+	items := DockerArgHostAccess(args)
+	if len(items) != 1 || items[0].Index != 3 || items[0].Arg != args[3] {
+		t.Fatalf("host access = %+v, want authored row 3", items)
+	}
+	args[3] = "--memory 8g"
+	errs := DockerArgErrors(args, 0)
+	var product *messages.ProductError
+	if len(errs) != 1 || !errors.As(errs[0], &product) || product.Params()["arg"] != args[3] {
+		t.Fatalf("managed errors = %v, want authored row %q", errs, args[3])
 	}
 }

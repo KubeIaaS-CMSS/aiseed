@@ -2,6 +2,7 @@ package planning
 
 import (
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/sleep"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -33,13 +34,18 @@ func SleepPreference(level int) string {
 
 // ResolveSleepLevel is the level a sleep of the named instances of dep lands
 // at for the preference pref, or why it may not: an L1 preference the hosts
-// cannot hold is refused (SLEEP_HOST_MEMORY_INSUFFICIENT), an auto one falls
-// back to L2. host nil knows nothing and refuses nothing.
+// (SLEEP_HOST_MEMORY_INSUFFICIENT) or the instances' container memory limits
+// (SLEEP_MEMORY_LIMIT_INSUFFICIENT) cannot hold is refused, an auto one falls
+// back to L2. host nil knows nothing of the hosts and refuses nothing for
+// them.
 func ResolveSleepLevel(st *store.Store, dep *store.Deployment, named []store.Instance, pref string, host HostMemory) (int, *SleepRefusal) {
 	if pref == yieldpolicy.LevelL2 {
 		return proto.SleepLevelL2, nil
 	}
-	refusal := L1HostMemoryRefusal(st, dep, named, host)
+	refusal := l1MemoryLimitRefusal(st, dep, named)
+	if refusal == nil {
+		refusal = L1HostMemoryRefusal(st, dep, named, host)
+	}
 	switch {
 	case refusal == nil:
 		return proto.SleepLevelL1, nil
@@ -116,6 +122,8 @@ func (r *SleepRefusal) Err() error {
 	switch r.Code {
 	case sleep.CodeHostMemoryInsufficient:
 		fallback = "the host memory cannot hold the weights an L1 sleep moves there"
+	case messages.ErrorSleepMemoryLimitInsufficient:
+		fallback = messages.SleepRefusalFallback(r.Code)
 	case sleep.CodeNotEnabled, sleep.CodeEngineUnsupported:
 		fallback = "the deployment cannot sleep"
 	}
@@ -135,4 +143,34 @@ func instancesNamed(insts []store.Instance, uuids []string) []store.Instance {
 		}
 	}
 	return out
+}
+
+// sleepLimitReads are the rows an L1 sleep's memory limit check reads.
+type sleepLimitReads interface {
+	GetModel(id uint) (*store.Model, error)
+	NodeByID(id uint) (*store.Node, error)
+}
+
+// l1MemoryLimitRefusal uses captured executable facts for each instance;
+// current model metadata only supplies weights for snapshots without a
+// schedule estimate. Pending deployment resource or parameter edits are not
+// facts about a container that is already running.
+func l1MemoryLimitRefusal(reads sleepLimitReads, dep *store.Deployment, named []store.Instance) *SleepRefusal {
+	limited := false
+	for i := range named {
+		limited = limited || named[i].MemoryLimit() > 0
+	}
+	if !limited {
+		return nil
+	}
+	var weight int64
+	if model, err := reads.GetModel(dep.ModelID); err == nil {
+		weight = model.WeightBytes
+	}
+	return L1MemoryLimitRefusal(dep.Engine, weight, 0, deploy.EngineProcessHostBytes(dep.Engine), named, func(in *store.Instance) string {
+		if node, err := reads.NodeByID(in.NodeID); err == nil {
+			return node.DisplayName()
+		}
+		return ""
+	})
 }

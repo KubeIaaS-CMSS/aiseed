@@ -16,7 +16,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
   const refresh = () => { void runs.refresh(); };
   useEvents("agent_upgrade", refresh);
   useEffect(() => {
-    setWatch(!!runs.data?.blocked_by_item || !!runs.data?.items.some((run) => agentUpgradeRunning(run) || !!run.blocked_by_item));
+    setWatch(!!runs.data?.blocked_by_item || !!runs.data?.items.some((run) => agentUpgradeRunning(run)));
   }, [runs.data]);
   const [runID, setRunID] = useState<number>();
   const refreshRef = useRef(runs.refresh);
@@ -60,7 +60,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
     finally { setBusy(false); }
   });
   const latest = runs.data?.items.find(agentUpgradeRunning) ?? runs.data?.items[0];
-  const blocker = runs.data?.blocked_by_item ?? latest?.blocked_by_item;
+  const blocker = runs.data?.blocked_by_item;
   // A blocked fleet cannot start a batch; the history dialog names what blocks it.
   const upgradeAll = useRef(() => {});
   upgradeAll.current = () => { if (blocker) { setHistoryOpen(true); refresh(); } else loadPreview(undefined, true); };
@@ -76,7 +76,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
       <Space direction="vertical" style={{ width: "100%" }}>
         {runs.loading && <Spin aria-label={t("batchUpgrade.loadingRuns")} />}
         {runs.error && <Alert type="error" showIcon message={runs.error.message} />}
-        {blocker && <Alert type="warning" showIcon message={t(blocker.reason === "unconfirmed" ? "batchUpgrade.blocked" : "batchUpgrade.activeBlock", { name: blocker.name || blocker.node_uuid })} action={<Button size="small" onClick={() => { setRunID(blocker.run_id); setHistoryOpen(false); }}>{t("batchUpgrade.details")}</Button>} />}
+        {blocker && <Alert type="warning" showIcon message={t("batchUpgrade.activeBlock", { name: blocker.name || blocker.node_uuid })} action={<Button size="small" onClick={() => { setRunID(blocker.run_id); setHistoryOpen(false); }}>{t("batchUpgrade.details")}</Button>} />}
         {latest ? <>
           <Space wrap><Typography.Text>{t("batchUpgrade.target", { version: latest.target_version })}</Typography.Text><Typography.Text>{t(`batchUpgrade.runState.${latest.state}`, { defaultValue: t("batchUpgrade.runState.unknown") })}</Typography.Text><Button onClick={() => { setRunID(latest.id); setHistoryOpen(false); }}>{t("batchUpgrade.details")}</Button></Space>
           <UpgradeSummary counts={latest.counts} />

@@ -23,6 +23,7 @@ var rpcRules = map[string]rule{
 	proto.RPCFSReadFile:                allowInDir,
 	proto.RPCFSStat:                    allowInDir,
 	proto.RPCRegisterPath:              allowInDir,
+	proto.RPCStorageDirectoryRemove:    allowInDir, // receipt replay and removal stay inside this node's models
 	proto.RPCPartitionReprobe:          allow,
 	proto.RPCModelCopyStop:             allow,
 	proto.RPCModelDownloadStop:         allow, // stops a task by key/attempt; no host filesystem or network access
@@ -87,6 +88,7 @@ var rpcRules = map[string]rule{
 	proto.RPCStorageScan:         refuse,
 	proto.RPCStoragePeers:        refuse,
 	proto.RPCStorageRemove:       refuse,
+	proto.RPCStorageRemount:      refuse, // unmounts and mounts on the real host
 	proto.RPCSourceProbe:         refuse,
 	// A simulated node is never a Kubernetes node: these reach the
 	// cluster's API server.

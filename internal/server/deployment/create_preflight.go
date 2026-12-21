@@ -9,6 +9,10 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
+func requestVRAMLimitBytes(req *dto.DeployRequest) int64 {
+	return int64(req.VRAMLimitGiB * (1 << 30))
+}
+
 // launchPreflight is the launch a create resolves before it registers a model
 // or acquires an image: on the node it names, with the per-node card count
 // its stated parallelism asks for. Create runs it to refuse a request no node
@@ -17,10 +21,11 @@ import (
 // scheduler may place a memory-limited draft on fewer cards than it states,
 // and only this step measures the request against its own statement.
 type launchPreflight struct {
-	modelMount      string
-	componentMounts []proto.MountSpec
-	placement       planning.Placement
-	input           deploy.ResolveLaunchInput
+	modelMount        string
+	componentMounts   []proto.MountSpec
+	placement         planning.Placement
+	input             deploy.ResolveLaunchInput
+	imageCapabilities imageCapabilitiesResolver
 }
 
 // prepareLaunchPreflight assembles the preflight from a normalized request and
@@ -51,6 +56,7 @@ func (s *Service) prepareLaunchPreflight(eng deploy.Engine, req *dto.DeployReque
 		AssignedGPUs: perNode, TensorParallel: parallel.TP, PipelineParallel: parallel.PP, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), Quick: launch.Quick,
 		TemplateArgs: launch.TemplateResidual, TemplateEnv: selection.Env, ExtraArgs: launch.UserResidual,
 		Vendor: targetVendor, NNodes: nnodes, MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
+		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 	}
 	if profileNode != nil {
 		// The bind address the launch will use, so the preflight resolves the
@@ -58,6 +64,14 @@ func (s *Service) prepareLaunchPreflight(eng deploy.Engine, req *dto.DeployReque
 		params.Host = deploy.RuntimeBindHost(profileNode.RuntimeDriver)
 		params.RuntimeDriver = profileNode.RuntimeDriver
 	}
+	out.imageCapabilities = func(image string) (deploy.ImageCapabilities, error) {
+		return planning.ImageCapabilitiesOf(s.d.Store, image)
+	}
+	params.ImageCapabilities, err = out.imageCapabilities(req.Image)
+	if err != nil {
+		return out, internal(err)
+	}
+	params.ImageKV = params.ImageCapabilities.KVOffload
 	pdReq.preflight(&params)
 	out.input = deploy.ResolveLaunchInput{
 		StartTimeoutSec: req.StartTimeoutSec, DefaultStartTimeoutSec: s.d.Store.DeploymentPolicy().StartTimeoutSec, TemplateStartTimeoutSec: selection.startTimeoutSec(),
@@ -75,7 +89,7 @@ func (s *Service) prepareLaunchPreflight(eng deploy.Engine, req *dto.DeployReque
 // run resolves the preflight on profileNode and every distributed or PD rank
 // node, each with the image imageFor resolves for it.
 func (p launchPreflight) run(req *dto.DeployRequest, selection templateSelection, profileNode *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver) error {
-	return preflightCreateRuntimes(p.input, req.ContainerOverrides, selection.Components, p.modelMount, profileNode, distNodes, pdReq, imageFor)
+	return preflightCreateRuntimes(p.input, req.ContainerOverrides, selection.Components, p.modelMount, profileNode, distNodes, pdReq, imageFor, p.imageCapabilities)
 }
 
 // evaluateLaunchPreflight runs the create's launch preflight on an evaluated

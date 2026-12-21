@@ -1,7 +1,6 @@
 package deployment
 
 import (
-	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -9,6 +8,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/acquisition"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/bus"
+	"aiseed.ai/aiseed/internal/server/inferencecatalog"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -35,8 +35,7 @@ func TestSelectExplicitWeightRejectsAnUndecodableColumn(t *testing.T) {
 			continue
 		}
 		t.Run(value.name, func(t *testing.T) {
-			var want []weightSource
-			wantErr := json.Unmarshal([]byte(value.raw), &want)
+			_, wantErr := inferencecatalog.DecodeWeightSources(value.raw)
 			selection := templateSelection{Spec: &store.InferenceSpecRow{WeightSources: value.raw}}
 			err := h.selectExplicitWeight(&selection, &dto.ModelSource{Provider: "modelscope"})
 			if err == nil || err.Error() != wantErr.Error() || selection.ExplicitProvider || selection.Weight != (weightSource{}) {

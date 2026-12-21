@@ -117,7 +117,7 @@
     "partial": {},
     "1.10": "Not verified in the real browser: server failure and retry are covered by the platform token card component tests.",
     "1.11": "covered: Cancel, close and Escape each close the create dialog immediately, with no unsaved-changes prompt and no token write, so the stored tokens stay unchanged",
-    "1.8": "Minimum create submits read scope and today's date. A separate write-token create sets a date 30 calendar days out. Exact POST and independent GET verify persistence. The write row shows its scope and deadline after reload and is then revoked.",
+    "1.8": "Minimum create submits read scope and today's date. A separate all_write-token create sets a date 30 calendar days out. Exact POST and independent GET verify persistence. The all_write row shows its scope and deadline after reload and is then revoked.",
     "1.9": "Not verified in the real browser: repeated submit while pending is covered by the platform token card component tests.",
     "12.1": "covered: Create platform token on the platform token card opens the dialog named by the create title",
     "12.2": "covered: Create dialog at 1440x900: the dialog and footer Create stay inside the viewport, and the title, body and footer sit inside the dialog without overlap",

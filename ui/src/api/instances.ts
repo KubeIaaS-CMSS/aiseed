@@ -1,3 +1,4 @@
+import type { ContainerResources } from "../containerResources";
 import type { ProductMessage } from "../apiError";
 import type { PdRoleName } from "./engines";
 import type { ProductWarning } from "./scheduling";
@@ -72,6 +73,9 @@ export interface StartupEstimate {
 }
 
 export interface Instance {
+ resources?: ContainerResources;
+ next_resources?: ContainerResources;
+ next_unlimited?: boolean;
   pre_start_argv?: string[];
   pre_start_script?: string;
   start_timeout_sec?: number;

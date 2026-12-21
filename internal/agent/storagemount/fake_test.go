@@ -377,7 +377,11 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	return &env{h: newFakeHost(t), sf: newFakeStatfs(), root: true, dir: t.TempDir()}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{h: newFakeHost(t), sf: newFakeStatfs(), root: true, dir: dir}
 }
 
 func (e *env) manager(mut ...func(*Options)) *Manager {

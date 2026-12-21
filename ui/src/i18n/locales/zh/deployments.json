@@ -79,7 +79,8 @@
       "none": "无实例",
       "others": "等 {{total}} 台",
       "replicas": "{{count}} 个实例"
-    }
+    },
+    "imageSourcesOutdated": "镜像来源已过期"
   },
   "sleep": {
     "quick": "快速/内存",
@@ -351,7 +352,14 @@
     "health": "健康检查",
     "tokenize": "分词 API",
     "readyReplicas": "就绪 {{ready}}",
-    "resourcePreparation": "资源准备"
+    "resourcePreparation": "资源准备",
+    "imageSources": {
+      "outdated": "仍按创建部署时模板列出的镜像来源拉取",
+      "outdatedFix": "模板的来源已改。刷新后改用模板当前的来源，下次拉取生效，不重启实例。",
+      "refresh": "刷新来源",
+      "refreshed": "镜像来源已刷新，下次拉取生效",
+      "refreshFailed": "刷新镜像来源失败：{{detail}}"
+    }
   },
   "replica": {
     "sleep": "休眠副本（L1）",
@@ -502,7 +510,8 @@
       "NODE_REPLACE_REVERTED": "{{what}} 在 {{from}} 上跑起来前节点 {{to}} 已恢复，重调度已撤回",
       "NODE_REPLACE_NO_CANDIDATE": "节点 {{nodes}} 持续离线，但没有别的节点能接收它们的副本",
       "NODE_DRAIN_MOVED": "{{what}} 已从排空中的节点迁走",
-      "UNIT_PLACED": "自动放置：{{what}} 已放到 {{to}}{{from}}{{cause}}"
+      "UNIT_PLACED": "自动放置：{{what}} 已放到 {{to}}{{from}}{{cause}}",
+      "DEPLOYMENT_IMAGE_SOURCES_REFRESHED": "镜像来源改为模板当前的：{{before}} → {{after}}，下次拉取生效"
     },
     "actorNote": "（操作人：{{actor}}）",
     "reasonNote": "；上次失败：{{reason}}",
@@ -1167,5 +1176,8 @@
     "unavailable": "暂时无法获取进度",
     "transferred": "已传输 {{size}}",
     "reload": "重新获取"
+  },
+  "runtimeFailure": {
+    "oomKilledAtLimitError": "容器因内存不足被终止（退出码 {{exit_code}}）。启动时配置的内存上限为 {{limit}}，请调高部署上限。"
   }
 }

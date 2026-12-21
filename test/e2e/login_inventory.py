@@ -19,9 +19,16 @@ def exercise_language_switcher(page, auth, locale, switch_label):
     text and from the dropdown's selectedKeys after reopening; the persistence step reloads the
     page, which is where a choice held only in React state would be lost.
     """
-    # The trigger's aria-label is itself translated, so after switching language it is no
-    # longer findable by the original label. The wrapper is stable across both locales.
-    trigger = page.locator(".auth-language-switcher button")
+    # The auth header also contains a theme button. Select the language trigger by its
+    # compact value so the locator remains stable when the aria-label is translated.
+    def language_trigger():
+        return page.locator(".auth-language-switcher button").filter(
+            has_text=re.compile(r"^(?:EN|中文)$"))
+
+    def language_menu():
+        return page.get_by_role("menu").last
+
+    trigger = language_trigger()
     expect(trigger).to_have_count(1)
     expect(trigger).to_have_attribute("aria-label", re.compile(r".+"))
     # 1.11: dismissing the chooser leaves everything as it was. The popup is opened, Escape is
@@ -35,10 +42,10 @@ def exercise_language_switcher(page, auth, locale, switch_label):
     page.on("request", watch_dismiss)
     try:
         trigger.click()
-        opened = page.locator(".ant-dropdown:visible").last
-        expect(opened.get_by_role("menuitem").first).to_be_visible()
+        opened = language_menu()
+        expect(opened.get_by_role("menuitemradio").first).to_be_visible()
         page.keyboard.press("Escape")
-        expect(page.locator(".ant-dropdown:visible")).to_have_count(0, timeout=8000)
+        expect(page.get_by_role("menu")).to_have_count(0, timeout=8000)
         check(trigger.inner_text().strip() == before_dismiss,
               "dismissing the chooser changed the language")
         check(mutations == [], f"dismissing the chooser sent a request: {mutations}")
@@ -47,30 +54,30 @@ def exercise_language_switcher(page, auth, locale, switch_label):
     seen = {}
     for target, compact, native in (("en", "EN", "English"), ("zh", "\u4e2d\u6587", "\u7b80\u4f53\u4e2d\u6587")):
         trigger.click()
-        menu = page.locator(".ant-dropdown:visible").last
-        item = menu.get_by_role("menuitem", name=native, exact=True)
+        menu = language_menu()
+        item = menu.get_by_role("menuitemradio", name=native, exact=True)
         expect(item).to_be_visible()
         item.click()
         expect(trigger).to_have_text(re.compile(re.escape(compact)), timeout=12000)
         page.reload()
-        trigger = page.locator(".auth-language-switcher button")
+        trigger = language_trigger()
         expect(trigger).to_have_count(1)
         expect(trigger).to_have_text(re.compile(re.escape(compact)), timeout=12000)
         trigger.click()
-        menu = page.locator(".ant-dropdown:visible").last
-        expect(menu.get_by_role("menuitem", name=native, exact=True)).to_have_class(
-            re.compile(r"\bant-dropdown-menu-item-selected\b"))
+        menu = language_menu()
+        expect(menu.get_by_role("menuitemradio", name=native, exact=True)).to_have_attribute(
+            "aria-checked", "true")
         page.keyboard.press("Escape")
         seen[target] = compact
     # Leave the session on the locale the rest of the run expects. The loop ends on zh, so the
     # restore must be driven by the state left behind rather than by "did we ever visit locale".
     wanted = "EN" if locale == "en" else "\u4e2d\u6587"
-    if page.locator(".auth-language-switcher button").inner_text().strip() != wanted:
+    if language_trigger().inner_text().strip() != wanted:
         trigger.click()
-        menu = page.locator(".ant-dropdown:visible").last
+        menu = language_menu()
         native = "English" if locale == "en" else "\u7b80\u4f53\u4e2d\u6587"
-        menu.get_by_role("menuitem", name=native, exact=True).click()
-        expect(page.locator(".auth-language-switcher button")).to_have_text(
+        menu.get_by_role("menuitemradio", name=native, exact=True).click()
+        expect(language_trigger()).to_have_text(
             re.compile(re.escape(wanted)), timeout=12000)
     return {"selected": seen, "persisted_after_reload": True, "page_errors": [],
             "dismissed_without_choice": {"language_unchanged": True, "requests": 0}}

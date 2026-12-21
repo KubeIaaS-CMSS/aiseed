@@ -27,7 +27,7 @@ export const fmt = (value?: number) => value == null ? "—" : integer.format(va
 export const gib = (value?: number) => value == null ? "—" : `${(value / GIB).toFixed(1)} GiB`;
 const gibText = (value: number) => `${wholeNumber.format(value)} GiB`;
 
-export type StorageRow = { id: number; name: string; total?: number; available?: number; problems: number };
+export type StorageRow = { id: number; name: string; total?: number | null; available?: number | null; problems: number };
 export type AttentionEntry = { to: string; title: string; content: ReactNode };
 
 /** One of the page's big blocks: a section title above a grey tray of white panels. */
@@ -133,8 +133,8 @@ export function AttentionBanner({ entries, grouped, count }: { entries: Attentio
   const moreLabel = (amount: number) => t(grouped ? "overview.moreCategories" : "overview.moreIssues", { count: amount });
   return <div className="dashboard-overview-attention"><Notice tone="warning" title={<div ref={contentRef} className="dashboard-overview-attention-content">
     <span className="dashboard-overview-attention-heading">{t("overview.attention")}{" "}<Badge status="warning" className="dashboard-overview-attention-count">{grouped ? t("overview.attentionCategories", { count }) : count}</Badge></span>
-    <div className="dashboard-overview-attention-items">{entries.slice(0, shown).map((entry, index) => <Link key={index} to={entry.to} title={entry.title} className="dashboard-overview-attention-link">{entry.content}</Link>)}</div>
-    {hidden.length > 0 && <DropdownMenu><DropdownTrigger render={<Button variant="ghost" size="sm" className="dashboard-overview-attention-more">{moreLabel(hidden.length)}</Button>} /><DropdownContent align="end">{hidden.map((entry, index) => <MenuItem key={index} index={index} onSelect={() => navigate(entry.to)} label={entry.title} />)}</DropdownContent></DropdownMenu>}
+    <div className="dashboard-overview-attention-items">{entries.slice(0, shown).map((entry, index) => entry.to ? <Link key={index} to={entry.to} title={entry.title} className="dashboard-overview-attention-link">{entry.content}</Link> : <span key={index} aria-disabled="true" title={entry.title} className="dashboard-overview-attention-link">{entry.content}</span>)}</div>
+    {hidden.length > 0 && <DropdownMenu><DropdownTrigger render={<Button variant="ghost" size="sm" className="dashboard-overview-attention-more">{moreLabel(hidden.length)}</Button>} /><DropdownContent align="end">{hidden.map((entry, index) => <MenuItem key={index} index={index} disabled={!entry.to} onSelect={() => navigate(entry.to)} label={entry.title} />)}</DropdownContent></DropdownMenu>}
     <div className="dashboard-overview-attention-measure" aria-hidden="true">{entries.map((entry, index) => <span key={index} className="dashboard-overview-attention-measure-entry">{entry.content}</span>)}{entries.map((_, index) => <Button key={index} variant="ghost" size="sm" tabIndex={-1} className="dashboard-overview-attention-more dashboard-overview-attention-measure-more">{moreLabel(index + 1)}</Button>)}</div>
   </div>} /></div>;
 }
@@ -143,7 +143,7 @@ export function StorageCapacityRow({ row }: { row: StorageRow }) {
   const { t } = useTranslation("dashboard");
   const used = row.total != null && row.available != null ? Math.max(0, row.total - row.available) : undefined;
   const percent = used != null && row.total ? Math.min(100, used / row.total * 100) : 0;
-  return <div className="dashboard-overview-storage-row"><DatabaseOutlined /><div><Link to={storageDetailPath(row.id)}>{row.name}</Link>{row.problems > 0 && <small>{t("overview.storageProblem", { count: row.problems })}</small>}</div><div className="dashboard-overview-storage-capacity"><span>{used == null ? t("overview.capacityUnknown") : t("overview.usedStorage", { used: gib(used), total: gib(row.total) })}</span>{row.available != null && <span>{t("overview.availableStorage", { size: gib(row.available) })}</span>}</div>{used != null && <i className="dashboard-overview-storage-progress"><b style={{ width: `${percent}%` }} /></i>}</div>;
+  return <div className="dashboard-overview-storage-row"><DatabaseOutlined /><div><Link to={storageDetailPath(row.id)}>{row.name}</Link>{row.problems > 0 && <small>{t("overview.storageProblem", { count: row.problems })}</small>}</div><div className="dashboard-overview-storage-capacity"><span>{used == null ? t("overview.capacityUnknown") : t("overview.usedStorage", { used: gib(used), total: gib(row.total ?? undefined) })}</span>{row.available != null && <span>{t("overview.availableStorage", { size: gib(row.available) })}</span>}</div>{used != null && <i className="dashboard-overview-storage-progress"><b style={{ width: `${percent}%` }} /></i>}</div>;
 }
 
 // The card states in the scheduling overview's order: the three a working

@@ -6,6 +6,8 @@ KV 卸载后端决定实例的 KV 缓存在 GPU 之外由谁保存：引擎自�
 
 ## 后端模型
 
+镜像版本也声明原生 KV 层的已知限制，见 [ADR 0096](../adr/0096-image-version-capabilities.md)。矩阵项的 `capabilities.kv_offload` 包含内存/磁盘层的 `supported` 或 `unsupported`、`needs_hma_off` 和 `disk_min_kernel`。省略表示未知，仍须通过节点与厂商检查。评估、创建及后续启动共用最终引擎命令的解析；外部后端不套用原生层限制。手写命令只有唯一可识别的引擎调用提供事实，要求关闭 HMA 的镜像必须在最终命令中满足这一条件。
+
 一个后端是 `internal/server/kvbackend` 里的一行描述，按 (引擎, id) 唯一，编译进二进制：
 
 | 字段 | 含义 |

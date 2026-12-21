@@ -303,8 +303,9 @@ func DeployTargetCards(node *store.Node, placement any) []deploy.CardFacts {
 // unchanged fields yield to new arguments, and unchanged historical arguments
 // retain their original engine's validation allowance. It lives for one request.
 type editLaunchBase struct {
-	Quick deploy.LaunchConfig
-	Args  deploy.StoredLaunchConfig
+	Deployment *store.Deployment
+	Quick      deploy.LaunchConfig
+	Args       deploy.StoredLaunchConfig
 }
 
 // evaluationLaunchBase keeps deployment_id's historical missing-ID behavior:
@@ -325,7 +326,7 @@ func (s *Service) evaluationLaunchBase(id uint) (*editLaunchBase, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &editLaunchBase{Quick: quick, Args: deploy.StoredLaunchConfig{Engine: stored.Engine, ExtraArgsText: stored.ExtraArgs}}, nil
+	return &editLaunchBase{Deployment: stored, Quick: quick, Args: deploy.StoredLaunchConfig{Engine: stored.Engine, ExtraArgsText: stored.ExtraArgs}}, nil
 }
 
 // StoredLaunchConfig decodes the typed configuration used by both the edit
@@ -348,5 +349,12 @@ func requestTargetCards(node *store.Node, req *dto.DeployRequest) []deploy.CardF
 	if node == nil {
 		return cards
 	}
-	return deploy.SleepSliceCards(node.GPUVendor, req.Sleepable, int64(req.VRAMLimitGiB*(1<<30)), cards)
+	return deploy.SleepSliceCards(node.GPUVendor, req.Sleepable, requestVRAMLimitBytes(req), cards)
+}
+
+func (b *editLaunchBase) stored() *store.Deployment {
+	if b == nil {
+		return nil
+	}
+	return b.Deployment
 }

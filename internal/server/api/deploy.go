@@ -11,6 +11,7 @@ import (
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/deployment"
+	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -118,7 +119,9 @@ func (a *apiHandlers) getInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.instanceDTO(inst))
+	out := a.instanceDTO(inst)
+	a.fillNextResources(&out, inst)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // eventPage reads the timeline cursor and page size. `before` is the exclusive
@@ -170,7 +173,12 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, dto.NewCursorPage(instanceEventDTOs(evs)))
+	items, err := a.instanceEventDTOs(evs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.NewCursorPage(items))
 }
 
 // deploymentEvents returns a deployment's whole timeline, including entries
@@ -196,28 +204,41 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.NewCursorPage(instanceEventDTOs(evs)))
+	items, err := a.instanceEventDTOs(evs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.NewCursorPage(items))
 }
 
-func instanceEventDTOs(evs []store.InstanceEvent) []dto.InstanceEvent {
+func (a *apiHandlers) instanceEventDTOs(evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
+	params := make([]map[string]any, len(evs))
+	for i, e := range evs {
+		if e.Code != "" && e.Data != "" {
+			_ = json.Unmarshal([]byte(e.Data), &params[i])
+		}
+	}
+	limits, err := a.eventMemoryLimits(evs, params)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]dto.InstanceEvent, 0, len(evs))
-	for _, e := range evs {
-		var params map[string]any
+	for i, e := range evs {
 		raw := e.Data
 		if e.Code != "" && e.Data != "" {
-			_ = json.Unmarshal([]byte(e.Data), &params)
 			// A coded row's Data is exactly these params. Sending both doubled
 			// the payload for nothing. Rows written before events carried codes
 			// have no params, and their Data is the only thing that describes
 			// them, so it is still sent.
 			raw = ""
-			eventRuntimeFailure(params)
+			eventRuntimeFailure(params[i], e.InstanceUUID, limits)
 		}
 		out = append(out, dto.InstanceEvent{
-			ID: e.ID, Kind: e.Kind, Code: e.Code, Params: params, Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
+			ID: e.ID, Kind: e.Kind, Code: e.Code, Params: params[i], Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
 		})
 	}
-	return out
+	return out, nil
 }
 
 // ---- helpers ----
@@ -238,3 +259,38 @@ func jsonStr(v any) string {
 // relPath is the node-relative directory for a model's weights. The layout is
 // owned by the store so every producer of a ModelFile.Path agrees on it.
 func relPath(m *store.Model) string { return store.ModelArtifactPath(m) }
+
+// containerResourcesDTO is a resolved launch's container limits on the wire,
+// nil for none.
+func containerResourcesDTO(r *proto.ContainerResources) *dto.ContainerResources {
+	if !r.Limited() {
+		return nil
+	}
+	return &dto.ContainerResources{CPUMillis: r.CPUMillis, MemoryBytes: r.MemoryBytes, CPUSource: r.CPUSource, MemorySource: r.MemorySource}
+}
+
+// fillNextResources sets, on one instance's detail, the limits its next
+// container would start with when their values differ from what it runs
+// with (ADR
+// 0095): the deployment, its template snapshot and the site
+// default, each read once, resolved for the instance's own cards.
+func (a *apiHandlers) fillNextResources(d *dto.Instance, in *store.Instance) {
+	dep, err := a.d.Store.GetDeployment(in.DeploymentID)
+	if err != nil {
+		return
+	}
+	next := containerResourcesDTO(planning.NextContainerResources(dep, planning.SiteResourceDefault(a.d.Store.ContainerResourcePolicy()), max(len(d.GPUIndexes), 1)))
+	if sameContainerResources(d.Resources, next) {
+		return
+	}
+	d.NextResources, d.NextUnlimited = next, next == nil
+}
+
+// sameContainerResources compares what the container gets, not which layer
+// it came from.
+func sameContainerResources(a, b *dto.ContainerResources) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.CPUMillis == b.CPUMillis && a.MemoryBytes == b.MemoryBytes
+}

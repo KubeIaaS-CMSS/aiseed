@@ -79,9 +79,9 @@ make demo       # 起 server + agent，验证接入/心跳/重连
 ## 文档与计划
 
 - `docs/` 只描述当前行为；不可逆的架构取舍写 `docs/adr/`；术语以 `CONTEXT.md` 为准。
-- **`artifacts/` 是独立的私有仓库** `aiseed-artifacts`（与主仓库同一 git 主机、同一命名空间；GitHub 镜像 `flitai-io/aiseed-artifacts`），检出在主 checkout 的 `artifacts/` 下，主仓库 `.gitignore` 忽略它、绝不跟踪其中文件（`make check-artifacts` 拦截）。主 checkout 里执行 `git clone "$(git remote get-url origin | sed 's/aiseed\.git$/aiseed-artifacts.git/')" artifacts`；各 worktree 用 `git -C ../aiseed/artifacts worktree add -b <分支> "$PWD/artifacts" origin/master` 共享对象。计划、证据的改动提交到 artifacts 仓库，代码改动提交到主仓库，两边分别推送。没检出 artifacts 时 `make test` 照常通过，只跳过索引与链接检查——所以 worktree 里开工前先确认 `artifacts/` 存在，缺了就按上面的命令检出，否则读不到计划与已定决策，新决策也会漏记。`scripts/githooks/post-checkout` 在 `git worktree add` 时自动以 detached 方式检出（不用软链：多个 worktree 共用一个检出会互相切分支；主 checkout 没有 artifacts 时静默跳过），由 `make githooks` 设置 `core.hooksPath` 启用，`make test` 经 `check-artifacts` 会顺带执行；detached 检出里提交前先 `git switch -c work/<主题>`。
+- **本项目没有独立的私有 `artifacts` 仓库，不为开工创建或克隆该仓库。** 决策记录提交在同仓库 `docs/adr/`，受控路径由 `scripts/change-record-rules.txt` 定义：contract 需要同一已提交差异中的 `docs/` 源文档更新；decision 需要新增或更新编号 ADR，其 YAML frontmatter 明确写 `decision` 与 `rejected`。已有 ADR 只改正文或复用未变化的决策字段不算本次决策。GitHub、GitLab 与本地使用相同的离线提交差异检查，见 [ADR 0104](docs/adr/0104-local-adr-decision-records.md)。`scripts/artifactsindex` 对缺少旧检出仍可跳过；下列 `artifacts/` 格式说明只适用于可选的旧资料，不是开工或通过决策门禁的前提。
 - 主仓库将要公开：新写的代码注释、`docs/`、脚本与 CI 不再引用 `artifacts/` 路径（外部读者打不开），设计依据写进 `docs/` 或 ADR；存量引用随开源计划清理。
-- 新工作在 `artifacts/work/<YYYY-MM-DD>-<主题>/` 开目录，入口 `plan.md`（或 `README.md`）带 YAML frontmatter；计划、设计稿、验收记录、证据都放同一目录，正文只链接证据，不内联过程记录。
+- 新决策在 `docs/adr/` 记录背景、选择、被拒方案、后果与验证；未完成的实施计划写进对应 ADR 的实施说明或本地临时文件，不把尚未实现的行为写成当前能力。可选旧资料中的计划、设计稿与证据仍按同一主题目录归档。
 - 同一计划线只有一版时叫 `plan.md`；出现第二版起统一改为 `plan-v1.md`、`plan-v2.md`… 连续编号，不再保留裸 `plan.md`。
 - 关闭一个主题：把 outcome 写进 frontmatter、改 `status`，整个目录从 `work/` 原名搬进 `archive/`；独立完成的调研放 `research/<YYYY-MM-DD>-<主题>/`。
 - **计划文档的状态只写在文件自身的 YAML frontmatter 里**（`title`/`status`/`created`/`updated`/`summary`/可选一句话 `outcome`，`status: superseded` 必须带 `superseded_by`，`status: dropped` 必须带 `outcome`）；`artifacts/README.md`（work/research/archive 三张表）、`artifacts/.ignore` 与 `artifacts/plan.md` 的生成区块都由此派生，不手改。新增计划或改动状态后跑 `go run ./scripts/artifactsindex -write` 重新生成；`make check-artifacts` 守护一致性、每个主题目录的入口文件与状态约束，以及 `artifacts/...` 路径引用不失效（artifacts 内的失效引用报错，主仓库指向 artifacts 的失效引用只告警）。

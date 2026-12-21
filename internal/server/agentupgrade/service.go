@@ -31,11 +31,19 @@ type Service struct {
 	events        chan Observation
 	running       atomic.Bool
 	lastRetention time.Time
+	// holds is, per attempt, the gateway preferences its drain took
+	// (drain.go, drain_holds.go).
+	holds drainHolds
+	// sharing is the dispatch's last read of where deployments sit, which
+	// the views reuse (slots.go).
+	sharing sharingCache
+	// attempts are the goroutines carrying claimed upgrades (attempts.go).
+	attempts attempts
 }
 
 func New(st *store.Store, cfg Config) (*Service, error) {
-	if st == nil || cfg.Transport == nil || cfg.ArtifactDir == "" {
-		return nil, errors.New("agent upgrade store, transport and artifact directory are required")
+	if st == nil || cfg.Transport == nil || cfg.Gateway == nil || cfg.ArtifactDir == "" {
+		return nil, errors.New("agent upgrade store, transport, gateway and artifact directory are required")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -52,23 +60,27 @@ func New(st *store.Store, cfg Config) (*Service, error) {
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = time.Second
 	}
+	if cfg.Slots <= 0 {
+		cfg.Slots = DefaultSlots
+	}
 	if cfg.UnconfirmedHold <= 0 {
 		cfg.UnconfirmedHold = 5 * time.Minute
 	}
 	if cfg.OldVersionSettle <= 0 {
 		cfg.OldVersionSettle = 30 * time.Second
 	}
+	if cfg.DrainTimeout <= 0 {
+		cfg.DrainTimeout = 60 * time.Second
+	}
+	if cfg.DrainPoll <= 0 {
+		cfg.DrainPoll = 250 * time.Millisecond
+	}
 	if err := os.MkdirAll(cfg.ArtifactDir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := st.RecoverAgentUpgrades(cfg.TargetVersion); err != nil {
-		return nil, err
-	}
-	svc := &Service{st: st, cfg: cfg, wake: make(chan struct{}, 1), events: make(chan Observation, 256)}
-	if err := svc.recoverArtifacts(); err != nil {
-		return nil, err
-	}
-	return svc, nil
+	// New writes nothing: recovery is the server's, when Run starts
+	// (beginRun).
+	return &Service{st: st, cfg: cfg, wake: make(chan struct{}, 1), events: make(chan Observation, 256)}, nil
 }
 func (s *Service) now() time.Time { return s.cfg.Now().UTC() }
 func (s *Service) notify() {
@@ -78,22 +90,15 @@ func (s *Service) notify() {
 	}
 }
 
+// blocker is what refuses a new batch now: another batch's queue
+// (store.CreateAgentUpgrade), nil when nothing does. Upgrades holding slots
+// do not: the new batch's nodes wait in its queue for a slot (ADR 0098).
 func (s *Service) blocker() (*Blocker, error) {
-	item, err := s.st.AgentUpgradeBlocker(s.heldSince())
-	if err != nil {
-		return nil, err
-	}
-	if item != nil {
-		return &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase}, nil
-	}
 	queued, err := s.st.AgentUpgradeQueuedBlocker()
-	if err != nil {
+	if err != nil || queued == nil {
 		return nil, err
 	}
-	if queued != nil {
-		return &Blocker{RunID: queued.RunID, NodeUUID: queued.NodeUUID, Name: queued.Name, Reason: "active_run"}, nil
-	}
-	return nil, nil
+	return &Blocker{RunID: queued.RunID, NodeUUID: queued.NodeUUID, Name: queued.Name, Reason: "active_run"}, nil
 }
 
 func (s *Service) Preview(ctx context.Context, uuids []string) (Preview, error) {
@@ -221,7 +226,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 		}
 		items = append(items, item)
 	}
-	saved, err := s.st.CreateAgentUpgrade(run, items, s.now(), s.heldSince())
+	saved, err := s.st.CreateAgentUpgrade(run, items, s.now())
 	if errors.Is(err, store.ErrAgentUpgradeRequestChanged) {
 		return RunView{}, &Error{Code: "AGENT_UPGRADE_REQUEST_CHANGED", Detail: err.Error()}
 	}
@@ -243,15 +248,100 @@ func (s *Service) UpgradeNode(ctx context.Context, uuid, actor string) (RunView,
 	return s.Create(ctx, CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: fmt.Sprintf("single-%s-%d", uuid, s.now().UnixNano()), RequestedBy: actor})
 }
 
-func (s *Service) BeginServerUpgrade() (func(bool), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	blocker, err := s.blocker()
+// serverUpgradeBlocker is what a server upgrade has to wait for: a queue
+// that will still be dispatched, or else the upgrades that hold slots (in
+// flight, or unknown within the hold; both end by themselves within a bounded
+// time). A queue whose batch is paused, interrupted or stopped is not waited
+// for: it dispatches nothing until an administrator continues it, and the
+// upgrade would otherwise wait on a decision nobody was asked to make.
+func (s *Service) serverUpgradeBlocker() (*Blocker, error) {
+	queue, err := s.liveQueue()
+	if err != nil || queue != nil {
+		return queue, err
+	}
+	holders, err := s.st.AgentUpgradeSlotHolders(s.heldSince())
+	if err != nil || len(holders) == 0 {
+		return nil, err
+	}
+	var held *Blocker
+	var latest time.Time
+	for _, item := range holders {
+		until := s.slotHeldUntil(item)
+		if held == nil || until.After(latest) {
+			latest = until
+			held = &Blocker{RunID: item.RunID, NodeUUID: item.NodeUUID, Name: item.Name, Reason: item.Phase}
+		}
+	}
+	minutes := int((latest.Sub(s.now()) + time.Minute - 1) / time.Minute)
+	held.WaitMinutes, held.Count = max(minutes, 1), len(holders)
+	return held, nil
+}
+
+// slotHeldUntil is the latest the upgrade can still hold its slot (ADR 0098): in flight, its deadline and then the hold;
+// still draining with no deadline yet, the drain limit, the transfer, the
+// confirmation and the hold from its start; unknown, the hold from when it
+// became so.
+func (s *Service) slotHeldUntil(item store.AgentUpgradeItem) time.Time {
+	switch {
+	case item.Phase == "unconfirmed" && item.FinishedAt != nil:
+		return item.FinishedAt.Add(s.cfg.UnconfirmedHold)
+	case item.DeadlineAt != nil:
+		return item.DeadlineAt.Add(s.cfg.UnconfirmedHold)
+	}
+	from := s.now()
+	if item.StartedAt != nil {
+		from = *item.StartedAt
+	}
+	return from.Add(s.cfg.DrainTimeout + s.cfg.TransferTimeout + s.cfg.ConfirmTimeout + s.cfg.UnconfirmedHold)
+}
+
+// liveQueue is the first batch that will still dispatch nodes (not paused,
+// interrupted or stopped) and how many it has queued, nil when none does.
+func (s *Service) liveQueue() (*Blocker, error) {
+	pending, err := s.st.AgentUpgradePendingItems()
 	if err != nil {
 		return nil, err
 	}
-	if blocker != nil || s.maintenance {
-		return nil, &Error{Code: "AGENT_UPGRADE_ACTIVE", Detail: "finish or verify the outstanding Agent upgrade before upgrading the server"}
+	runs, err := s.st.AgentUpgradeRuns()
+	if err != nil {
+		return nil, err
+	}
+	live := map[uint]bool{}
+	for _, r := range runs {
+		live[r.ID] = r.PauseReason == "" && r.InterruptedReason == "" && r.StopRequestedAt == nil
+	}
+	var first *store.AgentUpgradeItem
+	queued := 0
+	for index := range pending {
+		i := &pending[index]
+		if i.Phase != "queued" || !live[i.RunID] {
+			continue
+		}
+		if first == nil {
+			first = i
+		}
+		if i.RunID == first.RunID {
+			queued++
+		}
+	}
+	if first == nil {
+		return nil, nil
+	}
+	return &Blocker{RunID: first.RunID, NodeUUID: first.NodeUUID, Name: first.Name, Reason: "active_run", Queued: queued}, nil
+}
+
+func (s *Service) BeginServerUpgrade() (func(bool), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	blocker, err := s.serverUpgradeBlocker()
+	if err != nil {
+		return nil, err
+	}
+	if blocker != nil {
+		return nil, &Error{Code: "AGENT_UPGRADE_ACTIVE", Detail: "an Agent upgrade is still going on; the server can be upgraded once it has ended", Blocker: blocker}
+	}
+	if s.maintenance {
+		return nil, &Error{Code: "AGENT_UPGRADE_ACTIVE", Detail: "the server is upgrading"}
 	}
 	s.maintenance = true
 	var once sync.Once

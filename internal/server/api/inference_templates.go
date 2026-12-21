@@ -20,7 +20,6 @@ import (
 	"aiseed.ai/aiseed/internal/server/chipmatch"
 	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/deployment"
-	"aiseed.ai/aiseed/internal/server/hardwarecatalog"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/inferencecatalog"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -286,12 +285,7 @@ func (a *apiHandlers) summarizeInferenceTemplates(w http.ResponseWriter, r *http
 }
 
 func (a *apiHandlers) listTemplateChips(w http.ResponseWriter, _ *http.Request) {
-	rows := hardwarecatalog.List()
-	items := make([]dto.TemplateChip, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, dto.TemplateChip{Vendor: row.Vendor, Name: row.Name, CC: row.CC, Category: row.Category, Architecture: row.Architecture, ArchID: row.ArchID})
-	}
-	writeJSON(w, http.StatusOK, dto.NewList(items))
+	writeJSON(w, http.StatusOK, dto.NewList(dto.TemplateChips()))
 }
 
 func (a *apiHandlers) listDetectedTemplateChips(w http.ResponseWriter, _ *http.Request) {
@@ -522,7 +516,7 @@ func inferenceTemplateView(model store.InferenceModel) dto.InferenceTemplate {
 	_ = json.Unmarshal([]byte(model.InputModalities), &out.InputModalities)
 	_ = json.Unmarshal([]byte(model.Unsupported), &out.Unsupported)
 	for _, spec := range model.Specs {
-		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, PreStartScript: spec.PreStartScript, PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
+		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
 		view.PDRoles = pdRoleShapesView(spec.PDRoles)
 		if sources, _ := inferencecatalog.DecodeWeightSources(spec.WeightSources); sources != nil {
 			view.WeightSources = make([]dto.WeightSource, 0, len(sources))
@@ -565,6 +559,7 @@ func enrichTemplateAPIContract(contract *dto.APIContract, raw json.RawMessage) {
 	}
 	var declared inferenceapi.Contract
 	_ = json.Unmarshal(raw, &declared)
+	contract.Routes = declaredRoutesView(declared.Routes, "<served-model>")
 	for index := range contract.Operations {
 		operation := &contract.Operations[index]
 		definition, ok := inferenceapi.Lookup(operation.Type)

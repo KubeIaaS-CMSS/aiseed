@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import ServerListenCard from "./settings/ServerListenCard";
 import PlatformSSHKeyCard from "./settings/PlatformSSHKeyCard";
 import DeploymentPolicyCard from "./settings/DeploymentPolicyCard";
+import ContainerResourcePolicyCard from "./settings/ContainerResourcePolicyCard";
 import SecurityCard from "./settings/SecurityCard";
 import OutboundPolicyCard, { OUTBOUND_POLICY_ANCHOR } from "./settings/OutboundPolicyCard";
 import UpdatesCard from "./settings/UpdatesCard";
@@ -60,7 +61,7 @@ const SETTINGS_TABS: SettingsTab[] = [
   {
     key: "nodes",
     anchors: [PRIORITY_ANCHOR],
-    cards: () => <><PlatformSSHKeyCard /><DeploymentPolicyCard /><PrioritySettingsCard /><OrphanCleanupCard /></>,
+    cards: () => <><PlatformSSHKeyCard /><DeploymentPolicyCard /><ContainerResourcePolicyCard /><PrioritySettingsCard /><OrphanCleanupCard /></>,
   },
   {
     key: "access",

@@ -15,6 +15,8 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInput
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
 Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
+Object.defineProperty(globalThis, "requestAnimationFrame", { value: (callback: () => void) => setTimeout(callback, 0), configurable: true });
+Object.defineProperty(globalThis, "cancelAnimationFrame", { value: (id: ReturnType<typeof setTimeout>) => clearTimeout(id), configurable: true });
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
 Object.defineProperties(dom.window.HTMLElement.prototype, {
@@ -30,7 +32,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
-  resources: { en: { deployments: deploymentsLocale, common: commonLocale } },
+  resources: { en: { deployments: deploymentsLocale, common: commonLocale, resourceBatch: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/resourceBatch.json", import.meta.url), "utf8")) } },
   defaultNS: "deployments",
   interpolation: { escapeValue: false },
 });
@@ -410,4 +412,23 @@ test("saved page size and widths keep the new default column order on upgrade", 
     localStorage.removeItem(key);
     localStorage.removeItem(`${key}.state-first`);
   }
+});
+
+test("deployment filter batch previews server scope and executes once",async()=>{
+ const server=fakeServer(fleet);
+ const oldPreview=api.previewDeploymentsBatch,oldExecute=api.executeDeploymentsBatch;
+ const calls:unknown[]=[];
+ api.previewDeploymentsBatch=async(action,body)=>{calls.push({action,body});return {max_items:100,actions:["stop"],items:[{id:45,name:"svc-45",status:"eligible"}]};};
+ api.executeDeploymentsBatch=async(action,body)=>{calls.push({action,body});return {items:[{id:45,status:"succeeded"}]};};
+ try {
+  renderPage(async(query)=>({...await server.serve(query),bulk:{max_items:100,actions:["stop"]}}));
+  await screen.findByText("svc-45");
+  assert.ok(screen.queryByRole("button",{name:"Select current filter"}),"batch toolbar missing");
+  fireEvent.click(screen.getByRole("button",{name:"Select current filter"}));
+  fireEvent.click(screen.getByRole("button",{name:"Stop selected"}));
+  const dialog=await screen.findByRole("dialog");await within(dialog).findByText("svc-45");
+  fireEvent.click(within(dialog).getByRole("button",{name:"Confirm batch"}));
+  await waitFor(()=>assert.equal(calls.length,2));
+  assert.deepEqual(calls,[{action:"stop",body:{filter:{q:"",state:"",node:""}}},{action:"stop",body:{ids:[45]}}]);
+ } finally {api.previewDeploymentsBatch=oldPreview;api.executeDeploymentsBatch=oldExecute;}
 });

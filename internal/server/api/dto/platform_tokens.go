@@ -26,6 +26,7 @@ type PlatformTokenRenewExpiry struct {
 
 type PlatformTokenList struct {
 	List[PlatformToken]
+	Scopes       []string          `json:"scopes"`
 	ExpiryPolicy TokenExpiryPolicy `json:"expiry_policy"`
 }
 

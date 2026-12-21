@@ -85,7 +85,7 @@ func (a *apiHandlers) updateNodeAccelerator(w http.ResponseWriter, r *http.Reque
 		writeNodeLookupError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.nodeView(n))
+	writeJSON(w, http.StatusOK, a.nodeView(n, r))
 }
 
 func writeNodeLookupError(w http.ResponseWriter, err error) {

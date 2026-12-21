@@ -116,7 +116,8 @@
     "search_metrics": "查找指标",
     "get_node_connection_diagnostics": "检查节点连接",
     "get_gpu_topology": "GPU 拓扑",
-    "compare_with_healthy_replica": "对比健康副本"
+    "compare_with_healthy_replica": "对比健康副本",
+    "change_api": "平台操作"
   },
   "investigating": "AI 正在查更多信息…",
   "reasoning": "推理过程",
@@ -213,6 +214,34 @@
       "confirmHardware": "怎么确认是不是硬件故障？",
       "acceptNew": "这台节点现在还能接新部署吗？",
       "thermals": "看一下最近一小时的温度和功耗"
+    }
+  },
+  "changes": {
+    "title": "平台操作",
+    "permission": "权限",
+    "confirm": "确认",
+    "ignore": "忽略",
+    "cancel": "停止等待",
+    "modes": {
+      "read_only": "只读",
+      "confirm": "所有修改先确认",
+      "auto_reversible": "自动执行可恢复修改",
+      "auto_all": "允许所有可开放修改"
+    },
+    "impact": {
+      "read": "读取 / 预演",
+      "reversible": "可恢复修改",
+      "irreversible": "不可恢复修改"
+    },
+    "status": {
+      "pending": "等待确认",
+      "running": "正在执行",
+      "done": "已完成",
+      "failed": "执行失败，已停止后续操作",
+      "skipped": "已跳过",
+      "ignored": "已忽略",
+      "expired": "已过期",
+      "unknown": "结果未知。请先核查资源，再提出新操作。"
     }
   }
 }

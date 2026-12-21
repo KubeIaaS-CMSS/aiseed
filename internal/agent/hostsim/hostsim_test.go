@@ -114,6 +114,26 @@ func TestSimulatedNodeServesOnlyAllowedRPCs(t *testing.T) {
 	}
 }
 
+func TestSimulatedDirectoryRemovalStaysWithinItsModels(t *testing.T) {
+	h, inside, outside := simulated(t)
+	link := filepath.Join(h.Dir, "escape")
+	if err := os.Symlink(filepath.Dir(outside), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Dir(inside), filepath.Join(h.Dir, "model-already-detached")} {
+		params, _ := json.Marshal(proto.DirectoryRemoveParams{Path: path, DeletionID: "owned-removal"})
+		if err := h.RPC(proto.RPCStorageDirectoryRemove, params); err != nil {
+			t.Fatalf("owned path %q refused: %v", path, err)
+		}
+	}
+	for _, path := range []string{outside, filepath.Dir(outside), filepath.Join(link, "secret.txt"), ""} {
+		params, _ := json.Marshal(proto.DirectoryRemoveParams{Path: path, DeletionID: "outside-removal"})
+		if err := h.RPC(proto.RPCStorageDirectoryRemove, params); !errors.Is(err, ErrRefused) {
+			t.Fatalf("outside path %q accepted: %v", path, err)
+		}
+	}
+}
+
 func TestSimulatedNodeConfinesPathsToItsDirectory(t *testing.T) {
 	h, inside, outside := simulated(t)
 	escape := filepath.Join(h.Dir, "escape")

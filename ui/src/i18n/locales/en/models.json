@@ -120,7 +120,7 @@
   },
   "delete": {
     "confirm": "Delete model “{{name}}”?",
-    "listDescription": "Node copy records will also be removed. Models referenced by a deployment cannot be deleted.",
+    "listDescription": "Model and copy records will be removed; model files are retained. Explicitly selected stopped deployments may also be deleted.",
     "tileDescription": "Models referenced by a deployment cannot be deleted."
   },
   "view": {
@@ -155,7 +155,6 @@
   "unrecognized": "Unrecognized",
   "presenceMessage": {
     "downloadCanceled": "Download canceled",
-
     "downloadStarted": "Internet download started",
     "syncStarted": "Node sync started",
     "syncCanceled": "Node sync canceled"
@@ -163,7 +162,6 @@
   "presenceAction": {
     "cancelDownload": "Cancel download",
     "cancelDownloadConfirm": "Cancel this download? Downloaded data is kept for a retry.",
-
     "cancelConfirm": "Cancel the current node sync?",
     "cancelSync": "Cancel sync",
     "continueSync": "Continue sync",
@@ -323,7 +321,6 @@
   },
   "presence": {
     "canceled": "Canceled",
-
     "deleting": "Deletion awaiting confirmation",
     "pending": "Pending",
     "downloading": "Internet download",
@@ -375,7 +372,8 @@
     "deleteOnNodeConfirm": "Delete the model files on {{node}}?",
     "deleteOnNodeDescription": "Deployments that use these files must be stopped first.",
     "deleteCacheDescription": "Only the cache on this node is removed; the files in the storage stay.",
-    "nodeDeleted": "Model files deleted"
+    "nodeDeleted": "Model files deleted",
+    "retained": "Registration removed; files retained."
   },
   "storageDelete": {
     "readOnly": "{{storage}} is read-only: its files are never deleted from here.",
@@ -410,5 +408,13 @@
     "wayServerPicks": "The server picks the route: a local copy on a node that mounts the storage, or a transfer through a node that does.",
     "started": "Copy started",
     "failed": "Copy failed: {{detail}}"
+  },
+  "relatedDeletion": {
+    "title": "Related deployments",
+    "loading": "Checking related deployments…",
+    "retry": "Retry check",
+    "description": "Only stopped deployments without any instance records can be deleted together. Other deployments are retained.",
+    "include": "Also delete these {{count}} stopped deployments",
+    "limit": "At most {{count}} deployments can be deleted together."
   }
 }

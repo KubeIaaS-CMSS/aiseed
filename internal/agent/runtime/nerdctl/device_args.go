@@ -3,6 +3,8 @@ package nerdctl
 import (
 	"os"
 	"strings"
+
+	"aiseed.ai/aiseed/internal/containerargs"
 )
 
 // expandDeviceDirs turns a --device that names a directory into one --device
@@ -13,7 +15,8 @@ import (
 // through unchanged.
 func expandDeviceDirs(args []string) []string {
 	out := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
+	start := 0
+	for _, i := range containerargs.OptionIndexes(args) {
 		arg := args[i]
 		value, inline := "", false
 		switch {
@@ -22,11 +25,12 @@ func expandDeviceDirs(args []string) []string {
 		case strings.HasPrefix(arg, "--device="):
 			value, inline = strings.TrimPrefix(arg, "--device="), true
 		default:
-			out = append(out, arg)
 			continue
 		}
+		out = append(out, args[start:i]...)
+		start = i + 1
 		if !inline {
-			i++
+			start++
 		}
 		host, rest, _ := strings.Cut(value, ":")
 		entries, ok := deviceDirEntries(host)
@@ -46,7 +50,7 @@ func expandDeviceDirs(args []string) []string {
 			out = append(out, "--device", device)
 		}
 	}
-	return out
+	return append(out, args[start:]...)
 }
 
 // deviceDirEntries lists the entries of path when it is a directory with any.

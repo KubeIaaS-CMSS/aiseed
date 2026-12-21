@@ -8,7 +8,8 @@ import "sync"
 // work. Entries disappear when their last reservation ends.
 type cacheLifecycleGuard struct {
 	mu    sync.Mutex
-	nodes map[uint]int // positive: readers; -1: eviction
+	nodes map[uint]int    // positive: readers; -1: eviction
+	files map[FileRef]int // positive: readers/local evictions; -1: exclusive deletion
 }
 
 // TryPinNodeCaches reserves all nodes for a launch, or none if an eviction
@@ -54,22 +55,38 @@ func (s *Store) TryPinNodeCaches(nodeIDs []uint) (release func(), ok bool) {
 // remote deletion and the database update. A busy node must be retried;
 // waiting here could stall the deployment controller behind a slow RPC.
 func (s *Store) TryEvictNodeCache(nodeID uint) (release func(), ok bool) {
+	return s.TryEvictNodeCaches([]uint{nodeID})
+}
+
+// TryEvictNodeCaches reserves every named node or none. Shared directory
+// removal uses the same barrier as local cache eviction and replica launches.
+func (s *Store) TryEvictNodeCaches(nodeIDs []uint) (release func(), ok bool) {
+	ids := make(map[uint]struct{}, len(nodeIDs))
+	for _, id := range nodeIDs {
+		ids[id] = struct{}{}
+	}
 	g := &s.cacheLifecycle
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.nodes[nodeID] != 0 {
-		return nil, false
+	for id := range ids {
+		if g.nodes[id] != 0 {
+			return nil, false
+		}
 	}
 	if g.nodes == nil {
 		g.nodes = make(map[uint]int)
 	}
-	g.nodes[nodeID] = -1
+	for id := range ids {
+		g.nodes[id] = -1
+	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
-			delete(g.nodes, nodeID)
+			for id := range ids {
+				delete(g.nodes, id)
+			}
 		})
 	}, true
 }

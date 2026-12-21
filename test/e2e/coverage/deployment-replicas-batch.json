@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/deployment/replicas-batch",
+  "name": "Deployment batch lifecycle with real agent and containers",
+  "priority": "P0",
+  "page_id": "deployments",
+  "control_id": "deployments.batch-lifecycle",
+  "test_file": "test/e2e/deployment_batch_browser.py",
+  "test_function": "test_batch",
+  "driver_file": "test/e2e/deployment_replicas.py",
+  "command": "python3 test/e2e/deployment_replicas.py --case batch --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "admin browser and run-owned inference key",
+  "fixture": "Fresh server/SQLite, real WS agent, dedicated Docker daemon and pinned fake-engine image; two synthetic GPU discovery facts enable scheduling only",
+  "scope": "Single-deployment batch mainline. Does not claim real GPU computation or complete component acceptance.",
+  "controls": ["search", "select-current-filter", "start", "stop", "restart", "restart-strategy", "delete", "confirm", "result", "close", "reload"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "cleanup"],
+  "missing": ["multiple deployment partial failures", "100-item limit and cancellation", "complete keyboard, table, dialog and loading/error matrices", "real GPU inference and vendor isolation"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "stop-start-restart-delete",
+    "mainline": "Browser previews and confirms exact IDs for stop, start, default rolling restart, all-at-once restart, stop and delete. Independent API reads, container replacement/absence and real gateway requests prove execution; refresh and scoped cleanup prove persistence and release.",
+    "binding": "test_batch()"
+  }]
+}

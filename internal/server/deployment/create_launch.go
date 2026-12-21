@@ -76,7 +76,7 @@ func (c *createState) runPreflight() error {
 	// Evaluate runs the same preflight (evaluateLaunchPreflight).
 	c.preflight, err = c.s.prepareLaunchPreflight(c.eng, c.req, c.selection, c.launch, c.dp, c.targetVendor, c.profileNode, c.pdReq)
 	if err != nil {
-		return invalid(err)
+		return launchPreflightFailure(err)
 	}
 	c.modelMount, c.componentMounts, c.placement = c.preflight.modelMount, c.preflight.componentMounts, c.preflight.placement
 	imageNodes := append([]*store.Node{c.profileNode}, c.distNodes...)
@@ -90,7 +90,7 @@ func (c *createState) runPreflight() error {
 		return c.s.rankImage(c.eng.Name(), c.selection, c.req.Image, node).Image
 	}
 	if err := c.preflight.run(c.req, c.selection, c.profileNode, c.distNodes, c.pdReq, imageFor); err != nil {
-		return invalid(err)
+		return launchPreflightFailure(err)
 	}
 	return nil
 }

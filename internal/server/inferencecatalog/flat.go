@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -133,6 +132,12 @@ type InferenceSpec struct {
 	// deployment's own start_timeout_sec still wins over it (see
 	// deploy.resolveStartupBudget).
 	StartTimeoutSec int `yaml:"start_timeout_sec,omitempty" json:"start_timeout_sec,omitempty"`
+	// CPULimitMillis and MemoryLimitBytes are the template layer of the
+	// container limits (ADR 0095): 0 states none and the site default
+	// applies, -1 is an explicit no limit, a positive value is the limit (CPU
+	// in millicores, memory in bytes). A deployment's own value wins over it.
+	CPULimitMillis   int64 `yaml:"cpu_limit_millis,omitempty" json:"cpu_limit_millis,omitempty"`
+	MemoryLimitBytes int64 `yaml:"memory_limit_bytes,omitempty" json:"memory_limit_bytes,omitempty"`
 	// DockerArgs are extra docker run options the spec's engine needs (such as
 	// --cap-add=SYS_PTRACE), applied before the deployment's own docker args
 	// and the platform's (see deploy.launchDockerArgs). Validated the same way
@@ -175,6 +180,18 @@ func DecodeWeightSources(raw string) ([]WeightSource, error) {
 	}
 	var sources []WeightSource
 	err := json.Unmarshal([]byte(raw), &sources)
+	if typeErr := new(json.UnmarshalTypeError); errors.As(err, &typeErr) {
+		// Go 1.27 reports array element paths (for example ".1.repo_id")
+		// where earlier versions reported the owning Go type. Keep the stored
+		// column's public diagnostic stable across toolchain versions.
+		field := typeErr.Field
+		if dot := strings.LastIndexByte(field, '.'); dot >= 0 {
+			field = field[dot+1:]
+		}
+		if field != "" {
+			err = fmt.Errorf("json: cannot unmarshal %s into Go struct field WeightSource.%s of type %s", typeErr.Value, field, typeErr.Type)
+		}
+	}
 	return sources, err
 }
 
@@ -414,36 +431,6 @@ func ValidateFlatCatalog(catalog *FlatCatalog) error {
 
 var dateExpression = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
-func validateSelector(where string, selector *GPUSelector) error {
-	if selector.ArchID != "" && strings.TrimSpace(selector.ArchID) == "" {
-		return fmt.Errorf("%s has blank gpus.arch_id", where)
-	}
-	selector.Vendor = strings.ToLower(strings.TrimSpace(selector.Vendor))
-	selector.CC = strings.TrimSpace(selector.CC)
-	selector.Name = strings.TrimSpace(selector.Name)
-	selector.ArchID = strings.TrimSpace(selector.ArchID)
-	if selector.Vendor == "" {
-		return fmt.Errorf("%s requires gpus.vendor", where)
-	}
-	if selector.CC != "" && !ccExpression.MatchString(selector.CC) {
-		return fmt.Errorf("%s has invalid gpus.cc %q", where, selector.CC)
-	}
-	if strings.Contains(selector.CC, "..") {
-		bounds := strings.Split(selector.CC, "..")
-		lo, loErr := strconv.ParseFloat(bounds[0], 64)
-		hi, hiErr := strconv.ParseFloat(bounds[1], 64)
-		if loErr != nil || hiErr != nil || lo > hi {
-			return fmt.Errorf("%s has invalid gpus.cc range %q", where, selector.CC)
-		}
-	}
-	if selector.Name != "" {
-		if _, err := regexp.Compile("(?i)" + selector.Name); err != nil {
-			return fmt.Errorf("%s has invalid gpus.name: %w", where, err)
-		}
-	}
-	return nil
-}
-
 // validateModel checks the facts that belong to the model rather than to one
 // deployable configuration.
 func validateModel(model *InferenceModel) error {
@@ -500,6 +487,9 @@ func validateSpec(modelID string, index int, spec *InferenceSpec, names map[stri
 		return err
 	}
 	if err := validateStartTimeout(modelID, spec); err != nil {
+		return err
+	}
+	if err := validateResourceLimits(modelID, spec); err != nil {
 		return err
 	}
 	if err := validateDockerArgs(modelID, spec); err != nil {
@@ -582,18 +572,6 @@ func validateWeights(modelID, specName string, weights *Weights) error {
 			return fmt.Errorf("model %s spec %s %s subfolder may name only ${AISEED_NODE_RANK}, not %s", modelID, specName, source.Provider, variable)
 		}
 		source.Subfolder = subfolder
-	}
-	return nil
-}
-
-func validateUnsupported(modelID string, index int, item *UnsupportedGPU) error {
-	if err := validateSelector(fmt.Sprintf("model %s unsupported %d", modelID, index), &item.GPUs); err != nil {
-		return err
-	}
-	item.Quantization = strings.ToLower(strings.TrimSpace(item.Quantization))
-	item.Reason = strings.TrimSpace(item.Reason)
-	if item.Reason == "" {
-		return fmt.Errorf("model %s unsupported %d requires reason", modelID, index)
 	}
 	return nil
 }

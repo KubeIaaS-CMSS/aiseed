@@ -312,6 +312,9 @@ export function buildPayload(
   }
   // The deployment's own container fields (ADR 0031): what the form states is
   // the whole layer, sent only when stated.
+  if (v.container_cpu_millis !== undefined || v.container_memory_bytes !== undefined) {
+    payload.container_resources = { cpu_millis: Number(v.container_cpu_millis ?? 0), memory_bytes: Number(v.container_memory_bytes ?? 0) };
+  }
   const containerOverrides: Record<string, unknown> = {};
   const modelMount = String(v.container_model_mount_path || "").trim();
   if (modelMount) containerOverrides.model_mount_path = modelMount;

@@ -152,9 +152,9 @@ jobs:
         with:
           name: webui-dist
           path: internal/server/webui/dist/
-      # Contract paths need a docs/ record in the same pull request. Decision
-      # records are verified by the GitLab merge-request gate only; this step
-      # prints which decision paths it did not check.
+      # Contract paths need a docs/ record in the same committed pull request.
+      # Decision paths need a numbered docs/adr/ record with explicit decision
+      # and rejected alternatives; the same offline gate runs locally and in CI.
       - run: CGO_ENABLED=0 go run ./scripts/changerecord
       - run: ./scripts/check_time_policy.sh
       - run: ./scripts/check_architecture.sh

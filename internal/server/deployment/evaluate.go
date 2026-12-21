@@ -60,6 +60,10 @@ func (e *evaluation) fail(err error) { e.err = invalid(err) }
 
 // fieldErrors answers resp with the field errors collected so far.
 func (e *evaluation) fieldErrors(resp *dto.EvaluateResponse, errs *evaluateFieldErrors) {
+	if errs.failure != nil {
+		e.err = internal(errs.failure)
+		return
+	}
 	resp.OK = false
 	resp.Errors = errs.items
 	resp.Warnings = uniqueWarnings(resp.Warnings)
@@ -195,7 +199,12 @@ func (r *evaluateState) finish() bool {
 	// memory-limited draft can get fewer cards than it states. The same
 	// preflight here makes what the create would refuse a blocking error.
 	if r.errs.empty() {
-		if r.errs.add("", r.s.evaluateLaunchPreflight(r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base)) {
+		err := launchPreflightFailure(r.s.evaluateLaunchPreflight(r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base))
+		if err != nil && KindOf(err) == KindInternal {
+			r.out.err = err
+			return false
+		}
+		if r.errs.add("", err) {
 			r.writeFieldErrors()
 			return false
 		}

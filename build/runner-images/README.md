@@ -5,6 +5,8 @@ Some vLLM patches under patches/ carry third-party attribution; see [NOTICE](NOT
 
 ## Layout
 
+Image capability declarations belong under each matrix item's `capabilities` block: `dgpu` is an optional boolean and `kv_offload` carries native memory/disk tier support, HMA and kernel requirements. Omitted declarations are unknown. The generator rejects unknown keys and top-level capability declarations. Notes identify the upstream evidence; importing a declaration does not claim local hardware verification. See [ADR 0096](../../docs/adr/0096-image-version-capabilities.md).
+
 - `matrix.yaml` — target matrix (vendor × framework tier × engine × architecture × base × requires × revision)
 - `cuda/` `cann/` `dtk/` `hggc/` — per-backend `Dockerfile.{vllm,sglang}` (ARG-driven; the base is injected by the matrix)
   There is also `cuda/Dockerfile.vllm-v100`: a dedicated line for V100 / V100S (sm_70) that installs the 1Cat-vLLM release wheel

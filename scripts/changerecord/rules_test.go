@@ -41,12 +41,34 @@ func TestContractRequiresDocs(t *testing.T) {
 }
 
 func TestDecisionRecord(t *testing.T) {
-	if decisionRecorded([]string{"---\ntitle: x\n---\n"}) {
-		t.Fatal("missing fields")
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"explicit", "decision: Keep the random port for isolated test servers\nrejected: A fixed port range would collide across concurrent runs", true},
+		{"Chinese", "decision: 保持随机端口以避免并发测试互相冲突\nrejected: 固定端口范围不能保证跨进程隔离", true},
+		{"missing", "title: incomplete", false},
+		{"empty", "decision: ''\nrejected: server relay", false},
+		{"placeholder", "decision: TBD\nrejected: TODO", false},
+		{"null", "decision: null\nrejected: server relay", false},
+		{"boolean", "decision: true\nrejected: server relay", false},
+		{"number", "decision: 12345\nrejected: server relay", false},
+		{"list", "decision: [direct sync]\nrejected: server relay", false},
+		{"map", "decision: {choice: direct sync}\nrejected: server relay", false},
+		{"same fields", "decision: keep direct sync\nrejected: keep direct sync", false},
+		{"punctuation", "decision: '...'\nrejected: '---'", false},
+		{"malformed", "decision: [unfinished\nrejected: server relay", false},
+		{"duplicate", "decision: direct sync\ndecision: server relay\nrejected: local sync", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := decisionRecorded([]string{"---\n" + tc.body + "\n---\n"}); got != tc.want {
+				t.Fatalf("recorded = %v, want %v", got, tc.want)
+			}
+		})
 	}
-	body := "---\ndecision: keep the random port\nrejected: a fixed port range\n---\n\nwhy\n"
-	if !decisionRecorded([]string{body}) {
-		t.Fatal("both fields present")
+	if decisionRecorded([]string{"---\ndecision: keep direct sync\nrejected: server relay\n---invalid\n"}) {
+		t.Fatal("frontmatter needs an exact closing delimiter")
 	}
 }
 

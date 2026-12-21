@@ -238,3 +238,17 @@ func TestPeerRelayHostConfigurationReachesStartup(t *testing.T) {
 		t.Fatalf("omitted host config no safe default: %+v %v", got, err)
 	}
 }
+
+func TestProxyProtocolFromFileAndFlagRemainSeparateFromHTTPTrust(t *testing.T) {
+	cfg := app.Config{}
+	file := serverconfig.File{ProxyProtocolFrom: []string{"192.0.2.10", "2001:db8::/64"}, TrustedProxies: []string{"127.0.0.1/32"}}
+	applyServerConfig(&cfg, file, map[string]bool{})
+	if cfg.ProxyProtocolFrom != "192.0.2.10,2001:db8::/64" || cfg.TrustedProxies != "127.0.0.1/32" {
+		t.Fatalf("config=%+v", cfg)
+	}
+	cfg.ProxyProtocolFrom = "198.51.100.7"
+	applyServerConfig(&cfg, file, map[string]bool{"proxy-protocol-from": true})
+	if cfg.ProxyProtocolFrom != "198.51.100.7" {
+		t.Fatal("file replaced explicit flag")
+	}
+}

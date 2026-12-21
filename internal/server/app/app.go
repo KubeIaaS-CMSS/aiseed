@@ -29,6 +29,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/api"
 	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/batch"
+	"aiseed.ai/aiseed/internal/server/benchexec"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/controller"
 	"aiseed.ai/aiseed/internal/server/deploy"
@@ -113,11 +114,15 @@ type App struct {
 	// slurmSweep removes the Slurm nodes that left their cluster, asking the
 	// cloud about the nodes of entries made from a cloud cluster.
 	slurmSweep *slurmsweep.Sweeper
+	benchmarks *benchexec.Executor
 }
 
 // New builds the server from config.
 func New(cfg Config, log *slog.Logger) (*App, error) {
 	cfg = normalizeRuntimeConfig(cfg)
+	if _, err := cfg.proxyEntries(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -336,7 +341,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	readAgent := func(name string) ([]byte, error) { return cfg.agents.Read(dlDir, name) }
 	provSvc.SetAgentBinaryReader(readAgent)
 	h.SetAgentBinaryReader(readAgent)
-	a.agentUpgrades, err = newAgentUpgrades(st, h, cfg.DataDir, cfg.agents, log)
+	a.agentUpgrades, err = newAgentUpgrades(st, h, px, cfg.DataDir, cfg.agents, log)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +365,13 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.recovery = recoverer
 
 	metadataClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}
+	a.benchmarks = benchexec.New(benchexec.Deps{
+		Store: st, Bus: b, NodeSync: h, Secretbox: box,
+		ArtifactDir:   filepath.Join(cfg.DataDir, "benchmark-artifacts"),
+		MetricsIngest: obs.IngestMetrics,
+		Transport:     func() http.RoundTripper { return metadataClient.Transport },
+		LoopbackURL:   a.settings.LoopbackURL, GatewayCredential: api.GatewayCredentialCheck(st, jwtSigner), Log: log,
+	})
 	apiDeps := api.Deps{
 		NodeDoctor: newNodeDoctor(st, h, nodeInstaller),
 
@@ -405,44 +417,44 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		FetchModelMeta: func(ctx context.Context, source, repo, revision, subfolder string, candidates []string) (*modelmeta.Meta, error) {
 			return modelmeta.FetchFrom(ctx, source, repo, revision, subfolder, candidates, metadataClient, planning.ModelLogins(st))
 		},
-		ServerDialAgent:      h.DialAgentWithSecret,
-		NodeStreams:          peerTransferStreams{h},
-		OpenTerminal:         h.OpenTerminal,
-		NodeCaps:             h.NodeCaps,
-		Terminal:             webterm.New(st),
-		WakeHeld:             wakeHeldBy(px),
-		ProxyV1:              dataPlane(px.ModelsHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
-		Batches:              batchConsole{batches},
-		PlaygroundV1:         px.PlaygroundHandler(box),
-		NodePrecheck:         nodePrechecker,
-		NodeInstaller:        connectionInstaller(nodeInstaller, cfg.DataDir),
-		Providers:            provSvc,
-		Networks:             networks,
-		Server:               a.settings,
-		MetricsQuery:         obs.queryMetrics,
-		MetricsLatest:        obs.latestMetrics,
-		MetricsIngest:        obs.IngestMetrics,
-		LogsSearch:           obs.searchLogs,
-		LogsContext:          obs.contextLogs,
-		LogsHistogram:        obs.histogramLogs,
-		LogsGroups:           obs.groupsLogs,
-		Monitor:              monitorService{Service: monSvc},
-		Telemetry:            telemetry,
-		MetricsForward:       metricsForward,
-		LogsStorage:          logsStorage,
-		Analytics:            newAnalyticsAPI(ops, st, obs, cfg.DataDir, obs.UX()),
-		SchedulingActivity:   ops.sched,
-		CardHealth:           a.cards,
-		Experience:           experienceLauncher(cfg, log),
-		UsageReport:          a.usage,
-		Notices:              a.notices,
-		AI:                   ai,
-		CatalogTemplates:     catalogTemplates{store: st, probe: templateProbe(px)},
-		AuthSigner:           jwtSigner,
-		AISecretbox:          box,
-		BenchmarkArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts"),
-		Recovery:             recoverer,
-		Diagnostics:          diag,
+		ServerDialAgent:    h.DialAgentWithSecret,
+		NodeStreams:        peerTransferStreams{h},
+		OpenTerminal:       h.OpenTerminal,
+		NodeCaps:           h.NodeCaps,
+		Terminal:           webterm.New(st),
+		WakeHeld:           wakeHeldBy(px),
+		ProxyV1:            dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
+		Batches:            batchConsole{batches},
+		PlaygroundV1:       px.PlaygroundHandler(box),
+		NodePrecheck:       nodePrechecker,
+		NodeInstaller:      connectionInstaller(nodeInstaller, cfg.DataDir),
+		Providers:          provSvc,
+		Networks:           networks,
+		Server:             a.settings,
+		MetricsQuery:       obs.queryMetrics,
+		MetricsLatest:      obs.latestMetrics,
+		MetricsIngest:      obs.IngestMetrics,
+		LogsSearch:         obs.searchLogs,
+		LogsContext:        obs.contextLogs,
+		LogsHistogram:      obs.histogramLogs,
+		LogsGroups:         obs.groupsLogs,
+		Monitor:            monitorService{Service: monSvc},
+		Telemetry:          telemetry,
+		MetricsForward:     metricsForward,
+		LogsStorage:        logsStorage,
+		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir, obs.UX()),
+		SchedulingActivity: ops.sched,
+		CardHealth:         a.cards,
+		Experience:         experienceLauncher(cfg, log),
+		UsageReport:        a.usage,
+		Notices:            a.notices,
+		AI:                 ai,
+		CatalogTemplates:   catalogTemplates{store: st, probe: templateProbe(px)},
+		AuthSigner:         jwtSigner,
+		AISecretbox:        box,
+		Benchmarks:         api.BenchmarkHooks{ArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts"), Executions: a.benchmarks},
+		Recovery:           recoverer,
+		Diagnostics:        diag,
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
@@ -471,7 +483,7 @@ func (a *App) Run(ctx context.Context) error {
 	// Bind before starting any background loops. This makes a failed bind a
 	// synchronous startup error and, for Addr :0, publishes the real port before
 	// the first agent is started by an in-process harness.
-	lns, err := listenAll(a.cfg.bindings())
+	lns, err := a.listenPublic()
 	if err != nil {
 		return err
 	}
@@ -486,7 +498,7 @@ func (a *App) Run(ctx context.Context) error {
 	// can restart the same assembled app on its existing store and handler.
 	handler := a.http.Handler
 	tracked, waitRequests := trackRunRequests(ctx, handler)
-	httpServer := &http.Server{Handler: tracked, ConnContext: connFunctions, TLSConfig: tlsConfig}
+	httpServer := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { tracked.ServeHTTP(w, withArrival(r)) }), ConnContext: connFunctions, TLSConfig: tlsConfig}
 	a.http = httpServer
 	defer func() { a.http.Handler = handler }()
 	a.lns = lns

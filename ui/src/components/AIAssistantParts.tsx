@@ -138,6 +138,7 @@ export function selfCorrectable(error: string): boolean {
 
 export function StepList({ steps }: { steps: LiveStep[] }) {
   const { t } = useTranslation("ai");
+ const { t: tc } = useTranslation("common");
   if (steps.length === 0) return null;
   return (
     <ul aria-label={t("trace.steps")} style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 12 }}>
@@ -156,7 +157,7 @@ export function StepList({ steps }: { steps: LiveStep[] }) {
             <div style={{ paddingLeft: 20 }}>
               {selfCorrectable(s.error)
                 ? <span className="text-fg-muted text-label" title={s.error}>{t("trace.selfCorrect")}</span>
-                : <span className="text-fg-danger text-label break-words">{s.error}</span>}
+                : <span className="text-fg-danger text-label break-words">{tc(`apiError.${s.error}`, {defaultValue:s.error})}</span>}
             </div>
           )}
         </li>

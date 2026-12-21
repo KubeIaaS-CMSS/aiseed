@@ -263,6 +263,10 @@ func (a *apiHandlers) requireManagementAdmin(w http.ResponseWriter, r *http.Requ
 		a.writeManagementAuthError(w, err)
 		return false
 	}
+	if !tokenAllowsImpact(id.token, r.Method, resolveRequestPattern(r)) {
+		writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "token scope does not permit this operation", nil)
+		return false
+	}
 	if id.claims.Role != "admin" {
 		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
 		return false
@@ -325,9 +329,12 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 		if a.d.Store == nil {
 			return identity{}, auth.ErrInvalidToken
 		}
-		token, user, ok := a.d.Store.VerifyPlatformToken(bearer)
-		if !ok {
+		token, user, err := a.d.Store.CheckPlatformToken(bearer)
+		if errors.Is(err, store.ErrInvalidPlatformToken) {
 			return identity{}, auth.ErrInvalidToken
+		}
+		if err != nil {
+			return identity{}, err
 		}
 		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role}, token: token}, nil
 	}
@@ -355,19 +362,15 @@ func canRequestAdminWrite(r *http.Request) bool {
 }
 
 func tokenAllowsWrite(t *store.PlatformToken) bool {
-	return t == nil || t.Scope == store.PlatformTokenWrite
+	return t == nil || t.Scope == store.PlatformTokenWrite || t.Scope == store.PlatformTokenReversibleWrite || t.Scope == store.PlatformTokenAllWrite
 }
 
 // readTokensRead lets a read token only read: GET, HEAD and OPTIONS.
 func readTokensRead(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if t := requestToken(r); !tokenAllowsWrite(t) {
-			switch r.Method {
-			case http.MethodGet, http.MethodHead, http.MethodOptions:
-			default:
-				writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token can only read", map[string]any{"scope": t.Scope})
-				return
-			}
+		if t := requestToken(r); !tokenAllowsImpact(t, r.Method, resolveRequestPattern(r)) {
+			writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token can only read", map[string]any{"scope": t.Scope})
+			return
 		}
 		next.ServeHTTP(w, r)
 	})

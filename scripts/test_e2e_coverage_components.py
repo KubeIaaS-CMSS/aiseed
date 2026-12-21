@@ -194,6 +194,12 @@ class ComponentsTest(unittest.TestCase):
                 if file.endswith("platform_token_options.py"):
                     expiry = "ui/src/pages/apikeys/TokenExpiryInput.tsx"
                     self.write(expiry, (root / expiry).read_text())
+                    for server_file in ("internal/server/api/platform_tokens.go", "internal/server/store/entities_platform_token.go"):
+                        self.write(server_file, (root / server_file).read_text())
+                    self.write(file, original)
+                    baseline = [row for row in components(self.root, data) if row["dimension"] in {"enum", "combination"}]
+                    self.assertTrue(all(row["percent"] == 100.0 for row in baseline))
+                    self.write(file, original.replace(old, new))
                 metrics = [row for row in components(self.root, data) if row["dimension"] in {"enum", "combination"}]
                 self.assertTrue(metrics)
                 self.assertTrue(all(row["percent"] is None or row["numerator"] == 0 for row in metrics))
@@ -217,7 +223,7 @@ class ComponentsTest(unittest.TestCase):
         expected = {"image.architecture 可选值": 3, "image.framework 可选值": 7,
                     "host_ethernet 非空角色组合": 7, "host_rdma 非空角色组合": 7,
                     "accelerator_rdma 非空角色组合": 1, "accelerator_hccs 非空角色组合": 1,
-                    "平台令牌 scope × expiry 组合": 4, "平台令牌 scope 可选值": 2, "平台令牌 expiry 可选值": 2}
+                    "平台令牌 scope × expiry 组合": 6, "平台令牌 scope 可选值": 3, "平台令牌 expiry 可选值": 2}
         for name, count in expected.items():
             with self.subTest(name=name):
                 self.assertEqual((metrics[name]["numerator"], metrics[name]["denominator"], metrics[name]["percent"]), (count, count, 100.0))
@@ -231,8 +237,44 @@ class ComponentsTest(unittest.TestCase):
         data = inventory(root)
         data["contracts"] = [row for row in data["contracts"] if row["id"] != "aiseed/platform-token/options/read-0"]
         row = next(row for row in components(root, data) if row["name"] == "平台令牌 scope × expiry 组合")
-        self.assertEqual((row["numerator"], row["denominator"], row["percent"]), (3, 4, 75.0))
+        self.assertEqual((row["numerator"], row["denominator"], row["percent"]), (5, 6, 83.3))
         self.assertEqual(row["missing"], ["read × none"])
+
+    def test_token_server_dictionary_and_ui_filters_cannot_hide_missing_scopes(self):
+        root = Path(__file__).resolve().parents[1]
+        data = inventory(root)
+        data["contracts"] = [row for row in data["contracts"] if row["manifest"].endswith("platform-token-options.json")]
+        files = ["test/e2e/platform_token_options.py", "ui/src/pages/apikeys/PlatformTokensCard.tsx",
+                 "ui/src/pages/apikeys/TokenExpiryInput.tsx", "internal/server/api/platform_tokens.go",
+                 "internal/server/store/entities_platform_token.go"]
+        for file in files:
+            self.write(file, (root / file).read_text())
+        def scopes():
+            return next(row for row in components(self.root, data) if row["name"] == "平台令牌 scope 可选值")
+        self.assertEqual((scopes()["numerator"], scopes()["denominator"]), (3, 3))
+        ui = files[1]
+        original = (root / ui).read_text()
+        for changed in (
+                original.replace("api.platformTokens(expiry || undefined), 15000, expiry",
+                                 'api.platformTokens(expiry || undefined), 15000, ""'),
+                original.replace("api.platformTokens(expiry || undefined)",
+                                 'api.platformTokens("expired")'),
+                original.replace("api.platformTokens(expiry || undefined)",
+                                 'api.platformTokens(expiry || undefined).then(data => ({ ...data, scopes: ["read"] }))'),
+                original.replace("scopes.map((value)", "scopes.filter(value => value === 'read').map((value)"),
+                original.replace('  const [submitting, setSubmitting]', '  scopes = scopes.filter((value) => value === "read");\n  const [submitting, setSubmitting]'),
+                original.replace('  const [submitting, setSubmitting]', '  void scopes.splice(1);\n  const [submitting, setSubmitting]'),
+                original.replace('  const [submitting, setSubmitting]', '  scopes.splice(1);\n  const [submitting, setSubmitting]')):
+            self.assertNotEqual(changed, original)
+            self.write(ui, changed)
+            self.assertIsNone(scopes()["denominator"])
+        self.write(ui, original)
+        api, entities = files[3:]
+        self.write(api, (root / api).read_text().replace("Scopes: []string{", "Scopes: []string{store.PlatformTokenFuture, "))
+        self.assertIsNone(scopes()["denominator"])
+        self.write(entities, (root / entities).read_text() + '\nconst PlatformTokenFuture = "future"\n')
+        self.assertEqual((scopes()["numerator"], scopes()["denominator"]), (3, 4))
+        self.assertEqual(scopes()["missing"], ["future"])
 
     def test_network_missing_leaf_retains_full_product_universe(self):
         root = Path(__file__).resolve().parents[1]

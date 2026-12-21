@@ -181,6 +181,10 @@ export function draftToFormValues(
     values,
     requirementsToControls(request.node_requirements, !pd && !multi && !manual),
   );
+  if (isObject(request.container_resources)) {
+    values.container_cpu_millis = request.container_resources.cpu_millis;
+    values.container_memory_bytes = request.container_resources.memory_bytes;
+  }
   Object.assign(values, overridesToControls(request.container_overrides));
 
   // The launch configuration: one top-level field per dictionary key.

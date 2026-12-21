@@ -97,6 +97,34 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	if !bytes.Equal(readTree(t, in.OutDir, index.CurrentImageCatalog().Path), imagecatalog.SeedJSON()) {
 		t.Fatal("current catalog differs from seed")
 	}
+	// Servers that read schema 4 (up to v26.12.0) take image_catalog_v4: the
+	// schema 4 projection of the current catalog, not the catalog itself.
+	if index.ImageCatalogV5 == nil || index.ImageCatalogV4 == nil || index.ImageCatalogV5.Path == index.ImageCatalogV4.Path {
+		t.Fatalf("index catalogs = v5 %+v v4 %+v", index.ImageCatalogV5, index.ImageCatalogV4)
+	}
+	if index.ImageCatalogV7 == nil || index.CurrentImageCatalog() != index.ImageCatalogV7 || index.ImageCatalogV6 == nil {
+		t.Fatal("missing full catalog or schema 6 projection")
+	}
+	for _, projection := range []struct {
+		file   *distribution.CatalogFile
+		schema int
+	}{{index.ImageCatalogV6, 6}, {index.ImageCatalogV5, 5}} {
+		body := readTree(t, in.OutDir, projection.file.Path)
+		old, err := manifest.Parse(body)
+		if err != nil || old.SchemaVersion != projection.schema || !old.IsLegacyProjection() || bytes.Contains(body, []byte(`"capabilities"`)) {
+			t.Fatalf("invalid schema %d projection: %v", projection.schema, err)
+		}
+		if !bytes.Contains(body, []byte(`"kv_offload"`)) {
+			t.Fatal("projection dropped KV declaration")
+		}
+	}
+	selection := readTree(t, in.OutDir, index.ImageCatalogV4.Path)
+	if m, err := manifest.Parse(selection); err != nil || m.SchemaVersion != manifest.SelectionSchema || m.CatalogVersion != index.ImageCatalogV4.Version || !m.IsLegacyProjection() {
+		t.Fatalf("schema 4 catalog %+v: %v", m.CatalogVersion, err)
+	}
+	if want, _ := manifest.SelectionCatalog(imagecatalog.SeedJSON()); !bytes.Equal(selection, want) {
+		t.Fatal("image_catalog_v4 is not the seed's schema 4 projection")
+	}
 	if _, err := os.Stat(filepath.Join(in.OutDir, "manifest.json")); !os.IsNotExist(err) {
 		t.Fatalf("assemble wrote a root manifest.json (stat: %v); each channel has its own", err)
 	}

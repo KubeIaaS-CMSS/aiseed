@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { installFleet } from "./helpers/fakeFleet.ts";
 import { list } from "./helpers/listPage.ts";
 const { cleanup, render, screen, fireEvent, waitFor } = await import("@testing-library/react");
-const { message } = await import("antd");
+const { message } = await import("../src/ui-kit/feedback");
 const { APIError, apiResponseError } = await import("../src/apiError.ts");
 const { localRegistrationErrorText } = await import("../src/pages/models/localRegistrationError.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");

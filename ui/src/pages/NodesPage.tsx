@@ -1,3 +1,4 @@
+import { RelatedDeletionOptions, useRelatedDeletion } from "../components/RelatedDeletionOptions";
 import { useEffect, useMemo, useState } from "react";
 import { PlusOutlined } from "@ant-design/icons";
 import {
@@ -85,18 +86,12 @@ export default function NodesPage() {
   // page used to fetch and render all of them every few seconds.
   const [search, setSearch] = useState("");
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
-  const [states, setStates] = useState<string[]>([]);
   const [sort, setSort] = useState<ServerSort | null>(null);
   // The source filter lives in the address, so an external platform's node
   // count can open this list on the nodes that joined through it (?source=).
   const [searchParams, setSearchParams] = useSearchParams();
+  const states = searchParams.get("state")?.split(",").filter(Boolean) ?? [];
   const sources = nodeSourcesOf(searchParams);
-  const setSources = (next: string[]) => {
-    const params = new URLSearchParams(searchParams);
-    if (next.length) params.set("source", next.join(","));
-    else params.delete("source");
-    setSearchParams(params, { replace: true });
-  };
   const { data, refetch, refresh, loading, error, updatedAt, pagination } = usePagedList(api.nodesPage, {
     filters: { q: search, label: labelFilter, state: states, extra: { agent_upgrade: [fleetGroup], ...(sources.length ? { source: sources } : {}) }, ...(sort ? { sort: `${sort.order === "desc" ? "-" : ""}${sort.key}` } : {}) },
     pageSize: storedPageSize(NODE_TABLE_ID, NODE_PAGE_SIZE),
@@ -117,6 +112,7 @@ export default function NodesPage() {
   const [detail, setDetail] = useState<Node | null>(null);
   const [scheduling, setScheduling] = useState<Node | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<Node | null>(null);
+  const relatedDeletion = useRelatedDeletion("node", confirmingDelete?.uuid ?? null);
   const [forceDelete, setForceDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editingLabels, setEditingLabels] = useState<Node | null>(null);
@@ -193,7 +189,7 @@ export default function NodesPage() {
   const deleteNode = async (node: Node) => {
     setDeleting(true);
     try {
-      const result = await api.deleteNode(node.uuid, forceDelete);
+      const result = await api.deleteNode(node.uuid, forceDelete, relatedDeletion.selectedIDs);
       const agentUninstalled = result?.agent_uninstalled ?? !forceDelete;
       message.success(t(agentUninstalled ? "message.deleted" : "message.forceDeleted"));
       setConfirmingDelete(null);
@@ -204,6 +200,7 @@ export default function NodesPage() {
       message.error(
         t("message.deleteFailed", { detail: (e as Error).message }),
       );
+      relatedDeletion.reload();
     } finally {
       setDeleting(false);
     }
@@ -292,10 +289,12 @@ export default function NodesPage() {
           sort={sort}
           onSortChange={setSort}
           onFiltersChange={(filters) => {
-            setStates(filters.state ?? []);
-            // The address is rewritten only when the choice changed: every filter change reports them all.
-            const next = filters.source ?? [];
-            if (next.join(",") !== sources.join(",")) setSources(next);
+            const next = new URLSearchParams(searchParams);
+            for (const key of ["state", "source"]) {
+              if (filters[key]?.length) next.set(key, filters[key].join(","));
+              else next.delete(key);
+            }
+            if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
           }}
           toolbar={
             <>
@@ -353,13 +352,13 @@ export default function NodesPage() {
         title={t("delete.confirm")}
         okText={t("action.delete")}
         cancelText={t("action.cancel")}
-        okButtonProps={{ danger: true, "aria-label": t("action.delete"), "aria-busy": deleting }}
+        okButtonProps={{ danger: true, "aria-label": t("action.delete"), "aria-busy": deleting, disabled: !relatedDeletion.canDelete || deleting }}
         confirmLoading={deleting}
         cancelButtonProps={{ disabled: deleting }}
         closable={!deleting}
         maskClosable={!deleting}
         keyboard={!deleting}
-        onOk={() => confirmingDelete && !deleting && deleteNode(confirmingDelete)}
+        onOk={() => confirmingDelete && !deleting && relatedDeletion.canDelete && deleteNode(confirmingDelete)}
         onCancel={() => !deleting && setConfirmingDelete(null)}
       >
         <p>{confirmingDelete && nodeDisplayName(confirmingDelete)}</p>
@@ -370,6 +369,7 @@ export default function NodesPage() {
           {t("delete.force")}
         </Checkbox>
         {forceDelete && <p role="alert">{t("delete.forceWarning")}</p>}
+        <RelatedDeletionOptions state={relatedDeletion} disabled={deleting} />
       </Modal>
       {scheduling && (
         <NodeSchedulingModal node={scheduling} onClose={() => setScheduling(null)} onChanged={() => refetch()} />

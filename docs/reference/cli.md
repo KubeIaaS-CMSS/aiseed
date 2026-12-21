@@ -70,6 +70,7 @@ aiseed restarted (systemd)
 | `--addr ADDR` | `:8800` | 用这一个地址提供全部功能，替换文件里整个 `listen` 节 |
 | `--data DIR` | `./data` | 数据目录 |
 | `--db PATH` | `<data>/aiseed.db` | SQLite 路径 |
+| `--proxy-protocol-from CIDRS` | 空 | 必须发送 PROXY protocol v1/v2 头的 TCP 对端 IP/CIDR，逗号分隔；不允许回环、未指定或全网地址 |
 | `--trusted-proxies CIDRS` | 空 | 允许提供 `X-Forwarded-For` 的代理 IP/CIDR，逗号分隔 |
 | `--metrics-retention DURATION` | `72h` | 原始指标和日志行的保留窗口 |
 | `--log-file PATH` | `<data>/logs/aiseed-server.log` | 日志文件；空串等同未给，仍写默认路径 |

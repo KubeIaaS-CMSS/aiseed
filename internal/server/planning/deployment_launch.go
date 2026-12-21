@@ -31,6 +31,15 @@ import (
 func DeploymentAPIContract(model *store.Model, legacy json.RawMessage) json.RawMessage {
 	if model != nil && !store.OperationsUnset(model.Operations) {
 		contract := inferenceapi.ModelContract(model)
+		if raw := bytes.TrimSpace(legacy); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+			var snapshot inferenceapi.Contract
+			if err := json.Unmarshal(raw, &snapshot); err != nil {
+				// Preserve an invalid snapshot for launch validation to reject.
+				return append(json.RawMessage(nil), raw...)
+			}
+			snapshot.Operations = contract.Operations
+			contract = snapshot
+		}
 		encoded, err := json.Marshal(contract)
 		if err == nil {
 			return encoded

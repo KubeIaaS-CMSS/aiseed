@@ -79,11 +79,11 @@ func (s *Service) evaluateAutomaticPlacement(ctx context.Context, req *dto.Deplo
 			Preview:         true, AllowUnresolvedImage: true, ExcludeDeploymentID: excludeDeployment, Engine: engine.Name(), Model: model, Node: node,
 			Selection: previewSelection, Placement: placement, Quick: quick, ExtraArgs: userExtraArgs,
 			Topology:   planning.DistTopology{NNodes: 1, Role: "standalone"},
-			Source:     planning.LaunchSourceFromRequest(image, requestOverrides),
+			Source:     planning.LaunchSourceFromRequest(image, requestOverrides, RequestResourceLayer(req)),
 			ModelMount: modelMount, ComponentMounts: componentMounts,
 			ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
 			MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
-			VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: backend,
+			VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: backend,
 			APIContract: previewSelection.APIContract,
 			ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, node)},
 		})
@@ -196,16 +196,20 @@ func (s *Service) revalidateAutomaticPlacement(ctx context.Context, req *dto.Dep
 		Preview:         true, Engine: engine.Name(), Model: model, Node: node,
 		Selection: previewSelection, Placement: placement, Quick: quick, ExtraArgs: userExtraArgs,
 		Topology:   planning.DistTopology{NNodes: 1, Role: "standalone"},
-		Source:     planning.LaunchSourceFromRequest(req.Image, requestOverrides),
+		Source:     planning.LaunchSourceFromRequest(req.Image, requestOverrides, RequestResourceLayer(req)),
 		ModelMount: modelMount, ComponentMounts: componentMounts,
 		ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy),
 		MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
-		VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: req.PartitionBackend,
+		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		APIContract: previewSelection.APIContract,
 		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: weightStorageID},
 	})
 	detail := "the evaluated placement no longer holds"
 	if planErr != nil {
+		var readFailure *planning.ImageCatalogReadError
+		if errors.As(planErr, &readFailure) {
+			return nil, internal(planErr)
+		}
 		detail = planErr.Error()
 	} else if plan.Output.PlacementError != nil {
 		detail = plan.Output.PlacementError.Error()

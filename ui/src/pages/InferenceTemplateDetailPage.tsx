@@ -1,3 +1,4 @@
+import DeclaredRoutes from "../components/DeclaredRoutes";
 import { playgroundRoute } from "./playground/route";
 import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Descriptions, Drawer, Empty, Input, Modal, Popconfirm, Segmented, Space, Spin, Tabs, Tag, Typography, message } from "antd";
@@ -328,8 +329,8 @@ function EditorTextArea({ ariaLabel, value, onChange, errorFocus }: { ariaLabel:
 }
 
 function SpecUsage({ spec, templateID, navigate, t }: { spec: InferenceSpec; templateID: number; navigate: ReturnType<typeof useNavigate>; t: ReturnType<typeof useTranslation>["t"] }) {  const operations = spec.api?.operations || [];
-  if (!operations.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("detail.noOperations")} />;
-  return <Space direction="vertical" size="large" style={{ width: "100%" }}>{operations.map((operation) => {
+  if (!operations.length) return spec.api?.routes?.length ? <DeclaredRoutes routes={spec.api.routes} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("detail.noOperations")} />;
+  return <Space direction="vertical" size="large" style={{ width: "100%" }}><DeclaredRoutes routes={spec.api?.routes} />{operations.map((operation) => {
     const route = playgroundRoute(operation, undefined, { template_id: String(templateID), spec_source: spec.source, spec: spec.name });
     return <section key={operation.type} className="template-operation-usage"><Space wrap><Typography.Title level={5}>{t(operationLabelKey[operation.type], { defaultValue: operation.type })}</Typography.Title><Tag>{operation.mode}</Tag><Tag color="blue">{operation.endpoint}</Tag><Button type="primary" onClick={() => navigate(route)}>{t("detail.openPlayground")}</Button></Space>{operation.example && <Tabs size="small" items={[{ key: "curl", label: "curl", children: <pre>{operation.example.curl}</pre> }, { key: "python", label: "Python", children: <pre>{operation.example.python}</pre> }]} />}</section>;
   })}</Space>;

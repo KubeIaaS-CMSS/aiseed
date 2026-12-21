@@ -12,6 +12,8 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInput
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
 Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
+Object.defineProperty(globalThis, "requestAnimationFrame", { value: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 0), configurable: true });
+Object.defineProperty(globalThis, "cancelAnimationFrame", { value: clearTimeout, configurable: true });
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
 Object.defineProperties(dom.window.HTMLElement.prototype, {
@@ -51,11 +53,14 @@ import type { DashboardSummary } from "../src/api";
 
 const cards = { nodes: 3, online_nodes: 2, cards: 24, awake: 13, asleep: 4, free: 5, held_outside: 1, unhealthy: 1, offline: 0, contention: { waiting_wakes: 0, held_requests: 2, yields_last_hour: 6 }, allocated: 17 };
 const summary: DashboardSummary = {
+  attention: { total: 0, active_groups: 0, groups: [] },
+  models: { total: 0, ready: 0, preparing: 0, failed: 0 },
+  storage: { shared_count: 0, rows: [] },
   current_metrics: { utilization_pct: 61.4, temperature_c: 74, power_watts: 4200, memory_used_bytes: 1, vram_used_bytes: 1084 * 1024 ** 3, vram_total_bytes: 1408 * 1024 ** 3 },
   nodes: { total: 3, online: 2, offline: 1, connecting: 0, gpus: 7, unusable_gpus: 1, vram_gib: 560, memory_gib: 192 },
   deployments: { total: 12, running: 7, warming: 1, sleeping: 2, pending: 1, other: 1, sleepable: 3 },
   cards,
-  tasks: { batches: { active: 2, waiting: 1 }, benchmarks: 0 },
+  tasks: { batches: { active: 2, waiting: 1 }, benchmarks: 0, benchmarks_queued: 3 },
   by_vendor: [{ key: "nvidia", nodes: 3, gpus: 7, vram_gib: 560, unusable_gpus: 1 }],
   label_keys: [], label_key: "", by_label: [],
 };
@@ -113,36 +118,23 @@ test("the page reads hardware first: compute, then platform services, then stora
 
 test("manual refresh keeps the overview visible and disables repeated clicks until the response arrives", async () => {
   stub();
-  api.storages = async () => ({ items: [{ id: 2, name: "shared", type: "nfs_cache" }], total: 1 }) as never;
-  const detail = { id: 2, name: "shared", nodes: { all: [] }, total_bytes: 100 * 1024 ** 3, available_bytes: 40 * 1024 ** 3 };
-  api.storage = async () => detail as never;
+  const initial = { ...summary, storage: { shared_count: 1, rows: [{ id: 2, name: "shared", total: 100 * 1024 ** 3, available: 40 * 1024 ** 3, problems: 0 }] } };
+  api.dashboardSummary = async () => initial;
   renderPage();
   await screen.findByText("Used 60.0 GiB / total 100.0 GiB");
-  let finishStorage!: () => void;
-  api.storage = async () => {
-    await new Promise<void>(resolve => { finishStorage = resolve; });
-    return { ...detail, available_bytes: 30 * 1024 ** 3 } as never;
-  };
-  await screen.findByText("Normal");
   let finish!: (data: DashboardSummary) => void;
   let requests = 0;
-  api.dashboardSummary = () => {
-    requests++;
-    return new Promise(resolve => { finish = resolve; });
-  };
+  api.dashboardSummary = () => { requests++; return new Promise(resolve => { finish = resolve; }); };
   const button = screen.getByRole("button", { name: i18n.t("common:actions.refresh") }) as HTMLButtonElement;
   fireEvent.click(button);
   assert.equal(button.disabled, true);
   fireEvent.click(button);
   assert.equal(requests, 1);
-  ok(panel("Hardware").textContent?.includes("560GiB"));
-  finish({ ...summary, nodes: { ...summary.nodes, vram_gib: 640 } });
-  await waitFor(() => ok(panel("Hardware").textContent?.includes("640GiB")));
-  assert.equal(button.disabled, true);
   ok(screen.getByText("Used 60.0 GiB / total 100.0 GiB"));
-  finishStorage();
+  finish({ ...initial, nodes: { ...summary.nodes, vram_gib: 640 }, storage: { shared_count: 1, rows: [{ ...initial.storage.rows[0], available: 30 * 1024 ** 3 }] } });
   await screen.findByText("Used 70.0 GiB / total 100.0 GiB");
   await waitFor(() => assert.equal(button.disabled, false));
+  ok(panel("Hardware").textContent?.includes("640GiB"));
 });
 
 test("manual refresh reports a health request failure and clears it after a successful retry", async () => {
@@ -266,16 +258,18 @@ test("deployments count sleeping apart and link pending placements to scheduling
   ok([...foot.querySelectorAll(".dashboard-figure.is-zero")].some((figure) => figure.textContent?.includes("Waiting to wake")));
 });
 
-test("tasks count batches and evaluations, a zero is not a link and unknown batches read as —", async () => {
+test("tasks count batches and evaluations with the queued ones apart, a zero is not a link and unknown batches read as —", async () => {
   stub(); renderPage();
   const tasks = await waitFor(() => { const element = document.querySelector(".dashboard-tasks"); ok(element?.textContent?.includes("Batch jobs")); return element!; });
   const rows = [...tasks.querySelectorAll(".dashboard-task")];
   assert.deepEqual(rows.map((row) => [row.querySelector(".dashboard-task-count")?.textContent, row.querySelector(".dashboard-task-name")?.textContent, row.querySelector("a.dashboard-overview-module-arrow")?.getAttribute("href")]), [["2", "Batch jobs", "/batches"], ["0", "Evaluations", "/evaluations"]]);
   ok(rows[0].textContent?.includes("Validating1"));
   ok(rows[1].querySelector(".dashboard-task-count")?.classList.contains("is-zero"));
+  // Queued evaluations are counted apart from the admitted ones, by the server.
+  ok(rows[1].textContent?.includes("Queued3"), rows[1].textContent ?? "");
   assert.equal(rows[1].querySelectorAll("a").length, 1);
   cleanup();
-  api.dashboardSummary = async () => ({ ...summary, tasks: { batches: null, benchmarks: 1 } });
+  api.dashboardSummary = async () => ({ ...summary, tasks: { batches: null, benchmarks: 1, benchmarks_queued: 0 } });
   renderPage();
   await waitFor(() => assert.equal(document.querySelector(".dashboard-tasks .dashboard-task-count")?.textContent, "—"));
 });
@@ -294,60 +288,41 @@ test("every panel arrow goes to a real page and both clouds link to the connecte
 
 test("attention stays below the page header and keeps direct links when more issues collapse", async () => {
   stub();
-  api.nodesPage = async () => ({ items: [{ name: "host3", hostname: "host3" }], total: 1 }) as never;
-  api.gpus = async () => ({ items: [{ uuid: "gpu-1", name: "H100", arch_family: "Hopper", vendor: "nvidia", allocation_state: "unusable" }], overview: { total: 1, allocation: { allocatable: 0, unusable: 1 } } }) as never;
-  api.monitorOverview = async () => ({ services: [{ deployment_id: 7, name: "service7", state: "running", health: { status: "failed" } }] }) as never;
+  api.dashboardSummary = async () => ({ ...summary, attention: { total: 3, active_groups: 3, groups: [
+    { key: "offlineNodes", count: 1, href: "/nodes?state=offline" },
+    { key: "unusableGPUs", count: 1, href: "/gpus?allocation_state=unusable" },
+    { key: "failedServices", count: 1, href: "/monitor?attention=failed" },
+  ] } });
   renderPage();
-  await waitFor(() => ok(screen.getByRole("button", { name: "1 more" })));
-  const strip = document.querySelector(".dashboard-overview-attention");
-  ok(strip);
-  ok(strip.querySelector('[role="status"][data-status="warning"]'));
-  // The shared page header's root is .page-header (page-header-wrap went with the old header).
+  await screen.findByRole("link", { name: "Offline nodes 1" });
+  const strip = document.querySelector(".dashboard-overview-attention")!;
   ok(document.querySelector(".page-header")!.compareDocumentPosition(strip) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.deepEqual([...strip.querySelectorAll<HTMLAnchorElement>("a")].map((link) => link.getAttribute("href")), ["/nodes", "/gpus?gpu=gpu-1"]);
-  assert.equal(document.querySelectorAll(".dashboard-overview-issues").length, 0);
-  fireEvent.click(screen.getByRole("button", { name: "1 more" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: /service7/ }));
-  await waitFor(() => assert.equal(seenPath, "/monitor/d/7"));
+  assert.deepEqual([...strip.querySelectorAll<HTMLAnchorElement>("a")].map(link => link.getAttribute("href")), ["/nodes?state=offline", "/gpus?allocation_state=unusable"]);
+  fireEvent.click(screen.getByRole("button", { name: "1 more category" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Inference service issues 1" }));
+  await waitFor(() => assert.equal(seenPath, "/monitor?attention=failed"));
 });
 
-test("an offline node's unknown GPU is visible in inventory state but not counted again as a confirmed GPU fault", async () => {
+test("GPU inventory display does not override the server attention predicate", async () => {
   stub();
-  api.dashboardSummary = async () => ({ ...summary, nodes: { ...summary.nodes, total: 3, online: 2, offline: 1, unusable_gpus: 2 } });
-  api.nodesPage = async () => ({ items: [{ name: "host3", hostname: "host3" }], total: 1 }) as never;
-  api.gpus = async () => ({ items: [
-    { uuid: "gpu-offline", name: "RTX 4090", node_state: "offline", allocation_state: "unknown" },
-    { uuid: "gpu-online", name: "RTX 4090", node_state: "online", allocation_state: "partial" },
-    { uuid: "gpu-fault", name: "RTX 3090", node_state: "online", allocation_state: "unusable" },
-  ], overview: { total: 3, allocation: { allocatable: 1, unusable: 1, unknown: 1 } } }) as never;
+  api.dashboardSummary = async () => ({ ...summary, attention: { total: 1, active_groups: 1, groups: [{ key: "unusableGPUs", count: 1, href: "/gpus?allocation_state=unusable" }] } });
+  api.gpus = async () => ({ items: Array.from({ length: 9 }, (_, i) => ({ ...card(String(i), "unknown", "nvidia", 80), allocation_state: "unusable" })), overview: { total: 9, allocation: { unusable: 9 } } }) as never;
   renderPage();
-  await waitFor(() => assert.equal(document.querySelectorAll(".dashboard-overview-attention-items a").length, 2));
-  const attention = document.querySelector(".dashboard-overview-attention")!;
-  ok(attention.textContent?.includes("Needs attention 2"));
-  ok(attention.textContent?.includes("host3") && attention.textContent?.includes("RTX 3090"));
-  ok(!attention.textContent?.includes("RTX 4090"));
+  await screen.findByRole("link", { name: "Unavailable GPUs 1" });
+  ok(!document.querySelector(".dashboard-overview-attention")?.textContent?.includes("Unavailable GPUs 9"));
 });
 
-test("five issues retain object links while six switch to a single category count", async () => {
+test("large attention counts stay one server category", async () => {
   stub();
-  api.dashboardSummary = async () => ({ ...summary, nodes: { ...summary.nodes, total: 2, online: 2, offline: 0 } });
-  api.gpus = async () => ({ items: Array.from({ length: 5 }, (_, index) => ({ uuid: `gpu-${index}`, name: `card-${index}`, vendor: "nvidia", memory_total_bytes: 24 * 1024 ** 3, allocation_state: "unusable" })), overview: { total: 5, allocation: { unusable: 5 } } }) as never;
+  api.dashboardSummary = async () => ({ ...summary, attention: { total: 600, active_groups: 1, groups: [{ key: "unusableGPUs", count: 600, href: "/gpus?allocation_state=unusable" }] } });
   renderPage();
-  await waitFor(() => ok(screen.getByRole("button", { name: "3 more" })));
-  ok(document.querySelector(".dashboard-overview-attention")?.textContent?.includes("Needs attention 5"));
-  ok(screen.getByRole("link", { name: /card-0/ }).getAttribute("href")?.includes("gpu-0"));
-  cleanup();
-  api.gpus = async () => ({ items: Array.from({ length: 6 }, (_, index) => ({ uuid: `gpu-${index}`, name: `card-${index}`, vendor: "nvidia", memory_total_bytes: 24 * 1024 ** 3, allocation_state: "unusable" })), overview: { total: 6, allocation: { unusable: 6 } } }) as never;
-  renderPage();
-  await waitFor(() => ok(screen.getByRole("link", { name: "Unavailable GPUs 6" })));
-  ok(document.querySelector(".dashboard-overview-attention")?.textContent?.includes("Needs attention 1 category"));
-  assert.equal(document.querySelectorAll(".dashboard-overview-attention-link").length, 1);
-  ok(!document.querySelector(".dashboard-overview-attention")?.textContent?.includes("card-0"));
+  await screen.findByRole("link", { name: "Unavailable GPUs 600" });
+  ok(document.querySelector(".dashboard-overview-attention")?.textContent?.includes("1 category"));
 });
 
 test("attention shows every item that fits and folds only the remainder after resizing", async () => {
   stub();
-  api.dashboardSummary = async () => ({ ...summary, nodes: { ...summary.nodes, total: 5, online: 0, offline: 5 } });
+  api.dashboardSummary = async () => ({ ...summary, attention: { total: 5, active_groups: 5, groups: ["offlineNodes", "unusableGPUs", "failedServices", "failedModels", "problemStorages"].map(key => ({ key, count: 1, href: "/"+key })) } });
   api.nodesPage = async () => ({ items: Array.from({ length: 5 }, (_, index) => ({ name: `node-${index + 1}`, hostname: `node-${index + 1}` })), total: 5 }) as never;
   let availableWidth = 900;
   const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
@@ -366,11 +341,11 @@ test("attention shows every item that fits and folds only the remainder after re
     availableWidth = 450;
     fireEvent.resize(window);
     await waitFor(() => assert.equal(document.querySelectorAll(".dashboard-overview-attention-items a").length, 2));
-    ok(screen.getByRole("button", { name: "3 more" }));
+    ok(screen.getByRole("button", { name: "3 more categories" }));
     availableWidth = 580;
     fireEvent.resize(window);
     await waitFor(() => assert.equal(document.querySelectorAll(".dashboard-overview-attention-items a").length, 3));
-    ok(screen.getByRole("button", { name: "2 more" }));
+    ok(screen.getByRole("button", { name: "2 more categories" }));
   } finally {
     if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
     else delete (HTMLElement.prototype as unknown as { clientWidth?: number }).clientWidth;
@@ -379,56 +354,29 @@ test("attention shows every item that fits and folds only the remainder after re
   }
 });
 
-test("incomplete model pagination marks the known issue count as a lower bound", async () => {
+test("unknown attention counts stay disabled and display as unknown", async () => {
   stub();
-  api.dashboardSummary = async () => ({ ...summary, nodes: { ...summary.nodes, total: 2, online: 2, offline: 0 } });
-  api.modelsPage = async ({ page }: { page: number }) => ({
-    items: page === 1 ? [{ id: 1, name: "failed model", presence: { failed: 1 } }] : [],
-    total: 101,
-  }) as never;
+  api.dashboardSummary = async () => ({ ...summary, attention: { total: 0, active_groups: 0, groups: [{ key: "failedModels", count: null, href: "" }] }, models: null });
   renderPage();
-  await waitFor(() => ok(screen.getByRole("link", { name: "Model file issues: at least 1" })));
-  ok(document.querySelector(".dashboard-overview-attention")?.textContent?.includes("Needs attention 1 category"));
-  ok(screen.getAllByText("Some overview data is temporarily unavailable").some(el => el.closest('[role="status"]')));
-  ok(!document.querySelector(".dashboard-overview-attention")?.textContent?.includes("failed model"));
-
-  const button = screen.getByRole("button", { name: i18n.t("common:actions.refresh") }) as HTMLButtonElement;
-  await act(async () => { fireEvent.click(button); });
-  assert.equal(button.disabled, false);
-  ok(screen.getByRole("link", { name: "Model file issues: at least 1" }));
-  assert.equal(screen.queryAllByText(dashboard.overview.refreshIncomplete).length, 0);
+  const unknown = (await screen.findAllByText("Model file issues —")).find(element => !!element.closest("[aria-disabled]"))!;
+  assert.equal(unknown.closest("[aria-disabled]")?.getAttribute("aria-disabled"), "true");
+  assert.equal(unknown.closest("a"), null);
 });
 
-test("hundreds of issues across every category remain a seven-category strip with accurate node count", async () => {
+test("attention loading empty and error never invent links", async () => {
   stub();
-  api.dashboardSummary = async () => ({ ...summary, nodes: { ...summary.nodes, total: 1000, online: 590, connecting: 10, offline: 400 } });
-  api.nodesPage = async () => ({ items: Array.from({ length: 20 }, (_, index) => ({ name: `offline-${index}`, hostname: `offline-${index}` })), total: 400 }) as never;
-  api.gpus = async () => ({ items: Array.from({ length: 80 }, (_, index) => ({ uuid: `gpu-${index}`, name: `faulty-${index}`, vendor: "nvidia", memory_total_bytes: 24 * 1024 ** 3, allocation_state: "unusable" })), overview: { total: 80, allocation: { unusable: 80 } } }) as never;
-  api.monitorOverview = async () => ({ services: [
-    ...Array.from({ length: 60 }, (_, index) => ({ deployment_id: index + 1, name: `service-${index}`, state: "running", health: { status: "failed" } })),
-    { deployment_id: 61, name: "stopped", state: "stopped", health: { status: "failed" } },
-  ] }) as never;
-  api.modelsPage = async () => ({ items: Array.from({ length: 70 }, (_, index) => ({ id: index + 1, name: `model-${index}`, presence: { failed: 1 } })), total: 70 }) as never;
-  api.storages = async () => ({ items: Array.from({ length: 40 }, (_, index) => ({ id: index + 1, name: `storage-${index}`, type: index % 2 ? "nfs" : "local", nodes: { problems: [{ state: "failed" }] } })), total: 40 }) as never;
-  api.storage = async (id: number) => ({ id, name: `storage-${id - 1}`, type: "nfs", nodes: { all: [], problems: [{ state: "failed" }] } }) as never;
-  api.providers = async () => ({ items: [
-    ...Array.from({ length: 20 }, (_, index) => ({ id: index + 1, name: `public-${index}`, kind: "runpod", category: "public_cloud", state: "invalid" })),
-    ...Array.from({ length: 20 }, (_, index) => ({ id: index + 21, name: `private-${index}`, kind: "zstack", category: "private_cloud", state: "invalid" })),
-  ], total: 40 }) as never;
+  let resolve!: (value: DashboardSummary) => void;
+  api.dashboardSummary = () => new Promise(done => { resolve = done; });
   renderPage();
-  await waitFor(() => ok(screen.getByRole("button", { name: "5 more categories" })));
-  const strip = document.querySelector(".dashboard-overview-attention")!;
-  ok(strip.textContent?.includes("Needs attention 7 categories"));
-  assert.deepEqual([...strip.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")]), [["Offline nodes 400", "/nodes"], ["Unavailable GPUs 80", "/gpus"]]);
-  ok(!strip.textContent?.includes("offline-0") && !strip.textContent?.includes("690"));
-  fireEvent.click(screen.getByRole("button", { name: "5 more categories" }));
-  const labels = ["Inference service issues 60", "Model file issues 70", "Storage issues 40", "Public cloud issues 20", "Private cloud issues 20"];
-  await waitFor(() => assert.deepEqual(screen.getAllByRole("menuitem").map(item => item.textContent), labels));
-  for (const [index, to] of ["/monitor", "/models", "/storage", "/providers?category=public_cloud", "/providers?category=private_cloud"].entries()) {
-    if (index) fireEvent.click(screen.getByRole("button", { name: "5 more categories" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: labels[index] }));
-    await waitFor(() => assert.equal(seenPath, to));
-  }
+  assert.equal(document.querySelector(".dashboard-overview-attention"), null);
+  resolve({ ...summary, attention: { total: 0, active_groups: 0, groups: [] } });
+  await screen.findByText("H100");
+  assert.equal(document.querySelector(".dashboard-overview-attention"), null);
+  cleanup();
+  api.dashboardSummary = async () => { throw Error("unavailable"); };
+  renderPage();
+  await screen.findAllByText(dashboard.overview.unavailable);
+  assert.equal(document.querySelector(".dashboard-overview-attention"), null);
 });
 
 test("default local storage stays in Storage and an overview with no shared storage has an honest empty state", async () => {
@@ -446,23 +394,16 @@ test("default local storage stays in Storage and an overview with no shared stor
 
 test("shared storage uses storage-level capacity once and leaves node cache details in Storage", async () => {
   stub();
-  api.storages = async () => ({ items: [{ id: 2, name: "shared", type: "nfs_cache" }], total: 1 }) as never;
-  api.storage = async () => ({ id: 2, name: "shared", type: "nfs_cache", total_bytes: 110 * 1024 ** 3, available_bytes: 40 * 1024 ** 3, nodes: { all: [
-    { node_uuid: "a", node_name: "a", total_bytes: 100 * 1024 ** 3, available_bytes: 50 * 1024 ** 3, cache: { used_bytes: 1024 ** 3, reclaimable_bytes: 0 } },
-    { node_uuid: "b", node_name: "b", total_bytes: 100 * 1024 ** 3, available_bytes: 50 * 1024 ** 3, cache: { used_bytes: 2 * 1024 ** 3, reclaimable_bytes: 0 } },
-  ], problems: [{ node_uuid: "a", state: "offline" }] } }) as never;
+  api.dashboardSummary = async () => ({ ...summary, storage: { shared_count: 1, rows: [{ id: 2, name: "shared", total: 110 * 1024 ** 3, available: 40 * 1024 ** 3, problems: 0 }] } });
   renderPage();
-  await waitFor(() => ok(screen.getByText("Used 70.0 GiB / total 110.0 GiB")));
+  await screen.findByText("Used 70.0 GiB / total 110.0 GiB");
   assert.equal(document.querySelectorAll(".dashboard-overview-storage-row").length, 1);
-  ok(!document.querySelector(".dashboard-overview-storage-row")?.textContent?.includes("nodes with issues"));
   ok(!document.querySelector(".dashboard-overview")?.textContent?.includes("Model cache"));
-  ok(!document.querySelector(".dashboard-overview")?.textContent?.includes("3.0 GiB"));
 });
 
 test("multiple shared storages stay in a compact two-row page with the full count visible", async () => {
   stub();
-  api.storages = async () => ({ items: [1, 2, 3].map((id) => ({ id, name: `shared-${id}`, type: "nfs_cache" })), total: 3 }) as never;
-  api.storage = async (id: number) => ({ id, name: `shared-${id}`, type: "nfs_cache", total_bytes: 100 * 1024 ** 3, available_bytes: id * 10 * 1024 ** 3, nodes: { all: [], problems: [] } }) as never;
+  api.dashboardSummary = async () => ({ ...summary, storage: { shared_count: 3, rows: [1, 2, 3].map(id => ({ id, name: `shared-${id}`, total: 100 * 1024 ** 3, available: id * 10 * 1024 ** 3, problems: 0 })) } });
   renderPage();
   const capacity = document.querySelector(".dashboard-storage")!;
   await waitFor(() => assert.equal(capacity.querySelectorAll(".dashboard-overview-storage-row").length, 2));
@@ -475,32 +416,21 @@ test("multiple shared storages stay in a compact two-row page with the full coun
   ok(capacity.textContent?.includes("Used 70.0 GiB / total 100.0 GiB"));
 });
 
-test("one failed storage detail keeps the other storage's capacity visible and warns about incomplete data", async () => {
+test("unknown storage capacity preserves other server rows", async () => {
   stub();
-  api.storages = async () => ({ items: [
-    { id: 1, name: "broken", type: "nfs" },
-    { id: 2, name: "healthy", type: "nfs_cache" },
-  ], total: 2 }) as never;
-  api.storage = async (id: number) => {
-    if (id === 1) throw new Error("detail unavailable");
-    return { id, name: "healthy", type: "nfs_cache", total_bytes: 100 * 1024 ** 3, available_bytes: 40 * 1024 ** 3,
-      nodes: { all: [{ node_uuid: "a", node_name: "a", cache: { used_bytes: 2 * 1024 ** 3, reclaimable_bytes: 1024 ** 3 } }], problems: [] } } as never;
-  };
+  api.dashboardSummary = async () => ({ ...summary, storage: { shared_count: 2, rows: [{ id: 1, name: "unknown", total: null, available: null, problems: 1 }, { id: 2, name: "healthy", total: 100 * 1024 ** 3, available: 40 * 1024 ** 3, problems: 0 }] } });
   renderPage();
-  await waitFor(() => ok(screen.getByText("Used 60.0 GiB / total 100.0 GiB")));
-  assert.equal(document.querySelectorAll(".dashboard-overview-storage-row").length, 1);
-  ok(screen.getAllByText("Some overview data is temporarily unavailable").some(el => el.closest('[role="status"]')));
+  await screen.findByText("Used 60.0 GiB / total 100.0 GiB");
+  assert.equal(document.querySelectorAll(".dashboard-overview-storage-row").length, 2);
+  ok(screen.getByText(dashboard.overview.capacityUnknown));
 });
 
-test("unavailable shared storage details do not claim no shared storage is configured", async () => {
+test("unavailable storage projection does not claim no storage is configured", async () => {
   stub();
-  api.storages = async () => ({ items: [{ id: 1, name: "inaccessible", type: "nfs_cache" }], total: 1 }) as never;
-  api.storage = async () => { throw new Error("detail unavailable"); };
+  api.dashboardSummary = async () => ({ ...summary, storage: null });
   renderPage();
-  await waitFor(() => ok(screen.getAllByText("Some overview data is temporarily unavailable").some(el => el.closest('[role="status"]'))));
-  const panel = document.querySelector(".dashboard-storage > .dashboard-panel");
-  ok(panel?.textContent?.includes("Some overview data is temporarily unavailable"));
-  ok(!panel?.textContent?.includes("No shared storage"));
+  await waitFor(() => ok(panel("Shared storage used / total").textContent?.includes(dashboard.overview.unavailable)));
+  ok(!panel("Shared storage used / total").textContent?.includes("No shared storage"));
 });
 
 test("stopped services do not become attention items", async () => {
@@ -524,7 +454,7 @@ for (const scenario of [
       cards: { ...cards, cards: scenario.gpus, awake: 0, asleep: 0, allocated: 0, free: scenario.gpus, held_outside: 0, unhealthy: 0, offline: 0 },
       current_metrics: { ...summary.current_metrics!, utilization_pct: 0, temperature_c: 0, power_watts: 0 },
       deployments: { ...summary.deployments, total: 0, running: 0, warming: 0, sleeping: 0, pending: 0, other: 0 },
-      tasks: { batches: { active: 0, waiting: 0 }, benchmarks: 0 },
+      tasks: { batches: { active: 0, waiting: 0 }, benchmarks: 0, benchmarks_queued: 0 },
     });
     api.gpus = async () => ({ items: scenario.gpus ? [card("only", "H100", "nvidia", 80)] : [], overview: { total: scenario.gpus, allocation: { unusable: 0 } } }) as never;
     api.providers = async () => ({ items: [], total: 0 });
@@ -550,8 +480,7 @@ test("the usage panel reads the 24-hour usage once and opens usage analytics on 
 
 test("storage pages: Previous is off on the first page, Next is off on the last, and Previous goes back", async () => {
   stub();
-  api.storages = async () => ({ items: [1, 2, 3, 4, 5].map((id) => ({ id, name: `shared-${id}`, type: "nfs_cache" })), total: 5 }) as never;
-  api.storage = async (id: number) => ({ id, name: `shared-${id}`, type: "nfs_cache", total_bytes: 100 * 1024 ** 3, available_bytes: 50 * 1024 ** 3, nodes: { all: [], problems: [] } }) as never;
+  api.dashboardSummary = async () => ({ ...summary, storage: { shared_count: 5, rows: [1, 2, 3, 4, 5].map(id => ({ id, name: `shared-${id}`, total: 100 * 1024 ** 3, available: 50 * 1024 ** 3, problems: 0 })) } });
   renderPage();
   const capacity = document.querySelector(".dashboard-storage")!;
   const names = () => [...capacity.querySelectorAll(".dashboard-overview-storage-row a")].map((link) => link.textContent);
@@ -575,8 +504,7 @@ test("storage pages: Previous is off on the first page, Next is off on the last,
 
 test("two shared storages fit one page and show no page controls", async () => {
   stub();
-  api.storages = async () => ({ items: [1, 2].map((id) => ({ id, name: `shared-${id}`, type: "nfs_cache" })), total: 2 }) as never;
-  api.storage = async (id: number) => ({ id, name: `shared-${id}`, type: "nfs_cache", total_bytes: 100 * 1024 ** 3, available_bytes: 50 * 1024 ** 3, nodes: { all: [], problems: [] } }) as never;
+  api.dashboardSummary = async () => ({ ...summary, storage: { shared_count: 2, rows: [1, 2].map(id => ({ id, name: `shared-${id}`, total: 100 * 1024 ** 3, available: 50 * 1024 ** 3, problems: 0 })) } });
   renderPage();
   await waitFor(() => assert.equal(document.querySelectorAll(".dashboard-overview-storage-row").length, 2));
   assert.equal(screen.queryByRole("button", { name: "Next page" }), null);
@@ -586,7 +514,7 @@ test("two shared storages fit one page and show no page controls", async () => {
 test("three vendors are all listed without a fold; a vendor without a logo is named in text", async () => {
   stub();
   api.gpus = async () => ({ items: [
-    card("a", "MI300X", "amd", 192), card("b", "P800", "kunlunxin", 96), card("c", "", "metax", 64),
+    card("a", "MI300X", "amd", 192), card("b", "P800", "kunlunxin", 96), card("c", "", "unknown", 64),
   ], overview: { total: 3, allocation: {} } }) as never;
   renderPage();
   const models = await waitFor(() => { const element = panel("Hardware")?.querySelector(".dashboard-models"); ok(element?.querySelector(".dashboard-model-row")); return element!; });
@@ -623,4 +551,21 @@ test("a single AMD fleet reads All AMD and lists every model when there are no m
   ok(models.querySelector(".dashboard-models-single-head")?.textContent?.includes("All AMD"));
   assert.deepEqual([...models.querySelectorAll(".dashboard-model-row .dashboard-model-name")].map((name) => name.textContent), ["MI300X", "MI210"]);
   assert.equal(models.querySelector(".is-more"), null);
+});
+
+test("attention uses only server counts and destinations and never scans model or storage lists", async () => {
+  stub();
+  api.dashboardSummary = async () => ({ ...summary, attention: { total: 7, active_groups: 2, groups: [
+    { key: "offlineNodes", count: 2, href: "/nodes?state=offline" },
+    { key: "failedModels", count: 5, href: "/models?presence=failed" },
+    { key: "unusableGPUs", count: 0, href: "" },
+  ] }, models: { total: 800, ready: 700, preparing: 4, failed: 5 }, storage: { shared_count: 0, rows: [] } });
+  api.modelsPage = async () => { throw Error("dashboard must not scan models"); };
+  api.storages = async () => { throw Error("dashboard must not scan storages"); };
+  api.nodesPage = async () => { throw Error("dashboard must not scan nodes"); };
+  renderPage();
+  assert.equal((await screen.findByRole("link", { name: "Offline nodes 2" })).getAttribute("href"), "/nodes?state=offline");
+  assert.equal(screen.getByRole("link", { name: "Model file issues 5" }).getAttribute("href"), "/models?presence=failed");
+  fireEvent.click(screen.getByRole("button", { name: "1 more category" }));
+  assert.equal((await screen.findByRole("menuitem", { name: "Unavailable GPUs 0" })).getAttribute("aria-disabled"), "true");
 });

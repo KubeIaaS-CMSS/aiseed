@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/deployment/replicas-related",
+  "name": "Model registration and explicitly selected stopped deployment deletion",
+  "priority": "P0",
+  "page_id": "models",
+  "control_id": "models.related-deletion",
+  "test_file": "test/e2e/model_related_browser.py",
+  "test_function": "test_related",
+  "driver_file": "test/e2e/deployment_replicas.py",
+  "command": "python3 test/e2e/deployment_replicas.py --case related --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "admin browser and run-owned inference key",
+  "fixture": "Fresh server/SQLite, real WS agent, dedicated Docker daemon and pinned fake-engine image; synthetic GPU discovery for scheduling only",
+  "scope": "One related deployment; bounded eligibility/confirmation mainline, no complete component acceptance.",
+  "controls": ["model-row-menu", "delete-model", "related-preview", "cancel", "stop-deployment", "stop-confirmation", "related-checkbox", "delete-confirmation", "reload"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "cleanup"],
+  "missing": ["node related deletion and SSH uninstall", "late references and transactional rollback through browser", "multiple related deployments", "complete keyboard, loading/error and layout matrices", "real GPU inference"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "active-refusal-stop-explicit-selection",
+    "mainline": "A running deployment blocks model deletion and its checkbox. Browser cancels, stops the deployment, observes zero instances and actual container absence, then explicitly selects the exact related ID. DELETE and independent GET/reload prove both registrations absent while file hashes remain unchanged.",
+    "binding": "test_related()"
+  }]
+}

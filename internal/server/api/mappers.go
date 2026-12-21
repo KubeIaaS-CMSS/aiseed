@@ -85,6 +85,8 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		MasterAddr: d.MasterAddr, MasterPort: d.MasterPort,
 		RoutingPolicy: policy, StartTimeoutSec: d.StartTimeoutSec, RestartRequestedAt: utcTimePtr(d.RestartRequestedAt),
 	}
+	image, found := rows.TemplateSpecImage(d)
+	out.ImageSourcesOutdated = deployment.ImageSourcesOutdated(d, image, found)
 	out.ExtraArgs = d.ExtraArgs
 	out.Health = a.deploymentHealth(d)
 	out.TokenizeEnabled = !d.TokenizeDisabled
@@ -161,6 +163,7 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		}
 	}
 	out.Operations = []dto.DeploymentOperation{}
+	out.Routes = declaredRoutesView(inferenceapi.DeploymentRoutes(d), d.ServedName)
 	model := rows.Model(d.ModelID)
 	contract := inferenceapi.ResolveDeploymentContract(nil, d) // no operations
 	if model != nil && d.ModelID != 0 {
@@ -397,6 +400,7 @@ func (a *apiHandlers) instanceDTOFrom(rows deployment.Rows, in *store.Instance) 
 			d.PreStartArgv, d.PreStartScript = spec.PreStartArgv, spec.PreStartScript
 			d.Entrypoint, d.Argv, d.Env, d.DockerArgs, d.ModelMount = spec.Entrypoint, spec.Argv, spec.Env, spec.DockerArgs, spec.ModelMount
 			d.ShmBytes = spec.ShmBytes
+			d.Resources = containerResourcesDTO(in.ContainerResourceLimits())
 			d.VRAMLimitBytes = spec.VRAMLimitBytes
 			if d.Env == nil {
 				d.Env = map[string]string{}

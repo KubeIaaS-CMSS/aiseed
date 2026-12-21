@@ -53,6 +53,9 @@ func ParseMetadataWithin(ctx context.Context, root, dir string) (modelmetadata.R
 		if err != nil {
 			return report, err
 		}
+		if report.ReadError {
+			return report, nil
+		}
 		if report.Prune {
 			return report, nil
 		}

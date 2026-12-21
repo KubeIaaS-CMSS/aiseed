@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"errors"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -90,6 +91,11 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 			}
 		}
 		if planErr != nil {
+			var readFailure *planning.ImageCatalogReadError
+			if errors.As(planErr, &readFailure) {
+				env.out.err = internal(planErr)
+				return evaluatePlanResult{}, false
+			}
 			// Launch-assembly failures name no form control; they belong on the
 			// page-level error line, not beside a parameter.
 			env.errs.add("", planErr)

@@ -67,7 +67,11 @@ type ggufTokenizerCase struct {
 
 func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 	t.Helper()
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	// Isolate both Darwin's HOME/Library/Caches and Unix's XDG cache.
+	cacheHome := t.TempDir()
+	t.Setenv("HOME", cacheHome)
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	t.Setenv("LocalAppData", cacheHome)
 	f := newTokenizerFixture(t, strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
 	model, err := f.admission.store.UpsertModel(&store.Model{
 		Source: "modelscope", SourceID: ggufTokenizerWeightRepo,
@@ -240,7 +244,7 @@ func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 	d := f.admission.handlers.d
 	d.Server = StaticServerSettings{Loopback: "http://" + server.Listener.Addr().String()}
 	d.PlaygroundV1, d.ProxyV1 = gateway.PlaygroundHandler(d.AISecretbox), gateway.Handler()
-	server.Config.Handler = Router(d)
+	server.Config.Handler = Router(withBenchmarkExecutor(t, d))
 	server.Start()
 	t.Cleanup(server.Close)
 	client := server.Client()

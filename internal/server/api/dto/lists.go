@@ -46,6 +46,7 @@ type ListPage[T any] struct {
 
 // DeploymentPage is one page of GET /api/v1/deployments?page=…, newest first.
 type DeploymentPage struct {
+	Bulk BatchCapabilities `json:"bulk"`
 	ListPage[DeploymentListItem]
 	NodeOptions []DeploymentNodeOption `json:"node_options"`
 }
@@ -70,21 +71,23 @@ type DeploymentRuntimeNode struct {
 // GET /api/v1/deployments/{id}; every field here but preparation has the
 // meaning and value it has on Deployment.
 type DeploymentListItem struct {
+	Routes []DeclaredRoute `json:"routes,omitempty"`
 	// Preparation is the first of the deployment's model_progress still being
 	// prepared while it is active; the detail has the whole list.
-	Preparation      *ModelNodePresence `json:"preparation,omitempty"`
-	ID               uint               `json:"id"`
-	Name             string             `json:"name"`
-	TemplateID       uint               `json:"template_id,omitempty"`
-	TemplateDeviated bool               `json:"template_deviated"`
-	Engine           string             `json:"engine"`
-	Image            string             `json:"image,omitempty"`
-	ModelID          uint               `json:"model_id"`
-	ModelName        string             `json:"model_name"`
-	ServedName       string             `json:"served_name"`
-	NodeUUID         string             `json:"node_uuid"`
-	NodeName         string             `json:"node_name,omitempty"`
-	NodeNames        []string           `json:"node_names,omitempty"`
+	Preparation          *ModelNodePresence `json:"preparation,omitempty"`
+	ID                   uint               `json:"id"`
+	Name                 string             `json:"name"`
+	TemplateID           uint               `json:"template_id,omitempty"`
+	TemplateDeviated     bool               `json:"template_deviated"`
+	Engine               string             `json:"engine"`
+	Image                string             `json:"image,omitempty"`
+	ModelID              uint               `json:"model_id"`
+	ModelName            string             `json:"model_name"`
+	ServedName           string             `json:"served_name"`
+	NodeUUID             string             `json:"node_uuid"`
+	NodeName             string             `json:"node_name,omitempty"`
+	NodeNames            []string           `json:"node_names,omitempty"`
+	ImageSourcesOutdated bool               `json:"image_sources_outdated,omitempty"`
 	// RuntimeNodes and RuntimeNodeNames are where the deployment's instances
 	// run now, as on Deployment. node_uuid/node_name/node_names beside them
 	// stay the placement target, so a row can show where a deployment was
@@ -208,6 +211,9 @@ type NodeGPUCount struct {
 // DashboardSummary is what the dashboard shows of the fleet, counted on the
 // server so the page does not fetch every node and deployment.
 type DashboardSummary struct {
+	Attention      DashboardAttention      `json:"attention"`
+	Models         *DashboardModels        `json:"models"`
+	Storage        *DashboardStorage       `json:"storage"`
 	CurrentMetrics DashboardCurrentMetrics `json:"current_metrics"`
 	Nodes          DashboardNodes          `json:"nodes"`
 	Deployments    DashboardDeployments    `json:"deployments"`
@@ -279,6 +285,9 @@ type DashboardTasks struct {
 	// Benchmarks are the evaluation runs pending or running, of every user:
 	// evaluation runs are not owned per user.
 	Benchmarks int `json:"benchmarks"`
+	// BenchmarksQueued are the evaluation runs waiting in the queue, counted
+	// apart from those admitted (ADR 0097).
+	BenchmarksQueued int `json:"benchmarks_queued"`
 }
 
 // DashboardBatches counts the batches the caller may see: Active are in
@@ -302,6 +311,7 @@ type CapacityGroup struct {
 // ModelPage is one page of GET /api/v1/models?page=…: the matching models as
 // list rows and the summary of every model.
 type ModelPage struct {
+	Bulk BatchCapabilities `json:"bulk"`
 	ListPage[ModelListItem]
 	Summary ModelListSummary `json:"summary"`
 }

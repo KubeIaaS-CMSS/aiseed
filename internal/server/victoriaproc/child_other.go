@@ -2,6 +2,12 @@
 
 package victoriaproc
 
-import "syscall"
+import "os/exec"
 
-func childProcessAttrs() *syscall.SysProcAttr { return nil }
+func startChild(cmd *exec.Cmd, wait func()) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go wait()
+	return nil
+}

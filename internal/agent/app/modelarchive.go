@@ -12,6 +12,20 @@ import (
 
 func (n *NodeRuntime) StreamModelArchive(ctx context.Context, path string, w io.Writer) error {
 	root := n.resolveModelPath(path)
+	root, release, err := n.storageWork().holdPath(ctx, root, remountWait)
+	if err != nil {
+		if s := n.storageWork(); s != nil {
+			s.poke(false)
+		}
+		return err
+	}
+	defer release()
+	return streamModelArchive(ctx, root, w)
+}
+
+// streamModelArchive writes an already-admitted root. Peer senders hold its
+// storage before dialing, so they must not enter the same gate a second time.
+func streamModelArchive(ctx context.Context, root string, w io.Writer) error {
 	if _, err := validateModelDir(root); err != nil {
 		return err
 	}
@@ -87,6 +101,14 @@ func (n *NodeRuntime) ReceiveModelArchive(ctx context.Context, path string, r io
 	if err != nil {
 		return err
 	}
+	root, release, err := n.storageWork().holdPath(ctx, root, remountWait)
+	if err != nil {
+		if s := n.storageWork(); s != nil {
+			s.poke(false)
+		}
+		return err
+	}
+	defer release()
 	return n.receiveModelArchiveAtomic(ctx, root, r)
 }
 

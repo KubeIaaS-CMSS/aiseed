@@ -1,12 +1,13 @@
+import { Button as FilterButton } from "../components/ui/button";
 import { useState } from "react";
 import { Alert, Button, Card, Space, Tooltip, Typography } from "antd";
 import { EditOutlined, PlusOutlined, ProfileOutlined, SettingOutlined } from "@ant-design/icons";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import PageHeader from "../components/PageHeader";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
 import { useIsAdmin } from "../components/useIsAdmin";
-import { api, usePolling, type List, type Node } from "../api";
+import { api, usePolling, useQueryPolling, type List, type Node } from "../api";
 import { storageTypeInfo, type Storage } from "../storageTypes";
 import { storageTypeLabel } from "../storageDisplay";
 import StorageCapacity from "./storage/StorageCapacity";
@@ -43,7 +44,10 @@ export default function StoragePage() {
   const { t } = useTranslation("storage");
   const isAdmin = useIsAdmin();
   const detail = useDetailParam("storage");
-  const storages = usePolling<List<Storage>>(api.storages, 15000);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const attention = searchParams.get("attention") ?? "";
+  const storages = useQueryPolling<List<Storage>>(() => api.storages(attention || undefined), 15000, attention);
+  const clearAttention = () => { const next = new URLSearchParams(searchParams); next.delete("attention"); setSearchParams(next); };
   const nodes = usePolling<List<Node>>(api.nodes, 0);
   // Another page may send a storage to add (a Slurm cluster's NAS): the form opens with it.
   const location = useLocation();
@@ -109,6 +113,7 @@ export default function StoragePage() {
         description={t("page.description")}
         extra={<Space>{addButton}<Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)}>{t("page.settings")}</Button></Space>}
       />
+      {attention && <FilterButton onClick={clearAttention}>{t("common:resourceTable.clearFilters")}</FilterButton>}
       {runner.error && <Alert type="error" showIcon closable onClose={runner.clearError} message={t("actions.failed")} description={runner.error} style={{ marginBottom: 12 }} />}
       <Card>
         <ResourceTable<Storage>

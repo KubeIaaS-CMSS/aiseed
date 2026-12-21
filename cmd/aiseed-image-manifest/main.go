@@ -142,6 +142,23 @@ type matrixItem struct {
 	// has run on real hardware and an inference template names it. Absent
 	// means listed. The id is still validated either way.
 	Catalog *bool `yaml:"catalog"`
+	// Capabilities declares image build facts (ADR 0096).
+	Capabilities             matrixCapabilities `yaml:"capabilities"`
+	Engine                   string             `yaml:"engine"`
+	BaseNote                 string             `yaml:"base_note"`
+	BaseRequiresCleanHistory bool               `yaml:"base_requires_clean_history"`
+}
+
+type matrixCapabilities struct {
+	DGPU      *bool            `yaml:"dgpu"`
+	KVOffload *matrixKVOffload `yaml:"kv_offload"`
+}
+
+type matrixKVOffload struct {
+	MemoryTier    string `yaml:"memory_tier"`
+	DiskTier      string `yaml:"disk_tier"`
+	NeedsHMAOff   bool   `yaml:"needs_hma_off"`
+	DiskMinKernel string `yaml:"disk_min_kernel"`
 }
 
 // parsedTag is what an id says about an image. The matrix's own engine and
@@ -172,7 +189,9 @@ func generate(data []byte, opt options) ([]byte, error) {
 		return nil, fmt.Errorf("catalog date %q must be YYYY-MM-DD", opt.Date)
 	}
 	var matrix matrixFile
-	if err := yaml.Unmarshal(data, &matrix); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&matrix); err != nil {
 		return nil, fmt.Errorf("parse matrix: %w", err)
 	}
 	for _, entry := range matrix.LegacyTags {
@@ -198,6 +217,10 @@ func generate(data []byte, opt options) ([]byte, error) {
 		}
 		if item.ManualOnly {
 			version.AutoSelect = "manual"
+		}
+		version.Capabilities = manifest.ImageCapabilities{DGPU: item.Capabilities.DGPU}
+		if kv := item.Capabilities.KVOffload; kv != nil {
+			version.KVOffload = &manifest.KVOffload{MemoryTier: kv.MemoryTier, DiskTier: kv.DiskTier, NeedsHMAOff: kv.NeedsHMAOff, DiskMinKernel: kv.DiskMinKernel}
 		}
 		name := seriesName(tag.Engine, tag.Backend)
 		series := seriesByName[name]

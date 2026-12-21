@@ -12,6 +12,7 @@ const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
 const apiModule = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { ModelStorageFileDelete } = await import("../src/pages/models/ModelStorageFileDelete.tsx");
 
 const api = apiModule.api;
@@ -25,13 +26,23 @@ function presence(over: Record<string, unknown> = {}) {
 }
 function renderDelete(p = presence(), onDone = () => {}) {
   const row = p as unknown as Record<string, any>;
-  return render(<I18nextProvider i18n={i18n}><ModelStorageFileDelete modelId={model.id} storageId={row.storage_id} storageName={row.storage_name} storageType={row.storage_type} writable={row.writable} cachedNodes={row.cached_nodes} onDone={onDone} /></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><FeedbackHost /><ModelStorageFileDelete modelId={model.id} storageId={row.storage_id} storageName={row.storage_name} storageType={row.storage_type} writable={row.writable} cachedNodes={row.cached_nodes} onDone={onDone} /></I18nextProvider>);
 }
 const sharedByOthers = () => new APIError("STORAGE_SHARED_BY_OTHER_CONTROL_PLANES", {
   storage: "archive",
   control_planes: [{ id: "cp-a", name: "lab-east", last_seen_seconds: 120, fresh: true }, { id: "cp-b", name: "lab-west", last_seen_seconds: 7200, fresh: false }],
 }, "other control planes use it", 409);
 const dialog = () => screen.findByRole("dialog");
+
+test("a changed directory reports retained files instead of claiming file deletion", async () => {
+	api.deleteModelInStorage = (async () => ({files_retained:true,size_bytes:0})) as never;
+	let done = 0;
+	renderDelete(presence(),()=>{done++;});
+	fireEvent.click(screen.getByRole("button",{name:models.action.deleteModelFiles}));
+	fireEvent.click(within(await dialog()).getByRole("button",{name:models.storageDelete.confirm}));
+	await waitFor(()=>assert.equal(done,1));
+	assert.ok(await screen.findByText("Registration removed; files retained."));
+});
 
 test("the confirmation states what an nfs delete reaches and what an nfs_cache delete also clears", async () => {
   api.deleteModelInStorage = (async () => {}) as never;

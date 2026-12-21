@@ -78,7 +78,9 @@ func outboundDNSFixture(t *testing.T, records map[string][]netip.Addr) *atomic.I
 	}()
 	previous := net.DefaultResolver
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "udp", conn.LocalAddr().String())
+		// Resolver work can outlive a canceled lookup. Keep its dialer off the
+		// global pointer that cleanup restores while that work winds down.
+		return (&net.Dialer{Resolver: previous}).DialContext(ctx, "udp", conn.LocalAddr().String())
 	}}
 	t.Cleanup(func() {
 		net.DefaultResolver = previous

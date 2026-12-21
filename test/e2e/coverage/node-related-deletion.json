@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/node/related-deletion",
+  "name": "Node management record and explicitly selected stopped deployment deletion",
+  "priority": "P0",
+  "page_id": "nodes",
+  "control_id": "nodes.related-deletion",
+  "test_file": "test/e2e/node_related_browser.py",
+  "test_function": "test_node_related",
+  "driver_file": "test/e2e/deployment_replicas.py",
+  "command": "python3 test/e2e/deployment_replicas.py --case node-related --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "admin browser and run-owned inference key",
+  "fixture": "Fresh server/SQLite, real WS agent, dedicated Docker daemon and pinned fake-engine; synthetic GPU discovery for scheduling only",
+  "scope": "One related deployment and force deletion of management records; no complete component acceptance.",
+  "controls": ["node-row-menu", "delete-node", "related-preview", "cancel", "stop-deployment", "stop-confirmation", "force-checkbox", "related-checkbox", "delete-confirmation", "reload"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "cleanup"],
+  "missing": ["SSH uninstall", "late references and transactional rollback through browser", "multiple related deployments", "complete keyboard, loading/error and layout matrices", "real GPU inference"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "active-refusal-stop-force-explicit-selection",
+    "mainline": "An active deployment blocks node deletion even with force. Browser cancels, stops the deployment and observes zero instances and actual container absence. Force and related selection are independent; DELETE confirms the exact eligible ID, independent GET/reload prove both management records absent, and model registration/file hashes remain intact.",
+    "binding": "test_node_related()"
+  }]
+}

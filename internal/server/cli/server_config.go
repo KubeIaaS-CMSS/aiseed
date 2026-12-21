@@ -58,6 +58,9 @@ func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string
 	if !given["data"] && file.DataDir != "" {
 		cfg.DataDir = file.DataDir
 	}
+	if !given["proxy-protocol-from"] {
+		cfg.ProxyProtocolFrom = strings.Join(file.ProxyProtocolFrom, ",")
+	}
 	if !given["trusted-proxies"] && len(file.TrustedProxies) > 0 {
 		cfg.TrustedProxies = strings.Join(file.TrustedProxies, ",")
 	}

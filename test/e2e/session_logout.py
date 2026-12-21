@@ -41,6 +41,23 @@ COOKIE = "aiseed_session"
 DENIED = {"code": "AUTHENTICATION_REQUIRED", "error": "authentication required"}
 
 
+def management_identity(body):
+    return {key: body[key] for key in ("id", "username", "role")}
+
+
+def management_me(base, token=""):
+    status, body = http(base, "GET", ME, token)
+    return status, management_identity(body) if status == 200 else body
+
+
+def click_logout(page, label):
+    account = page.locator("button[aria-haspopup='menu']").filter(has=page.locator(".app-header-user"))
+    expect(account).to_have_count(1)
+    account.click()
+    menu = page.get_by_role("menu").last
+    menu.get_by_role("menuitem", name=label, exact=True).click()
+
+
 def exercise_login_prefix(page, auth):
     """The username affix wrapper carries the input-prefix class."""
     username = page.get_by_role("textbox", name=auth["username"], exact=True)
@@ -56,7 +73,8 @@ def cookie_identity(play, base, value):
     client = play.request.new_context(extra_http_headers={"Cookie": f"{COOKIE}={value}"})
     try:
         response = client.get(base + ME)
-        return response.status, response.json()
+        body = response.json()
+        return response.status, management_identity(body) if response.status == 200 else body
     finally:
         client.dispose()
 
@@ -376,7 +394,9 @@ def exercise_credential_expiry(server, report, play, idle, artifacts):
     from local_browser_fixture import LocalServer
     root = artifacts.private / "expiry"
     root.mkdir(mode=0o700)
-    scoped = LocalServer(server.binary, root, session_idle_timeout=idle)
+    scoped = LocalServer(server.binary, root,
+                         victoria_bin_dir=ROOT / "data/victoria-bin",
+                         session_idle_timeout=idle)
     deadline = _duration_seconds(idle)
     evidence = {"session_idle_timeout": idle, "own_server": True}
     try:
@@ -499,7 +519,9 @@ def test_inactivity_and_draft(play, args, artifacts, report, locale, idle="2s"):
     # A fresh server and database: its own login, its own cookies, nothing borrowed.
     idle_root = artifacts.private / "idle"
     idle_root.mkdir(mode=0o700)
-    other = LocalServer(args.server_bin, idle_root, session_idle_timeout=idle)
+    other = LocalServer(args.server_bin, idle_root,
+                        victoria_bin_dir=ROOT / "data/victoria-bin",
+                        session_idle_timeout=idle)
     report["inactivity"] = {"session_idle_timeout": idle, "configured_via": "server.yaml session_idle_timeout",
         "default_in_source": "auth.SessionPolicy.Normalized IdleTimeout 24h",
         "own_server": True}
@@ -874,7 +896,7 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     expect(page).to_have_url(server.base + "/networks")
     expect(page.get_by_role("dialog")).to_have_count(0)
     check(not any(c["name"] == COOKIE for c in context.cookies()), "failed login created a cookie")
-    check(http(server.base, "GET", ME) == (401, DENIED), "failed login made anonymous client authorized")
+    check(management_me(server.base) == (401, DENIED), "failed login made anonymous client authorized")
     report["login_hide_required_mark"] = True
     report["evidence"].append({"layer": "ui", "empty_required_no_post": True, "secret_masked": True,
         "wrong_credential": "401 INVALID_CREDENTIALS; field retained; actionable translated alert"})
@@ -924,7 +946,7 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     expect(page.get_by_label(auth["password"], exact=True)).to_have_count(0)
     old_cookie, old_bearer, identity = capture_credentials(accepted.value, context, artifacts, auth_body(page, LOGIN))
     check(cookie_identity(play, server.base, old_cookie) == (200, identity), "original cookie is not usable before logout")
-    check(http(server.base, "GET", ME, old_bearer) == (200, identity), "original login bearer is not usable before logout")
+    check(management_me(server.base, old_bearer) == (200, identity), "original login bearer is not usable before logout")
     report["login_single_submit"] = True
     report["evidence"].append({"layer": "request", "path": LOGIN, "method": "POST", "status": 200,
         "body": {"username": "admin", "password": "[REDACTED]"}, "identity": identity,
@@ -939,7 +961,7 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
 
     # UI 注销撤销原会话；第二标签要求重登，原 Cookie/Bearer 必须真实返回 401。
     with page.expect_response(lambda r: urlsplit(r.url).path == LOGOUT and r.request.method == "POST") as logged_out:
-        button(page, common["header"]["logout"]).click()
+        click_logout(page, common["header"]["logout"])
     response = logged_out.value
     check(response.status == 200 and auth_body(page, LOGOUT) == {"status": "logged_out"}
           and response.request.post_data is None and not urlsplit(response.url).query, "logout request/response differs")
@@ -954,8 +976,8 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     expect(peer).to_have_url(server.base + "/settings")
     check(not any(c["name"] == COOKIE for c in context.cookies()), "logout left browser cookie alive")
     check(cookie_identity(play, server.base, old_cookie) == (401, DENIED), "captured cookie survived logout")
-    check(http(server.base, "GET", ME, old_bearer) == (401, DENIED), "captured bearer survived logout")
-    check(http(server.base, "GET", ME) == (401, DENIED), "anonymous transport was contaminated")
+    check(management_me(server.base, old_bearer) == (401, DENIED), "captured bearer survived logout")
+    check(management_me(server.base) == (401, DENIED), "anonymous transport was contaminated")
     report["evidence"].append({"layer": "runtime", "after": "UI logout", "method": "GET", "path": ME,
         "captured_cookie_status": 401, "captured_bearer_status": 401, "anonymous_status": 401, "error": DENIED,
         "peer": "named reauthentication dialog in viewport; both deep links retained"})
@@ -979,11 +1001,11 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
         expect(tab.get_by_role("heading", name=title, exact=True)).to_be_visible()
         check(tab.evaluate("document.documentElement.scrollWidth <= innerWidth"), "restored deep link overflows")
         read = tab.request.get(server.base + ME)
-        check(read.status == 200 and read.json() == identity, "restored browser identity differs")
+        check(read.status == 200 and management_identity(read.json()) == identity, "restored browser identity differs")
     check(cookie_identity(play, server.base, new_cookie) == (200, identity), "replacement cookie failed")
-    check(http(server.base, "GET", ME, new_bearer) == (200, identity), "replacement bearer failed")
+    check(management_me(server.base, new_bearer) == (200, identity), "replacement bearer failed")
     check(cookie_identity(play, server.base, old_cookie) == (401, DENIED), "re-login resurrected old cookie")
-    check(http(server.base, "GET", ME, old_bearer) == (401, DENIED), "re-login resurrected old bearer")
+    check(management_me(server.base, old_bearer) == (401, DENIED), "re-login resurrected old bearer")
     report["evidence"].append({"layer": "persistence", "after": "UI re-login and both tabs reload",
         "replacement_cookie_status": 200, "replacement_bearer_status": 200, "original_cookie_status": 401,
         "original_bearer_status": 401, "paths": ["/networks", "/settings"], "identity": identity})
@@ -1009,10 +1031,10 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     exercise_download_surfaces(server, report, new_bearer, new_cookie, {"platform_token": live})
     page.screenshot(path=artifacts.directory / "recovered-networks.png")
     with peer.expect_response(lambda r: urlsplit(r.url).path == LOGOUT) as cleanup:
-        button(peer, common["header"]["logout"]).click()
+        click_logout(peer, common["header"]["logout"])
     check(cleanup.value.status == 200 and auth_body(peer, LOGOUT) == {"status": "logged_out"}, "cleanup logout failed")
     check(cookie_identity(play, server.base, new_cookie) == (401, DENIED), "cleanup cookie survived")
-    check(http(server.base, "GET", ME, new_bearer) == (401, DENIED), "cleanup bearer survived")
+    check(management_me(server.base, new_bearer) == (401, DENIED), "cleanup bearer survived")
     # Four sign-in POSTs reach the server and no more: the refused wrong-password attempt, the
     # 1.4 over-bound username submitted from the form, the held-then-released sign-in, and the
     # in-place re-authentication. A fifth would mean a duplicate, which is what this guards.
@@ -1045,7 +1067,9 @@ def main():
     # sets it. The main flow gets a comfortable deadline (any step may take a while), and
     # the inactivity case starts a second isolated server with a short one, so waiting out
     # the deadline never races the flow that is asserting other things.
-    server = LocalServer(args.server_bin, artifacts.private, session_idle_timeout=args.session_idle_timeout)
+    server = LocalServer(args.server_bin, artifacts.private,
+                         victoria_bin_dir=ROOT / "data/victoria-bin",
+                         session_idle_timeout=args.session_idle_timeout)
     manifest_path = ROOT / "test/e2e/coverage/session-logout.json"
     manifest = json.loads(manifest_path.read_text())
     check(manifest["contract_id"] == CONTRACT and manifest["test_function"] == test_two_tab_logout_relogin.__name__, "manifest binding drift")

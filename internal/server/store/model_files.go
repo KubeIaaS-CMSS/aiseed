@@ -42,58 +42,6 @@ func (s *Store) publishModelFile(id uint, reason string) {
 	}
 }
 
-// UpsertModelFile records a model's files in a storage. A row without a
-// storage belongs to the default local storage.
-func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
-	ref := s.resolveRef(FileRef{ModelID: mf.ModelID, StorageID: mf.StorageID, NodeID: mf.NodeID})
-	mf.StorageID = ref.StorageID
-	result, reason := mf, "created"
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var existing ModelFile
-		err := refQuery(tx, ref).First(&existing).Error
-		if err == nil {
-			if existing.State == proto.MFDeleting {
-				return ErrCacheDeletionPending
-			}
-			path := mf.Path
-			if path == "" { // Struct updates leave zero-valued fields unchanged.
-				path = existing.Path
-			}
-			if err := sharedModelPathConflict(tx, ref, path); err != nil {
-				return err
-			}
-			mf.ID = existing.ID
-			res := tx.Model(&existing).Where("state <> ?", proto.MFDeleting).Updates(mf)
-			if res.Error != nil {
-				return modelFilePathWriteError(tx, ref, path, res.Error)
-			}
-			if res.RowsAffected == 0 {
-				return ErrCacheDeletionPending
-			}
-			if err := tx.First(&existing, existing.ID).Error; err != nil {
-				return err
-			}
-			result, reason = &existing, "upsert"
-			return nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		if err := sharedModelPathConflict(tx, ref, mf.Path); err != nil {
-			return err
-		}
-		if err := tx.Create(mf).Error; err != nil {
-			return modelFilePathWriteError(tx, ref, mf.Path, err)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.publishModelFile(result.ID, reason)
-	return result, nil
-}
-
 // ModelFilesForModel lists a model's rows in every storage.
 func (s *Store) ModelFilesForModel(modelID uint) ([]ModelFile, error) {
 	var mfs []ModelFile
@@ -288,8 +236,14 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 		"state":    st.State,
 		"rate_bps": st.RateBytesPerS, "message": st.Message,
 	}
-	if proto.ModelFileStateReady(st.State) || st.State == proto.MFCanceled || proto.IsModelDownloadErrorCode(current.TransferErrorCode) {
+	if proto.ModelFileStateReady(st.State) || st.State == proto.MFCanceled || proto.IsModelDownloadErrorCode(current.TransferErrorCode) ||
+		current.TransferErrorCode == proto.ErrorStorageRemounting {
 		updates["transfer_error_code"] = ""
+	}
+	// A download or copy parked while its storage is remounted says so until
+	// its next report (ADR 0099 decision 2).
+	if st.State == proto.MFPending && st.TransferErrorCode == proto.ErrorStorageRemounting && st.TransferID == current.TransferID {
+		updates["transfer_error_code"] = st.TransferErrorCode
 	}
 	if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquireDownload &&
 		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsModelDownloadErrorCode(st.TransferErrorCode) {
@@ -415,8 +369,16 @@ func (s *Store) RegisterModelFile(ref FileRef, path string, sizeBytes int64) (*M
 
 func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]any) (*ModelFile, error) {
 	ref = s.resolveRef(ref)
+	release, ok := s.tryPinModelFiles([]FileRef{ref})
+	if !ok {
+		return nil, ErrStateChanged
+	}
+	defer release()
 	var mf *ModelFile
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := checkSharedDirectoryDeletion(tx, ref); err != nil {
+			return err
+		}
 		if updates["acquisition"] != proto.ModelAcquireRegistered {
 			var err error
 			path, err = localModelTransferPath(tx, ref, path)
@@ -494,8 +456,7 @@ func (s *Store) SetModelSyncDownloadRequired(ref FileRef, transferID, message st
 // SetModelSyncSource records the user-selected peer for the next sync.
 func (s *Store) SetModelSyncSource(ref FileRef, sourceNodeID uint) error {
 	ref = s.resolveRef(ref)
-	return refQuery(s.db.Model(&ModelFile{}), ref).
-		Updates(map[string]any{"transfer_source_node_id": sourceNodeID, "acquisition": proto.ModelAcquirePeer}).Error
+	return s.updateModelFileIdentity(ref, 0, map[string]any{"transfer_source_node_id": sourceNodeID, "acquisition": proto.ModelAcquirePeer})
 }
 
 // SetModelSyncRate records a per-transfer rate limit.
@@ -504,16 +465,16 @@ func (s *Store) SetModelSyncRate(ref FileRef, rateLimitKiB int) error {
 		return errors.New("model sync rate limit must be non-negative")
 	}
 	ref = s.resolveRef(ref)
-	return refQuery(s.db.Model(&ModelFile{}), ref).Updates(map[string]any{"rate_limit": rateLimitKiB, "acquisition": proto.ModelAcquirePeer}).Error
+	return s.updateModelFileIdentity(ref, 0, map[string]any{"rate_limit": rateLimitKiB, "acquisition": proto.ModelAcquirePeer})
 }
 
 // SetModelFileWriter picks the node that writes a shared row.
 func (s *Store) SetModelFileWriter(id, writerNodeID uint) error {
-	res := s.db.Model(&ModelFile{}).Where("id = ?", id).Update("writer_node_id", writerNodeID)
-	if res.Error == nil && res.RowsAffected > 0 {
-		s.publishModelFile(id, "writer")
+	if err := s.updateModelFileIdentity(FileRef{}, id, map[string]any{"writer_node_id": writerNodeID}); err != nil {
+		return err
 	}
-	return res.Error
+	s.publishModelFile(id, "writer")
+	return nil
 }
 
 // TouchModelFile records that an instance started or stopped on a row's files.
@@ -546,10 +507,9 @@ func (s *Store) SetModelFileState(id uint, state, message string) error {
 // SetModelCopySource records where a copy reads from: a storage, and for a
 // local source storage the node holding the files.
 func (s *Store) SetModelCopySource(id, sourceStorageID, sourceNodeID uint) error {
-	return s.db.Model(&ModelFile{}).Where("id = ?", id).Updates(map[string]any{
-		"transfer_source_storage_id": sourceStorageID, "transfer_source_node_id": sourceNodeID,
-		"acquisition": proto.ModelAcquireCopy,
-	}).Error
+	return s.updateModelFileIdentity(FileRef{}, id, map[string]any{
+		"transfer_source_storage_id": sourceStorageID, "transfer_source_node_id": sourceNodeID, "acquisition": proto.ModelAcquireCopy,
+	})
 }
 
 // SyncingModelFile is the row of a model on a node that a peer transfer is

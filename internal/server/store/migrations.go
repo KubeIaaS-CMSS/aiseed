@@ -1384,6 +1384,13 @@ var migrations = []migration{
 	{Version: 255, Name: "token_expiry_indexes", Apply: addTokenExpiryIndexes},
 	{Version: 256, Name: "api_key_suspension", Apply: addAPIKeySuspension},
 	{Version: 257, Name: "api_key_admission_limits", Apply: addAPIKeyAdmissionLimits},
+	{Version: 258, Name: "container_resource_limits", Apply: addContainerResourceLimits},
+	{Version: 259, Name: "container_limits_out_of_docker_args", Apply: moveContainerLimitsOutOfDockerArgs},
+	{Version: 260, Name: "image_kv_offload", Apply: migrateImageKVOffload},
+	{Version: 261, Name: "image_dgpu_memory_quota", Apply: migrateImageDGPUMemoryQuota},
+	{Version: 262, Name: "benchmark_run_admitted_at", Apply: addBenchmarkRunAdmittedAt},
+	{Version: 263, Name: "agent_upgrade_settlement_index", Apply: addAgentUpgradeSettlementIndex},
+	{Version: 264, Name: "storage_node_mount_options", Apply: addStorageNodeMountOptions},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

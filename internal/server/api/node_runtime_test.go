@@ -27,6 +27,15 @@ type fakeNodeRuntime struct {
 	// afterRestart is what the daemon reports once restarted, per node.
 	afterRestart map[string]*proto.RuntimeProxyStatus
 	failWith     error
+	// limitsUnavailable is why each agent cannot enforce container limits.
+	limitsUnavailable map[string]string
+	dialed            map[string]string
+}
+
+func (f *fakeNodeRuntime) ResourceLimitsUnavailable(uuid string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.limitsUnavailable[uuid]
 }
 
 func (f *fakeNodeRuntime) NVIDIAIsolation(uuid string) *proto.NVIDIAIsolation {
@@ -230,4 +239,10 @@ func TestRestartNodeRuntimeWithoutHooks(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"runtime":{"driver":""}`) {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func (f *fakeNodeRuntime) DialedServerURL(uuid string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dialed[uuid]
 }

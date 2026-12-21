@@ -14,7 +14,9 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/api"
 	"aiseed.ai/aiseed/internal/server/proxy"
+	"aiseed.ai/aiseed/internal/server/proxyproto"
 	"aiseed.ai/aiseed/internal/server/serverconfig"
+	"log/slog"
 )
 
 // trackingListener remembers accepted connections so shutdown can force-close
@@ -37,14 +39,19 @@ func newTrackingListener(inner net.Listener, functions []string) *trackingListen
 // listenAll opens every binding, or none: a server that could bind only some
 // of its addresses would serve a subset of its functions without saying so.
 func listenAll(bindings []serverconfig.Binding) ([]*trackingListener, error) {
+	return listenAllWithProxy(bindings, proxyproto.Sources{}, nil)
+}
+
+func listenAllWithProxy(bindings []serverconfig.Binding, entries proxyproto.Sources, log *slog.Logger) ([]*trackingListener, error) {
 	var lns []*trackingListener
+	refusals := newProxyRefusalLog(log)
 	for _, b := range bindings {
 		raw, err := net.Listen("tcp", b.Addr)
 		if err != nil {
 			closeAll(lns)
 			return nil, fmt.Errorf("listen on %s: %w", b.Addr, err)
 		}
-		lns = append(lns, newTrackingListener(raw, b.Functions))
+		lns = append(lns, newTrackingListener(proxyListener(raw, entries, refusals), b.Functions))
 	}
 	return lns, nil
 }
@@ -82,6 +89,7 @@ func connFunctions(ctx context.Context, c net.Conn) context.Context {
 		c = secure.NetConn()
 	}
 	if tc, ok := c.(*trackedConn); ok {
+		ctx = withProxyConn(ctx, tc.Conn)
 		fns := tc.l.functions
 		if tcp, ok := c.LocalAddr().(*net.TCPAddr); ok && serverconfig.ServesEverything(tcp.IP) {
 			// A wildcard socket also accepts loopback, which serves everything.

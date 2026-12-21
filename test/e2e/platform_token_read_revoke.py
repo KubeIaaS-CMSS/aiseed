@@ -60,7 +60,8 @@ def collection(response, *, extra_fields=()):
 
 
 def platform_tokens(response):
-    items = collection(response, extra_fields=("expiry_policy",))
+    items = collection(response, extra_fields=("expiry_policy", "scopes"))
+    check(response.json()["scopes"] == ["read", "reversible_write", "all_write"], "unexpected creatable token scopes")
     policy = response.json()["expiry_policy"]
     check(set(policy) == {"min_exclusive", "max_inclusive"}, "unexpected expiry policy fields")
     minimum = datetime.fromisoformat(policy["min_exclusive"])
@@ -218,7 +219,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     dialog = page.get_by_role("dialog", name=platform["createTitle"], exact=True)
     expect(dialog).to_be_visible()
     dialog.get_by_label(k["table"]["name"], exact=True).fill(name)
-    write = dialog.get_by_role("radio", name=platform["scopes"]["write"], exact=True)
+    write = dialog.get_by_role("radio", name=platform["scopes"]["all_write"], exact=True)
     write.check()
     expect(write).to_be_checked()
     today = current_calendar_date(page.request.get(server.base + TOKEN_PATH))
@@ -226,7 +227,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     select_expiry(page, dialog, k["expiry"], selected_date)
     expect(write).to_be_checked()
     deadline = calendar_deadline(selected_date)
-    expected_body = {"name": name, "scope": "write", "expires_at": wire_deadline(deadline)}
+    expected_body = {"name": name, "scope": "all_write", "expires_at": wire_deadline(deadline)}
     artifacts.stop_trace(context)
     report["sensitive_phase"] = True
     report["last_step"] = "complete-token-submit"
@@ -243,7 +244,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     artifacts.remember(secret)
     check(isinstance(secret, str) and secret.startswith("gwp_"), "complete create returned no token")
     check(set(item) == ITEM_FIELDS, "complete create item fields differ")
-    check(item["name"] == name and item["scope"] == "write", "complete create did not store the chosen name and scope")
+    check(item["name"] == name and item["scope"] == "all_write", "complete create did not store the chosen name and scope")
     check(item["prefix"] == secret[:12] and isinstance(item["id"], int), "complete create prefix differs")
     check(datetime.fromisoformat(item["expires_at"]) == deadline, "stored expiry differs from the selected date")
     rendered_expiry = deadline.strftime("%Y-%m-%d %H:%M")
@@ -258,14 +259,14 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     page.reload()
     row = page.get_by_role("row").filter(has_text=name)
     expect(row).to_have_count(1)
-    expect(row).to_contain_text(platform["scopes"]["write"])
+    expect(row).to_contain_text(platform["scopes"]["all_write"])
     expect(row).to_contain_text(item["prefix"])
     expect(row).to_contain_text(rendered_expiry)
     persisted = check_platform_persisted(page.request.get(server.base + TOKEN_PATH), item)
     check(secret not in page.content() and secret not in json.dumps(persisted), "complete token secret leaked")
-    tag = row.locator(".ant-tag-orange")
+    tag = row.locator(".ant-tag-blue")
     expect(tag).to_have_count(1, timeout=12000)
-    expect(tag).to_have_text(platform["scopes"]["write"])
+    expect(tag).to_have_text(platform["scopes"]["all_write"])
     report["last_step"] = "complete-token-tag"
     report["complete_token"] = {"method": "POST", "path": TOKEN_PATH,
         "body": expected_body, "status": 201,
@@ -309,7 +310,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
           "complete token mutations differ")
     report["evidence"].append({"layer": "request", "method": "POST", "path": TOKEN_PATH,
         "body": expected_body, "status": 201,
-        "expires_at": item["expires_at"], "scope": "write", "tag": "ant-tag-orange"})
+        "expires_at": item["expires_at"], "scope": "all_write", "tag": "ant-tag-blue"})
     report["evidence"].append({"layer": "cleanup", "method": "DELETE", "path": delete_path, "status": 204,
         "refresh_and_get": "empty"})
 
@@ -574,6 +575,7 @@ def main():
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
     parser.add_argument("--victoria-bin-dir", type=Path, default=ROOT / "data/victoria-bin")
     parser.add_argument("--artifact-dir", type=Path)
+    parser.add_argument("--browser-executable", type=Path, help="Chrome executable; defaults to the installed Chrome channel")
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
     args = parser.parse_args()
     os.umask(0o077)
@@ -604,7 +606,9 @@ def main():
         report["base_url"] = server.base
         report["owned_server_pid"] = server.process.pid
         with sync_playwright() as play:
-            browser = play.chromium.launch(channel="chrome", headless=True)
+            browser = play.chromium.launch(channel=None if args.browser_executable else "chrome",
+                                           executable_path=str(args.browser_executable) if args.browser_executable else None,
+                                           headless=True)
             context = browser.new_context(viewport=report["viewport"], locale="zh-CN" if args.locale == "zh" else "en-US",
                 timezone_id=BROWSER_TIMEZONE, permissions=["clipboard-read", "clipboard-write"])
             report["browser_version"] = browser.version

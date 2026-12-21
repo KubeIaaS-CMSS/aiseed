@@ -79,7 +79,8 @@
       "none": "No instances",
       "others": "of {{total}} nodes",
       "replicas": "{{count}} instances"
-    }
+    },
+    "imageSourcesOutdated": "Image sources outdated"
   },
   "sleep": {
     "quick": "Quick / Memory",
@@ -351,7 +352,14 @@
     "health": "Health check",
     "tokenize": "Tokenize API",
     "readyReplicas": "Ready {{ready}}",
-    "resourcePreparation": "Resource preparation"
+    "resourcePreparation": "Resource preparation",
+    "imageSources": {
+      "outdated": "Still pulls its image from the sources the template listed when this deployment was created",
+      "outdatedFix": "The template's sources changed. Refresh to use its current ones from the next pull on; nothing restarts.",
+      "refresh": "Refresh sources",
+      "refreshed": "Image sources refreshed; the next pull uses them",
+      "refreshFailed": "Could not refresh the image sources: {{detail}}"
+    }
   },
   "replica": {
     "sleep": "Sleep replica (L1)",
@@ -502,7 +510,8 @@
       "NODE_REPLACE_REVERTED": "Node {{to}} came back before {{what}} ran on {{from}}: the rescheduling is undone",
       "NODE_REPLACE_NO_CANDIDATE": "Nodes {{nodes}} stayed offline, but no other node can take their replicas",
       "NODE_DRAIN_MOVED": "{{what}} moved off a draining node",
-      "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}"
+      "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}",
+      "DEPLOYMENT_IMAGE_SOURCES_REFRESHED": "Image sources taken from the template: {{before}} → {{after}}; the next pull uses them"
     },
     "actorNote": " (by {{actor}})",
     "reasonNote": "; it failed with: {{reason}}",
@@ -1167,5 +1176,8 @@
     "unavailable": "Progress unavailable",
     "transferred": "Transferred {{size}}",
     "reload": "Reload"
+  },
+  "runtimeFailure": {
+    "oomKilledAtLimitError": "The container was killed for memory (code {{exit_code}}). Its launch configured a memory limit of {{limit}}; raise the deployment limit."
   }
 }

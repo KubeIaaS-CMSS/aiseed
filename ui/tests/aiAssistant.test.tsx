@@ -158,7 +158,7 @@ test("one click runs the task in the side panel: rule finding first, then steps,
   assert.ok(screen.getByLabelText("Matching log lines").textContent?.includes("CUDA out of memory"));
   assert.ok(screen.getByText("AI is analyzing…"));
   assert.ok(screen.getByRole("button", { name: "Stop" }));
-  assert.deepEqual([...asked], [{ body: { task: "instance.diagnose", instance_uuid: "inst-1", locale: "en" }, accept: "text/event-stream" }]);
+  assert.deepEqual([...asked], [{ body: { permission_mode: "confirm", task: "instance.diagnose", instance_uuid: "inst-1", locale: "en" }, accept: "text/event-stream" }]);
 
   stream.ping();
   stream.push("step", { id: 0, tool: "call_api", args: '{"path":"/api/v1/logs/search","query":{"q":"KV cache","level":"error"}}', status: "running", ms: 0 });
@@ -204,7 +204,7 @@ test("a follow-up keeps the task and subject and carries the thread", async () =
   fireEvent.click(screen.getByRole("button", { name: "Give me the complete corrected launch arguments" }));
   await waitFor(() => assert.ok(screen.getByText("Use --max-model-len 8192.")));
   assert.deepEqual(asked[1].body, {
-    task: "instance.diagnose", instance_uuid: "inst-1", locale: "en", question: "Give me the complete corrected launch arguments",
+    permission_mode: "confirm", task: "instance.diagnose", instance_uuid: "inst-1", locale: "en", question: "Give me the complete corrected launch arguments",
     history: [{ role: "user", content: "Why did this instance fail?" }, { role: "assistant", content: "**Root cause**: the KV cache does not fit." }],
   });
   assert.equal(asked.facts.length, 1, "a follow-up does not refetch the platform checks");
@@ -232,7 +232,7 @@ test("the empty panel offers the page's tasks, attention first, and a free quest
   fireEvent.change(screen.getByRole("textbox", { name: "Question" }), { target: { value: "why slow?" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => assert.equal(asked.length, 1));
-  assert.deepEqual(asked[0].body, { task: "ask", deployment_id: 4, locale: "en", question: "why slow?" });
+  assert.deepEqual(asked[0].body, { permission_mode: "confirm", task: "ask", deployment_id: 4, locale: "en", question: "why slow?" });
 
   // A new conversation goes back to the page's tasks; unpicking leaves the question about nothing.
   await waitFor(() => assert.ok(screen.getByRole("button", { name: "New conversation" })));
@@ -242,7 +242,7 @@ test("the empty panel offers the page's tasks, attention first, and a free quest
   fireEvent.change(screen.getByRole("textbox", { name: "Question" }), { target: { value: "cluster status?" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => assert.equal(asked.length, 2));
-  assert.deepEqual(asked[1].body, { task: "ask", locale: "en", question: "cluster status?" });
+  assert.deepEqual(asked[1].body, { permission_mode: "confirm", task: "ask", locale: "en", question: "cluster status?" });
 });
 
 test("a page task button starts that task; tasks without platform checks fetch none", async () => {
@@ -252,7 +252,7 @@ test("a page task button starts that task; tasks without platform checks fetch n
   fireEvent.click(await screen.findByRole("button", { name: "Why not placed" }));
   await waitFor(() => assert.ok(screen.getByText("Why are replicas not being placed?")));
   await waitFor(() => assert.equal(asked.length, 1));
-  assert.deepEqual(asked[0].body, { task: "deployment.unscheduled", deployment_id: 9, locale: "en" });
+  assert.deepEqual(asked[0].body, { permission_mode: "confirm", task: "deployment.unscheduled", deployment_id: 9, locale: "en" });
   assert.equal(asked.facts.length, 0);
   await waitFor(() => assert.ok(screen.getByRole("button", { name: "Which node is closest to fitting it?" })));
 });
@@ -358,7 +358,7 @@ test("hardware fit states the physical facts: dtype support, interconnect and br
   assert.ok(within(table).getByText("66.0 GiB / 72.0 GiB"));
   assert.ok(within(table).getByText("×3 · 2 nodes"));
   await waitFor(() => assert.ok(screen.getByText(/answered from the context the platform gathered/)));
-  assert.deepEqual(asked.map((a) => a.body), [{ task: "model.fit", model_id: 7, locale: "en" }]);
+  assert.deepEqual(asked.map((a) => a.body), [{ permission_mode: "confirm", task: "model.fit", model_id: 7, locale: "en" }]);
 });
 
 test("an empty fleet says so instead of an empty table", async () => {
@@ -460,6 +460,155 @@ test("selfCorrectable covers only the model's own mistakes", () => {
   for (const e of ["HTTP 403: forbidden", "/api/v1/apikeys is not readable by the assistant (API keys)", "context deadline exceeded"]) {
     assert.ok(!selfCorrectable(e), e);
   }
+});
+
+test("an upstream failure after an action keeps its result and does not offer a write retry", async () => {
+  fakeServer({findings: () => json({items: [], total: 0}), ask: () => sse(
+    frame("step", {id: 0, tool: "change_api", args: "{}", status: "done", ms: 1}),
+    frame("changes", {cards: [{status: "done", expires_at: "2026-12-14T00:00:00Z", actions: [{method: "POST",path: "/api/v1/deployments/1/start",pattern: "/api/v1/deployments/{id}/start",impact: "reversible",reason: "requested start",body_json: "{}"}],results: [{status: "done",http_status: 202}]}]}),
+    frame("error", {error: "upstream ended"})
+  )});
+  renderInstance();fireEvent.click(screen.getByRole("button", {name: "AI diagnose"}));
+  await waitFor(() => assert.ok(screen.getByText("upstream ended")));
+  assert.ok(screen.getByText("/api/v1/deployments/1/start"));
+  assert.equal(screen.queryByRole("button", {name: "Retry"}), null);
+});
+
+test("SPEC pending snapshots cannot overwrite confirmed action results", async () => {
+ const stream=liveStream(); let requests = 0; const asked=fakeServer({findings:()=>json({items:[],total:0}),ask:(body, init) => ++requests === 1 ? stream.respond(body, init) : sse(frame("done", done))});
+ const {useAssistant}=await import("../src/assistant/AssistantContext.tsx");
+ const {api}=await import("../src/api.ts");
+ let state:ReturnType<typeof useAssistant>|undefined;
+ function Probe(){state=useAssistant();return null;}
+ const card={id:"spec-pending",status:"pending",expires_at:new Date(Date.now()+60000).toISOString(),actions:[{method:"POST",path:"/api/v1/deployments/1/start",pattern:"/api/v1/deployments/{id}/start",impact:"reversible",reason:"requested start",body_json:"{}"}]};
+ const original=api.aiChangeDecision;
+ let finish!: (result: import("../src/api.ts").AIChangeCard) => void;
+ api.aiChangeDecision=async()=>new Promise((resolve) => { finish = resolve; });
+ try {
+ shell(<><Probe/><AIAssistant task="instance.diagnose" subject={instanceSubject} buttonText="AI diagnose" /></>);
+ fireEvent.click(screen.getByRole("button",{name:"AI diagnose"}));
+ await waitFor(()=>assert.equal(asked.length,1));
+ stream.push("changes",{cards:[card]});
+ fireEvent.click(await screen.findByRole("button",{name:"Confirm"}));
+ await waitFor(()=>assert.equal((state!.turns[0].answer as any).live.changes[0].status,"running"));
+ stream.push("changes",{cards:[card]});
+ await waitFor(()=>assert.equal((state!.turns[0].answer as any).live.changes[0].status,"running"));
+ assert.ok(screen.getByRole("button", {name:"Stop waiting"}));
+ finish({...card,status:"done",results:[{status:"done",http_status:202}]});
+ await waitFor(()=>assert.equal((state!.turns[0].answer as any).live.changes[0].status,"done"));
+ stream.push("changes",{cards:[card]});stream.push("done",done);stream.close();
+ await waitFor(()=>assert.equal(state!.turns[0].answer.status,"done"));
+ assert.equal((state!.turns[0].answer as any).live.changes[0].status,"done","server pending snapshot replaced completed action result");
+ state!.ask("Check that action's result");
+ await waitFor(() => assert.equal(asked.length, 2));
+ const history = asked[1].body.history as {role: string; content: string}[];
+ const result = history.find((message) => message.content.startsWith("Platform action results"));
+ assert.ok(result?.content.includes('"status":"done"'));
+ assert.ok(!result?.content.includes('"status":"pending"'));
+ }finally{api.aiChangeDecision=original;}
+});
+
+
+test("change snapshots preserve running, partial and terminal outcomes by saved id", async () => {
+ const {mergeChangeCards}=await import("../src/assistant/AssistantContext.tsx");
+ const card={id:"saved",status:"pending",expires_at:"2030-01-01T00:00:00Z",actions:[]};
+ for (const status of ["running","done","failed","ignored","unknown","expired"]) {
+  const saved={...card,status,results:status === "failed" ? [{status:"done",http_status:200},{status:"failed",http_status:409}] : undefined};
+  assert.deepEqual(mergeChangeCards([saved],[card]),[saved],status);
+  assert.deepEqual(mergeChangeCards([saved],[]),[saved],status+" absent from older snapshot");
+ }
+ const newCard={...card,id:"new"};
+ assert.deepEqual(mergeChangeCards([{...card,status:"done"}],[card,newCard]),[{...card,status:"done"},newCard]);
+});
+
+test("review leaving a confirming conversation must retain an unknown final outcome", async () => {
+ const {useAssistant}=await import("../src/assistant/AssistantContext.tsx");
+ const {memoryThreadDB}=await import("../src/assistant/threads.ts");
+ const {api}=await import("../src/api.ts");
+ const {act}=await import("@testing-library/react");
+ const db=memoryThreadDB();let state:ReturnType<typeof useAssistant>|undefined;
+ function Probe(){state=useAssistant();return null;}
+ const card={id:"review-abandon",status:"pending",expires_at:new Date(Date.now()+60000).toISOString(),actions:[{method:"POST",path:"/api/v1/deployments/1/start",pattern:"/api/v1/deployments/{id}/start",impact:"reversible",reason:"requested start",body_json:"{}"}]};
+ fakeServer({ask:()=>sse(frame("changes",{cards:[card]}),frame("done",done))});
+ const original=api.aiChangeDecision;
+ api.aiChangeDecision=async(_id,_decision,signal)=>new Promise((_resolve,reject)=>signal?.addEventListener("abort",()=>reject(new Error("aborted"))));
+ try {
+ render(<I18nextProvider i18n={i18n}><AssistantProvider threadDB={db}><Probe/><AssistantPanel/></AssistantProvider></I18nextProvider>);
+ await act(async()=>{await Promise.resolve();});
+ await act(async()=>{state!.ask("start this deployment");});
+ fireEvent.click(await screen.findByRole("button",{name:"Confirm"}));
+ await waitFor(()=>assert.equal((state!.turns[0].answer as any).live.changes[0].status,"running"));
+ const oldThread=state!.threadID!;
+ await waitFor(async()=>assert.equal((await db.list(0))[0].turns[0].changes?.[0].status,"running"));
+ await act(async()=>{state!.reset();});
+ await act(async()=>{state!.openThread(oldThread);});
+ await waitFor(()=>assert.equal(state!.turns.length,1));
+ assert.equal((state!.turns[0].answer as any).live.changes[0].status,"unknown","aborted and abandoned decision remains saved as running forever");
+ }finally{api.aiChangeDecision=original;}
+});
+
+
+for (const leave of ["switch", "unmount", "streaming reset"] as const) test(`a ${leave} preserves an abandoned decision on its owning thread without replay`, async () => {
+ const {useAssistant}=await import("../src/assistant/AssistantContext.tsx");
+ const {memoryThreadDB}=await import("../src/assistant/threads.ts");
+ const {api}=await import("../src/api.ts");
+ const {act}=await import("@testing-library/react");
+ const db=memoryThreadDB(); let state:ReturnType<typeof useAssistant>|undefined;
+ function Probe(){state=useAssistant();return null;}
+ const other={id:"other",userID:0,title:"Other conversation",createdAt:1,updatedAt:1,turns:[]};
+ await db.put(other);
+ const card={id:"leaving-"+leave,status:"pending",expires_at:new Date(Date.now()+60000).toISOString(),actions:[{method:"POST",path:"/api/v1/deployments/1/start",pattern:"/api/v1/deployments/{id}/start",impact:"reversible",reason:"requested start",body_json:"{}"}]};
+ const stream=liveStream();
+ fakeServer({ask:leave === "streaming reset" ? stream.respond : () => sse(frame("changes",{cards:[card]}),frame("done",done))});
+ const original=api.aiChangeDecision; let calls=0;
+ api.aiChangeDecision=async(_id,_decision,signal)=>{calls++; return new Promise((_resolve,reject)=>signal?.addEventListener("abort",()=>reject(new Error("aborted"))));};
+ const mount=()=>render(<I18nextProvider i18n={i18n}><AssistantProvider threadDB={db}><Probe/><AssistantPanel/></AssistantProvider></I18nextProvider>);
+ try {
+  let view=mount();
+  await waitFor(()=>assert.equal(state!.threads.length,1));
+  await act(async()=>state!.ask("start the deployment"));
+  if (leave === "streaming reset") stream.push("changes",{cards:[card]});
+  fireEvent.click(await screen.findByRole("button",{name:"Confirm"}));
+  await waitFor(()=>assert.equal((state!.turns[0].answer as any).live.changes[0].status,"running"));
+  if (leave === "switch") await act(async()=>state!.openThread("other"));
+  else if (leave === "unmount") { view.unmount(); view=mount(); }
+  else await act(async()=>state!.reset());
+  let owner="";
+  await waitFor(async()=>{
+   const saved=(await db.list(0)).find((thread)=>thread.id!=="other");
+   assert.ok(saved); owner=saved.id;
+   assert.equal(saved.turns[0].changes?.[0].status,"unknown");
+  });
+  await waitFor(()=>assert.ok(state!.threads.some((thread)=>thread.id===owner)));
+  await act(async()=>state!.openThread(owner));
+  await waitFor(()=>assert.equal((state!.turns[0].answer as any).live.changes[0].status,"unknown"));
+  assert.equal(screen.queryByRole("button",{name:"Confirm"}),null);
+  assert.equal(calls,1);
+ } finally {api.aiChangeDecision=original;}
+});
+
+test("refresh restoration finalizes previously persisted running cards as unknown", async () => {
+ const {useAssistant}=await import("../src/assistant/AssistantContext.tsx");
+ const {memoryThreadDB}=await import("../src/assistant/threads.ts");
+ const {api}=await import("../src/api.ts");
+ const {act}=await import("@testing-library/react");
+ const db=memoryThreadDB();let state:ReturnType<typeof useAssistant>|undefined;
+ function Probe(){state=useAssistant();return null;}
+ const card={id:"interrupted-refresh",status:"running",expires_at:"2000-01-01T00:00:00Z",actions:[],results:[{status:"done",http_status:200}]};
+ await db.put({id:"restore",userID:0,title:"Previous action",createdAt:1,updatedAt:1,turns:[{task:"ask",status:"done",text:"",reasoning:"",steps:[],changes:[card],done:{type:"done",...done,changes:[card]}}]});
+ fakeServer({}); const original=api.aiChangeDecision;let calls=0;
+ api.aiChangeDecision=async()=>{calls++;throw new Error("must not replay");};
+ try {
+  render(<I18nextProvider i18n={i18n}><AssistantProvider threadDB={db}><Probe/><AssistantPanel/></AssistantProvider></I18nextProvider>);
+  await waitFor(()=>assert.equal(state!.threads.length,1));
+  await act(async()=>state!.openThread("restore"));
+  const answer=state!.turns[0].answer as any;
+  assert.equal(answer.live.changes[0].status,"unknown");
+  assert.equal(answer.done.changes[0].status,"unknown");
+  assert.deepEqual(answer.live.changes[0].results,[{status:"done",http_status:200}]);
+  assert.equal((await db.list(0))[0].turns[0].changes?.[0].status,"unknown");
+  assert.equal(calls,0);
+ } finally {api.aiChangeDecision=original;}
 });
 
 // The panel's model picker sends the picked service's id with each ask,

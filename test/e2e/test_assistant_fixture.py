@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import socket
+import struct
 import threading
 import unittest
 import urllib.error
@@ -231,6 +232,10 @@ class AssistantFixtureTests(unittest.TestCase):
                                 f"Content-Length: {len(raw)}\r\n\r\n").encode() + raw)
             self.assertTrue(self.endpoint.wait_slow_started(2))
         finally:
+            # Abort the TCP connection rather than half-close it. A graceful
+            # FIN may still accept the fixture's short response into the send
+            # buffer, so close() alone cannot prove a client abort occurred.
+            connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
             connection.close()
             self.endpoint.release_slow()
         self.assertTrue(self.endpoint.wait_aborted(3))

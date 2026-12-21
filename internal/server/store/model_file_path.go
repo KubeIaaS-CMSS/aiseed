@@ -21,6 +21,9 @@ func (s *Store) EnsureModelAcquisition(ref FileRef, path string, deploymentID ui
 	var row ModelFile
 	created := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := checkSharedDirectoryDeletion(tx, ref); err != nil {
+			return err
+		}
 		err := refQuery(tx, ref).First(&row).Error
 		if err == nil {
 			if row.State == proto.MFDeleting {

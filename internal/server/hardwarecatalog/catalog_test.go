@@ -113,3 +113,20 @@ func TestKunlunCatalogArchitecture(t *testing.T) {
 	}
 	t.Fatal("Kunlunxin P800 PCIe missing")
 }
+
+func TestAdditionalVendorHardwareChoicesUseNativeIdentity(t *testing.T) {
+	want := map[string]string{"Iluvatar MR-V100": "iluvatar", "MTT S4000": "mthreads", "MetaX MXC550": "metax"}
+	for _, gpu := range List() {
+		vendor, ok := want[gpu.Name]
+		if !ok {
+			continue
+		}
+		if gpu.Vendor != vendor || gpu.CC != 0 || gpu.Category != CategoryDomestic {
+			t.Fatalf("native choice: %+v", gpu)
+		}
+		delete(want, gpu.Name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing native choices: %v", want)
+	}
+}

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -756,16 +755,6 @@ func ensureEmbeddedAgentFor(t *testing.T, arch string) {
 	if err != nil {
 		t.Fatalf("build embedded agent: %v", err)
 	}
-}
-func freePort(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return fmt.Sprint(port)
 }
 
 // serverHealthTimeout bounds every wait for a freshly started control-plane

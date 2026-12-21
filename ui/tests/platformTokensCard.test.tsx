@@ -31,7 +31,7 @@ function stub(list: () => Promise<Token[]>) {
   const deleted: number[] = [];
   const renewed: Array<{ id: number; expiresAt: string; confirmExpired: boolean }> = [];
   let createError: Error | null = null;
-  apiModule.api.platformTokens = async () => { const items = await list(); return { items, total: items.length, expiry_policy: expiryPolicy }; };
+  apiModule.api.platformTokens = async () => { const items = await list(); return { items, scopes: ["read", "reversible_write", "all_write"] as ("read" | "reversible_write" | "all_write")[], total: items.length, expiry_policy: expiryPolicy }; };
   apiModule.api.createPlatformToken = async (body) => {
     created.push(body);
     if (createError) throw createError;
@@ -64,13 +64,13 @@ test("with no tokens the card says so and explains what a platform token is", as
 
 test("tokens list their scope, use and expiry", async () => {
   stub(async () => [
-    token({ id: 2, name: "ops", scope: "write", last_used_at: "2026-10-11T09:00:00Z", expires_at: "2027-01-01T00:00:00Z", remaining_seconds: 5460 }),
+    token({ id: 2, name: "ops", scope: "reversible_write", last_used_at: "2026-10-11T09:00:00Z", expires_at: "2027-01-01T00:00:00Z", remaining_seconds: 5460 }),
     token({ id: 3, name: "old-ci", expires_at: "2026-01-01T00:00:00Z", expired: true }),
     token({}),
   ]);
   renderCard();
   const ops = (await screen.findByText("ops")).closest("tr")!;
-  assert.ok(within(ops).getByText(p.scopes.write));
+  assert.ok(within(ops).getByText(p.scopes.reversible_write));
   assert.ok(within(ops).getByText("1h 31m left"));
   assert.ok(within(screen.getByText("old-ci").closest("tr")!).getByText(k.status.expired));
   const ci = screen.getByText("ci").closest("tr")!;
@@ -217,10 +217,10 @@ test("a write token with a lifetime", async () => {
   await user.click(screen.getByRole("button", { name: p.create }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox"), "ops");
-  await user.click(within(dialog).getByRole("radio", { name: p.scopes.write }));
+  await user.click(within(dialog).getByRole("radio", { name: p.scopes.reversible_write }));
   fireEvent.change(within(dialog).getByLabelText(k.expiry.date), { target: { value: "2030-04-10" } });
   await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
-  await waitFor(() => assert.deepEqual(api.created, [{ name: "ops", scope: "write", expires_at: new Date(2030, 3, 11).toISOString() }]));
+  await waitFor(() => assert.deepEqual(api.created, [{ name: "ops", scope: "reversible_write", expires_at: new Date(2030, 3, 11).toISOString() }]));
 });
 
 test("the dialog submits from the keyboard", async () => {
@@ -230,15 +230,15 @@ test("the dialog submits from the keyboard", async () => {
   await user.click(screen.getByRole("button", { name: p.create }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox"), "kb");
-  within(dialog).getByRole("radio", { name: p.scopes.write }).focus();
+  within(dialog).getByRole("radio", { name: p.scopes.reversible_write }).focus();
   await user.keyboard(" ");
-  assert.equal((within(dialog).getByRole("radio", { name: p.scopes.write }) as HTMLInputElement).checked, true);
+  assert.equal((within(dialog).getByRole("radio", { name: p.scopes.reversible_write }) as HTMLInputElement).checked, true);
   within(dialog).getByRole("radio", { name: k.expiry.onDate }).focus();
   await user.keyboard("{ArrowRight}");
   assert.equal(within(dialog).queryByLabelText(k.expiry.date), null);
   within(dialog).getByRole("textbox").focus();
   await user.keyboard("{Enter}");
-  await waitFor(() => assert.deepEqual(api.created, [{ name: "kb", scope: "write", expires_at: undefined }]));
+  await waitFor(() => assert.deepEqual(api.created, [{ name: "kb", scope: "reversible_write", expires_at: undefined }]));
 });
 
 test("a refused create says why and keeps the dialog", async () => {

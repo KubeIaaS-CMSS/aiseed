@@ -53,6 +53,22 @@ type routeDeployment struct {
 	reading replyReading
 	// injectUsage: the engine is asked for usage on streamed requests.
 	injectUsage bool
+	// routes are the deployment's declared routes (custom_route.go),
+	// compiled once per rebuild from its catalog selection snapshot.
+	routes inferenceapi.RouteTable
+	// replicas counts the deployment's running replicas (an instance that
+	// serves; a multi-node follower is part of its leader's),
+	// prioritizedReplicas those of them in prioritized, and slottedReplicas
+	// those of a single-node deployment whose launch states run slots.
+	replicas, prioritizedReplicas, slottedReplicas int
+}
+
+// rejectsBusy reports whether a request that asked not to wait is refused
+// when every replica is busy (busy_reject.go): the deployment is neither
+// PD-disaggregated nor multi-node and each running replica states its run
+// slots. One that does not is never refused for being busy.
+func (rd *routeDeployment) rejectsBusy() bool {
+	return rd.pd == nil && rd.nnodes <= 1 && rd.slottedReplicas == rd.replicas
 }
 
 type routeTable struct {
@@ -305,6 +321,7 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 	routedAt, deps, insts, nodes, drivers := rows.Generation, rows.Deployments, rows.Instances, rows.NodeUUID, rows.NodeDriver
 	byDep := make(map[uint]*routeDeployment, len(deps))
 	byName := make(map[string][]*routeDeployment)
+	previous := r.current.Load()
 	for i := range deps {
 		d := &deps[i]
 		policy := deploy.NormalizeRoutingPolicy(d.RoutingPolicy)
@@ -314,7 +331,7 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 			r.log.Warn("PD deployment not routed: placement cannot be read", "dep", d.ID, "err", err)
 			continue
 		}
-		rd := &routeDeployment{dep: d, id: d.ID, servedName: d.ServedName, nnodes: d.NNodes, policy: policy, nodes: nodes, drivers: drivers, pd: pd}
+		rd := &routeDeployment{dep: d, id: d.ID, servedName: d.ServedName, nnodes: d.NNodes, policy: policy, nodes: nodes, drivers: drivers, pd: pd, routes: previous.routesFor(d)}
 		byDep[d.ID] = rd
 		byName[d.ServedName] = append(byName[d.ServedName], rd)
 	}
@@ -327,10 +344,26 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 		if rd == nil {
 			continue
 		}
+		// A single-node replica's launch is read once, for its run slots
+		// here and for its candidate below.
+		name, slots, launchRead := "", 0, false
 		if in.State == proto.InstRunning {
 			running[in.UUID] = true
-			if rd.dep.PriorityScheduling && deploy.SpecRunsPriority(in.DesiredStateJSON) {
+			if runsPriority(rd.dep, in) {
 				prioritized[in.UUID] = true
+			}
+			if !in.Headless {
+				rd.replicas++
+				if prioritized[in.UUID] {
+					rd.prioritizedReplicas++
+				}
+				if rd.nnodes <= 1 && rd.pd == nil {
+					name, slots = instanceLaunchFacts(rd.dep, in, planning.HostTranslatesModelPaths(drivers[in.NodeID]))
+					launchRead = true
+					if slots > 0 {
+						rd.slottedReplicas++
+					}
+				}
 			}
 		}
 		// A multi-node replica sleeps with its leader's engine: only the
@@ -360,7 +393,10 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 		if nodeUUID == "" {
 			continue
 		}
-		c := candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: nodeUUID, port: in.APIPort, modelName: instanceModelName(rd.dep, in, planning.HostTranslatesModelPaths(drivers[in.NodeID])), uuidHash: fnv64([]byte(in.UUID)), routedAt: routedAt}
+		if !launchRead {
+			name, slots = instanceLaunchFacts(rd.dep, in, planning.HostTranslatesModelPaths(drivers[in.NodeID]))
+		}
+		c := candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: nodeUUID, port: in.APIPort, modelName: name, uuidHash: fnv64([]byte(in.UUID)), routedAt: routedAt, slots: slots, prioritized: prioritized[in.UUID]}
 		if rd.pd != nil {
 			var ok bool
 			if c, ok = rd.pd.admit(in, c); !ok {
@@ -510,4 +546,42 @@ func (r *routeTable) setOnInstanceChange(fn func(string)) {
 	r.callbackMu.Lock()
 	r.onInstanceChange = fn
 	r.callbackMu.Unlock()
+}
+
+// routesOf is the compiled routes of dep: the route snapshot's when it has
+// the deployment with the same catalog selection snapshot, else compiled
+// from the row (a deployment the snapshot does not have yet, found by the
+// selection's store fallback).
+func (p *Proxy) routesOf(dep *store.Deployment) inferenceapi.RouteTable {
+	if dep == nil {
+		return inferenceapi.RouteTable{}
+	}
+	var snap *routeSnapshot
+	if p.routes != nil {
+		snap = p.routes.current.Load()
+	}
+	return snap.routesFor(dep)
+}
+
+// deploymentRoutes compiles the routes of the API contract a deployment was
+// created with (its catalog selection snapshot). Routes are serving
+// behaviour, so a template edit reaches a deployment when the deployment
+// is updated, not before. A snapshot that names no routes is not decoded.
+func deploymentRoutes(dep *store.Deployment) inferenceapi.RouteTable {
+	if dep == nil {
+		return inferenceapi.RouteTable{}
+	}
+	return inferenceapi.CompileRoutes(inferenceapi.DeploymentRoutes(dep))
+}
+
+// routesFor is the compiled routes of d for a rebuild: the previous
+// snapshot's when its row carried the same catalog selection snapshot (a
+// comparison, not a search of the document), else compiled anew.
+func (s *routeSnapshot) routesFor(d *store.Deployment) inferenceapi.RouteTable {
+	if s != nil {
+		if rd := s.byID[d.ID]; rd != nil && rd.dep != nil && rd.dep.CatalogSelectionSnapshot == d.CatalogSelectionSnapshot {
+			return rd.routes
+		}
+	}
+	return deploymentRoutes(d)
 }

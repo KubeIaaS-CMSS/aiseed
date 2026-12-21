@@ -1,4 +1,6 @@
+import BatchActions, { useBatchSelection } from "../components/resourceTable/BatchActions";
 import { Button as DialogButton } from "../components/ui/button";
+import { Badge as StatusBadge } from "../components/ui/badge";
 import { Checkbox } from "../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "../components/ui/select";
@@ -104,6 +106,8 @@ export default function DeploymentsPage() {
     pageSize: initialPageSize,
     intervalMs: 8000,
   });
+  const batchFilter={q:search,state:states.join(","),node:nodes.join(",")};
+  const batchSelection=useBatchSelection(batchFilter);
   const filtered = search.trim() !== "" || states.length > 0 || nodes.length > 0;
   const routingPolicies = usePolling(api.routingPolicies, 0);
   const requested = Number(searchParams.get("deployment"));
@@ -197,7 +201,7 @@ export default function DeploymentsPage() {
       title: t("page.column.name"),
       width: 220,
       serverSort: true,
-      render: (_: unknown, d: DeploymentListItem) => <Button type="link" onClick={() => openDetail(d.id)}>{d.name}</Button>,
+      render: (_: unknown, d: DeploymentListItem) => <><Button type="link" onClick={() => openDetail(d.id)}>{d.name}</Button>{d.image_sources_outdated && <StatusBadge status="warning" size="sm">{t("page.imageSourcesOutdated")}</StatusBadge>}</>,
     },
     {
       key: "state",
@@ -311,11 +315,13 @@ export default function DeploymentsPage() {
         }
       />
       <Card>
+        <BatchActions resource="deployments" capabilities={data?.bulk} filter={batchFilter} selection={batchSelection} onChanged={refetch} />
         <ResourceTable<DeploymentListItem>
           tableId={DEPLOYMENT_TABLE_ID}
           rowKey="id"
           columns={columns}
           data={data?.items ?? []}
+          rowSelection={data?.bulk?.actions.length ? {selectedRowKeys:batchSelection.ids,onChange:keys=>batchSelection.setIDs(keys.map(Number))} : undefined}
           loading={loading}
           error={error}
           onRefresh={refetch}
@@ -711,9 +717,10 @@ export function deploymentCurl(
   origin: string,
   dep: Pick<DeploymentListItem, "served_name" | "model_name"> & {
     operations?: Array<{ endpoint?: string; curl?: string }>;
+    routes?: import("../inferenceApi").DeclaredRoute[];
   },
 ): string {
-  const curl = dep.operations?.[0]?.curl;
+  const curl = dep.operations?.[0]?.curl || dep.routes?.[0]?.example?.curl;
   if (curl) {
     const wsOrigin = origin.replace(/^http/, "ws");
     return curl

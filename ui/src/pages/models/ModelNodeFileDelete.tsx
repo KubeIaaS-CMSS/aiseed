@@ -1,4 +1,5 @@
-import { Button, Popconfirm, Tooltip, message } from "antd";
+import { message } from "../../ui-kit/feedback";
+import { Button, Popconfirm, Tooltip } from "antd";
 import { DeleteOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
@@ -29,8 +30,9 @@ export function ModelNodeFileDelete({ modelId, nodeUuid, nodeName, storageId, st
   const buttonLabel = label ?? t("files.deleteOnNode");
   const remove = async () => {
     try {
-      await api.deleteModelOnNode(modelId, nodeUuid, storageId);
-      message.success(t("files.nodeDeleted"));
+      const result = await api.deleteModelOnNode(modelId, nodeUuid, storageId);
+      if (result?.files_retained) message.warning(t("files.retained"));
+      else message.success(t("files.nodeDeleted"));
       onDone();
     } catch (e) {
       message.error(storageErrorText(t, e));

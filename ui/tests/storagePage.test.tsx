@@ -7,8 +7,8 @@ import { I18nextProvider } from "react-i18next";
 import { list } from "./helpers/listPage.ts";
 
 const { i18n, locale } = await createI18n(["storage"]);
-const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
-const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
+const { MemoryRouter, Route, Routes, useLocation, useNavigate } = await import("react-router-dom");
+const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
 const { ConfigProvider } = await import("antd");
@@ -18,6 +18,60 @@ const { default: StoragePage } = await import("../src/pages/StoragePage.tsx");
 const s = locale.storage;
 const originals = { ...api };
 afterEach(() => { cleanup(); Object.assign(api, originals); });
+
+function AttentionNavigation() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate("/storage?attention=problem")}>Show problems</button>;
+}
+function renderAttentionNavigation() {
+  render(<ConfigProvider theme={{ token: { motion: false } }}><I18nextProvider i18n={i18n}>
+    <MemoryRouter initialEntries={["/storage"]}><StoragePage /><AttentionNavigation /></MemoryRouter>
+  </I18nextProvider></ConfigProvider>);
+}
+
+test("attention navigation clears old storage rows while pending and after failure", async () => {
+  stubApi();
+  const calls: (string | undefined)[] = [];
+  let rejectFiltered!: (error: Error) => void;
+  api.storages = (async (attention?: string) => {
+    calls.push(attention);
+    if (attention) return new Promise((_, reject) => { rejectFiltered = reject; });
+    return list([nfsStorage({ name: "healthy-only" })]);
+  }) as never;
+  renderAttentionNavigation();
+  await screen.findByRole("link", { name: "healthy-only" });
+  fireEvent.click(screen.getByRole("button", { name: "Show problems" }));
+  try {
+    await waitFor(() => assert.deepEqual(calls, [undefined, "problem"]));
+    assert.equal(screen.queryByRole("link", { name: "healthy-only" }), null);
+  } finally {
+    await act(async () => rejectFiltered(new Error("filtered storage unavailable")));
+  }
+  await screen.findByText("filtered storage unavailable");
+  assert.equal(screen.queryByRole("link", { name: "healthy-only" }), null);
+});
+
+test("a late unfiltered storage response cannot overwrite the attention collection", async () => {
+  stubApi();
+  const calls: (string | undefined)[] = [];
+  let releaseOld!: (result: unknown) => void;
+  api.storages = (async (attention?: string) => {
+    calls.push(attention);
+    if (!attention) return new Promise(resolve => { releaseOld = resolve; });
+    return list([nfsStorage({ name: "problem-only" })]);
+  }) as never;
+  renderAttentionNavigation();
+  await waitFor(() => assert.deepEqual(calls, [undefined]));
+  fireEvent.click(screen.getByRole("button", { name: "Show problems" }));
+  try {
+    await waitFor(() => assert.deepEqual(calls, [undefined, "problem"]));
+    await screen.findByRole("link", { name: "problem-only" });
+  } finally {
+    await act(async () => releaseOld(list([nfsStorage({ name: "late-healthy" })])));
+  }
+  assert.equal(screen.queryByRole("link", { name: "late-healthy" }), null);
+  assert.ok(screen.getByRole("link", { name: "problem-only" }));
+});
 
 const nfsCache = nfsStorage({ id: 3, name: "team-cache", type: "nfs_cache", cache_path: "/data/cache", cache_max_bytes: 200 * 1024 ** 3, is_default: false, deployment_ids: [], nodes: { total: 3, ready: 3, on_shared_fs: 0, problems: [] }, model_count: 12 });
 const readOnly = nfsStorage({ id: 4, name: "library", enabled: false, writable: false, nodes: { total: 2, ready: 2, on_shared_fs: 0, problems: [] }, deployment_ids: [] });

@@ -3,35 +3,50 @@ package inferenceapi
 import (
 	"encoding/json"
 	"strings"
-
-	"aiseed.ai/aiseed/internal/server/store"
 )
+
+// ModelOperations exposes only the model's current operation declaration.
+// The entity remains owned by its persistence layer.
+type ModelOperations interface{ InferenceOperations() string }
+
+// DeploymentModel identifies the configured model of a deployment.
+type DeploymentModel interface{ InferenceModelID() uint }
+
+// OperationsReader reads one editable operation declaration by primary key.
+type OperationsReader interface{ ModelOperations(uint) (string, error) }
 
 // ResolveDeploymentContract resolves the operation contract from the model's
 // current editable configuration, so operation changes take effect
 // immediately for proxy, Playground, and deployment views. It reads only the
 // deployment's model: the Playground calls it once per request, which must
 // not read the deployment's instances.
-func ResolveDeploymentContract(st *store.Store, deployment *store.Deployment) Contract {
-	if st == nil || deployment == nil || deployment.ModelID == 0 {
+func ResolveDeploymentContract(st OperationsReader, deployment DeploymentModel) Contract {
+	if st == nil || deployment == nil || deployment.InferenceModelID() == 0 {
 		return emptyModelContract()
 	}
-	model, err := st.GetModel(deployment.ModelID)
+	operations, err := st.ModelOperations(deployment.InferenceModelID())
 	if err != nil {
 		return emptyModelContract()
 	}
-	return ModelContract(model)
+	return modelContract(operations)
 }
 
 // ModelContract parses and normalizes a model's current editable operations.
 // Empty or malformed persisted values deliberately produce no operations;
 // callers must not silently infer Chat from legacy capability metadata.
-func ModelContract(model *store.Model) Contract {
-	if model == nil || strings.TrimSpace(model.Operations) == "" {
+func ModelContract(model ModelOperations) Contract {
+	if model == nil {
+		return emptyModelContract()
+	}
+	return modelContract(model.InferenceOperations())
+}
+
+func modelContract(operationsJSON string) Contract {
+	if strings.TrimSpace(operationsJSON) == "" {
 		return emptyModelContract()
 	}
 	var operations []Operation
-	if json.Unmarshal([]byte(model.Operations), &operations) != nil {
+	if json.Unmarshal([]byte(operationsJSON), &operations) != nil {
 		return emptyModelContract()
 	}
 	if len(operations) == 0 {
@@ -65,4 +80,28 @@ func contractFromJSON(raw json.RawMessage) (Contract, bool) {
 		return Contract{}, false
 	}
 	return normalized, true
+}
+
+// DeploymentRoutes are the declared routes (routes.go) of the API contract a
+// deployment was created with, in its catalog selection snapshot: routes are
+// serving behaviour, so a template edit reaches a deployment when it is
+// updated, not before. A snapshot that names no routes is not decoded, and
+// one that cannot be read has none.
+type DeploymentSnapshot interface{ InferenceSelectionSnapshot() string }
+
+func DeploymentRoutes(deployment DeploymentSnapshot) []Route {
+	if deployment == nil || !strings.Contains(deployment.InferenceSelectionSnapshot(), `"routes"`) {
+		return nil
+	}
+	var selection struct {
+		API *Contract `json:"api"`
+	}
+	if json.Unmarshal([]byte(deployment.InferenceSelectionSnapshot()), &selection) != nil || selection.API == nil {
+		return nil
+	}
+	routes, err := NormalizeRoutes(selection.API.Routes)
+	if err != nil {
+		return nil
+	}
+	return routes
 }

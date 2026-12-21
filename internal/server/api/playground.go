@@ -71,7 +71,8 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 		sleeping := candidate.score == 1
 		contract := inferenceapi.ResolveDeploymentContract(a.d.Store, dep)
 		contract.Operations = omitUnservedTranscription(contract.Operations, candidate.instances)
-		if len(contract.Operations) == 0 {
+		routes := declaredRoutesView(inferenceapi.DeploymentRoutes(dep), dep.ServedName)
+		if len(contract.Operations) == 0 && len(routes) == 0 {
 			// An explicitly empty or invalid model operation configuration has no
 			// callable Playground entry. Do not synthesize Chat as a fallback.
 			continue
@@ -84,7 +85,7 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		catalog.Models = append(catalog.Models, dto.PlaygroundModel{
-			ID: dep.ServedName, Label: dep.ServedName, Operations: playgroundOperations(contract, dep.ServedName),
+			ID: dep.ServedName, Label: dep.ServedName, Operations: playgroundOperations(contract, dep.ServedName), Routes: routes,
 			InputModalities: modelView.InputModalities, ContextLength: model.ContextLength,
 			Sleeping: sleeping, WakesOnRequest: sleeping && planning.RequestWakes(dep, candidate.instances), DeploymentID: dep.ID, TemplateID: dep.TemplateID, TemplateSpecSource: dep.TemplateSpecSource, TemplateSpecName: dep.TemplateSpecName, PublicDataPlane: true,
 			RequestPriority: true, PriorityScheduling: dep.PriorityScheduling,

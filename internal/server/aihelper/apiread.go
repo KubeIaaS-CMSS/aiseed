@@ -65,6 +65,9 @@ func Readable(pattern string) bool {
 	if !strings.HasPrefix(pattern, "/api/v1/") {
 		return false
 	}
+	if impact := Classify("GET", pattern); impact != "" {
+		return impact == Read
+	}
 	_, denied := deniedRoutes[pattern]
 	return !denied
 }

@@ -267,6 +267,7 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 3. 平台追加的参数（拓扑 RDMA 选项、`memlock_unlimited` 带来的 `--ulimit`，见「锁定内存」）
 
 前两层里把选项和值写在同一项的（如 `--group-add video`），下发时拆成两个参数；`=` 之后的空格属于值。
+已知选项消费的下一项始终作为完整字符串保留，即使它以 `--` 开头或包含空格；server 校验、迁移与启动合并，以及 agent 的设备替换和 nerdctl 目录展开共用同一份选项元数解析。
 
 校验与部署自己的 `docker_args` 完全一致（`deploy.ValidateDockerArgs`，见下节「docker 参数里不允许的项」），
 对模板档位自己的 `shm_bytes` 生效：一个模板写 `--ipc=host` 又写 `shm_bytes` 在导入时就被拒绝。
@@ -285,6 +286,8 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 | 写法 | 错误码 | 应改为 |
 |---|---|---|
 | `--name`、`-d`/`--detach`、`-a`、`--rm`、`--restart`、`--network`/`--net`、`-p`/`--publish`、`-P`、`--gpus`、`--runtime` | `DOCKER_ARG_PLATFORM_MANAGED` | 由平台设置，不可改 |
+| Docker 的 `--host`/`-H`、`--context`、`--config`，nerdctl 的 `--address`/`-a`、`--namespace`/`-n`、`--data-root`、`--snapshotter`/`--storage-driver`、`--cni-path`、`--cni-netconfpath`、`--cdi-spec-dirs` | `DOCKER_ARG_PLATFORM_MANAGED` | 使用 agent 配置，确保能力探针、启动与后续容器操作指向同一运行时 |
+| `--cgroup-manager`、`--cgroup-conf` | `DOCKER_ARG_USE_RESOURCE_FIELD` | 使用容器资源字段，由平台控制 cgroup 设置 |
 | `--shm-size` | `DOCKER_ARG_USE_SHM_FIELD` | `shm_bytes` |
 | `-e`、`--env`、`--env-file` | `DOCKER_ARG_USE_ENV_FIELD` | 环境变量行 |
 | `-v`、`--volume`、`--mount` | `DOCKER_ARG_USE_MOUNT_FIELD` | 挂载行 |
@@ -294,7 +297,21 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 评估接口一次给出全部不合规的项，挂在部署表单的 docker 参数或共享内存控件旁；创建接口返回 400。udocker 运行时只解析其中的 `--device`。
 模板档位的 `docker_args` 不合规会在导入时被拒绝，不会留到部署阶段才发现。
 
-`--privileged` 与 `--pid`（如 `--pid=host`）把主机交给容器：前者拿到全部设备，后者能看到并结束主机或其他容器的进程。它们不被拒绝，评估结果对模板层与部署自己写的每一处分别给出警告 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`。
+部署作者新增的宿主访问默认拒绝，包括 `--use-api-socket` 挂载 Docker daemon socket 与凭据、特权模式、宿主命名空间、额外高危 capabilities、安全配置放宽、设备映射，以及挂载受保护的宿主目录。管理员在「设置 → 安全」开启 `container_host_access` 后允许这些项，评估仍逐项给出 `DOCKER_ARG_HOST_ACCESS`、`MOUNT_HOST_PATH_HOST_ACCESS` 或 `ENV_HOST_ACCESS` 告警。模板层只告警，平台设备授予与网络注入使用自己的类型接缝。
+
+编辑允许保留存量配置中的相同访问项；新加的项、从只读扩大为可写的受保护挂载及克隆按当前策略判断。原始 docker 参数只允许选项和被已知选项消费的值；独立 `--` 终止符或裸镜像/命令位置参数会被拒绝，防止它们截断平台随后加入的资源、设备和挂载参数。节点上的符号链接不在 server 上展开，宿主目录检查按提交路径归一化后判断。设备选择变量由 agent 的授予覆盖；平台独占的 Ascend 注入变量不能通过放行开关开放给部署作者。见 [安全设置](security.md)。
+
+## 容器 CPU 与内存上限
+
+部署请求的 `container_resources` 为 `{cpu_millis, memory_bytes}`：CPU 使用毫核，内存使用字节。各字段独立解析，`0` 沿用下一层，`-1` 明确不限，正数为硬上限。顺序为部署、模板快照的 `cpu_limit_millis` / `memory_limit_bytes`、站点 `container_resources` 默认、最后不限。站点字段为 `cpu_per_card_millis` 与 `memory_per_card_bytes`，都为非负整数，乘以实例卡数（至少一张）。这不是资源预留或绑核。
+
+评估的 `resources`、创建、编辑与 controller 下发使用同一个解析结果。实例 `resources` 来自启动快照；详情在数值变化时给出 `next_resources`，下次不限则为 `next_unlimited: true`。站点设置变化影响之后新建的容器，不改变现有容器；编辑省略本字段保留原值，显式零值恢复沿用。
+
+部署详情只为当前选中的实例读取并每 5 秒刷新实例详情，以展示当前与下次启动上限；不逐个读取其他实例。读取失败时保留当前启动快照，明确提示下次上限读取失败并提供重试，切换实例不会显示上一个实例的迟到结果。
+
+Docker、nerdctl 写 CPU 配额和内存硬上限，交换上限等于内存上限；Kubernetes 写 limits，并保证 requests 不高于 limits。host 与 runveil 不能执行这些上限。agent 还须通过 cgroup 能力探针，旧 agent、缺少 cpu/memory controller 或不能限制交换空间的节点不能承接有限制的启动。在线旧 agent 没有声明能力时属于已知不支持，不能按离线未知处理。
+
+原始 `--cpus`、CPU quota/period、`--memory`、swap 和 `--cgroup-conf` 直接写 cgroup 等 docker 选项不能成为第二入口，返回 `DOCKER_ARG_USE_RESOURCE_FIELD`；升级只把可无损表示的旧配置迁到类型字段；显式零值不限迁为 `-1`，不会改成沿用。无效值、CPU 表达形式冲突、软预留或不能表达的交换配置会拒绝升级并回滚整笔迁移与版本 marker；修正错误指出的原配置后可重试。标签、主机名等选项的值即使以 `--cpus` 开头也不是资源限制。明确的 CPU KV 层和权重 CPU 卸载需求超过内存上限时拒绝启动；CPU 卸载预算按每个本地 GPU worker 累计，KV 层只计一次。共享内存与引擎预算接近上限时告警，未采集的进程开销不当作已知值。L1 休眠与启动 prewarm 共用容器预算：从实例实际命令及卡分配计算本地模型份额，计入 DP 副本和 TP/PP 分片；CPU 卸载的权重已经属于模型，使用模型份额与卸载预算的较大者，再加本地 KV 层，不重复相加。未应用的部署编辑不会改变当前实例的预算。OOM 文案引用实例启动时的上限，启动期间在该上限被杀的相同配置不自动重试。
 
 ## 启动等待上限
 
@@ -395,3 +412,5 @@ docker 与 nerdctl 容器带归属标签，用于区分同一台机器上多个 
   [0022](../adr/0022-template-owned-deployment-launch.md)（模板主导启动）、[0031](../adr/0031-image-catalog-carries-no-launch-config.md)（镜像目录不承载启动配置）
 - [推理目录 model.yaml 语法参考](inference-catalog-spec.md)、[镜像目录与推理镜像家族](image-families.md)
 - [部署模型](../how-to/deploy-models.md)、[多机推理](../how-to/multi-node-inference.md)、[PD 分离](../how-to/pd-disaggregation.md)
+
+旧实例快照中的原始 Docker 限制按 `legacy_docker_args` 来源读取，供 L1 的保守预算与故障解释使用；当前详情将其标为旧版启动配置。已知 host、runveil、Kubernetes 不执行这些原始 CLI 选项时不报告为有效限制。评测环境记录仍把只有原始参数的执行情况记为未知，不将配置当成已观测执行。

@@ -75,6 +75,9 @@ type Issue struct {
 }
 
 type Report struct {
+	// ReadError means external evidence could not be inspected. Recognition
+	// failures from successfully read documents do not set it.
+	ReadError    bool        `json:"read_error,omitempty"`
 	Entries      []Entry     `json:"entries,omitempty"`
 	Components   []Reference `json:"components,omitempty"`
 	Tasks        []string    `json:"tasks,omitempty"`

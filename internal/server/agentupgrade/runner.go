@@ -2,8 +2,6 @@ package agentupgrade
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"sort"
 	"time"
 
@@ -22,18 +20,29 @@ func (s *Service) Observe(o Observation) {
 	}
 }
 
+// Run recovers pending work once on startup, dispatches until ctx ends,
+// then releases every process-local preference and joins its attempts.
 func (s *Service) Run(ctx context.Context) {
 	if !s.running.CompareAndSwap(false, true) {
 		return
 	}
 	defer s.running.Store(false)
+	defer s.endRun()
+	// Before process-local state is cleared, every attempt goroutine ends,
+	// with its last compare-and-set write (ADR 0098).
+	defer s.attempts.stopAll()
+	if !s.beginRunUntil(ctx) {
+		return
+	}
 	ticker := time.NewTicker(s.cfg.PollInterval)
 	defer ticker.Stop()
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.reconcile(ctx); err != nil {
+		// A pass cut short by the context's end is this Run ending, not a
+		// failure.
+		if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
 			s.cfg.Logger.Error("agent upgrade reconcile failed", "err", err)
 		}
 		select {
@@ -53,11 +62,32 @@ func (s *Service) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// End the gateway preferences of attempts that are no longer active, and
+	// return an attempt found in the draining stage with no drain held here
+	// to the queue — it dispatched nothing, and leaving it there would hold
+	// its slot until the next server run's recovery.
+	active, pending := make(map[uint]bool, len(items)), make(map[uint]bool, len(items))
+	for _, i := range items {
+		pending[i.ID] = true
+		if activePhase(i.Phase) {
+			active[i.ID] = true
+		}
+	}
+	s.holds.releaseInactive(active)
+	s.holds.forgetRequeues(pending)
+	// A pass that found an attempt settled, or cancelled by a stop, ends its
+	// goroutine.
+	s.attempts.cancelInactive(active)
+	if err := s.requeueAbandonedDrains(items); err != nil {
+		return err
+	}
 	// Record expiry before consuming fresh evidence. A late formal reconnect
 	// can verify the reservation, but cannot rewrite a missed deadline as success.
 	for index := range items {
 		i := &items[index]
-		if activePhase(i.Phase) && (i.DeadlineAt == nil || !s.now().Before(*i.DeadlineAt)) {
+		// A draining attempt has no deadline until it is dispatched: its wait
+		// is bounded by DrainTimeout, on the goroutine carrying it.
+		if i.Phase != "draining" && activePhase(i.Phase) && (i.DeadlineAt == nil || !s.now().Before(*i.DeadlineAt)) {
 			if err := s.unconfirmed(*i, "confirmation_timeout", "the agent upgrade was not confirmed before its deadline"); err != nil {
 				return err
 			}
@@ -97,107 +127,7 @@ drained:
 			return err
 		}
 	}
-	if b, err := s.st.AgentUpgradeBlocker(s.heldSince()); err != nil || b != nil {
-		return err
-	}
-	runs, err := s.st.AgentUpgradeRuns()
-	if err != nil {
-		return err
-	}
-	byID := map[uint]store.AgentUpgradeRun{}
-	for _, r := range runs {
-		byID[r.ID] = r
-	}
-	for _, i := range items {
-		if i.Phase != "queued" {
-			continue
-		}
-		r := byID[i.RunID]
-		if r.PauseReason != "" || r.InterruptedReason != "" || r.StopRequestedAt != nil {
-			continue
-		}
-		return s.execute(ctx, r, i)
-	}
-	return nil
-}
-
-func (s *Service) execute(ctx context.Context, run store.AgentUpgradeRun, item store.AgentUpgradeItem) error {
-	conn, online := s.cfg.Transport.AgentUpgradeConnection(item.NodeUUID)
-	now := s.now()
-	skip := func(reason, detail string) error {
-		_, err := s.st.UpdateAgentUpgradeItem(item.ID, []string{"queued"}, map[string]any{"phase": "skipped", "reason": reason, "error": detail, "finished_at": now})
-		s.notify()
-		return err
-	}
-	if !online || conn.SessionID == "" {
-		return skip("offline", "node went offline before dispatch")
-	}
-	if conn.Version == run.TargetVersion {
-		return skip("already_current", "the agent already matches the target")
-	}
-	if item.Transport == "push" && !slices.Contains(conn.Caps, proto.CapUpgradePush) {
-		return skip("capabilities_changed", "agent capabilities changed; preview again")
-	}
-	node, err := s.st.NodeByUUID(item.NodeUUID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return skip("node_deleted", "node was deleted before dispatch")
-		}
-		return err
-	}
-	if proto.AgentBinaryName(node.OS, node.Arch) != item.ArtifactName {
-		return skip("platform_changed", "the agent platform changed; preview again")
-	}
-	if node.KubeClusterID != 0 && !slices.Contains(conn.Caps, proto.CapKubeBinaryUpgrade) {
-		return skip("kubernetes", "the agent could not start from the node's state directory and runs its image's own binary, which an upgrade cannot replace")
-	}
-	if item.Transport == "pull" && node.ConnectMode == "server_dial" {
-		return skip("legacy_unverified", "this older server-dial agent cannot prove a download address")
-	}
-	deadline := now.Add(s.cfg.TransferTimeout + s.cfg.ConfirmTimeout)
-	claimed, err := s.st.ClaimAgentUpgrade(item.ID, conn.SessionID, now, deadline, s.heldSince())
-	if err != nil || !claimed {
-		return err
-	}
-	item.BaselineSessionID, item.StartedAt, item.DeadlineAt, item.Phase = conn.SessionID, &now, &deadline, "transferring"
-	m, err := s.loadManifest(run.ID)
-	if err != nil {
-		return s.artifactFailure(item, err)
-	}
-	a, ok := m[item.ArtifactName]
-	if !ok {
-		return s.artifactFailure(item, errors.New("the fixed artifact is missing from the manifest"))
-	}
-	binary, err := s.readArtifact(a)
-	if err != nil {
-		return s.artifactFailure(item, err)
-	}
-	transferCtx, cancel := context.WithTimeout(ctx, s.cfg.TransferTimeout)
-	defer cancel()
-	if item.Transport == "push" {
-		err = s.cfg.Transport.PushAgentUpgrade(transferCtx, item.NodeUUID, conn.SessionID, a.Name, binary)
-	} else {
-		err = s.cfg.Transport.RequestAgentUpgrade(transferCtx, item.NodeUUID, conn.SessionID)
-	}
-	if ctx.Err() != nil {
-		_, saveErr := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "observing_recovery", "reason": "server_stopped", "error": "server stopped while the upgrade outcome was pending"})
-		return saveErr
-	}
-	if err != nil {
-		var rejected *RejectedError
-		if errors.As(err, &rejected) && !rejected.Busy {
-			return s.finish(item, "failed", "agent_rejected", err.Error())
-		}
-		_, saveErr := s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "observing_recovery", "reason": "transport_uncertain", "error": err.Error()})
-		s.notify()
-		return saveErr
-	}
-	if item.Transport == "push" {
-		confirmDeadline := s.now().Add(s.cfg.ConfirmTimeout)
-		_, err = s.st.UpdateAgentUpgradeItem(item.ID, []string{"transferring"}, map[string]any{"phase": "waiting_registration", "deadline_at": confirmDeadline})
-	}
-	s.notify()
-	return err
+	return s.dispatch(ctx, items)
 }
 
 func (s *Service) artifactFailure(i store.AgentUpgradeItem, err error) error {
@@ -208,6 +138,8 @@ func (s *Service) artifactFailure(i store.AgentUpgradeItem, err error) error {
 }
 func (s *Service) finish(i store.AgentUpgradeItem, phase, reason, detail string) error {
 	now := s.now()
+	s.attempts.cancel(i.ID)
+	s.holds.release(i.ID)
 	_, err := s.st.UpdateAgentUpgradeItem(i.ID, []string{"transferring", "waiting_registration", "observing_recovery"}, map[string]any{"phase": phase, "reason": reason, "error": detail, "finished_at": now})
 	s.notify()
 	return err
@@ -216,7 +148,34 @@ func (s *Service) unconfirmed(i store.AgentUpgradeItem, reason, detail string) e
 	if err := s.finish(i, "unconfirmed", reason, detail); err != nil {
 		return err
 	}
-	return s.st.PauseAgentUpgrade(i.RunID, "confirmation_required")
+	return s.pauseOnRepeatedUnknownOutcome(i.RunID)
+}
+
+// PauseRepeatedUnknownOutcome pauses a batch whose two most recently settled
+// nodes both ended with an unknown outcome.
+const PauseRepeatedUnknownOutcome = "repeated_unknown_outcome"
+
+// pauseOnRepeatedUnknownOutcome is the batch's circuit breaker. One node that
+// goes silent is that node's matter and the batch goes on; the batch's two
+// most recently settled nodes both silent say something about the target
+// build or the network, and going on would take the fleet's agents away with
+// nobody watching. Nodes still in flight do not count. The batch then
+// pauses, saying why, and an administrator continues it. An attempt later
+// seen on the target version did succeed and does not count.
+func (s *Service) pauseOnRepeatedUnknownOutcome(runID uint) error {
+	attempted, err := s.st.AgentUpgradeLatestSettled(runID)
+	if err != nil {
+		return err
+	}
+	if len(attempted) < 2 {
+		return nil
+	}
+	for _, i := range attempted {
+		if i.Phase != "unconfirmed" || i.VerificationCode == "target_registered" {
+			return nil
+		}
+	}
+	return s.st.PauseAgentUpgrade(runID, PauseRepeatedUnknownOutcome)
 }
 
 func (s *Service) observeConnection(i store.AgentUpgradeItem) error {
@@ -236,6 +195,8 @@ func (s *Service) observeConnection(i store.AgentUpgradeItem) error {
 		_, err = s.st.VerifyAgentUpgrade(i.ID, now, "system", "target_registered", "the original upgrade later reached the fixed target on a new formal session")
 		return err
 	}
+	s.attempts.cancel(i.ID)
+	s.holds.release(i.ID)
 	_, err = s.st.UpdateAgentUpgradeItem(i.ID, []string{"transferring", "waiting_registration", "observing_recovery"}, map[string]any{"phase": "succeeded", "reason": "target_registered", "registered_at": now, "observed_version": conn.Version, "finished_at": now})
 	s.notify()
 	return err
@@ -340,7 +301,7 @@ func (s *Service) settleRemovedNodes(items []store.AgentUpgradeItem) error {
 // node was removed from the platform.
 const ReasonNodeRemoved = "node_removed"
 
-// heldSince is the time from which an unconfirmed attempt still holds the
+// heldSince is the time from which an unconfirmed attempt still holds its
 // slot (store.upgradeOutstanding): one that missed its deadline longer than
 // UnconfirmedHold ago no longer does. By the deadline the agent has settled
 // the upgrade itself: a new binary that does not register within its own

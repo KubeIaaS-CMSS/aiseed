@@ -14,7 +14,7 @@ import (
 func TestUninstallExposeRejectsUnsafeStateWithoutMutation(t *testing.T) {
 	for _, name := range []string{".lock", ".supervisor.lock", "config.json", "logs", "credentials", "bin", "data", "ancestor"} {
 		t.Run(name, func(t *testing.T) {
-			layout := selfinstall.NewLayout(t.TempDir(), "", "")
+			layout := selfinstall.NewLayout(uninstallTempDir(t), "", "")
 			store := expose.NewStore(layout.DataDir)
 			if err := store.WriteConfig(&expose.Config{Revision: "before", Provider: expose.ProviderQuick, Desired: expose.DesiredEnabled}); err != nil {
 				t.Fatal(err)
@@ -23,7 +23,7 @@ func TestUninstallExposeRejectsUnsafeStateWithoutMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			target := filepath.Join(t.TempDir(), "private")
+			target := filepath.Join(uninstallTempDir(t), "private")
 			var targetMode os.FileMode = 0o600
 			if name == "logs" || name == "credentials" || name == "bin" {
 				targetMode = 0o700
@@ -59,7 +59,7 @@ func TestUninstallExposeRejectsUnsafeStateWithoutMutation(t *testing.T) {
 			}
 			streams, _ := uninstallStreams("", false)
 			runner := new(uninstallRecordingRunner)
-			if _, err := uninstallExpose(context.Background(), layout, runner, streams, t.TempDir()); err == nil {
+			if _, err := uninstallExpose(context.Background(), layout, runner, streams, uninstallTempDir(t)); err == nil {
 				t.Error("unsafe state accepted")
 			}
 			info, err := os.Stat(target)

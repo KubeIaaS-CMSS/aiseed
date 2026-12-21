@@ -96,10 +96,12 @@
     "createTitle": "创建平台 API 令牌",
     "namePlaceholder": "例如 claude-code、ci",
     "scope": "权限范围",
-    "scopeHelp": "MCP 只需要只读。读写令牌可以修改平台，请只给确实需要的程序。",
+    "scopeHelp": "MCP 保持只读。写权限仅适用于明确分类的路由，且受账号角色限制。旧令牌保留原有范围。",
     "scopes": {
       "read": "只读",
-      "write": "读写"
+      "write": "旧版读写",
+      "reversible_write": "读取与可恢复修改",
+      "all_write": "读取与全部可开放修改"
     },
     "expiresAt": "过期时间",
     "noExpiry": "永不过期",

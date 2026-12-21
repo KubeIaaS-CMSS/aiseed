@@ -13,6 +13,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/deployment"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
+	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/modelmeta"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -36,7 +37,11 @@ func (a *apiHandlers) listModels(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, dto.NewList(modelsMatching(a.modelDTOs(models), query, filter, order)))
 		return
 	}
-	writeJSON(w, http.StatusOK, modelPage(a.modelDTOs(models), query, filter, order))
+	page := modelPage(a.modelDTOs(models), query, filter, order)
+	if !canRequestAdminWrite(r) {
+		page.Bulk.Actions = []string{}
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
@@ -145,10 +150,27 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelIDInvalid, "invalid model id", nil)
 		return
 	}
-	if err := a.d.Store.DeleteModel(id); err != nil {
+	ids, err := relatedDeletionIDs(r)
+	if err != nil {
+		writeRelatedDeletionInputError(w)
+		return
+	}
+	var removalErr error
+	if len(ids) == 0 {
+		removalErr = a.deployments().DeleteModelRegistration(r.Context(), id)
+	} else {
+		removalErr = a.d.Store.DeleteModelWithStoppedDeployments(id, ids)
+	}
+	if err := removalErr; err != nil {
+		if len(ids) == 0 {
+			writeLifecycleErr(w, err)
+			return
+		}
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			writeErr(w, http.StatusNotFound, err)
+		case errors.Is(err, store.ErrStateChanged):
+			writeRelatedDeletionChanged(w)
 		case errors.Is(err, store.ErrCacheDeletionPending):
 			writeErr(w, http.StatusConflict, err)
 		case errors.Is(err, store.ErrReferenced):
@@ -307,4 +329,41 @@ func (a *apiHandlers) nodeFSList(w http.ResponseWriter, r *http.Request) {
 		items = []fsEntry{}
 	}
 	writeJSON(w, http.StatusOK, fsListing{Path: out.Path, Items: items, Total: len(items)})
+}
+
+func relatedDeletionLimit() int { return store.RelatedDeletionLimit }
+
+func relatedDeletionDTO(rows []store.RelatedDeploymentDeletion, without bool, requireAll bool) dto.RelatedDeletionPreview {
+	out := dto.RelatedDeletionPreview{RelatedDeployments: make([]dto.RelatedDeploymentDeletion, 0, len(rows)), EligibleIDs: []uint{}, Limit: store.RelatedDeletionLimit, CanDelete: without}
+	for _, row := range rows {
+		item := dto.RelatedDeploymentDeletion{ID: row.ID, Name: row.Name, State: string(row.State), InstanceCount: row.InstanceCount, CanDelete: row.CanDelete}
+		if row.CanDelete {
+			out.EligibleIDs = append(out.EligibleIDs, row.ID)
+		} else if row.State != store.DeployStopped {
+			item.ReasonCode = messages.ErrorRelatedDeploymentNotStopped
+		} else {
+			item.ReasonCode = messages.ErrorRelatedDeploymentHasInstances
+		}
+		out.RelatedDeployments = append(out.RelatedDeployments, item)
+	}
+	out.CanDeleteWithRelated = len(out.EligibleIDs) > 0 && len(out.EligibleIDs) <= out.Limit
+	if requireAll {
+		out.CanDeleteWithRelated = out.CanDeleteWithRelated && len(out.EligibleIDs) == len(rows)
+	} else {
+		out.CanDeleteWithRelated = out.CanDeleteWithRelated && without
+	}
+	return out
+}
+func (a *apiHandlers) modelDeletionPreview(w http.ResponseWriter, r *http.Request) {
+	id := parseUint(chi.URLParam(r, "id"))
+	if id == 0 {
+		writeProductError(w, http.StatusBadRequest, ErrorModelIDInvalid, "invalid model id", nil)
+		return
+	}
+	rows, err := a.d.Store.ModelDeletionPlan(id)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, relatedDeletionDTO(rows, len(rows) == 0, true))
 }

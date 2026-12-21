@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -18,12 +17,13 @@ import (
 // bounded so a hung mount holds few goroutines.
 const storageFilesSlots = 4
 
-// storageFiles is the storage-files service (ADR 0053) bound to this node's
+// files is the storage-files service (ADR 0053) bound to this node's
 // storages. It is cheap to build; everything it knows is read per call.
-func (n *NodeRuntime) storageFiles() *storagefiles.Service {
-	o := storagefiles.Options{Root: n.storageFilesRoot, Log: n.log}
-	if n.storage != nil {
-		manager := n.storage.manager
+func (s *storageRuntime) files() *storagefiles.Service {
+	o := storagefiles.Options{Root: s.filesRoot}
+	if s != nil {
+		o.Log = s.log
+		manager := s.manager
 		o.Do = func(id uint, op string, timeout time.Duration, fn func() error) error {
 			return manager.DoAny(id, op, storageFilesSlots, timeout, fn)
 		}
@@ -35,22 +35,22 @@ func (n *NodeRuntime) storageFiles() *storagefiles.Service {
 	return storagefiles.New(o)
 }
 
-// storageFilesRoot is a storage's root on this node and whether it is usable:
+// filesRoot is a storage's root on this node and whether it is usable:
 // a local storage's directory or a shared storage's mount point (for
 // nfs_cache the NFS mount, never the node cache), as the last check found it.
-func (n *NodeRuntime) storageFilesRoot(id uint) (storagefiles.Root, error) {
-	if n.storage == nil {
-		return storagefiles.Root{}, errors.New("storages are not available on this agent")
+func (s *storageRuntime) filesRoot(id uint) (storagefiles.Root, error) {
+	if s == nil {
+		return storagefiles.Root{}, errStoragesUnavailable
 	}
-	n.storage.mu.RLock()
-	task, ok := n.storage.tasks[id]
-	status, checked := n.storage.statuses[id]
-	n.storage.mu.RUnlock()
+	s.mu.RLock()
+	task, ok := s.tasks[id]
+	status, checked := s.statuses[id]
+	s.mu.RUnlock()
 	if !ok {
 		return storagefiles.Root{}, fmt.Errorf("storage %d is not configured on this node", id)
 	}
 	ready := checked && status.State == storagemount.StateReady
-	return storagefiles.Root{Dir: n.storageSpec(task).Path, Ready: ready, Writable: ready && status.Writable}, nil
+	return storagefiles.Root{Dir: storageSpec(task).Path, Ready: ready, Writable: ready && status.Writable}, nil
 }
 
 func decodeStorageFiles[T any](raw json.RawMessage) (T, error) {
@@ -61,65 +61,109 @@ func decodeStorageFiles[T any](raw json.RawMessage) (T, error) {
 	return p, nil
 }
 
-func (n *NodeRuntime) rpcStorageFilesList(ctx context.Context, raw json.RawMessage) (any, error) {
+func (s *storageRuntime) rpcFilesList(ctx context.Context, raw json.RawMessage) (any, error) {
 	p, err := decodeStorageFiles[proto.StorageFilesListParams](raw)
 	if err != nil {
 		return nil, err
 	}
-	return n.storageFiles().List(ctx, p)
+	return s.files().List(ctx, p)
 }
 
-func (n *NodeRuntime) rpcStorageFilesMkdir(ctx context.Context, raw json.RawMessage) (any, error) {
+func (s *storageRuntime) rpcFilesMkdir(ctx context.Context, raw json.RawMessage) (any, error) {
 	p, err := decodeStorageFiles[proto.StorageFilesMkdirParams](raw)
 	if err != nil {
 		return nil, err
 	}
-	return n.storageFiles().Mkdir(ctx, p)
+	return s.files().Mkdir(ctx, p)
 }
 
-func (n *NodeRuntime) rpcStorageFilesRename(ctx context.Context, raw json.RawMessage) (any, error) {
+func (s *storageRuntime) rpcFilesRename(ctx context.Context, raw json.RawMessage) (any, error) {
 	p, err := decodeStorageFiles[proto.StorageFilesRenameParams](raw)
 	if err != nil {
 		return nil, err
 	}
-	return n.storageFiles().Rename(ctx, p)
+	return s.files().Rename(ctx, p)
 }
 
-func (n *NodeRuntime) rpcStorageFilesDelete(ctx context.Context, raw json.RawMessage) (any, error) {
+func (s *storageRuntime) rpcFilesDelete(ctx context.Context, raw json.RawMessage) (any, error) {
 	p, err := decodeStorageFiles[proto.StorageFilesDeleteParams](raw)
 	if err != nil {
 		return nil, err
 	}
-	return n.storageFiles().Delete(ctx, p)
+	return s.files().Delete(ctx, p)
 }
 
 // ReceiveStorageUpload serves a StreamStorageUpload stream.
 func (n *NodeRuntime) ReceiveStorageUpload(ctx context.Context, hdr proto.StreamHeader, rw io.ReadWriter) error {
-	return n.storageFiles().Upload(ctx, hdr, rw)
+	s := n.storageWork()
+	leave, err := s.enterFileStream(ctx, hdr.StorageID)
+	if err != nil {
+		return storageStreamRefusal(rw, err, true)
+	}
+	defer leave()
+	return s.files().Upload(ctx, hdr, rw)
 }
 
 // SendStorageDownload serves a StreamStorageDownload stream.
 func (n *NodeRuntime) SendStorageDownload(ctx context.Context, hdr proto.StreamHeader, w io.Writer) error {
-	return n.storageFiles().Download(ctx, hdr, w)
+	s := n.storageWork()
+	leave, err := s.enterFileStream(ctx, hdr.StorageID)
+	if err != nil {
+		return storageStreamRefusal(w, err, false)
+	}
+	defer leave()
+	return s.files().Download(ctx, hdr, w)
+}
+
+// storageStreamRefusal preserves the storage-files wire response even when
+// admission failed before its service could open the storage.
+func storageStreamRefusal(w io.Writer, err error, upload bool) error {
+	refusal := proto.NewStorageFilesError(proto.StorageFilesErrNotWritable, "%v", err)
+	if upload {
+		_ = json.NewEncoder(w).Encode(proto.StorageFilesStatus{State: proto.StorageFilesFailed, Code: refusal.Code, Error: refusal.Error()})
+	} else {
+		_ = json.NewEncoder(w).Encode(proto.StorageDownloadHead{Code: refusal.Code, Error: refusal.Error()})
+	}
+	return refusal
+}
+
+// enterFileStream registers the entire upload/download as a mount user before
+// releasing its entry gate. Cached ready facts cannot establish backing after
+// an interrupted remount; confirm the share before storagefiles touches paths.
+func (s *storageRuntime) enterFileStream(ctx context.Context, id uint) (func(), error) {
+	root, err := s.filesRoot(id)
+	if err != nil {
+		return nil, err
+	}
+	leave, err := s.enter(ctx, root.Dir, remountWait)
+	if err != nil {
+		return nil, err
+	}
+	release := s.holdRead(root.Dir)
+	defer leave()
+	if err := s.requireBacking(ctx, root.Dir); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // sweepIncoming removes the upload staging an earlier agent left behind on a
 // storage this node can write to.
-func (n *NodeRuntime) sweepIncoming(id uint, root string) {
-	err := n.storageDo(id, "incoming", n.storageTimeouts().sweep, func() error {
+func (s *storageRuntime) sweepIncoming(id uint, root string) {
+	err := s.do(id, "incoming", s.limits().sweep, func() error {
 		_, err := storagefiles.SweepIncoming(root, storagefiles.IncomingMaxAge, time.Now())
 		return err
 	})
 	if err != nil {
-		n.log.Warn("storage upload staging sweep failed", "storage", id, "err", err)
+		s.log.Warn("storage upload staging sweep failed", "storage", id, "err", err)
 	}
 }
 
 // sweepIncomingOnce sweeps each writable storage once per agent process, the
 // first time a check finds it ready: the start-up half of the staging sweep
 // (the heartbeat node repeats it with every trash sweep).
-func (n *NodeRuntime) sweepIncomingOnce() {
-	s := n.storage
+func (s *storageRuntime) sweepIncomingOnce() {
 	type due struct {
 		id   uint
 		root string
@@ -132,10 +176,10 @@ func (n *NodeRuntime) sweepIncomingOnce() {
 			continue
 		}
 		s.incomingSwept[id] = true
-		work = append(work, due{id: id, root: n.storageSpec(task).Path})
+		work = append(work, due{id: id, root: storageSpec(task).Path})
 	}
 	s.mu.Unlock()
 	for _, item := range work {
-		go n.sweepIncoming(item.id, item.root)
+		go s.sweepIncoming(item.id, item.root)
 	}
 }

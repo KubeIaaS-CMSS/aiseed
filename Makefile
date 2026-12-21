@@ -132,17 +132,9 @@ fetch-victoria:
 
 .PHONY: release-packages
 ## release-packages: build versioned Linux and macOS server archives with checksums.
-## Local packaging builds the UI first, so the embedded assets always match this
-## source tree. CI sets AISEED_SKIP_UI_BUILD=1 after downloading the gates'
-## webui-dist artifact, avoiding four redundant npm builds in the release matrix.
 ## Run `make fetch-victoria-all` first when packaging for the first time: the
 ## packaging script verifies victoria/ against the manifest but never downloads.
-ifeq ($(strip $(AISEED_SKIP_UI_BUILD)),1)
-RELEASE_UI_DEP :=
-else
-RELEASE_UI_DEP := ui
-endif
-release-packages: $(RELEASE_UI_DEP)
+release-packages:
 	./scripts/ui_overlay_guard.sh
 	./scripts/fetch-victoria.sh --check
 	AISEED_RELEASE_CHANNEL="$${AISEED_RELEASE_CHANNEL:-$(CHANNEL)}" AISEED_SERVER_PKG="$(SERVER_PKG)" AISEED_PACKAGE_PREFIX="$(PACKAGE_PREFIX)" ./scripts/package_release.sh
@@ -193,6 +185,7 @@ ui: i18n-check
 
 .PHONY: i18n-check
 i18n-check:
+	node --test scripts/i18n-benchmark-codes.test.mjs
 	node scripts/i18n-check.mjs
 
 .PHONY: i18n-translate
@@ -493,8 +486,8 @@ check-architecture:
 	./scripts/check_architecture.sh
 
 ## check-change-record: a contract or decision path in the diff needs a record.
-## Contract means docs/ in the same diff. Decision means a same-named
-## aiseed-artifacts branch whose plan.md has decision and rejected.
+## Contract means docs/ in the same committed diff. Decision means an added or
+## updated numbered docs/adr/ record with explicit decision and rejected fields.
 ## The path list is scripts/change-record-rules.txt. No N/A flag.
 .PHONY: check-change-record
 check-change-record:
@@ -643,7 +636,8 @@ L2_SHARD ?=
 L2_SHARD_WEIGHTS ?= $(if $(wildcard test/l2/shard-weights.txt),test/l2/shard-weights.txt)
 
 .PHONY: test-l2
-test-l2: fetch-victoria
+test-l2:
+	@if [ "$$($(GO) env GOOS)" = linux ]; then ./scripts/fetch-victoria.sh; fi
 	@set -eu; \
 	mkdir -p $(TEST_LOG_DIR); \
 	run_flag=""; \

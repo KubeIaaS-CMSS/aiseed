@@ -13,6 +13,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -29,7 +30,7 @@ type AIService interface {
 }
 
 func (a *apiHandlers) aiAvailable(w http.ResponseWriter, r *http.Request) {
-	out := dto.AIAvailability{}
+	out := dto.AIAvailability{PermissionModes: []string{string(aihelper.ChangeReadOnly), string(aihelper.ChangeConfirm), string(aihelper.ChangeAutoReversible), string(aihelper.ChangeAutoAll)}, DefaultPermissionMode: string(aihelper.ChangeConfirm)}
 	if model := strings.TrimSpace(r.URL.Query().Get("model")); model != "" {
 		// A model this platform serves answers without any stored service: the
 		// server calls its own entry (ADR 0025). Whether it takes images is
@@ -204,6 +205,10 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		writeFieldInvalid(w, "platform_model", "cannot be combined with config_id")
 		return
 	}
+	if !aihelper.ValidChangeMode(aihelper.ChangeMode(body.PermissionMode)) {
+		writeProductError(w, http.StatusBadRequest, messages.ErrorAIChangeModeInvalid, "unknown assistant permission mode", nil)
+		return
+	}
 	// A model this platform serves answers without any stored service; every
 	// other ask needs the default service to exist.
 	if platformModel == "" && !a.d.AI.Available() {
@@ -221,10 +226,6 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 			return
 		}
-		// The server calls its own authenticated entry with the asking user's
-		// own platform token when the request already carries one, and with one
-		// signed for their claims otherwise - the choice a server-origin
-		// evaluation makes.
 		platformToken = auth.BearerToken(r.Header.Get("Authorization"))
 		if !auth.IsPlatformToken(platformToken) {
 			signed, err := a.d.AuthSigner.Sign(claims)
@@ -240,7 +241,7 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		ConfigID: body.ConfigID, PlatformModel: platformModel, PlatformToken: platformToken,
 		Target: aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
 		// The tools read the platform API as this user, with their permissions.
-		API: a.apiReaderFor(r),
+		API: a.changeReaderFor(r, aihelper.ChangeMode(body.PermissionMode)),
 	}
 	for _, m := range body.History {
 		req.History = append(req.History, aihelper.Message{Role: m.Role, Content: m.Content, Images: m.Images})
@@ -288,7 +289,7 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 	if !writeAskErr(w, err, req) {
 		return
 	}
-	out := dto.AIAnswer{Answer: res.Answer, Steps: make([]dto.AIStep, 0, len(res.Steps)), Calls: res.Calls,
+	out := dto.AIAnswer{Changes: changeCards(req.API), Answer: res.Answer, Steps: make([]dto.AIStep, 0, len(res.Steps)), Calls: res.Calls,
 		Usage: dto.AIUsage{PromptTokens: res.Usage.PromptTokens, CompletionTokens: res.Usage.CompletionTokens}}
 	for _, s := range res.Steps {
 		out.Steps = append(out.Steps, dto.AIStep{Tool: s.Tool, Args: s.Args, MS: s.MS, Error: s.Error})
@@ -329,6 +330,11 @@ func (a *apiHandlers) aiAskStream(w http.ResponseWriter, r *http.Request, req ai
 		case ev, open := <-events:
 			if !open {
 				return
+			}
+			if ev.Kind == aihelper.EventDone || ev.Kind == aihelper.EventError || (ev.Kind == aihelper.EventStep && !ev.Running && ev.Step.Tool == "change_api") {
+				if cards := changeCards(req.API); len(cards) > 0 {
+					writeSSE(w, "changes", dto.AIStreamChanges{Cards: cards})
+				}
 			}
 			writeAIEvent(w, ev, len(req.Images) > 0 || historyImages(req.History) > 0)
 			fl.Flush()

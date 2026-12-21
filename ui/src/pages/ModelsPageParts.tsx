@@ -1,3 +1,4 @@
+import { message } from "../ui-kit/feedback";
 import { Badge } from "../components/ui/badge";
 import { Card as ZeronCard, CardHeader, CardAction, CardTitle, CardFooter } from "../components/ui/card";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -9,14 +10,12 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Table,
   Tag,
   Tooltip,
   Typography,
-  message,
 } from "antd";
 import {
   CloudDownloadOutlined,
@@ -47,6 +46,9 @@ import { inputModalitiesOf, inputModalityTypes, operationLabelKey, operationType
 import type { OperationType } from "../inferenceApi";
 import { nodeDisplayName } from "../nodeDisplay";
 import NodePicker from "../nodes/NodePicker";
+import { APIError, apiErrorText, productMessageText } from "../apiError";
+import { Notice } from "../ui-kit/Notice";
+import { Button as ForceButton } from "../components/ui/button";
 
 export const sourceLabel: Record<string, string> = {
   huggingface: "source.huggingface",
@@ -141,7 +143,7 @@ export function ModelTile({
           {model.source !== "local" && <Tooltip title={t("action.downloadToNode")}><Button type="text" icon={<CloudDownloadOutlined />} onClick={onDownload} aria-label={t("action.downloadToNode")} /></Tooltip>}
           <Tooltip title={t("action.copyTo")}><Button type="text" icon={<CopyOutlined />} onClick={onCopy} aria-label={t("action.copyTo")} /></Tooltip>
           <Tooltip title={t("action.registerExistingPath")}><Button type="text" icon={<FolderAddOutlined />} onClick={onRegisterPath} aria-label={t("action.registerNodePath")} /></Tooltip>
-		  <Popconfirm title={t("delete.confirm", { name: model.name || model.source_id })} description={t("delete.tileDescription")} okText={t("action.delete")} cancelText={t("action.cancel")} okButtonProps={{ danger: true }} onConfirm={onDelete}><Tooltip title={t("action.deleteModel")}><Button danger type="text" icon={<DeleteOutlined />} aria-label={t("action.deleteModel")} /></Tooltip></Popconfirm>
+		  <Tooltip title={t("action.deleteModel")}><Button danger type="text" icon={<DeleteOutlined />} aria-label={t("action.deleteModel")} onClick={onDelete} /></Tooltip>
           <AIAssistant task="model.fit" subject={{ kind: "model", id: model.id, label: model.name || model.source_id }} buttonText="" buttonType="link" buttonSize="small" /></>}
     footer={<><ModelSourceTag source={model.source} badge />
         <span className="model-tile-divider" />
@@ -317,16 +319,17 @@ export function ModelDetailModal({
 }
 
 export function RegisterPathModal({ model, onClose, onDone }: { model: Model | null; onClose: () => void; onDone: () => void }) {
-  const { t } = useTranslation("models");
+  const { t, i18n } = useTranslation("models");
   const [nodeUuid, setNodeUuid] = useState<string>();
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<FSEntry[]>([]);
   const [listing, setListing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [refusal, setRefusal] = useState<APIError | null>(null);
   const [storageId, setStorageId] = useState<number>();
   const localStorages = useLocalStorageChoice(!!model);
   useEffect(() => { setStorageId(localStorages.defaultId); }, [localStorages.defaultId]);
-  const reset = () => { setNodeUuid(undefined); setPath(""); setEntries([]); setStorageId(localStorages.defaultId); };
+  const reset = () => { setNodeUuid(undefined); setPath(""); setEntries([]); setStorageId(localStorages.defaultId); setRefusal(null); };
   const list = async () => {
     if (!nodeUuid || !path) return;
     setListing(true);
@@ -334,25 +337,29 @@ export function RegisterPathModal({ model, onClose, onDone }: { model: Model | n
     catch (e) { message.error(t("path.listFailed", { detail: (e as Error).message })); }
     finally { setListing(false); }
   };
-  const submit = async () => {
-    if (!model || !nodeUuid || !path) return;
+  const submit = async (force = false) => {
+    if (!model || !nodeUuid || !path || submitting) return;
     setSubmitting(true);
+    setRefusal(null);
     try {
-      await (localStorages.choose && storageId ? api.registerModelPath(model.id, nodeUuid, path, storageId) : api.registerModelPath(model.id, nodeUuid, path));
+      const result = await (force ? api.registerModelPath(model.id, nodeUuid, path, localStorages.choose ? storageId : undefined, true) : localStorages.choose && storageId ? api.registerModelPath(model.id, nodeUuid, path, storageId) : api.registerModelPath(model.id, nodeUuid, path));
       message.success(t("path.registered"));
+      if (result?.directory_warning) message.warning(productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), result.directory_warning), 8);
       reset();
       onDone();
     } catch (e) {
-      message.error(t("path.registerFailed", { detail: (e as Error).message }));
+      if (e instanceof APIError && e.params?.force_allowed === true) setRefusal(e);
+      else message.error(t("path.registerFailed", { detail: (e as Error).message }));
     } finally {
       setSubmitting(false);
     }
   };
-  return <Modal title={t("path.title", { name: model?.name || model?.source_id || "" })} open={!!model} onCancel={() => { reset(); onClose(); }} onOk={submit} confirmLoading={submitting} okText={t("path.register")} cancelText={t("action.cancel")} okButtonProps={{ disabled: !nodeUuid || !path }} destroyOnHidden width={680}>
+  return <Modal title={t("path.title", { name: model?.name || model?.source_id || "" })} open={!!model} onCancel={() => { if (!submitting) { reset(); onClose(); } }} onOk={() => submit()} confirmLoading={submitting} okText={t("path.register")} cancelText={t("action.cancel")} okButtonProps={{ disabled: !nodeUuid || !path }} destroyOnHidden width={680}>
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      {localStorages.choose && <Select aria-label={t("register.storage")} style={{ width: "100%" }} value={storageId} onChange={setStorageId} options={localStorages.options.map((s) => ({ value: s.id, label: s.name }))} />}
-      <NodePicker style={{ width: "100%" }} aria-label={t("detail.node")} placeholder={t("register.selectOnlineNode")} value={nodeUuid} onChange={(v) => { setNodeUuid(Array.isArray(v) ? v[0] : v); setEntries([]); }} filter={{ state: ["online"] }} optionLabel={(n) => `${nodeDisplayName(n)} · ${t("download.gpuCount", { count: n.gpu_count })}`} notFoundContent={t("download.noOnlineNodes")} />
-      <Space.Compact style={{ width: "100%" }}><Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/models/Qwen/Qwen3-8B" /><Button loading={listing} onClick={list} disabled={!nodeUuid || !path}>{t("path.listDirectory")}</Button></Space.Compact>
+      {refusal && <Notice tone="danger" title={apiErrorText((key, options) => i18n.t(key, { ns: "common", ...options }), refusal)} action={<ForceButton variant="secondary" size="sm" disabled={submitting} onClick={() => void submit(true)}>{t("register.force")}</ForceButton>} />}
+      {localStorages.choose && <Select aria-label={t("register.storage")} style={{ width: "100%" }} value={storageId} disabled={submitting} onChange={(value) => { setStorageId(value); setRefusal(null); }} options={localStorages.options.map((s) => ({ value: s.id, label: s.name }))} />}
+      <NodePicker style={{ width: "100%" }} disabled={submitting} aria-label={t("detail.node")} placeholder={t("register.selectOnlineNode")} value={nodeUuid} onChange={(v) => { setNodeUuid(Array.isArray(v) ? v[0] : v); setEntries([]); setRefusal(null); }} filter={{ state: ["online"] }} optionLabel={(n) => `${nodeDisplayName(n)} · ${t("download.gpuCount", { count: n.gpu_count })}`} notFoundContent={t("download.noOnlineNodes")} />
+      <Space.Compact style={{ width: "100%" }}><Input disabled={submitting} value={path} onChange={(e) => { setPath(e.target.value); setRefusal(null); }} placeholder="/models/Qwen/Qwen3-8B" /><Button loading={listing} onClick={list} disabled={!nodeUuid || !path}>{t("path.listDirectory")}</Button></Space.Compact>
       {entries.length > 0 && <Table<FSEntry> rowKey="name" size="small" pagination={false} dataSource={entries} columns={[{ title: t("column.name"), dataIndex: "name", render: (name: string, entry: FSEntry) => (entry.is_dir ? `${name}/` : name) }, { title: t("path.type"), dataIndex: "is_dir", width: 90, render: (isDir: boolean) => t(isDir ? "path.directory" : "path.file") }, { title: t("detail.size"), dataIndex: "size", width: 120, render: (size: number, entry: FSEntry) => (entry.is_dir ? "—" : formatBytes(size)) }]} />}
     </Space>
   </Modal>;

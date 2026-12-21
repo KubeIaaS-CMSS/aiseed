@@ -30,7 +30,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -127,15 +126,11 @@ func releasePackage(t *testing.T, releaseID string, binary []byte) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	writer := tar.NewWriter(gz)
-	for _, member := range []struct {
-		name string
-		data []byte
-		mode int64
-	}{
-		{name: pkg + "/aiseed", data: binary, mode: 0o755},
-		{name: pkg + "/INSTALL.txt", data: []byte("AISeed " + releaseID + "\n"), mode: 0o644},
-	} {
-		header := &tar.Header{Name: member.name, Mode: member.mode, Typeflag: tar.TypeReg,
+	for _, member := range append([]releaseFile{
+		{name: "aiseed", data: binary, mode: 0o755},
+		{name: "INSTALL.txt", data: []byte("AISeed " + releaseID + "\n"), mode: 0o644},
+	}, installationVictoriaMembers(t)...) {
+		header := &tar.Header{Name: pkg + "/" + member.name, Mode: member.mode, Typeflag: tar.TypeReg,
 			Size: int64(len(member.data))}
 		if err := writer.WriteHeader(header); err != nil {
 			t.Fatalf("tar header %s: %v", member.name, err)
@@ -157,6 +152,8 @@ func releasePackage(t *testing.T, releaseID string, binary []byte) []byte {
 // the download site names and what the installed binary reports.
 func buildServerRelease(t *testing.T, releaseID string) string {
 	t.Helper()
+	// Check capabilities before spending time compiling an unusable fixture.
+	_ = installationVictoriaMembers(t)
 	out := filepath.Join(t.TempDir(), "aiseed-"+releaseID)
 	args := []string{"build", "-trimpath",
 		"-ldflags", "-X aiseed.ai/aiseed/internal/version.Version=" + releaseID}
@@ -170,6 +167,7 @@ func buildServerRelease(t *testing.T, releaseID string) string {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build release %s: %v\n%s", releaseID, err, output)
 	}
+	stageInstallationVictoria(t, out)
 	return out
 }
 
@@ -555,28 +553,19 @@ func cmdlineOf(t *testing.T, pid int) []string {
 	return argv
 }
 
-// stopInstalledControlPlane stops the detached server so the test leaves no
-// process behind.
+// stopInstalledControlPlane uses the installed service lifecycle so Victoria
+// children finish draining before a legacy restart or cleanup. Killing only
+// the parent after an independent ten-second wait can leave a child holding
+// its storage lock and make the next server fail to open that same directory.
 func stopInstalledControlPlane(t *testing.T, dir string) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(dir, "aiseed.pid"))
-	if err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "aiseed.pid")); os.IsNotExist(err) {
 		return
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 {
-		return
+	cmd := exec.Command(filepath.Join(dir, "aiseed"), "stop", "--dir", dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("stop installed control plane: %v\n%s", err, out)
 	}
-	_ = syscall.Kill(pid, syscall.SIGTERM)
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if syscall.Kill(pid, 0) != nil {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Logf("pid %d did not stop on SIGTERM; killing it", pid)
-	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
 
 func readFileAt(t *testing.T, path string) []byte {

@@ -6,6 +6,8 @@ import (
 
 // Lifecycle events an operator's restart leaves on the deployment timeline.
 const (
+	// EventDeploymentImageSourcesRefreshed records an explicit pull-source snapshot refresh.
+	EventDeploymentImageSourcesRefreshed = "DEPLOYMENT_IMAGE_SOURCES_REFRESHED"
 	// EventDeploymentRestarted: an operator restarted every instance of a
 	// deployment, whatever its shape. Params: instances. Rows written before
 	// restart covered every shape carry PD_GROUP_RESTARTED; the UI still

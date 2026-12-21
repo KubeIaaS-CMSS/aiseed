@@ -120,7 +120,7 @@
   },
   "delete": {
     "confirm": "删除模型“{{name}}”？",
-    "listDescription": "节点副本记录也会一并清理；被部署引用的模型不能删除。",
+    "listDescription": "删除模型与模型文件登记，保留磁盘文件；可明确选择同时删除符合条件的已停止部署。",
     "tileDescription": "被部署引用的模型不能删除。"
   },
   "view": {
@@ -155,7 +155,6 @@
   "unrecognized": "未识别",
   "presenceMessage": {
     "downloadCanceled": "下载已取消",
-
     "downloadStarted": "已开始公网下载",
     "syncStarted": "已开始计算节点同步",
     "syncCanceled": "已取消计算节点同步"
@@ -163,7 +162,6 @@
   "presenceAction": {
     "cancelDownload": "取消下载",
     "cancelDownloadConfirm": "取消本次下载？已下载的数据会保留，供重试时使用。",
-
     "cancelConfirm": "取消当前计算节点同步？",
     "cancelSync": "取消同步",
     "continueSync": "继续同步",
@@ -323,7 +321,6 @@
   },
   "presence": {
     "canceled": "已取消",
-
     "deleting": "删除待确认",
     "pending": "等待处理",
     "downloading": "公网下载",
@@ -375,7 +372,8 @@
     "deleteOnNodeConfirm": "删除 {{node}} 上的模型文件？",
     "deleteOnNodeDescription": "使用这些文件的部署需要先停止。",
     "deleteCacheDescription": "只清掉这台节点上的缓存，存储里的文件不动。",
-    "nodeDeleted": "模型文件已删除"
+    "nodeDeleted": "模型文件已删除",
+    "retained": "已删除登记记录，文件已保留。"
   },
   "storageDelete": {
     "readOnly": "{{storage}} 是只读的：这里不会删除它上面的文件。",
@@ -410,5 +408,13 @@
     "wayServerPicks": "由 server 选传法：在挂载了该存储的节点上本机拷贝，或经由挂载了它的节点中转。",
     "started": "已开始复制",
     "failed": "复制失败：{{detail}}"
+  },
+  "relatedDeletion": {
+    "title": "关联部署",
+    "loading": "正在检查关联部署…",
+    "retry": "重新检查",
+    "description": "只有已停止且没有任何实例记录的部署才能一起删除，其他部署保留。",
+    "include": "同时删除这 {{count}} 个已停止部署",
+    "limit": "一次最多关联删除 {{count}} 个部署。"
   }
 }

@@ -8,6 +8,7 @@ import { Button as ZButton } from "@/components/ui/button";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { sameSubject, useAssistant, type AssistantSubject, type AssistantTask, type PageSubject, type Turn } from "./AssistantContext";
 import { IMAGE_TYPES, ImagePrepError, prepareImage } from "./images";
+import { ChangeCard, PermissionMode } from "./AssistantChanges";
 import type { Thread } from "./threads";
 
 const { Text } = Typography;
@@ -202,6 +203,7 @@ export default function AssistantPanel() {
           </div>
         )}
         {imageNote && <p role="status" className="mb-2 mt-0 text-xs text-fg-muted">{imageNote}</p>}
+        <PermissionMode />
         <Space.Compact style={{ width: "100%" }}>
           {imageLimit && (
             <>
@@ -295,9 +297,10 @@ function PageTasks({ subjects }: { subjects: PageSubject[] }) {
 // on a task's first turn), then the streamed answer with its steps.
 function TurnView({ turn, first, last, onFollowUp }: { turn: Turn; first: boolean; last: boolean; onFollowUp: (q: string) => void }) {
   const { t } = useTranslation("ai");
-  const { retry } = useAssistant();
+  const { retry, recordChange } = useAssistant();
   const answer = turn.answer;
-  const live = "live" in answer ? answer.live : { text: "", reasoning: "", steps: [] };
+  const live = "live" in answer ? answer.live : { text: "", reasoning: "", steps: [], changes: undefined };
+  const canRetry = !live.changes?.length && !live.steps.some((step) => step.tool === "change_api");
   const streaming = answer.status === "streaming";
   return (
     <section aria-label={turn.question || t(`task.${turn.task}.title`)}>
@@ -345,9 +348,10 @@ function TurnView({ turn, first, last, onFollowUp }: { turn: Turn; first: boolea
           </div>
         )}
         {answer.status === "done" && !live.text && <Text type="secondary">{t("empty")}</Text>}
+        {live.changes?.map((card, i) => <ChangeCard key={card.id ?? i} card={card} onResult={(result) => recordChange(turn.id, result)} />)}
         {answer.status === "done" && <AnswerSummary done={answer.done} tools={live.steps.length} />}
-        {answer.status === "stopped" && <Alert type="warning" showIcon message={t("stopped")} action={<Button size="small" onClick={() => retry(turn.id)}>{t("retry")}</Button>} />}
-        {answer.status === "error" && <Alert type="error" showIcon message={t("requestFailed")} description={answer.message} action={<Button size="small" onClick={() => retry(turn.id)}>{t("retry")}</Button>} />}
+        {answer.status === "stopped" && <Alert type="warning" showIcon message={t("stopped")} action={canRetry ? <Button size="small" onClick={() => retry(turn.id)}>{t("retry")}</Button> : undefined} />}
+        {answer.status === "error" && <Alert type="error" showIcon message={t("requestFailed")} description={answer.message} action={canRetry ? <Button size="small" onClick={() => retry(turn.id)}>{t("retry")}</Button> : undefined} />}
         {last && answer.status === "done" && followUps[turn.task].length > 0 && (
           <Space size={[6, 6]} wrap aria-label={t("panel.followUps")}>
             {followUps[turn.task].map((key) => (

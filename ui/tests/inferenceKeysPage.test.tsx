@@ -52,6 +52,7 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: impor
 afterEach(() => { cleanup(); dom.window.localStorage.clear(); toast.dismiss(); Object.assign(api, original); analyticsApi.keyUsage = originalKeyUsage; analyticsApi.keyQuality = originalKeyQuality; });
 after(() => closeChannels());
 
+
 for (const restore of [false, true]) {
   test(`a committed ${restore ? "restoration" : "renewal"} is confirmed after its response is lost`, async () => {
     const minimum = new Date(2030, 0, 1);

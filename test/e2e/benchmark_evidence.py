@@ -76,7 +76,7 @@ def _context(value, run, point):
     # waiting for a recoverable inference service; they are part of the schema now, so a report that
     # stopped carrying them would be a regression rather than a simplification.
     expected_keys = """created_at dataset detail_cap_mb detail_configured ended_at failure_diagnostic mode model
-        persisted_verdict point_eligibility recommendation recommendation_scope repeats run_id run_name
+        persisted_verdict point_eligibility priority_class recommendation recommendation_scope repeats run_id run_name
         search started_at state target_snapshot tokenizer warmup_attempts warnings""".split()
     assert set(value) == set(expected_keys), (
         "CSV report context schema differs: extra=" + str(sorted(set(value) - set(expected_keys)))
@@ -103,6 +103,7 @@ def _context(value, run, point):
             "search": "search", "target_snapshot": "target_snapshot", "persisted_verdict": "verdict"}.items():
         assert json.dumps(value[field], sort_keys=True) == json.dumps(run.get(source), sort_keys=True), f"CSV report context {field} differs from independent GET"
     assert value["tokenizer"] == run.get("tokenizer_ref", ""), "CSV tokenizer differs"
+    assert value["priority_class"] == run.get("priority_class", ""), "CSV requested priority differs"
     assert all(item in value["warnings"] for item in run.get("warnings", [])), "CSV lost persisted warnings"
     # This case is one successful closed-loop grid point without SLA gates.
     assert value["point_eligibility"] == [[f"Point {point['seq']} (C={point['concurrency']})", "eligible under declared constraints"]]

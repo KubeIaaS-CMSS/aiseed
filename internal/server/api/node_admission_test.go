@@ -239,7 +239,7 @@ func TestUncordonOfAHeldNodeIs409WithTheHoldersCode(t *testing.T) {
 	if err != nil || node.Scheduling != store.NodeCordoned || node.SchedulingBy != "maint" {
 		t.Fatalf("after a refused uncordon: %+v err=%v", node, err)
 	}
-	view := h.nodeView(node)
+	view := h.nodeView(node, httptest.NewRequest(http.MethodGet, "/", nil))
 	raw, _ := json.Marshal(struct {
 		Scheduling    string `json:"scheduling"`
 		SchedulingBy  string `json:"scheduling_by"`
