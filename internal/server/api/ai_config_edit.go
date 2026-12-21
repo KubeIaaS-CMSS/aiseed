@@ -53,6 +53,22 @@ func (a *apiHandlers) updateAIConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		patch.Preset = &preset
 	}
+	if req.Source != nil {
+		source, ok := normalizeAIConfigSource(w, *req.Source)
+		if !ok {
+			return
+		}
+		patch.Source = &source
+	}
+	if req.DeploymentID != nil {
+		deploymentID := new(uint)
+		*deploymentID = *req.DeploymentID
+		patch.DeploymentID = &deploymentID
+	}
+	if req.Source != nil && *patch.Source == store.AIConfigSourceExternal {
+		var cleared *uint
+		patch.DeploymentID = &cleared
+	}
 	if req.BaseURL != nil {
 		base, ok := validateAIBaseURL(w, *req.BaseURL, true)
 		if !ok {
@@ -87,7 +103,55 @@ func (a *apiHandlers) updateAIConfig(w http.ResponseWriter, r *http.Request) {
 	if !a.patchAIProxy(w, id, req, &patch) {
 		return
 	}
+	stored, err := a.d.Store.AIConfigByID(id)
+	if err != nil {
+		writeAIStoreErr(w, err)
+		return
+	}
+	effectiveSource := stored.Source
+	if effectiveSource == "" {
+		effectiveSource = store.AIConfigSourceExternal
+	}
+	if req.Source != nil {
+		effectiveSource = *req.Source
+	}
+	if !validateAIConfigSourcePatch(w, effectiveSource, req) {
+		return
+	}
+	if effectiveSource == store.AIConfigSourceInferenceService {
+		deploymentID := uint(0)
+		if stored.DeploymentID != nil {
+			deploymentID = *stored.DeploymentID
+		}
+		if req.DeploymentID != nil {
+			deploymentID = *req.DeploymentID
+		}
+		if !a.validateAIInferenceDeployment(w, deploymentID) {
+			return
+		}
+	}
+	if effectiveSource == store.AIConfigSourceExternal && req.Source != nil && stored.Source != store.AIConfigSourceExternal {
+		if req.BaseURL == nil || strings.TrimSpace(*req.BaseURL) == "" {
+			writeFieldInvalid(w, "base_url", "is required when switching to external")
+			return
+		}
+		if req.Model == nil || strings.TrimSpace(*req.Model) == "" {
+			writeFieldInvalid(w, "model", "is required when switching to external")
+			return
+		}
+	}
 	patch.ImageInput = req.ImageInput
+	if effectiveSource == store.AIConfigSourceInferenceService {
+		empty := ""
+		noImage := false
+		patch.Preset = &empty
+		patch.BaseURL = &empty
+		patch.APIKey = &empty
+		patch.Model = &empty
+		patch.ProxyMode = &empty
+		patch.ProxyURL = &empty
+		patch.ImageInput = &noImage
+	}
 	if patch.Preset != nil {
 		// A preset names a provider, so it brings that provider's address and
 		// model along unless this patch names its own - the same fill a create
@@ -356,6 +420,106 @@ func (a *apiHandlers) aiConfigStoredName(id uint) string {
 		return ""
 	}
 	return stored.Name
+}
+
+func normalizeAIConfigSource(w http.ResponseWriter, raw string) (string, bool) {
+	source := strings.TrimSpace(raw)
+	if source == "" {
+		source = store.AIConfigSourceExternal
+	}
+	if source != store.AIConfigSourceExternal && source != store.AIConfigSourceInferenceService {
+		writeFieldInvalid(w, "source", "must be external or inference_service")
+		return "", false
+	}
+	return source, true
+}
+
+// validateAIConfigSourceFields enforces the wire shape for a new config. The
+// deployment's existence, capability and lifecycle are checked separately by
+// validateAIInferenceDeployment; this function only prevents mixed source
+// data.
+func validateAIConfigSourceFields(w http.ResponseWriter, source *string, deploymentID *uint, preset, baseURL, apiKey, model, proxyMode, proxyURL *string, imageInput *bool) bool {
+	effective := store.AIConfigSourceExternal
+	if source != nil && strings.TrimSpace(*source) != "" {
+		effective = strings.TrimSpace(*source)
+	}
+	if effective == store.AIConfigSourceInferenceService {
+		if deploymentID == nil || *deploymentID == 0 {
+			writeFieldInvalid(w, "deployment_id", "is required for inference_service")
+			return false
+		}
+		for field, value := range map[string]string{"base_url": derefString(baseURL), "api_key": derefString(apiKey), "model": derefString(model), "preset": derefString(preset)} {
+			if value != "" {
+				writeFieldInvalid(w, field, "is not allowed for inference_service")
+				return false
+			}
+		}
+		if derefString(proxyMode) != "" || derefString(proxyURL) != "" || imageInput != nil {
+			field := "proxy_mode"
+			if derefString(proxyURL) != "" {
+				field = "proxy_url"
+			} else if imageInput != nil {
+				field = "image_input"
+			}
+			writeFieldInvalid(w, field, "is not allowed for inference_service")
+			return false
+		}
+		return true
+	}
+	if effective != store.AIConfigSourceExternal {
+		writeFieldInvalid(w, "source", "must be external or inference_service")
+		return false
+	}
+	if deploymentID != nil {
+		writeFieldInvalid(w, "deployment_id", "is only allowed for inference_service")
+		return false
+	}
+	return true
+}
+
+func validateAIConfigSourcePatch(w http.ResponseWriter, source string, req dto.AIConfigPatch) bool {
+	if source == store.AIConfigSourceExternal {
+		if req.DeploymentID != nil {
+			writeFieldInvalid(w, "deployment_id", "is only allowed for inference_service")
+			return false
+		}
+		return true
+	}
+	if source != store.AIConfigSourceInferenceService {
+		writeFieldInvalid(w, "source", "must be external or inference_service")
+		return false
+	}
+	if req.DeploymentID == nil && req.Source != nil {
+		writeFieldInvalid(w, "deployment_id", "is required for inference_service")
+		return false
+	}
+	if req.BaseURL != nil || req.APIKey != nil || req.Model != nil || req.Preset != nil || req.ProxyMode != nil || req.ProxyURL != nil || req.ImageInput != nil {
+		field := "base_url"
+		switch {
+		case req.APIKey != nil:
+			field = "api_key"
+		case req.Model != nil:
+			field = "model"
+		case req.Preset != nil:
+			field = "preset"
+		case req.ProxyMode != nil:
+			field = "proxy_mode"
+		case req.ProxyURL != nil:
+			field = "proxy_url"
+		case req.ImageInput != nil:
+			field = "image_input"
+		}
+		writeFieldInvalid(w, field, "is not allowed for inference_service")
+		return false
+	}
+	return true
+}
+
+func derefString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
 }
 
 // writeAIStoreErr answers a config write: a missing service is a 404, a patch

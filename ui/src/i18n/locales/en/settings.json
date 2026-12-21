@@ -684,6 +684,13 @@
   "ai": {
     "empty": "No AI service configured",
     "service": "AI Services",
+    "source": "Model source",
+    "sourceExternal": "External integration",
+    "sourceInferenceService": "AISeed inference service",
+    "deployment": "Inference service",
+    "deploymentRequired": "Choose an inference service",
+    "deploymentsEmpty": "No eligible inference service",
+    "deploymentsFailed": "Could not load inference services: {{detail}}",
     "notice": "The platform is fully usable without AI configuration. Configure a service to enable deployment advice, error diagnosis, and model Q&A.",
     "egressNotice": "The assistant reads the platform data the asking user can see - nodes, deployments, models, logs and metrics - and sends what it reads to the AI service in use ({{host}}). To keep it inside the platform, use a model served by this platform.",
     "name": "Name",

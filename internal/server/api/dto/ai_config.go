@@ -3,17 +3,36 @@ package dto
 // AIConfigView is one AI service as the console lists it. The upstream API key
 // is never part of it: it is written once and never read back.
 type AIConfigView struct {
-	ID        uint   `json:"id"`
-	Name      string `json:"name"`
-	Preset    string `json:"preset"`
-	BaseURL   string `json:"base_url"`
-	Model     string `json:"model"`
-	IsDefault bool   `json:"is_default"`
+	ID                   uint   `json:"id"`
+	Name                 string `json:"name"`
+	Preset               string `json:"preset"`
+	Source               string `json:"source"`
+	DeploymentID         *uint  `json:"deployment_id,omitempty"`
+	DeploymentName       string `json:"deployment_name,omitempty"`
+	DeploymentServedName string `json:"deployment_served_name,omitempty"`
+	DeploymentState      string `json:"deployment_state,omitempty"`
+	BaseURL              string `json:"base_url"`
+	Model                string `json:"model"`
+	IsDefault            bool   `json:"is_default"`
 	// ProxyMode is management, direct or custom; ProxyURL is the custom proxy
 	// with any login masked, present only for custom.
 	ProxyMode  string `json:"proxy_mode"`
 	ProxyURL   string `json:"proxy_url,omitempty"`
 	ImageInput bool   `json:"image_input"`
+}
+
+// AIDeploymentCandidate is one deployment the AI assistant may use as an
+// inference_service source. All lifecycle and capability facts are resolved
+// by the server; the client only renders these fields.
+type AIDeploymentCandidate struct {
+	DeploymentID    uint     `json:"deployment_id"`
+	Name            string   `json:"name"`
+	ServedName      string   `json:"served_name"`
+	State           string   `json:"state"`
+	Sleeping        bool     `json:"sleeping"`
+	WakesOnRequest  bool     `json:"wakes_on_request"`
+	InputModalities []string `json:"input_modalities,omitempty"`
+	Operations      []string `json:"operations"`
 }
 
 // AIConfigRequest adds an AI service (POST /api/v1/ai/configs). A known preset
@@ -22,15 +41,17 @@ type AIConfigView struct {
 // empty proxy_mode is management; proxy_url is required for custom and refused
 // otherwise. A missing image_input takes the preset's value, false without one.
 type AIConfigRequest struct {
-	Name       string `json:"name"`
-	Preset     string `json:"preset"`
-	BaseURL    string `json:"base_url"`
-	APIKey     string `json:"api_key"`
-	Model      string `json:"model"`
-	IsDefault  bool   `json:"is_default"`
-	ProxyMode  string `json:"proxy_mode,omitempty"`
-	ProxyURL   string `json:"proxy_url,omitempty"`
-	ImageInput *bool  `json:"image_input,omitempty"`
+	Name         string `json:"name"`
+	Preset       string `json:"preset"`
+	Source       string `json:"source,omitempty"`
+	DeploymentID *uint  `json:"deployment_id,omitempty"`
+	BaseURL      string `json:"base_url"`
+	APIKey       string `json:"api_key"`
+	Model        string `json:"model"`
+	IsDefault    bool   `json:"is_default"`
+	ProxyMode    string `json:"proxy_mode,omitempty"`
+	ProxyURL     string `json:"proxy_url,omitempty"`
+	ImageInput   *bool  `json:"image_input,omitempty"`
 }
 
 // AIConfigPatch changes an AI service (PATCH /api/v1/ai/configs/{id}). Only the
@@ -41,15 +62,17 @@ type AIConfigRequest struct {
 // saw it masked, so an empty one keeps the stored proxy while the mode stays
 // custom. A mode other than custom drops the stored proxy.
 type AIConfigPatch struct {
-	Name       *string `json:"name,omitempty"`
-	Preset     *string `json:"preset,omitempty"`
-	BaseURL    *string `json:"base_url,omitempty"`
-	APIKey     *string `json:"api_key,omitempty"`
-	Model      *string `json:"model,omitempty"`
-	IsDefault  *bool   `json:"is_default,omitempty"`
-	ProxyMode  *string `json:"proxy_mode,omitempty"`
-	ProxyURL   *string `json:"proxy_url,omitempty"`
-	ImageInput *bool   `json:"image_input,omitempty"`
+	Name         *string `json:"name,omitempty"`
+	Preset       *string `json:"preset,omitempty"`
+	Source       *string `json:"source,omitempty"`
+	DeploymentID *uint   `json:"deployment_id,omitempty"`
+	BaseURL      *string `json:"base_url,omitempty"`
+	APIKey       *string `json:"api_key,omitempty"`
+	Model        *string `json:"model,omitempty"`
+	IsDefault    *bool   `json:"is_default,omitempty"`
+	ProxyMode    *string `json:"proxy_mode,omitempty"`
+	ProxyURL     *string `json:"proxy_url,omitempty"`
+	ImageInput   *bool   `json:"image_input,omitempty"`
 }
 
 // AIConfigTest asks whether an AI service answers (POST /api/v1/ai/configs/test),

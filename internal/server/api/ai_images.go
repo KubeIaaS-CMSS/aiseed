@@ -75,10 +75,9 @@ func writeAskErr(w http.ResponseWriter, err error, req aihelper.AskRequest) bool
 		return true
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
-	case errors.Is(err, aihelper.ErrNoLoopback):
-		// An ask answered by a model of this platform has nowhere else to go:
-		// the server binds no port it can reach itself on.
-		writeErr(w, http.StatusServiceUnavailable, err)
+	case errors.Is(err, aihelper.ErrInferenceServiceUnavailable):
+		writeProductError(w, http.StatusServiceUnavailable, messages.ErrorAIAssistantDeploymentUnavailable,
+			"the configured inference service is unavailable; choose another deployment", nil)
 	case errors.Is(err, aihelper.ErrImageInputOff):
 		writeProductError(w, http.StatusConflict, ErrorAIImageInputOff, "the AI service in use is not marked as accepting images", nil)
 	case (len(req.Images) > 0 || historyImages(req.History) > 0) && aihelper.ImageRefused(err):

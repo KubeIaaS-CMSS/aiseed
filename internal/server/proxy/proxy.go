@@ -409,6 +409,12 @@ func (p *Proxy) AuthenticatedHandler() http.HandlerFunc {
 
 func (p *Proxy) serveAuthenticated(w http.ResponseWriter, r *http.Request) {
 	r = settleRequestID(r)
+	if raw := strings.TrimSpace(r.Header.Get(internalDeploymentHeader)); raw != "" {
+		if id, err := strconv.ParseUint(raw, 10, 64); err == nil && id != 0 {
+			r = r.WithContext(withDeploymentID(r.Context(), uint(id)))
+		}
+		r.Header.Del(internalDeploymentHeader)
+	}
 	declared := takeBusyDeclaration(r)
 	r, ok := p.decidePriority(w, r)
 	if !ok {

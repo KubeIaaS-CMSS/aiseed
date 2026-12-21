@@ -10,6 +10,11 @@ export interface AIConfig {
   id: number;
   name: string;
   preset: string;
+  source: "external" | "inference_service";
+  deployment_id?: number;
+  deployment_name?: string;
+  deployment_served_name?: string;
+  deployment_state?: string;
   base_url: string;
   model: string;
   is_default: boolean;
@@ -20,14 +25,16 @@ export interface AIConfig {
 }
 export interface AIConfigInput {
   name: string;
-  preset: AIPreset;
-  base_url: string;
-  api_key: string;
-  model: string;
+  preset?: AIPreset;
+  source: "external" | "inference_service";
+  deployment_id?: number;
+  base_url?: string;
+  api_key?: string;
+  model?: string;
   is_default: boolean;
-  proxy_mode: AIProxyMode;
+  proxy_mode?: AIProxyMode;
   proxy_url?: string;
-  image_input: boolean;
+  image_input?: boolean;
 }
 /**
  * AIConfigPatch changes a stored service in place. Only the fields present
@@ -38,6 +45,8 @@ export interface AIConfigInput {
 export interface AIConfigPatch {
   name?: string;
   preset?: AIPreset;
+  source?: "external" | "inference_service";
+  deployment_id?: number;
   base_url?: string;
   api_key?: string;
   model?: string;
@@ -45,6 +54,17 @@ export interface AIConfigPatch {
   proxy_mode?: AIProxyMode;
   proxy_url?: string;
   image_input?: boolean;
+}
+
+export interface AIDeploymentCandidate {
+  deployment_id: number;
+  name: string;
+  served_name: string;
+  state: string;
+  sleeping: boolean;
+  wakes_on_request: boolean;
+  input_modalities?: string[];
+  operations: string[];
 }
 /**
  * AIPresetDictionary is the server's preset table: each provider's address,
@@ -208,6 +228,8 @@ export interface AIAvailability {
  permission_modes?: string[];
  default_permission_mode?: string;
   available: boolean;
+  source?: "external" | "inference_service";
+  backend_name?: string;
   image_input: boolean;
   images?: AIImageLimit;
 }

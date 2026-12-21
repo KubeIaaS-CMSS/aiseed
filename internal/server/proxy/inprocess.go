@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/auth"
@@ -78,6 +80,31 @@ func (p *Proxy) identifyKey(r *http.Request) (uxrecord.Caller, store.APIKeyIdent
 // DoOption adjusts an in-process request.
 type DoOption func(*http.Request)
 
+// WithDeploymentID fixes an internal request to one deployment. The request's
+// model field remains a protocol field only; it cannot select a different
+// deployment. The option is honored by Do and InternalTransport, both of
+// which enter the same authenticated gateway path.
+func WithDeploymentID(id uint) DoOption {
+	return func(r *http.Request) {
+		if id != 0 {
+			r.Header.Set(internalDeploymentHeader, strconv.FormatUint(uint64(id), 10))
+		}
+	}
+}
+
+const internalDeploymentHeader = "X-AISeed-Internal-Deployment"
+
+type deploymentIDKey struct{}
+
+func withDeploymentID(ctx context.Context, id uint) context.Context {
+	return context.WithValue(ctx, deploymentIDKey{}, id)
+}
+
+func deploymentIDFrom(ctx context.Context) (uint, bool) {
+	id, ok := ctx.Value(deploymentIDKey{}).(uint)
+	return id, ok && id != 0
+}
+
 // WithPriorityClass names the class the request asks for, as a client's
 // X-AISeed-Priority-Class header does; the caller's Source decides what
 // the name may do (a batch's request runs at it).
@@ -126,6 +153,108 @@ func (p *Proxy) Do(ctx context.Context, caller uxrecord.Caller, path string, bod
 		out.Err = ctx.Err()
 	}
 	return out
+}
+
+// InternalTransport is an in-process HTTP transport for server-owned callers.
+// It preserves streaming responses while entering serveAuthenticated directly;
+// no listener, API key, or loopback request is involved.
+func (p *Proxy) InternalTransport(caller uxrecord.Caller, deploymentID uint) http.RoundTripper {
+	return internalTransport{proxy: p, caller: caller, deploymentID: deploymentID}
+}
+
+type internalTransport struct {
+	proxy        *Proxy
+	caller       uxrecord.Caller
+	deploymentID uint
+}
+
+func (t internalTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.proxy == nil {
+		return nil, errors.New("proxy is nil")
+	}
+	if req == nil {
+		return nil, errors.New("request is nil")
+	}
+	ctx := uxrecord.WithCaller(req.Context(), t.caller)
+	if t.deploymentID != 0 {
+		ctx = withDeploymentID(ctx, t.deploymentID)
+	}
+	req = req.WithContext(ctx)
+	pr, pw := io.Pipe()
+	w := &streamWriter{header: make(http.Header), pipe: pw, ready: make(chan struct{})}
+	go func() {
+		t.proxy.serveAuthenticated(w, req)
+		w.close()
+	}()
+	select {
+	case <-w.ready:
+		status := w.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		return &http.Response{
+			StatusCode: status,
+			Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
+			Header:     w.header,
+			Body:       pr,
+			Request:    req,
+		}, nil
+	case <-req.Context().Done():
+		_ = pw.CloseWithError(req.Context().Err())
+		return nil, req.Context().Err()
+	}
+}
+
+type streamWriter struct {
+	header http.Header
+	status int
+	pipe   *io.PipeWriter
+	ready  chan struct{}
+	once   sync.Once
+	mu     sync.Mutex
+}
+
+func (w *streamWriter) Header() http.Header { return w.header }
+
+func (w *streamWriter) signal() { w.once.Do(func() { close(w.ready) }) }
+
+func (w *streamWriter) WriteHeader(status int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.status != 0 {
+		return
+	}
+	w.status = status
+	w.signal()
+}
+
+func (w *streamWriter) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	if w.status == 0 {
+		w.status = http.StatusOK
+		w.signal()
+	}
+	w.mu.Unlock()
+	return w.pipe.Write(b)
+}
+
+func (w *streamWriter) Flush() {
+	w.mu.Lock()
+	if w.status == 0 {
+		w.status = http.StatusOK
+		w.signal()
+	}
+	w.mu.Unlock()
+}
+
+func (w *streamWriter) close() {
+	w.mu.Lock()
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	w.signal()
+	w.mu.Unlock()
+	_ = w.pipe.Close()
 }
 
 var errReplyTooLarge = errors.New("response too large")

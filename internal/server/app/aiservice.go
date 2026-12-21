@@ -7,6 +7,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/proxy"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -21,15 +22,17 @@ type aiService struct {
 	box                       *auth.Secretbox
 	log                       *slog.Logger
 	online                    func(string) bool
-	// loopback answers the base URL this server answers on over 127.0.0.1,
-	// for the asks answered by a model of this platform (ADR 0025). It is read
-	// per call, so a changed listen configuration reaches the next ask.
+	proxy                     *proxy.Proxy
+	// loopback is the server URL used when the assistant answers with a model
+	// served by this platform itself.
 	loopback func() string
 }
 
 func newAIService(st *store.Store, obs *observability, box *auth.Secretbox, online func(string) bool) *aiService {
 	return &aiService{store: st, obs: obs, box: box, online: online}
 }
+
+func (a *aiService) setProxy(p *proxy.Proxy) { a.proxy = p }
 
 // Available reports whether an LLM endpoint is configured.
 func (a *aiService) Available() bool { return a.store.HasAIConfig() }
@@ -154,3 +157,5 @@ type staticAIErr string
 func (e staticAIErr) Error() string { return string(e) }
 
 const errNoAI = staticAIErr("no AI endpoint configured")
+
+var errAIDeploymentUnavailable = aihelper.ErrInferenceServiceUnavailable

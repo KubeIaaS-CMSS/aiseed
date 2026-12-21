@@ -88,8 +88,8 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.Use(a.managementAuth, sessionOnly)
 			r.Get("/platform-tokens", a.listPlatformTokens)
 			r.Post("/platform-tokens", a.createPlatformToken)
-			r.Delete("/platform-tokens/{id}", a.deletePlatformToken)
 			r.Put("/platform-tokens/{id}/expiry", a.renewPlatformToken)
+			r.Delete("/platform-tokens/{id}", a.deletePlatformToken)
 		})
 		// One shared enrollment token installs any number of ordinary nodes.
 		r.With(a.managementAuth, readTokensRead).Get("/node-enrollment", a.getNodeEnrollment)
@@ -522,14 +522,15 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 
 			// AI helper.
 			r.Get("/ai/configs", a.listAIConfigs)
+			r.Get("/ai/deployments", a.listAIDeployments)
 			r.Get("/ai/presets", a.aiPresets)
-			r.Post("/ai/configs", a.createAIConfig)
+			r.With(a.managementAdmin).Post("/ai/configs", a.createAIConfig)
 			// The connection test changes nothing, so it is a POST to a verb
 			// path rather than a resource write under {id}.
 			r.Post("/ai/configs/test", a.testAIConfig)
 			r.Post("/ai/configs/models", a.aiConfigModels)
-			r.Patch("/ai/configs/{id}", a.updateAIConfig)
-			r.Delete("/ai/configs/{id}", a.deleteAIConfig)
+			r.With(a.managementAdmin).Patch("/ai/configs/{id}", a.updateAIConfig)
+			r.With(a.managementAdmin).Delete("/ai/configs/{id}", a.deleteAIConfig)
 			r.Get("/ai/available", a.aiAvailable)
 			r.Post("/ai/ask", a.aiAsk)
 			r.Post("/ai/changes/{id}/decision", a.aiChangeDecision)

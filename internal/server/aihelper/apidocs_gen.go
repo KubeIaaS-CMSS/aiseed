@@ -19,9 +19,11 @@ var routeDocs = map[string]string{
 
 	"/api/v1/agent/upgrade-errors": "最近 agent 升级失败记录",
 
-	"/api/v1/ai/available": "AI 助手是否可用（是否已配置 LLM）：`{available, image_input, images?, permission_modes, default_permission_mode}`。当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边）",
+	"/api/v1/ai/available": "AI 助手是否可用（是否已配置 LLM）：`{available, source?, backend_name?, image_input, images?, permission_modes, default_permission_mode}`。已配置时 `source` 为 `external` 或 `inference_service`，`backend_name` 是当前外部模型名或内部部署名；当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边）",
 
-	"/api/v1/ai/configs": "AI 助手 LLM 接入配置列表。每行含 `proxy_mode`（`management` 管理节点出站代理 / `direct` 直连 / `custom` 自定义代理）、`proxy_url`（仅 `custom`，登录信息打码）与 `image_input`（模型是否接受图片），不含密钥",
+	"/api/v1/ai/configs": "AI 助手 LLM 接入配置列表。每行含 `source`（`external` 或 `inference_service`）；外部来源含 `base_url`、`model`、`proxy_mode`（`management` 管理节点出站代理 / `direct` 直连 / `custom` 自定义代理）、`proxy_url`（仅 `custom`，登录信息打码）与 `image_input`，内部来源含 `deployment_id`，不含密钥",
+
+	"/api/v1/ai/deployments": "AI 助手可选择的内部推理服务候选。只返回处于 active、声明 `openai.chat` 且有可路由运行副本的部署；休眠部署仅在 `wakes_on_request=true` 时返回。每项含 `deployment_id`、`name`、`served_name`、`state`、`sleeping`、`wakes_on_request`、`input_modalities` 与 `operations`，不含内部地址、端口或密钥",
 
 	"/api/v1/ai/instances/{}/findings": "失败实例的已知引擎故障：`{items:[{code, evidence:[{line}]}], total}`，`code` 为 `pkg/enginelog` 的 UPPER_SNAKE 失败码、文案由前端渲染。实例带结构化失败原因时取 agent 上报的 `causes`，不再匹配日志；老 agent 的实例才对其日志做匹配。不需要 LLM；实例不存在 404",
 

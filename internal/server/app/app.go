@@ -310,6 +310,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	metricsForward, logsStorage := a.metricsForward, a.logsStorage
 
 	ai := newAIService(st, obs, box, h.Online)
+	ai.setProxy(px)
 	ai.log = log
 	ai.readPrivateHosts = readPrivateHosts
 	ai.loopback = a.LoopbackURL

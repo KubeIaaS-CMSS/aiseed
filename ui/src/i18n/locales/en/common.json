@@ -350,6 +350,7 @@
     "NODE_CONNECTION_SETTINGS_UNAVAILABLE": "Node connection settings could not be read. Retry or inspect the control-plane log.",
     "NODE_RECOVERY_UNAVAILABLE": "Node recovery is not configured.",
     "AI_ENDPOINT_NOT_CONFIGURED": "No AI endpoint is configured.",
+    "AI_ASSISTANT_DEPLOYMENT_UNAVAILABLE": "The configured AISeed inference service is unavailable. Choose another deployment.",
     "AI_TASK_INVALID": "Unknown assistant task \"{{task}}\".",
     "AI_TARGET_REQUIRED": "The assistant needs the one instance, model, deployment, node or question this task is about.",
     "AI_ASK_BUSY": "You already have {{limit}} questions running; wait for one to finish.",

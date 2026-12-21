@@ -10,10 +10,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/messages"
+	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -32,43 +35,48 @@ type AIService interface {
 func (a *apiHandlers) aiAvailable(w http.ResponseWriter, r *http.Request) {
 	out := dto.AIAvailability{PermissionModes: []string{string(aihelper.ChangeReadOnly), string(aihelper.ChangeConfirm), string(aihelper.ChangeAutoReversible), string(aihelper.ChangeAutoAll)}, DefaultPermissionMode: string(aihelper.ChangeConfirm)}
 	if model := strings.TrimSpace(r.URL.Query().Get("model")); model != "" {
-		// A model this platform serves answers without any stored service: the
-		// server calls its own entry (ADR 0025). Whether it takes images is
-		// the deployed model's own declaration, not a service's switch.
 		image, served := a.platformModelImageInput(model)
 		out.Available, out.ImageInput = served, image
 		if image {
-			out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest,
-				MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
+			out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest, MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
 		}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	out.Available = a.d.AI != nil && a.d.AI.Available()
 	if out.Available {
-		// config_id is the service the assistant panel has picked; the image
-		// switch belongs to that service, not the default. An absent or bogus
-		// id falls back to the default so an older console still works and a
-		// stale pick does not hide the attach button for every service.
 		cfg, err := a.d.Store.DefaultAIConfig()
 		if id := parseUint(r.URL.Query().Get("config_id")); id != 0 {
 			if picked, pickErr := a.d.Store.AIConfigByID(id); pickErr == nil {
 				cfg, err = picked, nil
 			}
 		}
-		if err == nil && cfg.ImageInput {
-			out.ImageInput = true
-			out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest,
-				MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
+		if err == nil {
+			out.Source = cfg.Source
+			if out.Source == "" {
+				out.Source = store.AIConfigSourceExternal
+			}
+			out.BackendName = cfg.Model
+			if out.Source == store.AIConfigSourceInferenceService && cfg.DeploymentID != nil {
+				if dep, depErr := a.d.Store.GetDeployment(*cfg.DeploymentID); depErr == nil {
+					out.BackendName = dep.Name
+					if model, modelErr := a.d.Store.GetModel(dep.ModelID); modelErr == nil {
+						cfg.ImageInput = aiModelImageInput(model.InputModalities)
+					}
+				}
+			}
+			if cfg.ImageInput {
+				out.ImageInput = true
+				out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest,
+					MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-// platformModelImageInput reports whether this platform serves the named
-// model, and whether that model declares image input. A model whose
-// modalities are unknown is served and takes no images: offering the attach
-// button on a guess would send an image the engine may refuse.
+// platformModelImageInput reports whether the named served model exists and
+// declares image input. Unknown modalities are treated as text-only.
 func (a *apiHandlers) platformModelImageInput(served string) (image, ok bool) {
 	dep, err := a.d.Store.DeploymentByServedName(served)
 	if err != nil {
@@ -78,14 +86,20 @@ func (a *apiHandlers) platformModelImageInput(served string) (image, ok bool) {
 	if err != nil {
 		return false, true
 	}
+	return aiModelImageInput(model.InputModalities), true
+}
+
+func aiModelImageInput(raw string) bool {
 	var modalities []string
-	_ = json.Unmarshal([]byte(model.InputModalities), &modalities)
+	if err := json.Unmarshal([]byte(raw), &modalities); err != nil {
+		return false
+	}
 	for _, modality := range modalities {
-		if modality == "image" {
-			return true, true
+		if modality == "image" || modality == "image_url" {
+			return true
 		}
 	}
-	return false, true
+	return false
 }
 
 // aiAskMaxBytes bounds an ask's body: every image the request may carry,
@@ -119,6 +133,10 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 	if !validateAIConfigName(w, name, "") {
 		return
 	}
+	source, ok := normalizeAIConfigSource(w, req.Source)
+	if !ok {
+		return
+	}
 	// Fill base_url/model from a preset if given and not overridden, then
 	// store the base address the way an edit does. An address may be left
 	// empty here: a preset fills it, and a service stored without one is a
@@ -136,9 +154,32 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 	if req.ImageInput != nil {
 		imageInput = *req.ImageInput
 	}
+	if !validateAIConfigSourceFields(w, &source, req.DeploymentID, &req.Preset, &req.BaseURL, &req.APIKey, &req.Model, &req.ProxyMode, &req.ProxyURL, req.ImageInput) {
+		return
+	}
+	if source == store.AIConfigSourceInferenceService {
+		if !a.validateAIInferenceDeployment(w, *req.DeploymentID) {
+			return
+		}
+	}
+	if source == store.AIConfigSourceExternal {
+		if strings.TrimSpace(req.BaseURL) == "" {
+			writeFieldInvalid(w, "base_url", "is required for external")
+			return
+		}
+		if strings.TrimSpace(req.Model) == "" {
+			writeFieldInvalid(w, "model", "is required for external")
+			return
+		}
+	}
 	proxy, ok := validateAIProxy(w, req.ProxyMode, req.ProxyURL, false)
 	if !ok {
 		return
+	}
+	if source == store.AIConfigSourceInferenceService {
+		// Internal sources have no external proxy or image configuration. Keep
+		// those columns empty so a later source switch cannot resurrect them.
+		proxy = aiProxyChoice{}
 	}
 	base, ok := validateAIBaseURL(w, req.BaseURL, false)
 	if !ok {
@@ -160,7 +201,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c, err := a.d.Store.CreateAIConfig(&store.AIConfig{
-		Name: name, Preset: req.Preset, BaseURL: req.BaseURL, APIKey: encryptedKey,
+		Name: name, Preset: req.Preset, Source: source, DeploymentID: req.DeploymentID, BaseURL: req.BaseURL, APIKey: encryptedKey,
 		Model: req.Model, IsDefault: req.IsDefault,
 		ProxyMode: proxy.mode, ProxyURL: sealedProxy, ImageInput: imageInput,
 	})
@@ -200,22 +241,26 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		writeJSONBodyError(w, err)
 		return
 	}
-	platformModel := strings.TrimSpace(body.PlatformModel)
-	if platformModel != "" && body.ConfigID != 0 {
-		writeFieldInvalid(w, "platform_model", "cannot be combined with config_id")
-		return
-	}
 	if !aihelper.ValidChangeMode(aihelper.ChangeMode(body.PermissionMode)) {
 		writeProductError(w, http.StatusBadRequest, messages.ErrorAIChangeModeInvalid, "unknown assistant permission mode", nil)
 		return
 	}
-	// A model this platform serves answers without any stored service; every
-	// other ask needs the default service to exist.
+	platformModel := strings.TrimSpace(body.PlatformModel)
 	if platformModel == "" && !a.d.AI.Available() {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAIEndpointNotConfigured, "no AI endpoint configured", nil)
 		return
 	}
-	platformToken := ""
+	if platformModel != "" && body.ConfigID != 0 {
+		writeFieldInvalid(w, "platform_model", "cannot be combined with config_id")
+		return
+	}
+	req := aihelper.AskRequest{
+		Task: body.Task, Question: strings.TrimSpace(body.Question), Locale: body.Locale,
+		ConfigID: body.ConfigID, PlatformModel: platformModel,
+		Target: aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
+		// The tools read the platform API as this user, with their permissions.
+		API: a.changeReaderFor(r, aihelper.ChangeMode(body.PermissionMode)),
+	}
 	if platformModel != "" {
 		if _, err := a.d.Store.DeploymentByServedName(platformModel); err != nil {
 			writeErr(w, http.StatusNotFound, err)
@@ -226,22 +271,19 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 			return
 		}
-		platformToken = auth.BearerToken(r.Header.Get("Authorization"))
-		if !auth.IsPlatformToken(platformToken) {
+		token := auth.BearerToken(r.Header.Get("Authorization"))
+		if !auth.IsPlatformToken(token) {
 			signed, err := a.d.AuthSigner.Sign(claims)
 			if err != nil {
 				writeErr(w, http.StatusInternalServerError, err)
 				return
 			}
-			platformToken = signed
+			token = signed
 		}
+		req.PlatformToken = token
 	}
-	req := aihelper.AskRequest{
-		Task: body.Task, Question: strings.TrimSpace(body.Question), Locale: body.Locale,
-		ConfigID: body.ConfigID, PlatformModel: platformModel, PlatformToken: platformToken,
-		Target: aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
-		// The tools read the platform API as this user, with their permissions.
-		API: a.changeReaderFor(r, aihelper.ChangeMode(body.PermissionMode)),
+	if claims, ok := a.claimsFromRequest(r); ok {
+		req.UserID = claims.UserID
 	}
 	for _, m := range body.History {
 		req.History = append(req.History, aihelper.Message{Role: m.Role, Content: m.Content, Images: m.Images})
@@ -251,10 +293,6 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if platformModel != "" && (len(req.Images) > 0 || historyImages(req.History) > 0) {
-		// A model of this platform has no service switch to consult: whether
-		// it takes images is its own declaration, and an ask that carries
-		// images to a model that declares none is refused here rather than
-		// left to the engine to answer in its own words.
 		if image, _ := a.platformModelImageInput(platformModel); !image {
 			writeProductError(w, http.StatusConflict, ErrorAIImageInputOff, "the model in use does not declare image input", nil)
 			return
@@ -437,3 +475,105 @@ func (a *apiHandlers) aiModelFit(w http.ResponseWriter, r *http.Request) {
 // runs up to a dozen model turns and tens of API reads, and a stuck tab or
 // a script must not multiply that.
 const aiAsksPerUser = 2
+
+// listAIDeployments returns the server-owned choices for an inference_service
+// AI configuration. The list is deliberately narrower than the general
+// deployment list: a candidate must be routeable for chat right now, or be a
+// sleeper the gateway is allowed to wake on request.
+func (a *apiHandlers) listAIDeployments(w http.ResponseWriter, r *http.Request) {
+	deps, err := a.d.Store.ListAIDeploymentSources()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]dto.AIDeploymentCandidate, 0, len(deps))
+	for i := range deps {
+		candidate, ok, err := a.aiDeploymentCandidate(&deps[i])
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		if ok {
+			out = append(out, candidate)
+		}
+	}
+	writeJSON(w, http.StatusOK, dto.NewList(out))
+}
+
+// aiDeploymentCandidate applies the one availability rule shared by the
+// picker and save-time validation. It intentionally uses the same instance
+// sleep semantics as Playground and the public gateway.
+func (a *apiHandlers) aiDeploymentCandidate(dep *store.Deployment) (dto.AIDeploymentCandidate, bool, error) {
+	if dep == nil || dep.State != store.DeployActive || strings.TrimSpace(dep.ServedName) == "" {
+		return dto.AIDeploymentCandidate{}, false, nil
+	}
+	contract := inferenceapi.ResolveDeploymentContract(a.d.Store, dep)
+	hasChat := false
+	for _, operation := range contract.Operations {
+		if operation.Type == inferenceapi.OperationChat {
+			hasChat = true
+			break
+		}
+	}
+	if !hasChat {
+		return dto.AIDeploymentCandidate{}, false, nil
+	}
+	instances, err := a.d.Store.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return dto.AIDeploymentCandidate{}, false, err
+	}
+	awake, sleeping := false, false
+	for i := range instances {
+		in := &instances[i]
+		if in.State != proto.InstRunning || in.Headless || in.APIPort <= 0 {
+			continue
+		}
+		if planning.InstanceAsleep(in) {
+			sleeping = true
+			continue
+		}
+		awake = true
+	}
+	if !awake && !sleeping || (!awake && !planning.RequestWakes(dep, instances)) {
+		return dto.AIDeploymentCandidate{}, false, nil
+	}
+
+	inputModalities := []string{}
+	if model, err := a.d.Store.GetModel(dep.ModelID); err == nil && model.InputModalities != "" {
+		_ = json.Unmarshal([]byte(model.InputModalities), &inputModalities)
+	}
+	return dto.AIDeploymentCandidate{
+		DeploymentID:    dep.ID,
+		Name:            dep.Name,
+		ServedName:      dep.ServedName,
+		State:           dep.State.String(),
+		Sleeping:        !awake,
+		WakesOnRequest:  !awake && planning.RequestWakes(dep, instances),
+		InputModalities: inputModalities,
+		Operations:      []string{inferenceapi.OperationChat},
+	}, true, nil
+}
+
+// validateAIInferenceDeployment is the save-time boundary for internal
+// configs. It intentionally reuses the candidate filter instead of trusting
+// the picker response, because a deployment may stop or lose a contract
+// between listing and saving.
+func (a *apiHandlers) validateAIInferenceDeployment(w http.ResponseWriter, deploymentID uint) bool {
+	if deploymentID == 0 {
+		writeFieldInvalid(w, "deployment_id", "is required for inference_service")
+		return false
+	}
+	dep, err := a.d.Store.GetDeployment(deploymentID)
+	if err != nil {
+		writeFieldInvalid(w, "deployment_id", "must identify an available chat deployment")
+		return false
+	}
+	if _, ok, err := a.aiDeploymentCandidate(dep); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return false
+	} else if !ok {
+		writeFieldInvalid(w, "deployment_id", "must identify an available chat deployment")
+		return false
+	}
+	return true
+}

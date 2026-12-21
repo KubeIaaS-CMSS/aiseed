@@ -1,5 +1,11 @@
 package aihelper
 
+import "errors"
+
+// ErrInferenceServiceUnavailable means the configured internal deployment no
+// longer satisfies the saved assistant backend contract.
+var ErrInferenceServiceUnavailable = errors.New("configured inference service unavailable")
+
 // Target is what an answer is about, by reference: the server reads the
 // subject itself rather than trusting a description the client wrote. At
 // most one field is set.
@@ -44,6 +50,10 @@ type AskRequest struct {
 	Images  []string
 	History []Message
 	Locale  string
+	// UserID is the management identity that initiated the ask. It is carried
+	// into internal gateway accounting when the selected backend is a deployed
+	// inference service; zero keeps compatibility with server-owned callers.
+	UserID uint
 	// API is the platform API as the asking user reads it; the tools read
 	// through it. Without it the API tools answer that it is unavailable.
 	API APIReader

@@ -15,6 +15,7 @@ import type { TFunction } from "i18next";
 import {
   api,
   type AIConfig,
+  type AIDeploymentCandidate,
   type AIConfigTestResult,
   type AIPreset,
   type AIPresetDictionary,
@@ -82,6 +83,8 @@ const TEST_RESULTS: Record<
 };
 
 interface FormValues {
+  source: "external" | "inference_service";
+  deployment_id?: number;
   preset: AIPreset;
   name: string;
   base_url: string;
@@ -114,30 +117,32 @@ export default function AIConfigModal({
   const { t } = useTranslation("settings");
   const [form] = Form.useForm<FormValues>();
   const baseURL = Form.useWatch("base_url", form) as string | undefined;
-  const selectedModel = Form.useWatch("model", form) as string | undefined;
+  const [source, setSource] = useState<FormValues["source"]>("external");
+  const [deploymentID, setDeploymentID] = useState<number | undefined>();
   const proxyMode = Form.useWatch("proxy_mode", form) as AIProxyMode | undefined;
   const outboundAccess = useOutboundHostAccess([baseURL ?? ""], open);
   const { dictionary, error: dictionaryError, retry } = usePresetDictionary(open);
+  const [deployments, setDeployments] = useState<AIDeploymentCandidate[] | null>(null);
+  const [deploymentsError, setDeploymentsError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [testing, setTesting] = useState<"text" | "image" | null>(null);
   const [testResult, setTestResult] = useState<AIConfigTestResult | null>(null);
-  // servedModels are the ids the endpoint at the current address provides.
-  // They offer a pick for the model field, never replace typing: a provider
-  // may add a model the dictionary did not know when the dialog opened.
-  const [servedModels, setServedModels] = useState<string[]>([]);
-  const [loadingModels, setLoadingModels] = useState(false);
-  const [modelLoadNote, setModelLoadNote] = useState("");
 
   // A result belongs to the address it was measured against; a new dialog
   // starts without one.
   useEffect(() => {
-    if (!open) {
-      setTestResult(null);
-      setServedModels([]);
-      setModelLoadNote("");
-      setLoadingModels(false);
-    }
+    if (!open) setTestResult(null);
   }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    setSource(editing?.source || "external");
+    setDeploymentID(editing?.deployment_id);
+  }, [open, editing]);
+  useEffect(() => {
+    if (!open || deployments) return;
+    setDeploymentsError(null);
+    api.aiDeployments().then((list) => setDeployments(list.items)).catch((e) => setDeploymentsError((e as Error).message));
+  }, [open, deployments]);
 
   const presets = dictionary?.presets ?? [];
   // The stored custom proxy, kept while the field is left blank.
@@ -145,47 +150,14 @@ export default function AIConfigModal({
 
   const onPreset = (value: AIPreset) => {
     const p = presets.find((x) => x.name === value);
-    if (!p) return;
-    setServedModels([]);
-    setModelLoadNote("");
-    form.setFieldsValue({ preset: value, base_url: p.base_url, model: p.model, image_input: p.image_input });
-  };
-
-  // loadModels asks the endpoint at the form's current address which models
-  // it serves, through the same outbound path as a connection test. The
-  // answer only fills a pick list; a failed load leaves a typed model intact.
-  const loadModels = async () => {
-    const valid = await form.validateFields(["base_url"]).catch(() => null);
-    if (!valid) return;
-    const values = form.getFieldsValue();
-    setLoadingModels(true);
-    setModelLoadNote("");
-    setServedModels([]);
-    try {
-      await outboundAccess.authorize();
-      const result = await api.aiConfigModels({
-        id: editing?.id,
-        base_url: values.base_url,
-        api_key: values.api_key || undefined,
-        ...proxyFields(values),
-      });
-      if (result.outcome !== "ok") {
-        setModelLoadNote(t(`ai.modelLoad${result.outcome[0].toUpperCase()}${result.outcome.slice(1)}`));
-        return;
-      }
-      const models = result.models ?? [];
-      setServedModels(models);
-      setModelLoadNote(t(models.length ? "ai.modelLoaded" : "ai.modelLoadEmpty", { count: models.length }));
-    } catch (e) {
-      setModelLoadNote(t("ai.modelLoadHttp", { detail: (e as Error).message }));
-    } finally {
-      setLoadingModels(false);
-    }
+    if (p) form.setFieldsValue({ base_url: p.base_url, model: p.model, image_input: p.image_input });
   };
 
   const first = presets[0];
   const initialValues: FormValues = editing
     ? {
+        source: editing.source || "external",
+        deployment_id: editing.deployment_id,
         preset: editing.preset,
         name: editing.name,
         base_url: editing.base_url,
@@ -197,6 +169,7 @@ export default function AIConfigModal({
         image_input: editing.image_input,
       }
     : {
+        source: "external",
         preset: first?.name ?? "",
         name: "",
         base_url: first?.base_url ?? "",
@@ -267,12 +240,14 @@ export default function AIConfigModal({
       if (editing) {
         await api.updateAIConfig(editing.id, {
           name: v.name,
-          preset: v.preset,
-          base_url: v.base_url,
-          model: v.model,
+          source: v.source,
+          ...(v.source === "inference_service" ? { deployment_id: v.deployment_id } : {
+            preset: v.preset,
+            base_url: v.base_url,
+            model: v.model,
+          }),
           is_default: !!v.is_default,
-          image_input: !!v.image_input,
-          ...proxyFields(v),
+          ...(v.source === "external" ? { image_input: !!v.image_input, ...proxyFields(v) } : {}),
           // Left out unless typed, so the stored key survives the edit.
           ...(v.api_key ? { api_key: v.api_key } : {}),
         });
@@ -280,13 +255,15 @@ export default function AIConfigModal({
       } else {
         await api.createAIConfig({
           name: v.name,
-          preset: v.preset,
-          base_url: v.base_url,
-          api_key: v.api_key ?? "",
-          model: v.model,
+          source: v.source,
+          ...(v.source === "inference_service" ? { deployment_id: v.deployment_id } : {
+            preset: v.preset,
+            base_url: v.base_url,
+            api_key: v.api_key ?? "",
+            model: v.model,
+          }),
           is_default: !!v.is_default,
-          image_input: !!v.image_input,
-          ...proxyFields(v),
+          ...(v.source === "external" ? { image_input: !!v.image_input, ...proxyFields(v) } : {}),
         });
         message.success(t("ai.added"));
       }
@@ -310,7 +287,7 @@ export default function AIConfigModal({
       onCancel={onClose}
       onOk={submit}
       confirmLoading={submitting}
-      okButtonProps={{ disabled: !dictionary }}
+      okButtonProps={{ disabled: !dictionary || (source === "inference_service" && !deployments) }}
       okText={editing ? t("common.save") : t("common.add")}
       cancelText={t("common.cancel")}
       destroyOnHidden
@@ -336,14 +313,36 @@ export default function AIConfigModal({
             layout="vertical"
             initialValues={initialValues}
           >
+            <label style={{ display: "block", marginBottom: 16 }}>
+              <span style={{ display: "block", marginBottom: 8 }}>{t("ai.source")}</span>
+              <select aria-label={t("ai.source")} value={source} onChange={(event) => { const next = event.target.value as FormValues["source"]; setSource(next); form.setFieldValue("source", next); }}>
+                <option value="external">{t("ai.sourceExternal")}</option>
+                <option value="inference_service">{t("ai.sourceInferenceService")}</option>
+              </select>
+            </label>
+            <Form.Item label={t("ai.name")} name="name" rules={[{ required: true, whitespace: true, message: t("ai.nameRequired") }]}>
+              <Input placeholder={t("ai.namePlaceholder")} />
+            </Form.Item>
+            {source === "inference_service" ? (
+              <label style={{ display: "block", marginBottom: 16 }}>
+                <span style={{ display: "block", marginBottom: 8 }}>{t("ai.deployment")}</span>
+                <select
+                  aria-label={t("ai.deployment")}
+                  value={deploymentID ?? ""}
+                  onChange={(event) => { const next = event.target.value ? Number(event.target.value) : undefined; setDeploymentID(next); form.setFieldValue("deployment_id", next); }}
+                  disabled={!deployments}
+                >
+                  <option value="">{deploymentsError ? t("ai.deploymentsFailed", { detail: deploymentsError }) : t("ai.deploymentsEmpty")}</option>
+                  {(deployments ?? []).map((deployment) => <option key={deployment.deployment_id} value={deployment.deployment_id}>{deployment.name || deployment.served_name} · {deployment.served_name}</option>)}
+                </select>
+              </label>
+            ) : (
+              <>
             <Form.Item label={t("ai.preset")} name="preset" rules={[{ required: true }]}>
               <Select
                 options={presets.map((preset) => ({ value: preset.name, label: presetLabel(t, preset.name) }))}
                 onChange={onPreset}
               />
-            </Form.Item>
-            <Form.Item label={t("ai.name")} name="name" rules={[{ required: true, whitespace: true, message: t("ai.nameRequired") }]}>
-              <Input placeholder={t("ai.namePlaceholder")} />
             </Form.Item>
             <Form.Item
               label={t("ai.baseUrl")}
@@ -354,29 +353,7 @@ export default function AIConfigModal({
               <Input placeholder="https://api.deepseek.com" />
             </Form.Item>
             <OutboundHostAccess access={outboundAccess} />
-            <Form.Item
-              label={t("ai.model")}
-              name="model"
-              extra={
-                <Space direction="vertical" size={6} style={{ width: "100%" }}>
-                  <Button size="small" onClick={() => void loadModels()} loading={loadingModels}>
-                    {loadingModels ? t("ai.modelLoading") : t("ai.modelLoad")}
-                  </Button>
-                  {servedModels.length > 0 && (
-                    <Select
-                      value={selectedModel || undefined}
-                      options={servedModels.map((model) => ({ value: model, label: model }))}
-                      placeholder={t("ai.modelLoaded", { count: servedModels.length })}
-                      onChange={(model) => form.setFieldsValue({ model })}
-                      aria-label={t("ai.modelPick")}
-                      allowClear
-                    />
-                  )}
-                  {modelLoadNote && <span className="text-fg-muted text-xs">{modelLoadNote}</span>}
-                </Space>
-              }
-              rules={[{ required: true, whitespace: true, message: t("ai.modelRequired") }]}
-            >
+            <Form.Item label={t("ai.model")} name="model" rules={[{ required: true, whitespace: true, message: t("ai.modelRequired") }]}>
               <Input placeholder={first?.model || undefined} />
             </Form.Item>
             <Form.Item
@@ -412,6 +389,8 @@ export default function AIConfigModal({
                 </Button>
               </Space>
             </Form.Item>
+              </>
+            )}
             <Form.Item
               label={t("ai.setDefault")}
               name="is_default"
@@ -426,7 +405,7 @@ export default function AIConfigModal({
               <Switch disabled={editing?.is_default} />
             </Form.Item>
           </Form>
-          <Space direction="vertical" size={8} style={{ width: "100%" }}>
+          {source !== "inference_service" && <Space direction="vertical" size={8} style={{ width: "100%" }}>
             <Button onClick={() => test(false)} loading={testing === "text"} disabled={testing === "image"}>
               {t("ai.test")}
             </Button>
@@ -456,7 +435,7 @@ export default function AIConfigModal({
                 description={testResult?.image_detail ? <span className="text-fg-muted">{testResult.image_detail}</span> : undefined}
               />
             )}
-          </Space>
+          </Space>}
         </>
       )}
     </Modal>

@@ -1,6 +1,6 @@
 import { readSSE } from "../../sse";
 import { getJSON, localizedResponseError, sendJSON, type List } from "../http";
-import type { AIAnswer, AIAskRequest, AIChangeCard, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigModels, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIConfigModelsResult, AIFinding, AIModelFit, AIPlatformModel, AIPresetDictionary, AIStreamEvent } from "../ai";
+import type { AIAnswer, AIAskRequest, AIChangeCard, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigModels, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIConfigModelsResult, AIDeploymentCandidate, AIFinding, AIModelFit, AIPlatformModel, AIPresetDictionary, AIStreamEvent } from "../ai";
 
 export const aiApi = {
   aiChangeDecision: (id: string, decision: "confirm" | "ignore", signal?: AbortSignal) =>
@@ -18,6 +18,8 @@ export const aiApi = {
  },
   aiConfigs: () =>
     getJSON<List<AIConfig>>("/api/v1/ai/configs"),
+  aiDeployments: () =>
+    getJSON<List<AIDeploymentCandidate>>("/api/v1/ai/deployments"),
   aiPresets: () =>
     getJSON<AIPresetDictionary>("/api/v1/ai/presets"),
   createAIConfig: (body: AIConfigInput) =>

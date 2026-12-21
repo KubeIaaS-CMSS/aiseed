@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/outbound"
 	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/uxrecord"
 )
 
 // preparedAsk is one prepared ask: the endpoint's runner and the laid-out
@@ -36,9 +36,22 @@ const (
 // On a first turn the question is folded into the seed; on a follow-up the
 // seed stays the task's own and the question comes after the thread.
 func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
-	client, err := a.clientFor(req)
-	if err != nil {
-		return preparedAsk{}, err
+	var cfg *store.AIConfig
+	var err error
+	if req.PlatformModel == "" {
+		cfg, err = a.store.DefaultAIConfig()
+		if req.ConfigID != 0 {
+			cfg, err = a.store.AIConfigByID(req.ConfigID)
+		}
+		if err != nil {
+			if req.ConfigID != 0 {
+				return preparedAsk{}, err
+			}
+			return preparedAsk{}, errNoAI
+		}
+		if carriesImages(req) && !a.aiImageInput(cfg) {
+			return preparedAsk{}, aihelper.ErrImageInputOff
+		}
 	}
 	if req.Question == "" && len(req.Images) > 0 {
 		req.Question = aihelper.ImageOnlyQuestion
@@ -48,6 +61,15 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 		inSeed, after = "", req.Question
 	}
 	system, seed, err := a.seed(req.Task, req.Target, inSeed)
+	if err != nil {
+		return preparedAsk{}, err
+	}
+	var client *aihelper.Client
+	if req.PlatformModel != "" {
+		client, err = a.clientFor(req)
+	} else {
+		client, err = a.aiClient(cfg, req)
+	}
 	if err != nil {
 		return preparedAsk{}, err
 	}
@@ -67,54 +89,91 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 	}, nil
 }
 
-// platformEntryPath is the platform's own OpenAI-compatible entry, behind
-// management authentication. The assistant calls it over loopback with the
-// asking user's platform token, the way a server-origin evaluation reaches the
-// gateway: a request the server makes to itself needs no address it is known
-// by elsewhere (ADR 0025).
 const platformEntryPath = "/api/v1/playground/v1"
 
-// clientFor is the endpoint an ask is answered by: a model this platform
-// serves, through the platform's own entry, or a stored AI service with its
-// own address, key and route.
+// clientFor handles a model served by this platform. The API layer validates
+// the served name and supplies a caller token before the request reaches here.
 func (a *aiService) clientFor(req aihelper.AskRequest) (*aihelper.Client, error) {
-	if req.PlatformModel != "" {
-		loopback := ""
-		if a.loopback != nil {
-			loopback = strings.TrimRight(strings.TrimSpace(a.loopback()), "/")
-		}
-		if loopback == "" {
-			return nil, aihelper.ErrNoLoopback
-		}
-		return aihelper.NewClientSelf(aihelper.Endpoint{BaseURL: loopback + platformEntryPath, APIKey: req.PlatformToken, Model: req.PlatformModel})
+	loopback := ""
+	if a.loopback != nil {
+		loopback = strings.TrimRight(strings.TrimSpace(a.loopback()), "/")
 	}
-	// A picked service answers with its own endpoint, key and model. Zero keeps
-	// the default for consoles that predate the pick; a stale or bogus id is a
-	// not-found the API layer turns into 404, never a fallback to a provider
-	// the user did not choose - asking one model and being answered by another
-	// is worse than an honest failure, because the answer looks legitimate.
-	cfg, err := a.store.DefaultAIConfig()
-	if req.ConfigID != 0 {
-		cfg, err = a.store.AIConfigByID(req.ConfigID)
+	if loopback == "" {
+		return nil, aihelper.ErrNoLoopback
 	}
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) && req.ConfigID != 0 {
-			return nil, err
+	return aihelper.NewClientSelf(aihelper.Endpoint{BaseURL: loopback + platformEntryPath, APIKey: req.PlatformToken, Model: req.PlatformModel})
+}
+
+func (a *aiService) aiClient(cfg *store.AIConfig, req aihelper.AskRequest) (*aihelper.Client, error) {
+	if cfg.Source == store.AIConfigSourceInferenceService {
+		if a.proxy == nil || cfg.DeploymentID == nil || *cfg.DeploymentID == 0 {
+			return nil, errAIDeploymentUnavailable
 		}
-		return nil, errNoAI
+		dep, err := a.store.GetDeployment(*cfg.DeploymentID)
+		if err != nil || dep == nil || dep.ServedName == "" || dep.State != store.DeployActive {
+			return nil, errAIDeploymentUnavailable
+		}
+		model, err := a.store.GetModel(dep.ModelID)
+		if err != nil || !modelAllowsChat(model.Operations) {
+			return nil, errAIDeploymentUnavailable
+		}
+		caller := uxrecord.Caller{UserID: req.UserID, Source: uxrecord.SourcePlayground}
+		return aihelper.NewClientWithTransport(
+			aihelper.Endpoint{BaseURL: "http://aiseed.internal/v1", Model: dep.ServedName},
+			a.proxy.InternalTransport(caller, dep.ID),
+		), nil
 	}
 	key, err := store.DecryptAIKey(a.box, cfg.APIKey)
 	if err != nil {
 		return nil, errNoAI
-	}
-	if carriesImages(req) && !cfg.ImageInput {
-		return nil, aihelper.ErrImageInputOff
 	}
 	route, err := a.serviceRoute(cfg)
 	if err != nil {
 		return nil, errNoAI
 	}
 	return aihelper.NewClientRouted(aihelper.Endpoint{BaseURL: cfg.BaseURL, APIKey: key, Model: cfg.Model}, a.privateHosts, route), nil
+}
+
+func (a *aiService) aiImageInput(cfg *store.AIConfig) bool {
+	if cfg.Source != store.AIConfigSourceInferenceService {
+		return cfg.ImageInput
+	}
+	if cfg.DeploymentID == nil {
+		return false
+	}
+	dep, err := a.store.GetDeployment(*cfg.DeploymentID)
+	if err != nil {
+		return false
+	}
+	model, err := a.store.GetModel(dep.ModelID)
+	if err != nil {
+		return false
+	}
+	var modalities []string
+	if err := json.Unmarshal([]byte(model.InputModalities), &modalities); err != nil {
+		return false
+	}
+	for _, modality := range modalities {
+		if modality == "image" || modality == "image_url" {
+			return true
+		}
+	}
+	return false
+}
+
+func modelAllowsChat(raw string) bool {
+	var operations []struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal([]byte(raw), &operations); err != nil {
+		return false
+	}
+	for _, operation := range operations {
+		if operation.Type == "openai.chat" {
+			return true
+		}
+	}
+	return false
 }
 
 // carriesImages reports whether an ask sends any image, in the question or

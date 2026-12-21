@@ -104,10 +104,23 @@ func (a *apiHandlers) aiServiceRoute(mode, plainURL string) func() (outbound.Rou
 // cannot be unsealed is shown as absent rather than failing the list.
 func (a *apiHandlers) aiConfigView(c *store.AIConfig) dto.AIConfigView {
 	view := dto.AIConfigView{
-		ID: c.ID, Name: c.Name, Preset: c.Preset, BaseURL: c.BaseURL, Model: c.Model, IsDefault: c.IsDefault,
+		ID: c.ID, Name: c.Name, Preset: c.Preset, Source: c.Source, DeploymentID: c.DeploymentID, BaseURL: c.BaseURL, Model: c.Model, IsDefault: c.IsDefault,
 		ProxyMode: c.ProxyMode, ImageInput: c.ImageInput,
 	}
-	if view.ProxyMode == "" {
+	if view.Source == "" {
+		view.Source = store.AIConfigSourceExternal
+	}
+	if view.Source == store.AIConfigSourceInferenceService {
+		view.ProxyMode = ""
+		view.ImageInput = false
+		if c.DeploymentID != nil {
+			if dep, err := a.d.Store.GetDeployment(*c.DeploymentID); err == nil {
+				view.DeploymentName = dep.Name
+				view.DeploymentServedName = dep.ServedName
+				view.DeploymentState = string(dep.State)
+			}
+		}
+	} else if view.ProxyMode == "" {
 		view.ProxyMode = string(aihelper.ProxyManagement)
 	}
 	if c.ProxyMode == string(aihelper.ProxyCustom) && c.ProxyURL != "" {
