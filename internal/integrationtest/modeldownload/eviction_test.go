@@ -234,18 +234,17 @@ func TestEvictDuringDownloadThenDownloadAgainSucceedsFirstTime(t *testing.T) {
 			t.Fatalf("round %d: model directory after evict: %v", round, err)
 		}
 		f.startDownload(t)
-		// Let a transfer the delete left running carry on and be cut off, as a
-		// slow registry transfer eventually is.
+		// The replacement starts immediately. Wait for the remote HTTP handler
+		// to observe cancellation before releasing its barrier: cancellation of
+		// the local request does not synchronously schedule the remote handler,
+		// and selecting release at the same time would hide that observation.
+		// A writer that survived eviction cannot close abandoned while held.
+		waitClosed(t, stalled.abandoned, "the interrupted weight transfer to be canceled")
 		close(stalled.release)
 
 		mf := f.waitTerminal(t)
 		if mf.State != proto.MFPresent {
 			t.Fatalf("round %d: download after evict = %s: %s", round, mf.State, mf.Message)
-		}
-		select {
-		case <-stalled.abandoned:
-		default:
-			t.Fatalf("round %d: the delete left the interrupted transfer running", round)
 		}
 		if _, err := os.Stat(filepath.Join(target, ".aiseed-model-complete.json")); err != nil {
 			t.Fatalf("round %d: present model has no completion marker: %v", round, err)

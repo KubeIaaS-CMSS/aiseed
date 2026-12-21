@@ -94,6 +94,8 @@ func modelPresenceSummary(m dto.Model) dto.ModelPresenceSummary {
 	return s
 }
 
+func modelHasFailedLocations(p dto.ModelPresenceSummary) bool { return p.Failed > 0 }
+
 func modelHasOperation(m dto.Model, types map[string]bool) bool {
 	if len(types) == 0 {
 		return true
@@ -111,11 +113,12 @@ func modelHasOperation(m dto.Model, types map[string]bool) bool {
 // matches exactly, ignoring case, as the deploy page looks up the models that
 // serve a template's weight source.
 type modelListFilter struct {
-	sources, operations, sourceIDs map[string]bool
+	sources, operations, sourceIDs, presence map[string]bool
 }
 
 func (f modelListFilter) matches(m dto.Model) bool {
-	return (len(f.sources) == 0 || f.sources[m.Source]) &&
+	return (len(f.presence) == 0 || (f.presence["failed"] && modelHasFailedLocations(modelPresenceSummary(m)))) &&
+		(len(f.sources) == 0 || f.sources[m.Source]) &&
 		modelHasOperation(m, f.operations) &&
 		(len(f.sourceIDs) == 0 || f.sourceIDs[strings.ToLower(m.SourceID)])
 }
@@ -147,7 +150,7 @@ func modelPage(models []dto.Model, query listQuery, filter modelListFilter, orde
 	}
 	modelListSorters.apply(matched, order)
 	page := pageOf(matched, query, func(rows []dto.ModelListItem) []dto.ModelListItem { return append([]dto.ModelListItem(nil), rows...) })
-	return dto.ModelPage{ListPage: page, Summary: summary}
+	return dto.ModelPage{ListPage: page, Summary: summary, Bulk: modelBatchCapabilities()}
 }
 
 // modelsMatching is every model the query's filters match, in the requested
@@ -174,6 +177,9 @@ func parseModelListQuery(r *http.Request) (listQuery, modelListFilter, listSort,
 	var filter modelListFilter
 	query, err := parseListQuery(r, nil)
 	if err != nil {
+		return query, filter, listSort{}, err
+	}
+	if filter.presence, err = listValues(r, "presence", []string{"failed"}); err != nil {
 		return query, filter, listSort{}, err
 	}
 	if filter.sources, err = listValues(r, "source", modelListSources); err != nil {

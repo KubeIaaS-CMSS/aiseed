@@ -198,6 +198,7 @@ type StorageImportRequest struct {
 // StorageImportItem is one directory to import. ModelID binds it to an
 // existing model; otherwise a model is found by identity or created.
 type StorageImportItem struct {
+	Force     bool   `json:"force,omitempty"`
 	RelPath   string `json:"rel_path"`
 	ModelID   uint   `json:"model_id,omitempty"`
 	Source    string `json:"source,omitempty"`
@@ -216,10 +217,11 @@ type StorageImportResult struct {
 
 // StorageImported is one import outcome.
 type StorageImported struct {
-	RelPath string `json:"rel_path"`
-	ModelID uint   `json:"model_id,omitempty"`
-	Created bool   `json:"created,omitempty"`
-	Error   string `json:"error,omitempty"`
+	DirectoryWarning *ProductMessage `json:"directory_warning,omitempty"`
+	RelPath          string          `json:"rel_path"`
+	ModelID          uint            `json:"model_id,omitempty"`
+	Created          bool            `json:"created,omitempty"`
+	Error            string          `json:"error,omitempty"`
 
 	ErrorDetail *ProductMessage `json:"error_detail,omitempty"`
 }

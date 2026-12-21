@@ -1,7 +1,25 @@
 import { useTranslation } from "react-i18next";
-import type { Instance } from "../api";
+import { api, useQueryPolling, type Instance } from "../api";
+import { Button } from "../components/ui/button";
 import type { ContainerResources } from "../containerResources";
 import DeploymentInfoField, { DeploymentInfoList } from "./DeploymentInfoField";
+
+// Deployment rows carry the startup snapshot. Only the selected instance's
+// detail supplies the server's next-start projection; never resolve it here
+// or read every instance in the fleet to populate one panel.
+export function LiveInstanceContainerResources({ inst }: { inst: Instance }) {
+  const { t } = useTranslation("deploy");
+  const detail = useQueryPolling(() => api.instance(inst.uuid), 5000, inst.uuid);
+  const fresh = !detail.error && detail.data?.uuid === inst.uuid ? detail.data : inst;
+  return <>
+    <InstanceContainerResources inst={fresh} />
+    {detail.loading && <span role="status">{t("containerResources.loading")}</span>}
+    {detail.error && <div role="alert">
+      {t("containerResources.loadFailed")}{" "}
+      <Button variant="tertiary" size="xs" onClick={() => void detail.refetch()}>{t("containerResources.retry")}</Button>
+    </div>}
+  </>;
+}
 
 export default function InstanceContainerResources({ inst }: { inst: Instance }) {
   const { t } = useTranslation("deploy");

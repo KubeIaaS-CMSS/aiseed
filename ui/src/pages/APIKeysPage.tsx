@@ -13,8 +13,8 @@ import {
   Typography,
   message,
 } from "antd";
-import { Link } from "react-router-dom";
-import { api, usePolling, type ApiKey, type ApiKeyExpiryPolicy, type ApiKeyScope } from "../api";
+import { Link, useSearchParams } from "react-router-dom";
+import { api, usePolling, useQueryPolling, type ApiKey, type ApiKeyExpiryPolicy, type ApiKeyScope } from "../api";
 import { apiErrorText } from "../apiError";
 import { analyticsApi, type KeyQualityList, type KeyUsageList, type UsageCounts } from "../analyticsApi";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
@@ -49,7 +49,10 @@ export default function APIKeysPage() {
   const { t, i18n } = useTranslation("apikeys");
   const { t: tc } = useTranslation("common");
   const language = i18n.resolvedLanguage ?? "en";
-  const { data, refetch, loading, error, updatedAt } = usePolling(api.apiKeys, 15000);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const expiry = searchParams.get("expiry") ?? "";
+  const clearExpiry = () => { const next = new URLSearchParams(searchParams); next.delete("expiry"); setSearchParams(next); };
+  const { data, refetch, loading, error, updatedAt } = useQueryPolling(() => api.apiKeys(expiry || undefined), 15000, expiry);
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
@@ -291,6 +294,7 @@ export default function APIKeysPage() {
         title={t("title")}
         description={t("description")}
       />
+      {expiry && <ZButton onClick={clearExpiry}>{tc("resourceTable.clearFilters")}</ZButton>}
       <Card
         title={t("gateway.title")}
         style={{ marginBottom: 16 }}
@@ -366,7 +370,7 @@ export default function APIKeysPage() {
         }}
       />}
       </Card>
-      <PlatformTokensCard />
+      <PlatformTokensCard expiry={expiry} />
     </>
   );
 }

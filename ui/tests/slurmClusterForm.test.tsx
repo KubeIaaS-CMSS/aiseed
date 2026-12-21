@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import React from "react";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { I18nextProvider } from "react-i18next";
-import { describedBy, field, footerButtons as buttonsIn, freshPopupFramesPerTest } from "./helpers/platformDialog.ts";
+import { describedBy, field, footerButtons as buttonsIn, framesSettled, freshPopupFramesPerTest } from "./helpers/platformDialog.ts";
 import { SETUP_COMMAND, SLURM_CATEGORY, SLURM_DEFAULTS, slurmEntry } from "./helpers/platformFixtures.ts";
 
 // The form that connects a Slurm cluster (ui/src/pages/slurm/useSlurmClusterForm.tsx,
@@ -215,9 +215,11 @@ test("editing shows the entry; the server address, the agents' account and the t
 test("saving an edit sends only the fields that changed and says what changed and that the agents pick it up within the report interval", async () => {
   const calls = stubApi();
   const { seen, user } = renderEdit();
+  await framesSettled();
   const form = within(screen.getByRole("dialog"));
   await user.clear(form.getByLabelText(field(f.name)));
   await user.type(form.getByLabelText(field(f.name)), "hpc-lab-2");
+  assert.equal(input(f.name).value, "hpc-lab-2", "the full edit stays in the field");
   await user.click(form.getByText(f.advanced));
   await user.clear(input(f.sbatchArgs));
   await user.click(form.getByRole("button", { name: f.save }));

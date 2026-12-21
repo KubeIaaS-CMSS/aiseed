@@ -120,16 +120,9 @@ func (a *apiHandlers) setRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) stopDeployment(w http.ResponseWriter, r *http.Request) {
-	id := parseUint(chi.URLParam(r, "id"))
-	if err := a.d.Store.SetDeploymentState(id, store.DeployStopped); err != nil {
-		switch {
-		case errors.Is(err, store.ErrStateChanged):
-			writeProductError(w, http.StatusConflict, ErrorDeploymentDeleting, "the deployment is being deleted", nil)
-		case errors.Is(err, store.ErrNotFound):
-			writeErr(w, http.StatusNotFound, err)
-		default:
-			writeErr(w, http.StatusInternalServerError, err)
-		}
+	_, err := a.deployments().Lifecycle(r.Context(), parseUint(chi.URLParam(r, "id")), deployment.ActionStop, "")
+	if err != nil {
+		writeLifecycleErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "stopping"})
@@ -182,15 +175,9 @@ func (a *apiHandlers) deleteDeployment(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 		return
 	}
-	if dep.State != store.DeployDeleting {
-		if err := a.d.Store.SetDeploymentState(id, store.DeployDeleting); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				writeErr(w, http.StatusNotFound, err)
-			} else {
-				writeErr(w, http.StatusInternalServerError, err)
-			}
-			return
-		}
+	if _, err := a.deployments().Lifecycle(r.Context(), id, deployment.ActionDelete, ""); err != nil {
+		writeLifecycleErr(w, err)
+		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "deleting"})
 }

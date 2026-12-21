@@ -261,9 +261,26 @@ func busScanRoot() string {
 // Prefer physical native evidence over an answering compatibility CLI.
 // NewFor remains authoritative when an operator explicitly chooses a backend.
 func firstAvailableWithBus(probers []Prober, onBus func(string) bool) Prober {
+	// Monitoring-only candidates yield to physically present workload vendors.
+	// Unknown third-party probers keep their registered priority.
+	workload := map[string]bool{}
+	for _, definition := range accelerator.Vendors() {
+		workload[definition.ID] = len(definition.Runtimes) > 0
+	}
+	fallbackEligible := func(vendor string) bool {
+		carries, known := workload[vendor]
+		return !known || carries
+	}
 	for _, p := range probers {
 		if p == nil || !p.Available() {
 			continue
+		}
+		if carries, known := workload[p.Vendor()]; known && !carries {
+			for _, other := range probers {
+				if other != nil && workload[other.Vendor()] && onBus(other.Vendor()) {
+					return other
+				}
+			}
 		}
 		// A CUDA-compatible CLI can answer even when a native driver has failed.
 		// Without a physical NVIDIA card, retain the earlier native PCI owner so
@@ -274,14 +291,14 @@ func firstAvailableWithBus(probers []Prober, onBus func(string) bool) Prober {
 				if native != nil && native.Vendor() == p.Vendor() {
 					break
 				}
-				if native != nil && onBus(native.Vendor()) {
+				if native != nil && fallbackEligible(native.Vendor()) && onBus(native.Vendor()) {
 					return native
 				}
 			}
 		}
 		if p.Vendor() == accelerator.VendorAMD {
 			for _, other := range probers {
-				if other != nil && other.Vendor() != accelerator.VendorAMD && onBus(other.Vendor()) {
+				if other != nil && other.Vendor() != accelerator.VendorAMD && fallbackEligible(other.Vendor()) && onBus(other.Vendor()) {
 					return other
 				}
 			}
@@ -374,7 +391,7 @@ func defaultProbers() []Prober {
 	// Keep the existing automatic-probe order stable. AMD is an explicit
 	// choice on mixed-vendor nodes; inserting it before NVIDIA would silently
 	// change which vendor the single-prober agent reports in auto mode.
-	return []Prober{&HygonProber{}, &AscendProber{}, &PPUProber{}, &KunlunProber{}, &SMIProber{}, &AppleProber{}, &AMDProber{}}
+	return []Prober{&HygonProber{}, &AscendProber{}, &PPUProber{}, &KunlunProber{}, &IluvatarProber{}, &MooreThreadsProber{}, &MetaXProber{}, &SMIProber{}, &AppleProber{}, &AMDProber{}}
 }
 
 func firstAvailable(probers []Prober) Prober {

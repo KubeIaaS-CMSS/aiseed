@@ -30,6 +30,7 @@ await i18n.use(initReactI18next).init({
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
 const { api } = await import("../src/api.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const { ModelSourceTag, ModelTile, sourceLabel } = await import("../src/pages/ModelsPageParts.tsx");
 
 type Preview = import("../src/api.ts").URLModelPreview;
@@ -52,9 +53,11 @@ const original = { createModel: api.createModel, metadataSources: api.metadataSo
 
 beforeEach(() => {
   api.imageVersions = (async () => list([])) as typeof api.imageVersions;
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /></I18nextProvider>);
 });
 afterEach(() => {
   cleanup();
+  message.destroy();
   Object.assign(api, original);
 });
 

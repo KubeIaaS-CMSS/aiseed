@@ -46,6 +46,7 @@ type ListPage[T any] struct {
 
 // DeploymentPage is one page of GET /api/v1/deployments?page=…, newest first.
 type DeploymentPage struct {
+	Bulk BatchCapabilities `json:"bulk"`
 	ListPage[DeploymentListItem]
 	NodeOptions []DeploymentNodeOption `json:"node_options"`
 }
@@ -210,6 +211,9 @@ type NodeGPUCount struct {
 // DashboardSummary is what the dashboard shows of the fleet, counted on the
 // server so the page does not fetch every node and deployment.
 type DashboardSummary struct {
+	Attention      DashboardAttention      `json:"attention"`
+	Models         *DashboardModels        `json:"models"`
+	Storage        *DashboardStorage       `json:"storage"`
 	CurrentMetrics DashboardCurrentMetrics `json:"current_metrics"`
 	Nodes          DashboardNodes          `json:"nodes"`
 	Deployments    DashboardDeployments    `json:"deployments"`
@@ -307,6 +311,7 @@ type CapacityGroup struct {
 // ModelPage is one page of GET /api/v1/models?page=…: the matching models as
 // list rows and the summary of every model.
 type ModelPage struct {
+	Bulk BatchCapabilities `json:"bulk"`
 	ListPage[ModelListItem]
 	Summary ModelListSummary `json:"summary"`
 }

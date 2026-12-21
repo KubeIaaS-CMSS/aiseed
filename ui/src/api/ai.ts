@@ -106,6 +106,7 @@ export interface AIConfigTestResult {
  * turns in history.
  */
 export interface AIAskRequest {
+ permission_mode?: string;
   task: "instance.diagnose" | "model.fit" | "deployment.unscheduled" | "node.health" | "ask";
   instance_uuid?: string;
   model_id?: number;
@@ -124,6 +125,7 @@ export interface AIStep {
   error?: string;
 }
 export interface AIAnswer {
+ changes?: AIChangeCard[];
   answer: string;
   steps: AIStep[];
   calls: number;
@@ -171,6 +173,8 @@ export interface AIImageLimit {
  * service in use takes images, with the limits to keep when it does.
  */
 export interface AIAvailability {
+ permission_modes?: string[];
+ default_permission_mode?: string;
   available: boolean;
   image_input: boolean;
   images?: AIImageLimit;
@@ -179,7 +183,8 @@ export interface AIAvailability {
 export type AIStreamEvent =
   | { type: "step"; id: number; tool: string; args: string; status: "running" | "done" | "error"; ms: number; error?: string }
   | { type: "text" | "reasoning"; delta: string }
-  | { type: "done"; calls: number; usage: { prompt_tokens: number; completion_tokens: number }; first_text_ms: number; total_ms: number }
+  | { type: "changes"; cards: AIChangeCard[] }
+  | { type: "done"; changes?: AIChangeCard[]; calls: number; usage: { prompt_tokens: number; completion_tokens: number }; first_text_ms: number; total_ms: number }
   | { type: "error"; error: string; code?: string };
 export interface AIModelFit {
   model_id: number;
@@ -187,4 +192,13 @@ export interface AIModelFit {
   dtype?: string;
   gpu_memory_utilization: number;
   rows: AIFitRow[];
+}
+
+/** Server-saved exact request and its classification; confirmation only sends its id. */
+export interface AIChangeCard {
+ id?: string;
+ status: string;
+ expires_at: string;
+ actions: {method: string; path: string; body_json?: string; reason: string; pattern: string; impact: string}[];
+ results?: {status: string; http_status?: number; body_json?: string}[];
 }

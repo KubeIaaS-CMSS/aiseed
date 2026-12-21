@@ -22,6 +22,7 @@ const (
 	helperStarts  = "VICTORIAPROC_HELPER_STARTS"
 	helperIgnore  = "VICTORIAPROC_HELPER_IGNORE_TERM"
 	helperCrashMS = "VICTORIAPROC_HELPER_CRASH_AFTER_MS"
+	helperLock    = "VICTORIAPROC_HELPER_LOCK_DATA"
 )
 
 func TestMain(m *testing.M) {
@@ -41,10 +42,26 @@ func TestMain(m *testing.M) {
 // it was handed and fails the way the real ones do when the port is taken.
 func runHelper() {
 	addr := ""
+	dataDir := ""
 	for _, arg := range os.Args[1:] {
 		if rest, ok := strings.CutPrefix(arg, "-httpListenAddr="); ok {
 			addr = rest
 		}
+		if rest, ok := strings.CutPrefix(arg, "-storageDataPath="); ok {
+			dataDir = rest
+		}
+	}
+	if os.Getenv(helperLock) == "1" {
+		file, err := os.OpenFile(dataDir+"/lock", os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			fmt.Fprintln(os.Stderr, "storage lock:", err)
+			os.Exit(1)
+		}
+		defer file.Close()
 	}
 	if addr == "" {
 		fmt.Fprintln(os.Stderr, "missing -httpListenAddr")
@@ -67,6 +84,14 @@ func runHelper() {
 		w.WriteHeader(http.StatusOK)
 	})
 	server := &http.Server{Handler: mux}
+	stop := make(chan os.Signal, 1)
+	if os.Getenv(helperIgnore) == "1" {
+		signal.Ignore(syscall.SIGTERM)
+		signal.Notify(stop, syscall.SIGINT)
+	} else {
+		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+	}
+	// Install signal behaviour before /health can advertise readiness.
 	go func() { _ = server.Serve(listener) }()
 
 	if ms := os.Getenv(helperCrashMS); ms != "" {
@@ -74,11 +99,6 @@ func runHelper() {
 			time.AfterFunc(time.Duration(n)*time.Millisecond, func() { os.Exit(3) })
 		}
 	}
-	if os.Getenv(helperIgnore) == "1" {
-		signal.Ignore(syscall.SIGTERM)
-	}
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	<-stop
 	os.Exit(0)
 }

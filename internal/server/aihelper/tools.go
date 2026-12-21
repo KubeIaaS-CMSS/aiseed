@@ -1,8 +1,10 @@
 package aihelper
 
 import (
+	"aiseed.ai/aiseed/internal/server/messages"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -42,6 +44,14 @@ func (t Tool) Def() ToolDef {
 func (t Tool) Run(ctx context.Context, env ToolEnv, args json.RawMessage) (result, errText string) {
 	out, err := t.Call(ctx, env, args)
 	if err != nil {
+		var product *messages.ProductError
+		if errors.As(err, &product) {
+			raw, _ := json.Marshal(struct {
+				Code  string `json:"code"`
+				Error string `json:"error"`
+			}{Code: product.Code(), Error: product.Error()})
+			return string(raw), product.Code()
+		}
 		return "error: " + err.Error(), err.Error()
 	}
 	return truncateToolResult(out), ""

@@ -1,3 +1,5 @@
+import { Button as FilterButton } from "../../components/ui/button";
+import { useSearchParams } from "react-router-dom";
 import { useMemo, useRef, useState } from "react";
 import { Alert, Button, Card, Col, Row, Skeleton } from "antd";
 import type { TFunction } from "i18next";
@@ -92,7 +94,10 @@ function MonitorPageContent() {
   const { t } = useTranslation("monitoring");
   const { t: tCommon } = useTranslation("common");
   const { range } = useTimeRange();
-  const { data, error, loading, refetch } = useMonitorOverview(range);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const attention = searchParams.get("attention") ?? "";
+  const clearAttention = () => { const next = new URLSearchParams(searchParams); next.delete("attention"); setSearchParams(next); };
+  const { data, error, loading, refetch } = useMonitorOverview(range, attention || undefined);
   const distributions = useMonitorDistributions(range);
   const lastData = useRef(data);
   if (data) lastData.current = data;
@@ -119,6 +124,7 @@ function MonitorPageContent() {
 
   return (
     <div>
+      {attention && <FilterButton onClick={clearAttention}>{tCommon("resourceTable.clearFilters")}</FilterButton>}
       <PageHeader title={t("overview.title")} description={t("overview.description")} toolbar={
           <>
             <RequestLookup />

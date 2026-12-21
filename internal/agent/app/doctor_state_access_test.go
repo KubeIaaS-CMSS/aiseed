@@ -75,7 +75,7 @@ func TestDoctorReportsAnAncestorOfTheStateDirectoryTheRuntimeUserCannotSearch(t 
 		t.Fatalf("level = %s, want error: workloads cannot launch", f.Level)
 	}
 	want := map[string]string{
-		"directory": home, "mode": "0700", "owner": strings.Join([]string{itoa(os.Geteuid()), itoa(os.Getegid())}, ":"),
+		"directory": home, "mode": "0700", "owner": stateDirectoryOwner(t, home),
 		"user": "udocker", "state_dir": stateDir, "fix": "chmod o+x " + home,
 	}
 	got := map[string]string{}
@@ -106,6 +106,20 @@ func TestDoctorReportsAnAncestorOfTheStateDirectoryTheRuntimeUserCannotSearch(t 
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func stateDirectoryOwner(t *testing.T, dir string) string {
+	t.Helper()
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid, gid, ok := runtime.FileOwner(info)
+	if !ok {
+		t.Fatal("fixture directory does not expose its owner")
+	}
+	// macOS can inherit a parent directory's group instead of the caller's.
+	return strings.Join([]string{itoa(uid), itoa(gid)}, ":")
 }
 
 // Opening the directory ends the finding on the next run, with no restart.
@@ -211,7 +225,7 @@ func TestDoctorStateAccessWireForm(t *testing.T) {
 	}
 	want := `{"id":"runtime_state_access","status":"fail","code":"RUNTIME_STATE_UNTRAVERSABLE",` +
 		`"probe":"search permission on every directory above ` + stateDir + ` for udocker (uid ` + itoa(owner.UID) + `, gid ` + itoa(owner.GID) + `)",` +
-		`"evidence":[{"name":"directory","value":"` + home + `"},{"name":"mode","value":"0700"},{"name":"owner","value":"` + itoa(os.Geteuid()) + `:` + itoa(os.Getegid()) + `"},` +
+		`"evidence":[{"name":"directory","value":"` + home + `"},{"name":"mode","value":"0700"},{"name":"owner","value":"` + stateDirectoryOwner(t, home) + `"},` +
 		`{"name":"user","value":"udocker"},{"name":"state_dir","value":"` + stateDir + `"},{"name":"fix","value":"chmod o+x ` + home + `"}],` +
 		`"recheck":"namei -m ` + stateDir + `"}`
 	if string(out) != want {

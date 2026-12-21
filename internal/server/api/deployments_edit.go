@@ -404,3 +404,7 @@ func nodeUUIDOf(st *store.Store, id uint) string {
 	}
 	return ""
 }
+
+func (a *apiHandlers) checkRestartStorage(dep *store.Deployment) error {
+	return a.deployments().CheckRestartStorage(dep)
+}

@@ -12,6 +12,15 @@ import (
 // App resources stay open after it; Close owns their final release.
 func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *businessWorkers) {
 	a.proxy.StopHolding()
+	// Accepted handlers and background producers can themselves be writing
+	// observations. Interrupt backoff before joining either, while leaving
+	// stores open for their final delivery attempt and spool fallback.
+	if a.metricsVM != nil {
+		a.metricsVM.StopRetries()
+	}
+	if a.logsVL != nil {
+		a.logsVL.StopRetries()
+	}
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := a.http.Shutdown(shutCtx); err != nil {
@@ -72,13 +81,9 @@ func (a *App) stopProxyAccounting(done <-chan struct{}) {
 // stopProxyAccounting returns, never before or concurrently with it - see
 // Run's metricsCtx comment for why the ordering itself is the fix. The wait
 // is diagnostic: stores stay open until their ingest loop has returned.
-// The metrics store's retry backoff is cancelled first (ADR 0085): VictoriaMetrics
-// being unreachable must not hold the shutdown — the final drain's batches
-// go to the spool instead of retrying.
+// stopRun already cancelled retry backoff before joining producers: the
+// final drain's batches still get a delivery attempt and can use the spool.
 func (a *App) stopMetricsIngest(cancel context.CancelFunc, done <-chan struct{}) {
-	if a.metricsVM != nil {
-		a.metricsVM.StopRetries()
-	}
 	cancel()
 	if awaitWithTimeout(done, 2*time.Second) {
 		a.log.Warn("metrics ingest did not stop within the shutdown grace period")

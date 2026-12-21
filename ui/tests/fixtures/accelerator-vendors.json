@@ -144,7 +144,35 @@
         "data_parallelism",
         "external_kv_cache"
       ]
+    },
+    {
+      "id": "iluvatar",
+      "brand": "Iluvatar",
+      "frameworks": [
+        "corex"
+      ],
+      "runtimes": [],
+      "features": []
+    },
+    {
+      "id": "mthreads",
+      "brand": "Moore Threads",
+      "frameworks": [
+        "musa"
+      ],
+      "runtimes": [],
+      "features": []
+    },
+    {
+      "id": "metax",
+      "brand": "MetaX",
+      "frameworks": [
+        "maca",
+        "cu-bridge"
+      ],
+      "runtimes": [],
+      "features": []
     }
   ],
-  "total": 7
+  "total": 10
 }

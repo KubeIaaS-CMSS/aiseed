@@ -28,7 +28,13 @@ func shortVendorCLITimeouts(t *testing.T, timeout, grace time.Duration) {
 	t.Helper()
 	oldTimeout, oldGrace := vendorCLITimeout, vendorCLIReapGrace
 	vendorCLITimeout, vendorCLIReapGrace = timeout, grace
-	t.Cleanup(func() { vendorCLITimeout, vendorCLIReapGrace = oldTimeout, oldGrace })
+	t.Cleanup(func() {
+		// Query workers read the shared timeout after their CLI exits. Drain
+		// them before restoring the clocks so parallel cleanup cannot race with
+		// a background query from an earlier test.
+		waitIdle(t, "")
+		vendorCLITimeout, vendorCLIReapGrace = oldTimeout, oldGrace
+	})
 }
 
 func TestRunVendorCLIReturnsCombinedOutputAndExitError(t *testing.T) {

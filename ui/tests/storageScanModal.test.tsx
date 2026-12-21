@@ -5,7 +5,7 @@ import { createI18n, dom } from "./helpers/dom.ts";
 import { nfsStorage } from "./helpers/storageFixtures.ts";
 import { I18nextProvider } from "react-i18next";
 
-const { i18n, locale } = await createI18n(["storage"]);
+const { i18n, locale } = await createI18n(["storage", "models"]);
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
@@ -210,6 +210,30 @@ test("an import error with an unknown product code uses its fallback", async () 
   await screen.findByText("org/model");
   await user.click(importButton());
   assert.ok(await screen.findByText("Future import refusal"));
+});
+
+test("a force offer retries only its failed directory and shows the returned warning", async () => {
+  const sent: unknown[] = [];
+  api.scanStorage = (async () => ({ node_uuid: "n1", candidates: [candidate("org/unknown"), candidate("org/unfinished")], skipped: [], complete: true })) as never;
+  api.importStorage = (async (_id: number, items: unknown[]) => {
+    sent.push(items);
+    if (sent.length === 1) return { imported: [], failed: [
+      { rel_path: "org/unknown", error_detail: { code: "MODEL_DIRECTORY_RECOGNITION", params: { entry_count: 0, force_allowed: true }, message: "Unrecognized directory" } },
+      { rel_path: "org/unfinished", error_detail: { code: "MODEL_DIRECTORY_UNFINISHED", params: { path: "weights.part" }, message: "Download unfinished" } },
+    ] };
+    return { imported: [{ rel_path: "org/unknown", created: true, directory_warning: { code: "FUTURE_DIRECTORY_WARNING", message: "Registered with unknown layout" } }], failed: [] };
+  }) as never;
+  const { user } = renderModal();
+  await screen.findByText("org/unknown");
+  await user.click(importButton());
+  const force = await screen.findByRole("button", { name: "Register anyway" });
+  assert.equal(sent.length, 1);
+  force.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(sent.length, 2));
+  assert.deepEqual(sent[1], [{ rel_path: "org/unknown", source: "modelscope", source_id: "org/unknown", size_bytes: 15 * 1024 ** 3, force: true }]);
+  assert.ok(await screen.findByText("Registered with unknown layout"));
+  assert.equal(checkbox("org/unfinished").checked, true);
 });
 
 test("importItem leaves out fields the scan did not report", () => {

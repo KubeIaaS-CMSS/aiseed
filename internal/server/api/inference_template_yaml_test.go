@@ -129,7 +129,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 	ownInterface := inferencecatalog.InferenceSpec{
 		Name: "own-interface", Engine: "callable", Image: "gpuworks/bianque:test", Weights: weights(fullTemplateID),
 		GPUs:       inferencecatalog.GPUSelector{Vendor: "nvidia"},
-		Entrypoint: []string{"python3", "/opt/serve.py"}, Args: []string{"--port", "${GPUWORKS_API_PORT}"},
+		Entrypoint: []string{"python3", "/opt/serve.py"}, Args: []string{"--port", "${API_PORT}"},
 		API: &inferencecatalog.APIContract{HealthProbe: inferenceapi.HealthProbeResponds, Routes: []inferenceapi.Route{
 			{Name: "inference", Path: "/api/v4/bianque-inference"},
 			{Name: "files", Path: "/files/*", Upstream: "/data/*", Methods: []string{"GET", "HEAD"}},

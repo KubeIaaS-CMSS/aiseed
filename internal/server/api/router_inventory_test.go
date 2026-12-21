@@ -209,6 +209,7 @@ GET /api/v1/models
 GET /api/v1/models/catalog
 GET /api/v1/models/presence
 GET /api/v1/models/{id}
+GET /api/v1/models/{id}/deletion-preview
 GET /api/v1/models/{id}/logo
 GET /api/v1/monitor/deployments/{id}
 GET /api/v1/monitor/deployments/{id}/latency
@@ -226,6 +227,7 @@ GET /api/v1/node-enrollment
 GET /api/v1/nodes
 GET /api/v1/nodes/facets
 GET /api/v1/nodes/{uuid}
+GET /api/v1/nodes/{uuid}/deletion-preview
 GET /api/v1/nodes/{uuid}/fs
 GET /api/v1/nodes/{uuid}/health-checks
 GET /api/v1/nodes/{uuid}/health-checks/detail
@@ -320,6 +322,7 @@ POST /api/v1/agent-upgrades/{id}/continue-preview
 POST /api/v1/agent-upgrades/{id}/items/{uuid}/release
 POST /api/v1/agent-upgrades/{id}/stop
 POST /api/v1/ai/ask
+POST /api/v1/ai/changes/{id}/decision
 POST /api/v1/ai/configs
 POST /api/v1/ai/configs/test
 POST /api/v1/apikeys
@@ -336,6 +339,14 @@ POST /api/v1/benchmarks/probe
 POST /api/v1/benchmarks/tokenizers/import
 POST /api/v1/benchmarks/{id}/cancel
 POST /api/v1/deployments
+POST /api/v1/deployments/batch/delete
+POST /api/v1/deployments/batch/delete/preview
+POST /api/v1/deployments/batch/restart
+POST /api/v1/deployments/batch/restart/preview
+POST /api/v1/deployments/batch/start
+POST /api/v1/deployments/batch/start/preview
+POST /api/v1/deployments/batch/stop
+POST /api/v1/deployments/batch/stop/preview
 POST /api/v1/deployments/preflight
 POST /api/v1/deployments/{id}/catalog-template
 POST /api/v1/deployments/{id}/clone
@@ -383,6 +394,8 @@ POST /api/v1/logs-storage/test
 POST /api/v1/mcp
 POST /api/v1/metrics-forward/test
 POST /api/v1/models
+POST /api/v1/models/batch/delete
+POST /api/v1/models/batch/delete/preview
 POST /api/v1/models/local
 POST /api/v1/models/local/preview
 POST /api/v1/models/preview-url

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   api,
   usePolling,
+  useQueryPolling,
   type CloudProvider,
   type KindResource,
   type KubeCluster,
@@ -70,11 +71,13 @@ export default function CloudProvidersPage() {
   const openedRow = searchParams.get("open");
   const openedCluster = searchParams.get("cluster");
   const language = i18n.resolvedLanguage || i18n.language;
-  const { data: providers, refetch, loading, error } = usePolling<List<CloudProvider>>(api.providers, 15000);
+  const state = searchParams.get("state") ?? "";
+  const { data: providers, refetch, loading, error } = useQueryPolling<List<CloudProvider>>(() => api.providers(state ? { state, category: openedCategory ?? undefined } : undefined), 15000, JSON.stringify([state, openedCategory]));
+  const clearState = () => { const next = new URLSearchParams(searchParams); next.delete("state"); setSearchParams(next); };
   const clusters = usePolling<List<KubeCluster>>(api.kubeClusters, 15000);
   const slurm = usePolling<List<SlurmCluster>>(api.slurmClusters, 15000);
   const data = providers?.items ?? [];
-  const rows = useMemo(() => platformRows(providers?.items ?? [], clusters.data?.items ?? [], slurm.data?.items ?? []), [providers, clusters.data, slurm.data]);
+  const rows = useMemo(() => platformRows(providers?.items ?? [], state ? [] : clusters.data?.items ?? [], state ? [] : slurm.data?.items ?? []), [providers, clusters.data, slurm.data, state]);
   const entries = useMemo(() => Object.fromEntries((clusters.data?.items ?? []).map((cluster) => [cluster.uuid, cluster])), [clusters.data]);
   const refetchAll = () => { void refetch(); void clusters.refetch(); void slurm.refetch(); };
   const [modalOpen, setModalOpen] = useState(false);
@@ -323,6 +326,7 @@ export default function CloudProvidersPage() {
 
   return (
     <>
+      {state && <Button onClick={clearState}>{t("common:resourceTable.clearFilters")}</Button>}
       <PageHeader
         title={t("platforms.title")}
         description={t("platforms.description")}

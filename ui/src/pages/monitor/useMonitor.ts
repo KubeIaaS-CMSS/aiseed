@@ -10,13 +10,13 @@ import { useTimeRange } from "./TimeRangeContext";
 // waiting for the next tick.
 const POLL_MS = 10000;
 
-export function useMonitorOverview(range: MonitorRange) {
+export function useMonitorOverview(range: MonitorRange, attention?: string) {
   const { follow } = useTimeRange();
-  const fetcher = useCallback(() => api.monitorOverview(range), [range]);
+  const fetcher = useCallback(() => api.monitorOverview(range, attention), [range, attention]);
   const { data, error, loading, updatedAt, refetch, refresh } = useMonitorPolling<MonitorOverview>(
     fetcher,
     follow ? POLL_MS : 0,
-    range,
+    `${range}:${attention ?? ""}`,
   );
   useEvents("deployment", refresh);
   useEvents("instance", refresh);

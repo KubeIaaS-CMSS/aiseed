@@ -15,6 +15,8 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInput
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
 Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
+Object.defineProperty(globalThis, "requestAnimationFrame", { value: (callback: () => void) => setTimeout(callback, 0), configurable: true });
+Object.defineProperty(globalThis, "cancelAnimationFrame", { value: (id: ReturnType<typeof setTimeout>) => clearTimeout(id), configurable: true });
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
 class Events { addEventListener() {} removeEventListener() {} close() {} }
@@ -23,9 +25,9 @@ Object.defineProperty(globalThis, "EventSource", { value: Events, configurable: 
 const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/en/${ns}.json`, import.meta.url), "utf8"));
 const models = read("models");
 const i18n = createInstance();
-await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { models, common: read("common") } }, defaultNS: "models", interpolation: { escapeValue: false } });
+await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { models, common: read("common"), resourceBatch: read("resourceBatch") } }, defaultNS: "models", interpolation: { escapeValue: false } });
 
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, useNavigate } = await import("react-router-dom");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { message } = await import("antd");
 const userEvent = (await import("@testing-library/user-event")).default;
@@ -43,11 +45,12 @@ const fleet = Array.from({ length: 45 }, (_, i) => ({
 }));
 
 const queries: ListQuery[] = [];
-const originals = { modelsPage: api.modelsPage, model: api.model, nodes: api.nodes, nodesPage: api.nodesPage, nodeFacets: api.nodeFacets, models: api.models };
+const originals = { modelDeletionPreview: api.modelDeletionPreview, modelsPage: api.modelsPage, model: api.model, nodes: api.nodes, nodesPage: api.nodesPage, nodeFacets: api.nodeFacets, models: api.models };
 let nodeFleet: ReturnType<typeof installFleet>;
 beforeEach(() => {
   localStorage.clear();
   queries.length = 0;
+  api.modelDeletionPreview = async () => ({ related_deployments: [], eligible_ids: [], limit: 100, can_delete: true, can_delete_with_related: false });
   api.models = async () => { throw new Error("the page fetched every model"); };
   // The page searches nodes in its dialogs and sums the fleet for the
   // assistant; fetching every node fails the test.
@@ -69,9 +72,11 @@ afterEach(async () => {
 });
 after(() => { closeChannels(); dom.window.close(); });
 
+function HistoryButtons() { const navigate = useNavigate(); return <button onClick={() => navigate(-1)}>History back</button>; }
+
 function renderPage(view: "grid" | "list", path = "/models") {
   localStorage.setItem("aiseed-model-view", view);
-  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><ModelsPage /></MemoryRouter></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><ModelsPage /><HistoryButtons /></MemoryRouter></I18nextProvider>);
 }
 
 test("the card view asks the server for one page and pages through the rest", async () => {
@@ -153,6 +158,7 @@ test("deleting the last row of a page steps back to the previous page instead of
     fireEvent.click(within(row).getByRole("button", { name: models.action.more }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /Delete model/ }));
     const dialog = await screen.findByRole("dialog");
+    await waitFor(() => assert.equal((within(dialog).getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled, false));
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await screen.findByText("model-2");
     await screen.findByText(models.message.deleted);
@@ -161,5 +167,69 @@ test("deleting the last row of a page steps back to the previous page instead of
     assert.deepEqual(deleted, [1]);
   } finally {
     api.deleteModel = originalDelete;
+  }
+});
+
+test("model list retains explicit selection across pages and confirms one server batch", async () => {
+  const original=api.modelsPage;
+  api.modelsPage=async(query)=>({...await original(query),bulk:{max_items:100,actions:["delete"]}});
+  const oldPreview=api.previewModelsBatch, oldExecute=api.executeModelsBatch;
+  const calls:unknown[]=[];
+  api.previewModelsBatch=async(_action,body)=>{calls.push(body);return {max_items:100,actions:["delete"],items:[{id:45,name:"model-45",status:"eligible"},{id:25,name:"model-25",status:"eligible"}]};};
+  api.executeModelsBatch=async(_action,body)=>{calls.push(body);return {items:body.ids!.map(id=>({id,status:"succeeded" as const}))};};
+  try {
+    renderPage("list");await screen.findByText("model-45");
+    assert.ok(screen.queryByRole("checkbox",{name:"Select 45"}),"batch selection missing");
+    fireEvent.click(screen.getByRole("checkbox",{name:"Select 45"}));
+    fireEvent.click(screen.getByRole("button",{name:"Next page"}));
+    await screen.findByText("model-25");
+    fireEvent.click(screen.getByRole("checkbox",{name:"Select 25"}));
+    fireEvent.click(screen.getByRole("button",{name:"Delete registration"}));
+    const dialog=await screen.findByRole("dialog");await within(dialog).findByText("model-45");
+    fireEvent.click(within(dialog).getByRole("button",{name:"Confirm batch"}));
+    await waitFor(()=>assert.equal(calls.length,2));
+    assert.deepEqual(calls,[{ids:[45,25]},{ids:[45,25]}]);
+  } finally {api.previewModelsBatch=oldPreview;api.executeModelsBatch=oldExecute;}
+});
+
+
+test("dashboard presence URL reaches the server in both views and clears and returns with history", async () => {
+ renderPage("grid", "/models?presence=failed");
+ await screen.findByText("model-45");
+ assert.deepEqual(queries[0].extra?.presence,["failed"]);
+ fireEvent.click(screen.getByRole("button", {name:"Clear filters"}));
+ await waitFor(()=>assert.equal(queries.at(-1)?.extra?.presence,undefined));
+ fireEvent.click(screen.getByRole("button", {name:"History back"}));
+ await waitFor(()=>assert.deepEqual(queries.at(-1)?.extra?.presence,["failed"]));
+ cleanup();
+ renderPage("list", "/models?presence=failed");
+ await screen.findByText("model-45");
+ assert.deepEqual(queries.at(-1)?.extra?.presence,["failed"]);
+
+});
+
+test("failed presence applies to batch preview and changing it clears the selection", async () => {
+  const original = api.modelsPage;
+  const oldPreview = api.previewModelsBatch;
+  const requests: unknown[] = [];
+  api.modelsPage = async query => ({ ...await original(query), bulk: { max_items: 100, actions: ["delete"] } });
+  api.previewModelsBatch = async (_action, body) => {
+    requests.push(body);
+    return { max_items: 100, actions: ["delete"], items: [{ id: 45, name: "model-45", status: "eligible" }] };
+  };
+  try {
+    renderPage("grid", "/models?presence=failed");
+    await screen.findByText("model-45");
+    fireEvent.click(screen.getByRole("button", { name: "Select current filter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete registration" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("model-45");
+    assert.deepEqual(requests, [{ filter: { q: "", source: "", operation: "", presence: "failed" } }]);
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close", exact: true }).at(-1)!);
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => assert.equal(screen.getByRole("button", { name: "Delete registration" }).hasAttribute("disabled"), true));
+  } finally {
+    api.modelsPage = original;
+    api.previewModelsBatch = oldPreview;
   }
 });

@@ -120,8 +120,8 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 		actions := dto.APIKeyActions{
 			EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage,
 			EditAdmission: canManage && claims.Role == "admin",
-			Suspend: canManage && status == "active",
-			Resume:  canManage && status == "suspended",
+			Suspend:       canManage && status == "active",
+			Resume:        canManage && status == "suspended",
 		}
 		if minimum, ok := k.RenewalMinimum(now); canManage && ok && minimum.Before(maxExpiry) {
 			actions.RenewExpiry = &dto.APIKeyRenewExpiry{
@@ -144,11 +144,25 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 }
 
 func (a *apiHandlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
+	expiry, err := listValues(r, "expiry", []string{"expiring"})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	now := time.Now().UTC()
 	out, err := a.apiKeyDTOs(r, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if expiry["expiring"] {
+		filtered := make([]dto.APIKey, 0, len(out))
+		for _, item := range out {
+			if item.Revoked == nil && tokenIsExpiring(item.ExpiresAt, now) {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
 	}
 	minimum, maximum := store.TokenExpiryBounds(now)
 	writeJSON(w, http.StatusOK, dto.APIKeyList{List: dto.NewList(out),
@@ -400,6 +414,12 @@ const localTokenNoticePrefix = store.LocalTokenNoticePrefix
 const tokenNoticeDay = 24 * time.Hour
 const tokenNoticeWindow = 5 * tokenNoticeDay
 
+func tokenIsExpiring(deadline *time.Time, now time.Time) bool {
+	return deadline != nil && deadline.After(now) && deadline.Sub(now) < tokenNoticeWindow
+}
+
+func tokenMetadataVisible(r *http.Request) bool { return requestToken(r) == nil && !isAssistantRead(r) }
+
 func tokenRemaining(deadline *time.Time, now time.Time) *int64 {
 	if deadline == nil || !deadline.After(now) {
 		return nil
@@ -430,7 +450,7 @@ func (a *apiHandlers) overviewExpiringTokens(r *http.Request, now time.Time) ([]
 	}
 	out := make([]dto.ExpiringToken, 0, len(rows))
 	for _, row := range rows {
-		if row.ExpiresAt.Sub(now) < tokenNoticeWindow {
+		if tokenIsExpiring(&row.ExpiresAt, now) {
 			out = append(out, expiringToken(row, now))
 		}
 	}

@@ -1,0 +1,32 @@
+{
+  "contract_id": "aiseed/model-directory-local-recovery",
+  "name": "Registered directory cleanup failure and server/agent restart",
+  "priority": "P0",
+  "page_id": "models",
+  "control_id": "models.delete-on-node",
+  "test_file": "test/e2e/model_directory_browser.py",
+  "test_function": "run",
+  "helper_file": "test/e2e/model_directory_recovery.py",
+  "command": "python3 test/e2e/model_directory_browser.py --case recovery --locale en",
+  "lane": "local-real-server-sqlite",
+  "identity": "admin browser session and real unprivileged WS agent",
+  "fixture": "Owned complete model with a readable, unwritable subdirectory; real filesystem EACCES after durable detach; persistent SQLite and agent state reused across process restarts",
+  "scope": "One local registered-directory failure/recovery mainline; no network filesystem, GPU or container inference claim.",
+  "controls": ["register-local", "node-picker", "path", "preview", "register", "delete-on-node", "confirmation", "reload"],
+  "required_evidence": {
+    "ui": "localized registration and deletion controls; reload observes no node copy after recovery",
+    "request": "real browser DELETE returns 409 from physical cleanup failure",
+    "persistence": "independent GET observes deleting before restart and zero node copies after automatic recovery",
+    "execution": "real server and agent processes restart with the same data and receipt owner",
+    "runtime": "old detached bytes retained on failure, then removed; replacement directory hashes preserved",
+    "cleanup": "all owned processes stopped and model registrations independently absent; private fixture state retained for seven days"
+  },
+  "missing": ["lost network reply", "startup query failure in a real database", "shared-storage execution", "complete field and component matrices"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; this registration stores no historical PASS.",
+  "mainlines": [{
+    "case": "permission-failure-restart-replay",
+    "mainline": "Browser registers owned model and requests file deletion. A real permission error leaves a durable deleting row and detached bytes. Restart both processes, restore access to the detached bytes, then observe automatic recovery and preservation of a new directory at the original path.",
+    "binding": "run() --case recovery / exercise_recovery()"
+  }]
+}

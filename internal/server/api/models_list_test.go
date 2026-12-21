@@ -175,6 +175,7 @@ func TestModelPageRejectsUnknownFilters(t *testing.T) {
 func TestModelPageWireJSON(t *testing.T) {
 	created := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	page := dto.ModelPage{
+		Bulk: dto.BatchCapabilities{MaxItems: 100, Actions: []string{"delete"}},
 		ListPage: dto.ListPage[dto.ModelListItem]{Page: 1, PageSize: 20, Total: 1, Items: []dto.ModelListItem{{
 			Model:    dto.Model{ID: 3, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3-8B", WeightGiB: 16, CreatedAt: created},
 			Presence: dto.ModelPresenceSummary{ReadyNodes: 96, CachedNodes: 1, ReadyStorages: 1, InFlight: 2, InFlightPercent: 50, Failed: 1},
@@ -182,7 +183,7 @@ func TestModelPageWireJSON(t *testing.T) {
 		Summary: dto.ModelListSummary{Registered: 436, ReadyFiles: 243, Sources: 3, WeightGiB: 21640},
 	}
 	got, _ := json.Marshal(page)
-	const want = `{"items":[{"id":3,"source":"huggingface","source_id":"Qwen/Qwen3-8B","revision":"main","name":"Qwen3-8B","arch":"","quant_label":"","weight_gib":16,"operations":null,"input_modalities":null,"created_at":"2026-10-01T00:00:00Z","presence":{"ready_nodes":96,"cached_nodes":1,"ready_storages":1,"in_flight":2,"in_flight_percent":50,"failed":1}}],"page":1,"page_size":20,"total":1,"summary":{"registered":436,"ready_files":243,"sources":3,"weight_gib":21640}}`
+	const want = `{"bulk":{"max_items":100,"actions":["delete"]},"items":[{"id":3,"source":"huggingface","source_id":"Qwen/Qwen3-8B","revision":"main","name":"Qwen3-8B","arch":"","quant_label":"","weight_gib":16,"operations":null,"input_modalities":null,"created_at":"2026-10-01T00:00:00Z","presence":{"ready_nodes":96,"cached_nodes":1,"ready_storages":1,"in_flight":2,"in_flight_percent":50,"failed":1}}],"page":1,"page_size":20,"total":1,"summary":{"registered":436,"ready_files":243,"sources":3,"weight_gib":21640}}`
 	if string(got) != want {
 		t.Fatalf("wire JSON\n got: %s\nwant: %s", got, want)
 	}

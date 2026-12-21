@@ -1,3 +1,4 @@
+import BatchActions, { useBatchSelection } from "../components/resourceTable/BatchActions";
 import { Button as DialogButton } from "../components/ui/button";
 import { Badge as StatusBadge } from "../components/ui/badge";
 import { Checkbox } from "../components/ui/checkbox";
@@ -105,6 +106,8 @@ export default function DeploymentsPage() {
     pageSize: initialPageSize,
     intervalMs: 8000,
   });
+  const batchFilter={q:search,state:states.join(","),node:nodes.join(",")};
+  const batchSelection=useBatchSelection(batchFilter);
   const filtered = search.trim() !== "" || states.length > 0 || nodes.length > 0;
   const routingPolicies = usePolling(api.routingPolicies, 0);
   const requested = Number(searchParams.get("deployment"));
@@ -312,11 +315,13 @@ export default function DeploymentsPage() {
         }
       />
       <Card>
+        <BatchActions resource="deployments" capabilities={data?.bulk} filter={batchFilter} selection={batchSelection} onChanged={refetch} />
         <ResourceTable<DeploymentListItem>
           tableId={DEPLOYMENT_TABLE_ID}
           rowKey="id"
           columns={columns}
           data={data?.items ?? []}
+          rowSelection={data?.bulk?.actions.length ? {selectedRowKeys:batchSelection.ids,onChange:keys=>batchSelection.setIDs(keys.map(Number))} : undefined}
           loading={loading}
           error={error}
           onRefresh={refetch}

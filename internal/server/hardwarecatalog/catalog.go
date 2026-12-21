@@ -126,5 +126,10 @@ var catalog = func() []GPU {
 	result = append(result, domestic(accelerator.VendorHygon, "Hygon K100", "Hygon K500", "Hygon BW1000", "Hygon BW1100")...)
 	result = append(result, domestic(accelerator.VendorPPU, "PPU ZW810E", "PPU M890")...)
 	result = append(result, GPU{Vendor: accelerator.VendorKunlunxin, Name: "Kunlunxin P800 PCIe", Category: CategoryDomestic, Architecture: "KL3"})
+	result = append(result,
+		GPU{Vendor: accelerator.VendorIluvatar, Name: "Iluvatar MR-V100", Category: CategoryDomestic, Architecture: "Corex", ArchID: "MR-V100"},
+		GPU{Vendor: accelerator.VendorMooreThreads, Name: "MTT S4000", Category: CategoryDomestic, Architecture: "MUSA", ArchID: "mp_22"},
+		GPU{Vendor: accelerator.VendorMetaX, Name: "MetaX MXC550", Category: CategoryDomestic, Architecture: "MACA", ArchID: "MXC550"},
+	)
 	return result
 }()

@@ -5,7 +5,8 @@ import React, { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import type { Instance } from "../src/api.ts";
 import { buildPayload, draftToFormValues } from "../src/pages/deploy/deployHelpers.ts";
-const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+import { chooseOption } from "./helpers/zeronSelect.ts";
+const { cleanup, render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: Control } = await import("../src/pages/deploy/ContainerResourceLimitControl.tsx");
 const { default: Resources } = await import("../src/pages/InstanceContainerResources.tsx");
@@ -19,23 +20,12 @@ test("the resource control keeps inherit, unlimited and a stated CPU limit disti
  render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
  const user = userEvent.setup();
  const select = screen.getByRole("combobox");
- async function choose(name:string, steps:number) {
-  select.focus();
-  await user.keyboard("{ArrowDown}");
-  await screen.findByRole("option",{name:"Inherit"});
-  await user.keyboard("{Home}");
-  await waitFor(()=>assert.equal(document.activeElement,screen.getByRole("option",{name:"Inherit"})));
-  for(let i=0;i<steps;i++) await user.keyboard("{ArrowDown}");
-  await waitFor(()=>assert.equal(document.activeElement,screen.getByRole("option",{name})));
-  await user.keyboard("{Enter}");
-  await waitFor(()=>assert.equal(select.getAttribute("aria-expanded"),"false"));
- }
- await choose("Unlimited",1);
+ await chooseOption(select,"Unlimited");
  assert.equal(values.at(-1),-1);
- await choose("Specify",2);
+ await chooseOption(select,"Specify");
  await user.type(screen.getByRole("spinbutton", {name:"CPU"}),"2.5");
  assert.equal(values.at(-1),2500);
- await choose("Inherit",0);
+ await chooseOption(select,"Inherit");
  assert.equal(values.at(-1),0);
 });
 

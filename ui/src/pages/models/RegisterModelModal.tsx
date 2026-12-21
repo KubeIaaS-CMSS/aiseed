@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Alert, Button, Card, Collapse, Descriptions, Form, Input, Modal, Select, message } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Button, Card, Collapse, Descriptions, Form, Input, Modal, Select } from "antd";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -9,7 +9,7 @@ import {
 } from "../../api";
 import { Button as ForceButton } from "../../components/ui/button";
 import { Notice } from "../../ui-kit/Notice";
-import { message as feedback } from "../../ui-kit/feedback";
+import { message } from "../../ui-kit/feedback";
 import { APIError, apiErrorText, productMessageText } from "../../apiError";
 import MarkdownContent from "../../components/MarkdownContent";
 import { fetchHuggingFaceMetadata } from "../../modelmeta";
@@ -44,7 +44,10 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
   // The site said it has no such repository or revision: the server registers it only when asked to.
   const [refusal, setRefusal] = useState<APIError | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const previewRevision = useRef(0);
+  useEffect(() => () => { previewRevision.current++; }, [open]);
   const [preview, setPreview] = useState<LocalModelPreview | null>(null);
+  const [localForce, setLocalForce] = useState(false);
   const [urlPreview, setURLPreview] = useState<URLModelPreview | null>(null);
   const source = Form.useWatch("source", form) as string | undefined;
   const directoryURL = Form.useWatch("source_url", form) as string | undefined;
@@ -55,18 +58,27 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
   const [storageId, setStorageId] = useState<number>();
   const effectiveStorageId = localStorages.choose ? storageId ?? localStorages.defaultId : undefined;
   const parsed = source === "url" ? urlPreview : preview;
-  const reset = () => { form.resetFields(); setRefusal(null); setPreview(null); setURLPreview(null); setStorageId(undefined); };
-  const previewLocal = async () => {
-    const values = await form.validateFields(["node_uuid", "path"]);
+  const invalidateLocalPreview = () => { previewRevision.current++; setPreviewing(false); setPreview(null); setLocalForce(false); };
+  const reset = () => { invalidateLocalPreview(); form.resetFields(); setRefusal(null); setURLPreview(null); setStorageId(undefined); };
+  const previewLocal = async (force = false) => {
+    const revision = ++previewRevision.current;
+    const values = await form.validateFields(["node_uuid", "path"]).catch(() => null);
+    if (!values || revision !== previewRevision.current) return;
+    const current = () => revision === previewRevision.current && form.getFieldValue("source") === "local" && form.getFieldValue("node_uuid") === values.node_uuid && form.getFieldValue("path") === values.path;
     setPreviewing(true);
+    setRefusal(null);
     try {
-      const result = await api.previewLocalModel(values.node_uuid, values.path);
+      const result = await api.previewLocalModel(values.node_uuid, values.path, force);
+      if (!current()) return;
       setPreview(result);
+      setLocalForce(force);
       form.setFieldsValue({ source_id: result.source_id, name: result.name });
     } catch (e) {
-      message.error(t("register.previewFailed", { detail: localRegistrationErrorText(t, e) }));
+      if (!current()) return;
+      if (e instanceof APIError && e.params?.force_allowed === true) setRefusal(e);
+      else message.error(t("register.previewFailed", { detail: localRegistrationErrorText(t, e) }));
     } finally {
-      setPreviewing(false);
+      if (current()) setPreviewing(false);
     }
   };
   const previewURL = async () => {
@@ -96,14 +108,14 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
     if (submitting || previewing) return;
     const v = await form.validateFields().catch(() => null);
     if (!v) return;
-    if (v.source === "local" && !preview) { await previewLocal(); return; }
+    if (v.source === "local" && (force || !preview)) { await previewLocal(force); return; }
     if (v.source === "url" && !urlPreview) { await previewURL(); return; }
     setRegistrationError("");
     setRefusal(null);
     setSubmitting(true);
     try {
       let registered: Model | undefined;
-      if (v.source === "local") await api.registerLocalModel({ node_uuid: v.node_uuid, path: v.path, source_id: v.source_id, name: v.name, ...(effectiveStorageId ? { storage_id: effectiveStorageId } : {}) });
+      if (v.source === "local") registered = await api.registerLocalModel({ node_uuid: v.node_uuid, path: v.path, source_id: v.source_id, name: v.name, ...(effectiveStorageId ? { storage_id: effectiveStorageId } : {}), ...(localForce ? {force:true} : {}) });
       else if (v.source === "url") {
         await outbound.authorize();
         registered = await api.registerURLModel({ source_url: v.source_url, source_id: v.source_id, name: v.name });
@@ -133,15 +145,16 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
           ...(force ? { force: true } : {}),
         });
       }
-      if (fromCatalog) feedback.success(t("catalog.success", {id:v.source_id}));
+      if (fromCatalog) message.success(t("catalog.success", {id:v.source_id}));
       else message.success(t("register.registered"));
       // Registered without metadata: say why (the management node's rules
       // or reach), so the operator knows where to look.
       if (registered?.metadata_notice) message.warning(productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), registered.metadata_notice), 8);
+      if (registered?.directory_warning) message.warning(productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), registered.directory_warning), 8);
       reset();
       onDone();
     } catch (e) {
-      if (e instanceof APIError && sourceLacksIt.has(e.code)) setRefusal(e);
+      if (e instanceof APIError && (sourceLacksIt.has(e.code) || e.params?.force_allowed === true)) setRefusal(e);
       else if (fromCatalog) setRegistrationError((e as Error).message || t("catalog.tryLater"));
       else message.error(t("register.failed", { detail: v.source === "local" ? localRegistrationErrorText(t, e) : (e as Error).message }));
     } finally {
@@ -149,14 +162,14 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
     }
   };
   const okText = t(previewSources.has(source ?? "") && !parsed ? "register.parsePreview" : "register.confirm");
-  return <Modal centered title={t("action.register")} open={open} onCancel={() => { if (!submitting) { reset(); onClose(); } }} onOk={() => submit()} confirmLoading={submitting || previewing} okText={okText} cancelText={t("action.cancel")} destroyOnHidden width={previewSources.has(source ?? "") ? 720 : 520}>
+  return <Modal centered title={t("action.register")} open={open} onCancel={() => { if (!submitting) { reset(); onClose(); } }} onOk={() => submit()} confirmLoading={submitting || previewing} okButtonProps={{ "aria-label": okText, "aria-busy": submitting || previewing }} okText={okText} cancelText={t("action.cancel")} destroyOnHidden width={previewSources.has(source ?? "") ? 720 : 520}>
     <Form form={form} layout="vertical" initialValues={{ revision: manualSeed?.revision || "", name: fromCatalog ? manualSeed?.id : undefined, source: manualSeed?.source || undefined, source_id: manualSeed?.id }} onValuesChange={(changed) => {
       setRefusal(null);
-      if ("node_uuid" in changed || "path" in changed) setPreview(null);
+      if ("node_uuid" in changed || "path" in changed) invalidateLocalPreview();
       if ("source_url" in changed) setURLPreview(null);
       if ("source" in changed) {
         form.setFieldsValue({ source_id: "", name: "", revision: "", source_url: "", node_uuid: undefined, path: "" });
-        setPreview(null);
+        invalidateLocalPreview();
         setURLPreview(null);
       }
     }}>
@@ -184,7 +197,8 @@ export function RegisterModal({ open, onClose, onDone, manualSeed }: RegisterMod
         <Form.Item label={t("column.sourceID")} name="source_id" rules={[{ required: true, whitespace: true }]}><Input readOnly={fromCatalog} placeholder="Qwen/Qwen3-8B" /></Form.Item>
         <Collapse size="small" ghost items={[{ key: "advanced", label: t("register.advanced"), children: <Form.Item label={t("detail.revision")} name="revision" extra={t("register.revisionNote")}><Input readOnly={fromCatalog} placeholder={t("register.revisionPlaceholder")} /></Form.Item> }]} />
       </>}
-      {source === "local" && preview && <Alert type="success" showIcon message={t("register.localParsed")} description={<Descriptions size="small" column={2}><Descriptions.Item label={t("register.path")} span={2}>{preview.path}</Descriptions.Item><Descriptions.Item label={t("detail.architecture")}>{preview.arch || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("detail.precision")}>{preview.precision || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.context")}>{preview.context_length?.toLocaleString() || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.directorySize")}>{formatBytes(preview.weight_bytes)}</Descriptions.Item><Descriptions.Item label={t("column.inputModalities")} span={2}><Modalities values={preview.input_modalities} /></Descriptions.Item></Descriptions>} style={{ marginBottom: 16 }} />}
+      {source === "local" && preview?.directory_warning && <Notice tone="warning" title={productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), preview.directory_warning)} />}
+      {source === "local" && preview && <Alert type={preview.directory_warning ? "warning" : "success"} showIcon message={t("register.localParsed")} description={<Descriptions size="small" column={2}><Descriptions.Item label={t("register.path")} span={2}>{preview.path}</Descriptions.Item><Descriptions.Item label={t("detail.architecture")}>{preview.arch || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("detail.precision")}>{preview.precision || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.context")}>{preview.context_length?.toLocaleString() || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.directorySize")}>{formatBytes(preview.weight_bytes)}</Descriptions.Item><Descriptions.Item label={t("column.inputModalities")} span={2}><Modalities values={preview.input_modalities} /></Descriptions.Item></Descriptions>} style={{ marginBottom: 16 }} />}
       {source === "url" && urlPreview && <Alert type="success" showIcon message={t("register.urlParsed")} description={<Descriptions size="small" column={2}><Descriptions.Item label={t("register.directoryURLLabel")} span={2}>{urlPreview.source_url}</Descriptions.Item><Descriptions.Item label={t("detail.architecture")}>{urlPreview.arch || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("detail.precision")}>{urlPreview.precision || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.context")}>{urlPreview.context_length?.toLocaleString() || t("unrecognized")}</Descriptions.Item><Descriptions.Item label={t("register.directorySize")}>{formatBytes(urlPreview.weight_bytes)}</Descriptions.Item><Descriptions.Item label={t("register.fileCount")} span={2}>{urlPreview.files_count}</Descriptions.Item><Descriptions.Item label={t("column.inputModalities")} span={2}><Modalities values={urlPreview.input_modalities} /></Descriptions.Item></Descriptions>} style={{ marginBottom: 16 }} />}
       {previewSources.has(source ?? "") && parsed && <>
         <Form.Item label={t("register.modelID")} name="source_id" rules={[{ required: true, whitespace: true }]}><Input onPressEnter={(event) => { event.preventDefault(); void submit(); }} /></Form.Item>

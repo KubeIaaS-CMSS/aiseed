@@ -1,3 +1,6 @@
+import { RelatedDeletionOptions, useRelatedDeletion } from "../components/RelatedDeletionOptions";
+import BatchActions, { useBatchSelection } from "../components/resourceTable/BatchActions";
+import { Checkbox } from "../components/ui/checkbox";
 import { Button as ZeronButton } from "../components/ui/button";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { createHugeIcon } from "../lib/huge-icon";
@@ -60,6 +63,8 @@ export default function ModelsPage() {
   const { t } = useTranslation("models");
   const { t: tCommon } = useTranslation("common");
   const [searchParams, setSearchParams] = useSearchParams();
+  const presence = searchParams.get("presence") ?? "";
+  const clearPresence = () => { const next = new URLSearchParams(searchParams); next.delete("presence"); setSearchParams(next); };
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [source, setSource] = useState("all");
@@ -75,12 +80,14 @@ export default function ModelsPage() {
   const { data, refetch, refresh, loading, error, pagination } = usePagedList(api.modelsPage, {
     filters: {
       q: search,
-      extra: { source: source === "all" ? [] : [source], operation: modelOperation === "all" ? [] : [modelOperation] },
+      extra: { ...(presence ? { presence: [presence] } : {}), source: source === "all" ? [] : [source], operation: modelOperation === "all" ? [] : [modelOperation] },
       ...(sort ? { sort: `${sort.order === "desc" ? "-" : ""}${sort.key}` } : {}),
     },
     pageSize: storedPageSize(MODEL_TABLE_ID, 20),
     intervalMs: 30000,
   });
+  const batchFilter={q:search,source:source === "all" ? "" : source,operation:modelOperation === "all" ? "" : modelOperation,presence};
+  const batchSelection=useBatchSelection(batchFilter);
   const detailID = Number(searchParams.get("detail"));
   const openID = Number.isInteger(detailID) && detailID > 0 ? detailID : 0;
   const detail = usePolling<Model | null>(() => (openID ? api.model(openID) : Promise.resolve(null)), openID ? 15000 : 0, [openID]);
@@ -162,12 +169,17 @@ export default function ModelsPage() {
   const [downloadFor, setDownloadFor] = useState<Model | null>(null);
   const [pathFor, setPathFor] = useState<Model | null>(null);
   const [deleting, setDeleting] = useState<ModelCore | null>(null);
+  const relatedDeletion = useRelatedDeletion("model", deleting?.id ?? null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [focusFiles, setFocusFiles] = useState(false);
   const [copyFor, setCopyFor] = useState<Model | null>(null);
   const [view, setView] = useState<"grid" | "list">(() => localStorage.getItem("aiseed-model-view") === "list" ? "list" : "grid");
 	const removeModel = async (model: ModelCore) => {
+    if (!relatedDeletion.canDelete || deleteBusy) return;
+    setDeleteBusy(true);
 		try {
-			await api.deleteModel(model.id);
+			await api.deleteModel(model.id, relatedDeletion.selectedIDs);
+      setDeleting(null);
 			message.success(t("message.deleted"));
 			// Deleting the page's last row empties it; step back one page instead
 			// of refetching an empty page above a non-empty list.
@@ -178,7 +190,8 @@ export default function ModelsPage() {
 			}
 		} catch (e) {
 			message.error(t("message.deleteFailed", { detail: (e as Error).message }));
-		}
+      relatedDeletion.reload();
+		} finally { setDeleteBusy(false); }
 	};
   // A list row has no per-location presence; the download, copy and
   // register-path dialogs choose among locations, so they open on the full model.
@@ -189,7 +202,7 @@ export default function ModelsPage() {
   const rows = useMemo(() => (data?.items ?? []).map((m) => livePresence.page === data && livePresence.values[m.id]
     ? { ...m, presence: livePresence.values[m.id] } : m), [data, livePresence]);
   const summary = data?.summary;
-  const filtering = search !== "" || source !== "all" || modelOperation !== "all";
+  const filtering = presence !== "" || search !== "" || source !== "all" || modelOperation !== "all";
   const openDetail = (model: ModelCore) => {
     const next = new URLSearchParams(searchParams);
     next.set("detail", String(model.id));
@@ -339,6 +352,7 @@ export default function ModelsPage() {
           ]}
         />
       </div>
+      {presence && <ZeronButton onClick={clearPresence}>{tCommon("resourceTable.clearFilters")}</ZeronButton>}
       {filtering && data && (
         <Typography.Text type="secondary" className="model-filter-result">{t("summary.filteredCount", { count: data.total })}</Typography.Text>
       )}
@@ -378,6 +392,7 @@ export default function ModelsPage() {
             </TabsList>
           </Tabs>
         </div>
+        <BatchActions resource="models" capabilities={data?.bulk} filter={batchFilter} selection={batchSelection} onChanged={refetch} />
         {error ? (
           <Alert type="error" showIcon message={t("error.loadFailed")} description={error.message} action={<Button onClick={refetch}>{t("action.retry")}</Button>} />
         ) : view === "grid" ? (
@@ -390,6 +405,8 @@ export default function ModelsPage() {
               <>
                 <div className="model-tile-grid">
                   {rows.map((model) => (
+                    <div key={model.id}>
+                    {Boolean(data?.bulk?.actions.length) && <Checkbox aria-label={tCommon("resourceTable.selectRow",{name:model.id})} checked={batchSelection.ids.includes(model.id)} onCheckedChange={checked=>batchSelection.setIDs(checked ? [...batchSelection.ids,model.id] : batchSelection.ids.filter(id=>id!==model.id))} />}
                     <ModelTile
                       key={model.id}
                       model={model}
@@ -397,8 +414,9 @@ export default function ModelsPage() {
                       onDownload={() => withModel(model, setDownloadFor)}
                       onCopy={() => withModel(model, setCopyFor)}
                       onRegisterPath={() => withModel(model, setPathFor)}
-                      onDelete={() => removeModel(model)}
+                      onDelete={() => setDeleting(model)}
                     />
+                    </div>
                   ))}
                 </div>
                 <Pagination
@@ -427,6 +445,7 @@ export default function ModelsPage() {
             rowKey="id"
             columns={columns}
             data={rows}
+            rowSelection={data?.bulk?.actions.length ? {selectedRowKeys:batchSelection.ids,onChange:keys=>batchSelection.setIDs(keys.map(Number))} : undefined}
             loading={loading}
             error={error}
             pagination={pagination}
@@ -484,11 +503,17 @@ export default function ModelsPage() {
           title={t("delete.confirm", { name: deleting?.name || deleting?.source_id || "" })}
           okText={t("action.delete")}
           cancelText={t("action.cancel")}
-          okButtonProps={{ danger: true }}
-          onOk={() => deleting && removeModel(deleting).finally(() => setDeleting(null))}
-          onCancel={() => setDeleting(null)}
+          okButtonProps={{ danger: true, disabled: !relatedDeletion.canDelete || deleteBusy }}
+          confirmLoading={deleteBusy}
+          cancelButtonProps={{ disabled: deleteBusy }}
+          closable={!deleteBusy}
+          maskClosable={!deleteBusy}
+          keyboard={!deleteBusy}
+          onOk={() => deleting && removeModel(deleting)}
+          onCancel={() => !deleteBusy && setDeleting(null)}
         >
-          {t("delete.listDescription")}
+          <p>{t("delete.listDescription")}</p>
+          <RelatedDeletionOptions state={relatedDeletion} disabled={deleteBusy} />
         </Modal>
         <RegisterPathModal
         model={pathFor}

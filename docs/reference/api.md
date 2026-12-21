@@ -38,7 +38,9 @@ Playground 内部代理。它们的调用规则见 [OpenAI 兼容网关](openai-
 
 ### 平台 API 令牌的额外限制
 
-平台令牌按所属用户的**当前角色**执行，再受自身 `read` 或 `write` 范围限制。
+平台令牌按所属用户的**当前角色**执行，再受自身范围限制：`read` 保留原 GET/HEAD/OPTIONS 与只读 MCP 限制；`reversible_write` 可读取/预演与执行可恢复修改；`all_write` 另允许不可恢复修改。旧 `write` 保留原方法范围，不自动迁移或扩大。敏感凭据 GET 与会话专属入口不因等级而开放。
+
+文件上传接口能够覆盖已有文件或解压目录，整体按不可恢复修改处理：需要 `all_write` 或旧 `write` 范围，`reversible_write` 在读取上传内容之前返回 `403 PLATFORM_TOKEN_READ_ONLY`。
 例如，普通用户的 `write` 令牌也不能执行管理员专属操作。创建与撤销方式见 [Platform Tokens](#platform-tokens平台-api-令牌)。
 
 | 条件 | 行为或错误 |
@@ -241,6 +243,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | POST | `/api/v1/nodes/precheck` | 检查 SSH 接入所需的主机环境与双向连通性；地址规则见[SSH 检查与安装](#ssh-检查与安装) | JWT(admin) |
 | POST | `/api/v1/nodes/install` | 经 SSH 安装 agent；连接参数同创建节点，可用 `no_systemd` 选择 Linux 后台运行方式。冲突与替换条件见[SSH 检查与安装](#ssh-检查与安装) | JWT(admin) |
 | GET | `/api/v1/nodes/{uuid}` | 节点详情（含 GPU 列表；管理员额外含 token） | JWT |
+| GET | `/api/v1/nodes/{uuid}/deletion-preview` | 删除前只读检查：关联部署、可删除 ID 与资格，见[关联删除预览](#关联删除预览) | JWT |
 | GET | `/api/v1/nodes/{uuid}/fs` | 节点文件系统浏览（本地模型注册用） | JWT |
 | POST | `/api/v1/nodes/{uuid}/doctor` | 触发节点自检 RPC。`checks[]` 每项含 `stage`、`status`（`pass`/`warn`/`fail`/`skip`/`na`）、`code`（UPPER_SNAKE），agent 的发现另带 `finding`（`id`、`status`、`code`、依据与复核命令）；`summary` 是其中最严重的状态 | JWT |
 | POST | `/api/v1/nodes/{uuid}/connection-diagnostics` | 在线经既有ctrl读取Agent运行态，无需SSH；另有保存地址、可选SSH检查及历史公网入口。空body或`{}`，不执行恢复或修改地址；见[节点连接诊断](#节点连接诊断) | JWT(admin) |
@@ -567,10 +570,20 @@ macOS 忽略 `no_systemd`。
 | POST | `/api/v1/slurm/enroll` | agent 用 `{token, slurm_cluster_name, node_name}` 换节点 token：返回 `{node_uuid, node_token, settings:{sbatch_args,idle_return_seconds,pending_timeout_seconds,account_user}}`；同一条目的同一 Slurm 节点总是得到同一个节点；令牌首次使用时绑定 `slurm_cluster_name`，之后其他 Slurm 集群回 403 `SLURM_ENROLL_REFUSED`（`params.reason: other_cluster`），未知或已吊销回 403（`unknown_token`），同一 Slurm 集群的另一个条目在 15 分钟内持有该节点回 403（`node_taken`，`params.entry` 是持有者），接入守卫拒绝新节点回 403（`enrollment_refused`，`params.refusal_code` 是守卫的码；agent 不退回已存身份，最多每分钟重试一次，有余量后接入；已接入的节点重新接入不经过守卫） | 接入令牌 |
 | POST | `/api/v1/slurm/gpu-nodes` | 已登记的 agent 上报本 Slurm 集群的节点（`sinfo -a`，含隐藏分区）：`{digest, state_digest, nodes?:[{name,listed_only?,state,reason?,gpus}]}`，凭节点自己的 token（`Authorization: Bearer`）。`digest` 是成员（节点名、是否 GPU 节点、GPU 数）的摘要，`state_digest` 是 GPU 节点状态与原因的摘要；`listed_only` 的节点没有 `gpu` GRES，只记名字（让「不在名单里」等于「离开了集群」，也不计入 GPU 节点数）。server 记着每个条目最近存下的两个摘要，都相同则只回设置，不读库；不同时（且该条目一分钟内没写过库）回 `need_nodes: true`，agent 再带 `nodes` 上报（空数组表示集群没有节点）；成员变了才整表替换，只有状态或原因变了只改变了的那几行，没变则不写库；返回 `{need_nodes, settings}`；token 不是 Slurm 节点的回 401 | 节点 token |
 
+## 模型与部署批量操作
+
+分页模型和部署列表的 `bulk` 字段下发 `max_items`、`actions`；部署另有 `restart_strategies` 和 `default_restart_strategy`。当前最多 100 个去重后的资源。批量请求必须提供 `{"ids":[3,1]}` 或 `{"filter":{...}}`，二者互斥。空范围、非法筛选、未知字段和超过上限返回 400，且不派发任何写操作。模型筛选复用列表的 `q/source/operation/source_id/presence`（`presence=failed`），部署复用 `q/state/node`，多选值用逗号分隔；不接受分页、排序和 force 参数。
+
+预览与执行分路由。预览返回 `{"max_items":100,"actions":[...],"items":[{"id":3,"name":"名称","status":"eligible"}]}`；不符合当前条件的项为 `ineligible` 并附 `error{code,params?,message}`。Web 确认显示服务器解析出的全部名称，随后向动作路由发送这次确认的精确 ID，不会重新扩大为后来新增的筛选匹配项。执行时逐项重新校验；显式请求不存在或无效 ID 是逐项失败。执行返回 200 `{"items":[{"id":3,"status":"succeeded"},{"id":1,"status":"failed","error":{...}}]}`，顺序为去重后的输入顺序；失败不阻止后续项。请求取消后停止派发，其余项为 `not_executed`、码 `BATCH_NOT_EXECUTED`；已经完成的项保留实际结果。服务端同步有界执行，不创建持久任务。
+
+模型仅删除登记与派生记录，引用检查和缓存删除保护仍生效，物理文件保持原样。部署支持 start、stop、restart 和普通 delete；restart 的 `strategy` 为 `rolling`（默认）或 `all`，其他动作不接受该字段。批量 delete 不支持 force。Web 显式选择跨页保留，筛选变化时清空；选择当前筛选涵盖全部匹配页，确认范围仍由服务器解析。
+
 ## Models（模型）
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
+| POST | `/api/v1/models/batch/delete/preview` | 解析并检查批量删除登记范围，不修改资源；返回有界 ID、名称与逐项资格 | JWT(admin) |
+| POST | `/api/v1/models/batch/delete` | 批量删除模型登记（不删除磁盘文件），逐项返回结果 | JWT(admin) |
 | GET | `/api/v1/models` | 模型列表；支持 `page`/`page_size`、`q`、`source`（`huggingface/modelscope/url/local`）、`operation`、`source_id`；后三项可用逗号分隔，`source_id` 整体匹配、不区分大小写。`sort` 为 `name/source/source_id/published_at/created_at/weight/presence`。分页返回 `presence{ready_nodes,cached_nodes,ready_storages,in_flight,in_flight_percent,failed}` 就位汇总及全量 `summary`；逐位置明细查模型详情。见[列表筛选与就位汇总](#列表筛选与就位汇总) | JWT |
 | GET | `/api/v1/models/presence?ids=1,2` | 只读取指定模型的就位摘要，用于下载进度更新。`ids` 必填，逗号分隔的正整数，最多 200 项，重复编号去重；返回以模型编号为键的对象，每项形状同列表的 `presence`。已知但无副本的模型各项为 0；不存在或已删除的编号省略。非法、空或超量参数返回 400，存储读取失败返回 500。普通进度事件只刷新当前页摘要，状态或模型变更继续刷新完整列表 | JWT |
 | GET | `/api/v1/models/catalog` | 在线模型目录。通过 `source`（`modelscope` 或 `huggingface`）和 `path` 请求公开模型列表、README 或 ModelScope 默认分支提交。管理节点按来源规则访问，返回源站正文；Hugging Face 续页信息在 `X-Catalog-Link`。 | JWT |
@@ -581,6 +594,7 @@ macOS 忽略 `no_systemd`。
 | POST | `/api/v1/models/local` | 注册节点本地模型 | JWT |
 | GET | `/api/v1/models/{id}/logo` | 模型 logo 图片 | JWT |
 | GET | `/api/v1/models/{id}` | 模型详情 | JWT |
+| GET | `/api/v1/models/{id}/deletion-preview` | 删除前只读检查：关联部署、可删除 ID 与资格，见[关联删除预览](#关联删除预览) | JWT |
 | PATCH | `/api/v1/models/{id}` | 修改本地 / HTTP 目录模型的来源 ID（`{"source_id"}`，详情的 `source_id_editable` 表示可改）；公共仓库模型 400 `MODEL_SOURCE_ID_FIXED`，与已有模型重名 409 `MODEL_SOURCE_ID_TAKEN`，有进行中的复制、下载或删除 409 `MODEL_TRANSFER_ACTIVE`；已有副本路径不变 | JWT |
 | DELETE | `/api/v1/models/{id}` | 删除模型 | JWT(admin) |
 | POST | `/api/v1/models/{id}/metadata/refresh` | 重新拉取模型元数据（config/README/logo）。什么都没读到时按来源站点的回答报错：404 `MODEL_REPO_NOT_FOUND` / `MODEL_REVISION_NOT_FOUND`、403 `MODEL_REPO_ACCESS_DENIED`（`params.host`、`params.repo`、`params.status` 为站点与它的 HTTP 状态码）；站点没有给出关于仓库的回答时 502 `MODEL_METADATA_UNREACHABLE` 或 `MODEL_METADATA_FORBIDDEN` | JWT |
@@ -626,11 +640,26 @@ macOS 忽略 `no_systemd`。
 该操作只登记已有文件，不复制或搬迁目录。共享存储的库导入使用存储扫描/导入接口。
 
 成功返回 `200 {"status":"registered"}`。节点检查目录可读、有非空文件且没有未完成下载；
-目录元数据必须识别出恰好一个完整模型入口，GGUF 等自带元数据的格式不要求 `config.json`；父目录、非模型目录和未知布局返回 409。`registered` 表示调用方选定的模型目录已登记，
+普通登记要求目录元数据识别出恰好一个完整模型入口，GGUF 等自带元数据的格式不要求 `config.json`；父目录、非模型目录和未知布局返回 409 `MODEL_DIRECTORY_RECOGNITION`。`registered` 表示调用方选定的模型目录已登记，
 不保证引擎可以加载该模型。不能用“路径在存储范围外”判断请求无效。
 
 空 `path` 返回 400；目标模型不存在返回 404；缺失、空目录或含未完成 `.part`/`.part.state` 的目录由节点拒绝（同名文件已完整、大小等于 `.part.state` 记录的残留不计），
 接口返回 409，已有登记不被替换。agent 过旧、无法返回目录元数据识别结果时，返回 `AGENT_UPGRADE_REQUIRED`，需先升级 agent。真实节点 RPC 不可用等错误也可能返回 409，调用方应结合错误内容处理。
+
+`/models/local/preview`、`/models/local`、`/models/{id}/register-path` 与 `/storages/{id}/import` 的每个导入项均接受可选 `force:true`。识别拒绝的 `params.force_allowed:true` 表示可以显式强制登记；服务端每次重新获取 agent 的目录事实，不信任先前预览。强制仍拒绝空目录（`MODEL_DIRECTORY_EMPTY`）、未完成下载（`MODEL_DIRECTORY_UNFINISHED`，`params.path`）和无法检查的目录（`MODEL_DIRECTORY_UNREADABLE`，`params.force_allowed:false`）。agent 的元数据报告用瞬时 `read_error:true` 区分外部读取失败与已读文档的识别问题；不根据英文诊断推断，也不持久化该事实。成功时可带 `directory_warning{code,params,message}`；登记只说明目录已记录，不证明引擎能够加载。缺少新版目录事实的 agent 不支持强制登记。
+
+删除已登记或扫描导入的目录时，服务端先重新检查，agent 在删除文件前再次检查。已知不完整或已变化的目录仅移除登记记录，并返回 `files_retained:true`；物理删除字节数为零，文件保留。检查失败或 agent 无检查能力时返回 409，登记记录保留。完整目录仍受活跃部署、共享存储占用及既有删除保护约束。登记目录的删除在记录事务中复查路径身份与活跃引用；检查或 agent 操作期间登记发生变化时返回 409 `MODEL_DIRECTORY_CHANGED`，保留新的登记。agent 返回 `files_retained:true` 的情况同样适用。
+
+允许物理删除时，server 在首个远端操作前将目录及其已有节点缓存原子置为 `deleting`，保存同一操作 ID 和执行节点。RPC 超时、断线或回执无法确认时返回 409，记录保持“删除待确认”，不能用于新实例、重新登记或取得新副本；server 重启后继续重试。再次调用原删除接口复用原意图，不重新检查已经消失或后来替换的路径。新版 agent 使用持久回执返回原操作的“已删除”或“保留文件”结果，重复请求不会删除同路径后来创建的目录。执行节点离线时等待该节点恢复；旧 agent 不支持该协议时拒绝调用，需升级原执行节点的 agent 后重试。只有精确回执确认后移除登记；无需新增请求参数。
+
+
+目录检查结束后，删除先预留该模型副本，再复核登记与引用，持有预留至节点操作和记录事务结束。共享副本的预留同时覆盖该存储上随后适用的节点与缓存；删除期间重新登记或取得同一副本会被拒绝。实例提交前复核计划读取的文件仍存在、就绪且身份未变，冲突时放弃本次启动并重新调和，不以旧路径创建容器。该预留是单次 server 进程内的保护，不代表未知 RPC 结果已具备持久化删除恢复。
+
+### 关联删除预览
+
+模型与节点的 `deletion-preview` 返回 `{related_deployments:[{id,name,state,instance_count,can_delete,reason_code?}],eligible_ids:[],limit:100,can_delete,can_delete_with_related}`。资格由 server 判定，前端按给出的动作资格显示确认；任何实例记录都阻止该部署关联删除。不可删原因使用 `RELATED_DEPLOYMENT_NOT_STOPPED` / `RELATED_DEPLOYMENT_HAS_INSTANCES`，分别表示尚未停止/仍有实例记录。
+
+原 `DELETE /models/{id}` 与 `DELETE /nodes/{uuid}` 可带单个查询参数 `cascade_deployment_ids=3,7`，最多 100 个不重复的正整数。只删除明确列出的、仍关联且已停止并无实例记录的部署；省略保持原单资源删除。非法列表返回 400 `RELATED_DEPLOYMENT_IDS_INVALID`，选择的部署已变化、已消失或不再符合资格返回 409 `RELATED_DEPLOYMENT_CHANGED`。所有记录在一个事务提交，部署墓碑、节点要求、生命周期计划与令牌授权按原删除规则清理，提交后发布事件。模型仍被其他部署引用时整笔回滚；节点未选择的部署保留，原运行实例/缓存删除/SSH 卸载门禁仍适用，`force=true` 也不能越过关联部署资格。SSH 卸载失败时不删除任何选中的部署；卸载期间资格变化时保留记录并返回明确冲突，需恢复 agent 后再检查。模型与副本登记的删除保留物理文件。
 
 ## Images / Storages（镜像目录与存储策略）
 
@@ -793,6 +822,14 @@ const importBody = {
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
+| POST | `/api/v1/deployments/batch/start/preview` | 预览批量启动的实际范围与逐项资格，不修改资源 | JWT |
+| POST | `/api/v1/deployments/batch/start` | 批量启动，复用单项用例并逐项返回结果 | JWT |
+| POST | `/api/v1/deployments/batch/stop/preview` | 预览批量停止的实际范围与逐项资格，不修改资源 | JWT |
+| POST | `/api/v1/deployments/batch/stop` | 批量停止，复用单项用例并逐项返回结果 | JWT |
+| POST | `/api/v1/deployments/batch/restart/preview` | 预览批量重启的实际范围与逐项资格，不修改资源 | JWT |
+| POST | `/api/v1/deployments/batch/restart` | 批量重启，复用单项用例并逐项返回结果 | JWT |
+| POST | `/api/v1/deployments/batch/delete/preview` | 预览批量普通删除的实际范围与逐项资格，不修改资源 | JWT |
+| POST | `/api/v1/deployments/batch/delete` | 批量普通删除，复用单项用例并逐项返回结果 | JWT |
 | GET | `/api/v1/deployments` | 部署列表；带 `page`/`page_size` 时分页返回列表列，不带时返回全部命中的部署对象；分页与否都按 `q`/`state` 筛选，未知 `state` 400 `LIST_FILTER_INVALID`（见“错误与响应约定”）。`state` 取值含 `sleeping`/`asleep`，行上另有 `asleep_replicas`、`sleep_level`，见[部署的睡眠状态](#部署的睡眠状态stateasleep_replicassleep_level) | JWT |
 | GET | `/api/v1/routing-policies` | 服务端下发的多副本路由策略及本地化说明 | JWT |
 | POST | `/api/v1/deployments/preflight` | 多机推理部署前置检查（rank 分配、网络探测）。请求 `{node_uuids, port?, master_addr?, bandwidth?, seconds?}`；返回 `{ok, pairs}`，每个有向节点对是一项检查结果：`id` 为 `node_pair`，`status` 为 `pass` 或 `fail`，`code` 为 `PREFLIGHT_PAIR_REACHABLE`、`PREFLIGHT_PAIR_UNREACHABLE`、`PREFLIGHT_LISTENER_FAILED`、`PREFLIGHT_PROBE_FAILED` 或 `PREFLIGHT_BANDWIDTH_NOT_MEASURED`，`params` 含 `source`、`target`、`address`（监听失败另有 `port`），`message` 为英文 fallback；另有 `source_uuid`、`target_uuid`、`target`、`reachable`、`rtt_ms_p50`、`rtt_ms_p99`、`gbps`、`bandwidth_tested`、`bytes_sent`、`bytes_received`、`duration_seconds`。`evidence`、`bandwidth_evidence` 是 agent 或 RPC 的原话，只作证据。任一节点对 `fail` 时 `ok` 为 false | JWT |
@@ -1829,7 +1866,7 @@ Run 新增 `queue`（仅排队时含 `position`、`blockers[{run_id,run_name,kin
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
 | GET | `/api/v1/platform-tokens` | 当前用户的令牌：`{items:[{id,name,prefix,scope,created_at,expires_at,last_used_at}], total, expiry_policy}`；`expiry_policy` 返回 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含）；有效且有限期的项带 `remaining_seconds`，已过期的项带 `expired: true`；`last_used_at` 每分钟最多更新一次 | JWT（登录会话） |
-| POST | `/api/v1/platform-tokens` | 创建令牌，返回 201 `{token, item}`。可选 `scope` 为 read 或 write，默认 read，非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID`。可选 `expires_at` 为带时区的 RFC3339 时间，必须晚于服务器当前时间且不超过其后 3650 × 24 小时；省略期限或传 `expires_at: null` 表示无期限。既有客户端仍可传整数 `expires_in_days`（0–3650，0 表示无期限），不得同时传两个期限字段；非法期限返回 400 `PLATFORM_TOKEN_EXPIRY_INVALID`。未知字段返回 400 `FIELD_INVALID`，不签发令牌 | JWT（登录会话） |
+| POST | `/api/v1/platform-tokens` | 创建令牌，返回 201 `{token, item}`。可选 `scope` 为 read、reversible_write、all_write，兼容旧 write，默认 read，非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID`。可选 `expires_at` 为带时区的 RFC3339 时间，必须晚于服务器当前时间且不超过其后 3650 × 24 小时；省略期限或传 `expires_at: null` 表示无期限。既有客户端仍可传整数 `expires_in_days`（0–3650，0 表示无期限），不得同时传两个期限字段；非法期限返回 400 `PLATFORM_TOKEN_EXPIRY_INVALID`。未知字段返回 400 `FIELD_INVALID`，不签发令牌 | JWT（登录会话） |
 | DELETE | `/api/v1/platform-tokens/{id}` | 吊销（删除）自己的令牌，立即生效，返回 204；不存在或属于别人回 404 | JWT（登录会话） |
 
 ## Plugins（插件）
@@ -2268,7 +2305,8 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 | PATCH | `/api/v1/ai/configs/{id}` | 部分更新 LLM 接入配置：只改请求里出现的 `name`/`preset`/`base_url`/`model`/`is_default`/`proxy_mode`/`proxy_url`/`image_input`；`api_key` 不出现或为空字符串时保留已存的密钥（旧版明文存储的也原样保留），非空则重新加密存。`proxy_url` 同理：仍为 `custom` 时为空保留已存代理，改成其他方式时清掉已存代理。只改 `preset`（不带 `model`、`image_input`）时，图片开关随预设一起改。设为默认会同时清掉其他配置的默认。返回与列表同一行（不含密钥）。配置不存在 404，取值不合法 400 `FIELD_INVALID` | JWT |
 | DELETE | `/api/v1/ai/configs/{id}` | 删除 LLM 接入配置 | JWT |
 | POST | `/api/v1/ai/configs/test` | 用表单里尚未保存的 `base_url`/`api_key`/`model` 试连一次，不落库。10 秒超时，走与 AI 助手相同的出站策略。返回 `{outcome, status, detail, base_url, latency_ms}`，`outcome` 区分 `ok`、`connection`（DNS/连接/超时）、`blocked`（被出站策略拒绝）、`auth`（401/403 鉴权失败）、`path`（404 且未提到模型，地址不对）、`model`（服务端没有该模型）、`http`（其他状态或不是补全响应）。`detail` 是服务端的原话（截短、隐去密钥）。编辑弹窗带 `id` 且 `api_key` 为空时复用已存密钥，仅当 `base_url` 与已存地址一致。请求按 `proxy_mode`/`proxy_url` 走代理，`custom` 且 `proxy_url` 为空时用已存代理。带 `check_image: true` 且文字调用成功时再发一张小图，返回 `image`：`accepted`（回答认出了图片的颜色）、`ignored`（应答了但没有看到图片，如上游静默丢弃图片）、`rejected`（因图片被拒，400/415/422 且未提到模型）、`unknown`（无法判断），以及 `image_status`、`image_detail` | JWT |
-| GET | `/api/v1/ai/available` | AI 助手是否可用（是否已配置 LLM）：`{available, image_input, images?}`。当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边） | JWT |
+| GET | `/api/v1/ai/available` | AI 助手是否可用（是否已配置 LLM）：`{available, image_input, images?, permission_modes, default_permission_mode}`。当前使用的 AI 服务开了「支持图片输入」时 `image_input` 为 `true`，并带 `images:{per_message, per_request, max_bytes, max_side}`（每条消息、每次请求的图片数上限，单张字节上限，控制台缩图的最长边） | JWT |
+| POST | `/api/v1/ai/changes/{id}/decision` | 对当前身份提出的精确动作卡提交 `{decision:"confirm"|"ignore"}`，只接受卡片 ID，不接受改写的请求；过期、重复或其他身份返回 409 `AI_CHANGE_UNAVAILABLE`。确认重新鉴权，按序执行并返回动作与结果；忽略不执行 | JWT 或支持的写平台令牌 |
 | POST | `/api/v1/ai/ask` | 让 AI 助手执行任务，支持普通响应和 SSE；完整字段与条件见[AI 提问的请求与响应](#ai-提问的请求与响应) | JWT |
 | GET | `/api/v1/ai/instances/{uuid}/findings` | 失败实例的已知引擎故障：`{items:[{code, evidence:[{line}]}], total}`，`code` 为 `pkg/enginelog` 的 UPPER_SNAKE 失败码、文案由前端渲染。实例带结构化失败原因时取 agent 上报的 `causes`，不再匹配日志；老 agent 的实例才对其日志做匹配。不需要 LLM；实例不存在 404 | JWT |
 | GET | `/api/v1/ai/models/{id}/fit` | 模型在在线集群各类加速卡上的物理适配，不代表当前空闲资源。返回 `weight_bytes`、`dtype` 与各卡型的 `rows`：`cards/unusable`（可用/故障卡数）、`dtype_supported`、`fast_link_cards`（NVLink 等高速互联组最大卡数）、`fits`、最小 `tp` 和余量 `headroom_bytes`；不需要 LLM，模型不存在 404。见[模型适配结果](#模型适配结果) | JWT |
@@ -2299,12 +2337,17 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 
 `images` 是随问题发送的图片，每张为 `data:image/(png|jpeg|webp|gif);base64,…`；`history` 里的用户轮次可以带各自的 `images`，助手轮次不能带。图片按 OpenAI 的多段 `content`（文本加 `image_url`）发给 AI 服务。上限见 `GET /api/v1/ai/available`：每条消息 4 张、每次请求合计 8 张、单张解码后不超过 2 MiB，内容必须与声明的类型一致。只有当前 AI 服务开了「支持图片输入」才接受图片。
 
-server 组装上下文后运行带只读工具的 agent 循环。工具以提问用户的身份在进程内读取本 API 的 GET 接口，见[使用 AI 助手](../how-to/use-ai-helper.md)。普通响应为 `{answer, steps:[{tool,args,ms,error?}], calls, usage:{prompt_tokens,completion_tokens}}`。
+`permission_mode` 为 `read_only`、`confirm`、`auto_reversible` 或 `auto_all`；省略保持只读，非法值返回 400 `AI_CHANGE_MODE_INVALID`。控制台默认 `confirm`。模式来自请求身份，模型输出与日志不能改变它。`change_api` 只调用已分类且开放的现有业务接口，不能越过调用者角色与平台令牌范围。最多 5 个动作，依序执行，失败/未知后跳过剩余动作；等待确认后该轮拒绝继续增加动作。可预演请求使用 evaluate/preflight 或 `PUT /api/v1/deployments/{id}?dry_run=1`。
+
+普通响应增加可选 `changes`：每张卡包含 `{id?,status,expires_at,actions:[{method,path,pattern,impact,reason,body_json?}],results?:[{status,http_status?,body_json?}]}`。`body_json` 是精确 JSON 请求或脱敏响应的字符串。卡片为 5 分钟内存状态，绑定提出时的身份；确认前不执行，消费后不可重复确认。丢失响应的未知结果不自动重试。无需持久化审批表。
+
+server 组装上下文后运行带读取工具与受控 `change_api` 的 agent 循环。工具以提问用户的身份在进程内读取本 API 的 GET 接口，见[使用 AI 助手](../how-to/use-ai-helper.md)。普通响应为 `{answer, steps:[{tool,args,ms,error?}], calls, usage:{prompt_tokens,completion_tokens}}`。
 
 请求头带 `Accept: text/event-stream` 时改为 SSE 流式返回：
 
 - `step`：`{id,tool,args,status:running|done|error,ms,error?}`，每次工具调用开始与结束各一条。
 - `text` / `reasoning`：`{delta}`。
+- 有动作时在 `done` 前发送 `changes`：`{cards:[…]}`，卡片格式同普通响应。
 - 最后一条为 `done`（`{calls,usage,first_text_ms,total_ms}`）或 `error`（`{error, code?}`；带图片的提问被 AI 服务因图片拒绝时 `code` 为 `AI_IMAGE_REJECTED`；AI 服务连续 5 分钟没有返回任何内容时为 `AI_UPSTREAM_STALLED`）。一次回答没有总时长上限，客户端断开即取消。
 - 空闲时每 10s 发送一条 `: ping` 注释。
 
@@ -2556,3 +2599,22 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 管理员通过 `PUT /api/v1/settings/container_resources` 设置 `{cpu_per_card_millis, memory_per_card_bytes}`，均为非负整数，零表示不设置默认值；普通成员只读。`PATCH /api/v1/security/settings` 的布尔值 `container_host_access` 默认 `false`，仅管理员可修改。部署作者新增宿主访问被拒时返回 `DOCKER_ARG_HOST_ACCESS_REFUSED`、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` 或 `ENV_HOST_ACCESS_REFUSED`；平台独占变量返回 `ENV_PLATFORM_OWNED_REFUSED`，不受开关放行。完整继承与存量行为见 [启动配置来源](deployment-launch-sources.md)。
 
 旧实例的 `resources` 可含来源 `legacy_docker_args`，表示原始启动参数记录中的配置上限；不表示已观测该运行时执行它。L1 与 OOM 说明读取同一启动记录，已知不执行 Docker 参数的运行时不把原始值当有效限制；评测环境快照仍保留执行情况未知的区分。
+
+### 仪表盘关注计数与列表筛选
+
+`GET /api/v1/dashboard/summary` 新增 `attention`：`total` 是已知关注条目数，`active_groups` 是正数分组数，`groups` 固定八组。每项为稳定 `key`、`count`（未知为 `null`）与 `href`（零值或未知为空，UI 禁用）。`models` 提供注册总数 `total`、至少一份可用文件的 `ready`、有传输的 `preparing`、有失败位置的 `failed`；不可读取为 `null`。`storage` 提供共享类型存储数 `shared_count` 与容量 `rows`，不重复相加各节点容量；不可读取为 `null`，未知容量字段为 `null`。
+
+同一服务端谓词同时产生关注计数和列表结果。模型、存储与账号事实缓存至多 10 秒；结构变更过 2 秒刷新下限后可重建，事件本身不扫描全量数据。实时指标及调用者相关令牌、任务单独读取。
+
+| `key` | 页面 URL | 列表 API 筛选与定义 |
+|---|---|---|
+| `expiringTokens` | `/apikeys?expiry=expiring` | `GET /apikeys` 与 `GET /platform-tokens` 均支持 `expiry=expiring`：未撤销、尚未到期且不足 5 × 24 小时；权限范围与原列表一致。仅登录会话可见，管理凭据调用汇总为未知 |
+| `offlineNodes` | `/nodes?state=offline` | `GET /nodes?state=offline` 的有效连接状态 |
+| `unusableGPUs` | `/gpus?allocation_state=unusable` | `GET /gpus?allocation_state=unusable`，使用同一 GPU 清单快照的资格判定 |
+| `failedServices` | `/monitor?attention=failed` | `GET /monitor/overview?attention=failed`，只保留运行中且健康为 `failed/timeout/no_replica` 的服务；其余集群指标保持原时间窗口 |
+| `failedModels` | `/models?presence=failed` | `GET /models?presence=failed`，文件位置汇总 `failed > 0` 的模型，每模型计一次 |
+| `problemStorages` | `/storage?attention=problem` | `GET /storages?attention=problem`，至少一个适用节点有非 `offline` 问题的存储，每存储计一次；禁用存储及默认本地存储仍按实际挂载状态判断；节点、目标或挂载状态读取失败返回 500，不返回空结果 |
+| `invalidPublicClouds` | `/providers?state=invalid&category=public_cloud` | `GET /providers` 同时按 `state=invalid` 与 `category=public_cloud` 过滤账号 |
+| `invalidPrivateClouds` | `/providers?state=invalid&category=private_cloud` | `GET /providers` 同时按 `state=invalid` 与 `category=private_cloud` 过滤账号 |
+
+上述新增枚举筛选遇到未知值返回 400，支持逗号分隔。页面初次进入即请求相同筛选；清除后重新请求完整列表。

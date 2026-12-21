@@ -162,6 +162,6 @@ func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment,
 	}
 	record := launch.pd
 	record.Address, record.Port, record.MasterPort = topology.NodeAddress, launch.ports.SideChannel, launch.ports.Master
-	return &rankLaunch{node: node, plan: plan, port: launch.ports.API, modelHostPath: modelHostPath, reads: files.reads(),
+	return &rankLaunch{node: node, plan: plan, port: launch.ports.API, modelHostPath: modelHostPath, reads: files.reads(), modelFiles: files.snapshots(),
 		extras: instanceExtras{Ports: launch.held, Role: launch.role, ExplainNetwork: true, PD: &record, Unit: launch.unitRecord}}, record, nil, nil
 }

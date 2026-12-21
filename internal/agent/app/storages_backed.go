@@ -51,6 +51,16 @@ func (s *storageRuntime) backed(spec storagemount.Spec) bool {
 // whose paths are independent of the model path. The caller holds the entry
 // gate or has already registered a mount user, so remount cannot race the check.
 func (s *storageRuntime) requireBacking(ctx context.Context, path string) error {
+	err := s.checkBacking(ctx, path)
+	if err != nil && s != nil {
+		s.poke(false)
+	}
+	return err
+}
+
+// checkBacking leaves retry scheduling to its caller. A task already being
+// retried by the storage check must not schedule that same check in a loop.
+func (s *storageRuntime) checkBacking(ctx context.Context, path string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -74,7 +84,6 @@ func (s *storageRuntime) requireBacking(ctx context.Context, path string) error 
 	if err == nil && reason == "" {
 		return nil
 	}
-	s.poke(false)
 	if err != nil {
 		return err
 	}

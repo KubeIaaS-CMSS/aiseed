@@ -264,8 +264,15 @@ func jsonName(tag, field string) (name string, tagged, ok bool) {
 // isOpaque reports whether a field's JSON content cannot be read off its type:
 // any, a map or slice of any, or json.RawMessage.
 func isOpaque(t types.Type) bool {
-	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "encoding/json" && n.Obj().Name() == "RawMessage" {
-		return true
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
+		pkgPath, name := n.Obj().Pkg().Path(), n.Obj().Name()
+		// Go 1.27 represents encoding/json.RawMessage through the standard
+		// library's jsontext.Value named type; older Go versions expose the
+		// RawMessage name directly.
+		if (pkgPath == "encoding/json" && name == "RawMessage") ||
+			(pkgPath == "encoding/json/jsontext" && name == "Value") {
+			return true
+		}
 	}
 	switch u := types.Unalias(t).Underlying().(type) {
 	case *types.Interface:

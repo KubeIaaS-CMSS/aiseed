@@ -52,7 +52,7 @@ func TestNormalizeVendorTriesEachArgumentInOrder(t *testing.T) {
 	if got := NormalizeVendor("nvidia", "ascend"); got != VendorNVIDIA {
 		t.Fatalf("NormalizeVendor must take the first identified value, got %q", got)
 	}
-	if got := NormalizeVendor("intel", "moore-threads"); got != "" {
+	if got := NormalizeVendor("intel", "unregistered-vendor"); got != "" {
 		t.Fatalf("NormalizeVendor of only-unknown values = %q, want empty", got)
 	}
 }
@@ -61,7 +61,7 @@ func TestNormalizeVendorTriesEachArgumentInOrder(t *testing.T) {
 // stops an unknown accelerator from matching every catalog entry; NormalizeVendor
 // returning "" for the same input is what lets a caller detect "not identified".
 func TestVendorKeyKeepsUnknownVendorsVerbatim(t *testing.T) {
-	if got := VendorKey("  Moore Threads  "); got != "moore threads" {
+	if got := VendorKey("  Unregistered Vendor  "); got != "unregistered vendor" {
 		t.Fatalf("VendorKey(unknown) = %q", got)
 	}
 	if got := VendorKey("CUDA"); got != VendorNVIDIA {
@@ -70,14 +70,14 @@ func TestVendorKeyKeepsUnknownVendorsVerbatim(t *testing.T) {
 	if got := VendorKey(""); got != "" {
 		t.Fatalf("VendorKey(empty) = %q", got)
 	}
-	if got := NormalizeVendor("Moore Threads"); got != "" {
+	if got := NormalizeVendor("Unregistered Vendor"); got != "" {
 		t.Fatalf("NormalizeVendor(unknown) = %q, want empty", got)
 	}
 }
 
 func TestKnownVendorsIsTheClosedSetNormalizeVendorProduces(t *testing.T) {
 	known := KnownVendors()
-	if !reflect.DeepEqual(known, []string{VendorNVIDIA, VendorAMD, VendorAscend, VendorPPU, VendorHygon, VendorApple, VendorKunlunxin}) {
+	if !reflect.DeepEqual(known, []string{VendorNVIDIA, VendorAMD, VendorAscend, VendorPPU, VendorHygon, VendorApple, VendorKunlunxin, VendorIluvatar, VendorMooreThreads, VendorMetaX}) {
 		t.Fatalf("KnownVendors() = %v", known)
 	}
 	set := make(map[string]struct{}, len(known))
@@ -160,7 +160,7 @@ func TestDomesticAndVendorCatalogImageDifferOnHygon(t *testing.T) {
 			t.Fatalf("ROCm must select a target image: %s", vendor)
 		}
 	}
-	for _, vendor := range []string{VendorNVIDIA, "", "moore-threads"} {
+	for _, vendor := range []string{VendorNVIDIA, "", "unregistered-vendor"} {
 		if IsDomestic(vendor) {
 			t.Fatalf("IsDomestic(%q) = true", vendor)
 		}
@@ -176,7 +176,7 @@ func TestInferVendorPrefersTheReportedLabel(t *testing.T) {
 	}
 	// An accelerator this build cannot name must stay itself rather than be
 	// relabeled NVIDIA by the name search.
-	if got := InferVendor("Moore Threads", "MTT S4000", "", ""); got != "moore threads" {
+	if got := InferVendor("Unregistered Vendor", "MTT S4000", "", ""); got != "unregistered vendor" {
 		t.Fatalf("InferVendor(unknown label) = %q", got)
 	}
 }

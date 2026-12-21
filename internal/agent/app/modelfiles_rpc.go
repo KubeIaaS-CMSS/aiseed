@@ -18,15 +18,17 @@ import (
 )
 
 type registerPathParams struct {
-	Path          string `json:"path"`
-	ParseMetadata bool   `json:"inspect_metadata,omitempty"`
-	StorageID     uint   `json:"storage_id,omitempty"`
+	Path             string `json:"path"`
+	ParseMetadata    bool   `json:"inspect_metadata,omitempty"`
+	InspectDirectory bool   `json:"inspect_directory,omitempty"`
+	StorageID        uint   `json:"storage_id,omitempty"`
 }
 
 type registerPathResult struct {
-	Path      string                `json:"path"`
-	SizeBytes int64                 `json:"size_bytes"`
-	Metadata  *modelmetadata.Report `json:"metadata,omitempty"`
+	Path      string                        `json:"path"`
+	SizeBytes int64                         `json:"size_bytes"`
+	Metadata  *modelmetadata.Report         `json:"metadata,omitempty"`
+	Directory *modelmetadata.DirectoryFacts `json:"directory,omitempty"`
 	// Revision is the commit a huggingface download left in the directory's
 	// metadata, when all its files share one (modelscan.HuggingFaceCommit).
 	Revision string `json:"revision,omitempty"`
@@ -67,8 +69,10 @@ func (n *NodeRuntime) rpcRegisterPath(ctx context.Context, params json.RawMessag
 		if err != nil {
 			return err
 		}
-		if err := report.ValidateSingleEntry(); err != nil {
-			return err
+		if !p.InspectDirectory {
+			if err := report.ValidateSingleEntry(); err != nil {
+				return err
+			}
 		}
 		if p.ParseMetadata {
 			result.Metadata = &report
@@ -80,7 +84,14 @@ func (n *NodeRuntime) rpcRegisterPath(ctx context.Context, params json.RawMessag
 		if !info.IsDir() {
 			return fmt.Errorf("path is not a directory: %s", p.Path)
 		}
-		size, err := validateModelDir(p.Path)
+		var size int64
+		if p.InspectDirectory {
+			var facts modelmetadata.DirectoryFacts
+			size, facts, err = modelscan.InspectModelDir(ctx, p.Path)
+			result.Directory = &facts
+		} else {
+			size, err = validateModelDir(p.Path)
+		}
 		if err != nil {
 			return err
 		}
@@ -177,7 +188,8 @@ func (n *NodeRuntime) rpcFSStat(params json.RawMessage) (any, error) {
 
 func (n *NodeRuntime) rpcModelEvict(ctx context.Context, params json.RawMessage) (any, error) {
 	var p struct {
-		Path string `json:"path"`
+		Path                 string `json:"path"`
+		RequireCompleteModel bool   `json:"require_complete_model"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.Path) == "" {
 		return nil, fmt.Errorf("model eviction requires path")
@@ -196,8 +208,24 @@ func (n *NodeRuntime) rpcModelEvict(ctx context.Context, params json.RawMessage)
 	// A task parked for this directory's storage would download the model
 	// again the day the storage recovers.
 	n.dropWaitingUnder(target)
-	if err := n.removeModelPath(ctx, target); err != nil {
+	retained := false
+	if err := n.removeModelPathWith(ctx, target, nil, func() error {
+		if p.RequireCompleteModel {
+			complete, err := modelscan.CanRemoveDirectory(ctx, "", target)
+			if err != nil {
+				return err
+			}
+			if !complete {
+				retained = true
+				return nil
+			}
+		}
+		return os.RemoveAll(target)
+	}); err != nil {
 		return nil, err
+	}
+	if retained {
+		return map[string]any{"path": target, "removed": false, "files_retained": true}, nil
 	}
 	return map[string]any{"path": target, "removed": true}, nil
 }

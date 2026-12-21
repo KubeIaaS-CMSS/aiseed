@@ -6,13 +6,16 @@ import "strings"
 // belongs to; it is the key every layer uses to match hardware facts against
 // catalog data, so it must be spelled the same everywhere.
 const (
-	VendorNVIDIA    = "nvidia"
-	VendorAMD       = "amd"
-	VendorAscend    = "ascend"
-	VendorPPU       = "ppu"
-	VendorHygon     = "hygon"
-	VendorApple     = "apple"
-	VendorKunlunxin = "kunlunxin"
+	VendorNVIDIA       = "nvidia"
+	VendorAMD          = "amd"
+	VendorAscend       = "ascend"
+	VendorPPU          = "ppu"
+	VendorHygon        = "hygon"
+	VendorApple        = "apple"
+	VendorKunlunxin    = "kunlunxin"
+	VendorIluvatar     = "iluvatar"
+	VendorMooreThreads = "mthreads"
+	VendorMetaX        = "metax"
 )
 
 // FrameworkVendor returns the canonical vendor that owns a framework's

@@ -10,6 +10,12 @@
 | Apple / Metal | sysctl、ioreg（macOS 15+，Apple silicon） | host（引擎为宿主机进程，镜像是 darwin 环境包） | 无；一台 Mac 按统一内存同时跑多个实例 | 1 张统一内存卡，显存为 Metal 工作集；不支持引擎休眠、多机、KV 磁盘层等平台功能（完整列表见下文「定义里声明的支持范围」）；见 [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
 | 昆仑芯 / XRE | xpu-smi XML、PCI/sysfs 设备身份 | Linux amd64、Docker/nerdctl/Kubernetes、P800 PCIe / KL3、整卡 TP / PP / DP | 不支持 | TP、PP、引擎 DP；跨节点须满足通信前提；不开放 PD、sleep、runveil；镜像和模型使用显式目录 spec |
 
+| 天数智芯 / Corex | ixsmi、PCI/sysfs 设备身份 | 不开放 | 不支持 | MR-V100 身份与监控来自固定上游原始工具采集；Docker 待逐项硬件验收 |
+| 摩尔线程 / MUSA | mthreads-gmi JSON、PCI/sysfs 设备身份 | 不开放 | 不支持 | MTT S4000（mp_22）；Docker/nerdctl/runveil、sleep/wake、PD、PP 均待逐项硬件验收 |
+| 沐曦 / MACA | mx-smi、PCI 身份、指标和平台外进程 | 不开放 | 不支持 | 仅识别与监控，不具备模型部署资格；未知拓扑保持未知 |
+
+三家新增厂商的原始夹具与开放范围见 [ADR 0102](../adr/0102-additional-accelerator-families.md)。离线验证覆盖解析、身份变化、私有设备映射准备与监控流程。三家均不开放工作负载运行时；Iluvatar/Moore Threads 的重新开放条件见 ADR，不将上游定义注释当成实测报告。未新增已发布镜像。
+
 上表的 dGPU 能力状态由 server 的 partition capability（分区能力判定）推导：
 
 - `ready`：dGPU 可用。
@@ -39,6 +45,9 @@ Slurm 节点（线下 Slurm 集群，或阿里云 E-HPC 集群，见[接入 Slur
 | Hygon | `dtk` | `hy-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `hygon-dgpu`（`docker`、`udocker`） |
 | Apple | `metal` | 无 | 不限 | `host` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache` | 无 |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`、`nerdctl`、`kube` | `engine_sleep`、`prefill_decode_disaggregation` | 无 |
+| Iluvatar | `corex` | `ixsmi` | `linux/amd64` | 无 | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache` | 无 |
+| Moore Threads | `musa` | `mthreads-gmi -q --json` | `linux/amd64` | 无 | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache` | 无 |
+| MetaX | `maca`、`cu-bridge` | `mx-smi` | 不限 | 无 | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache` | 无 |
 <!-- declared-support:end -->
 
 修改定义后用 `AISEED_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/` 重新生成。

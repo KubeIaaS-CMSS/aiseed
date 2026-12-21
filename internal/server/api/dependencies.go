@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
@@ -354,6 +355,7 @@ type apiHandlers struct {
 	// aiAsks and mcpCalls count each user's questions and MCP tool calls
 	// in flight (ai.go, mcp.go).
 	aiAsks, mcpCalls inFlightLimiter
+	aiChanges        aihelper.PendingChanges
 	// slurm is what the server keeps of each Slurm entry in memory: its list
 	// digests, its one-time setup codes and what was seen of its setup
 	// (slurmcluster.Memory, one Forget for a deleted entry).

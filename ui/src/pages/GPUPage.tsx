@@ -35,7 +35,13 @@ export default function GPUPage() {
   const { t } = useTranslation("gpus");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<Record<string, string[]>>({});
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filters = Object.fromEntries(GPU_FILTER_KEYS.filter(key => searchParams.has(key)).map(key => [key, searchParams.get(key)!.split(",")]));
+  const setFilters = (values: Record<string, string[]>) => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of GPU_FILTER_KEYS) { if (values[key]?.length) next.set(key, values[key].join(",")); else next.delete(key); }
+    setSearchParams(next);
+  };
   const [sort, setSort] = useState<ServerSort | null>(null);
   // The search follows typing, settled for a moment before the server is asked.
   useEffect(() => {
@@ -50,7 +56,6 @@ export default function GPUPage() {
     intervalMs: 30000,
   });
   const dgpu = usePolling(api.dgpus, 30000);
-  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState("physical");
   const [detail, setDetail] = useState<PhysicalGPU | null>(null);
   const [dgpuDetail, setDGPUDetail] = useState<DGPU | null>(null);
@@ -82,7 +87,7 @@ export default function GPUPage() {
 
   const closePhysical = () => {
     setDetail(null);
-    if (searchParams.has("gpu")) setSearchParams({}, { replace: true });
+    if (searchParams.has("gpu")) { const next = new URLSearchParams(searchParams); next.delete("gpu"); setSearchParams(next, { replace: true }); }
   };
 
   return (

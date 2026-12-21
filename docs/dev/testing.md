@@ -8,6 +8,39 @@
 `npm run test:coverage` 是单元/RTL 测试，不代表浏览器业务覆盖；现有 Python Playwright 入口、
 fixture 边界及尚待接入的浏览器门禁见该规范。
 
+本地目录和助手受控修改的真实浏览器入口分别为
+`python3 test/e2e/model_directory_browser.py --locale en` 与
+`python3 test/e2e/assistant_changes_browser.py --locale en`；中文使用 `--locale zh`。
+两者支持 `--server-bin`、`--victoria-bin-dir`、`--browser-executable` 与 `--artifact-dir`，
+目录入口另支持 `--agent-bin`。默认读取 `bin/` 的二进制和 `data/victoria-bin`；每次报告记录二进制与测试散列、
+浏览器版本、实际请求及清理结果。目录入口通过真实 agent 操作独立文件；助手入口仅替代外部 LLM，
+使用优先级分类验证写操作。各自 coverage 清单明确剩余缺口，不能作为所有部署、存储或助手交互的完整验收。
+
+助手部署生命周期的容器浏览器入口为 `python3 test/e2e/deployment_replicas.py --case assistant --locale en`（中文用 `--locale zh`）。它通过严格外部 LLM 工具协议夹具驱动真实助手卡片，验证只读拒绝、忽略、键盘确认、启停、扩容与删除后重新创建；独立读取、真实容器和网关响应证明执行。必须使用专用 Docker daemon；合成 GPU 探测只用于调度，不代表真实 GPU 计算。自然到期、跨身份隔离与未知结果恢复另有覆盖缺口，运行结果记录在每次报告中。
+
+容器资源上限的浏览器入口为 `python3 test/e2e/deployment_replicas.py --case resources --locale en`（中文用 `--locale zh`）。它使用独立 Docker-in-Docker，显式设置 `AISEED_E2E_DIND_NAME` 与 `AISEED_E2E_DIND_RUN` 核对外层容器的 `aiseed.parity.run` 标签及内层 daemon ID；只在该自有环境读取运行容器的 cgroup2。覆盖三态字段、取消、仅保存、当前/下次上限、重启与网关响应；不代表真实 GPU、其他运行时或完整表单矩阵通过。
+
+模型批量删除的浏览器入口为 `python3 test/e2e/model_batch_browser.py --locale en`（中文用
+`--locale zh`），支持同样的二进制、浏览器与证据目录参数。它验证当前筛选预览、确认后固定 ID、
+并发删除造成的逐项失败，以及预览后新增的匹配项仍被保留；使用真实管理请求、SQLite 回读和页面刷新。
+该场景只操作模型登记，不代表物理文件删除、部署批量生命周期或 agent 执行已验收。
+
+部署批量生命周期的容器浏览器入口为 `python3 test/e2e/deployment_replicas.py --case batch --locale en`。
+它复用副本测试的独立 server/agent/Docker 夹具，使用当前筛选预览与固定 ID 执行启动、停止、两种重启策略及删除，
+并读取真实容器和网关结果。必须显式设置专用 Unix socket 的 `DOCKER_HOST`，不得指向业务 daemon；
+`--victoria-bin-dir` 可指定预置观测二进制，`--target-ref` 指定报告记录的对照 Git 引用（默认 `HEAD`）。
+合成 GPU 事实只用于调度，不构成真实 GPU 推理或厂商隔离证据。中英文应分别执行，结果以各次报告为准。
+
+同一驱动的 `--case related` 验证模型关联删除：运行中的部署禁止删除；通过界面停止部署、确认真实容器消失和零实例后，
+勾选关联部署再确认删除。请求必须只携带预览中明确选择的部署 ID；独立读取、刷新与文件散列分别验证登记删除与模型字节保留。
+节点的 SSH 卸载及浏览器并发引用/事务回滚不在该场景范围内。
+
+同一驱动的 `--case node-related` 验证节点关联删除：运行中的部署阻止删除，force 不能绕过；
+停止并确认零实例与容器消失后，显式选择关联部署与 force 删除管理记录。响应必须明确没有 SSH 卸载，
+独立读取和刷新证明节点与所选部署记录消失，模型登记和文件散列保留。
+管理地址入口为 `make test-e2e-node-management-address E2E_LOCALE=en`（中文用 `E2E_LOCALE=zh`），
+使用显式无容器运行时的真实 agent 验证保存值、观测值、规范化、重连和显式采纳，不覆盖 SSH 恢复。
+
 > **L3 不得在有在线 `aiseed-agent` 的机器上运行。** L3 夹具在同一 docker daemon 上启动测试 agent，而 agent 的孤儿清理按 `aiseed-*` 名前缀删除不在自己期望集合里的容器，会摧毁线上 agent 的实例（2026-09-16 在 gpu3 发生，见 `todo.md` T9）。要在这类机器上跑 L3，先停掉线上 agent，跑完再启动。
 
 ## L1–L4
@@ -18,6 +51,11 @@ fixture 边界及尚待接入的浏览器门禁见该规范。
 | L2（multi-process） | 本机多个真实进程 | server/agent 重连、流、进程退出和恢复 |
 | L3（container） | 本地 Docker/udocker/nerdctl | 容器网络、挂载、runtime CLI 与 fake engine |
 | L4（cloud GPU） | 显式真机或云资源 | GPU/驱动/厂商 runtime、真实下载和推理验收 |
+
+L2 进程夹具从 `8800` 起按偶数顺序选择可用的控制面端口，限制在 `28000` 以下，避免与
+HTTP fixture 和外连使用的系统临时端口竞争。按用户隔离的文件锁在整个测试生命周期内保留端口名额，
+包含子进程尚未监听及 server 重启的间隙；同时检查真实 socket 是否已占用。关闭文件描述符释放名额，
+锁文件按 `filelock` 的同 inode 约定保留，不将空文件误当作仍在占用。该约定只协调遵守同一分配器的测试进程。
 
 ```bash
 make test
@@ -288,6 +326,17 @@ suite 相差约 4 倍），job 落在哪台机器取决于哪里有空位。所�
 另一项与 runner 无关的开销是建库：`store.Open` 打开空的内存库时，每个测试进程只真实执行一次完整迁移链，
 之后的空内存库回放这次的结果（见 `internal/server/store/migration_snapshot.go`）。文件库以及已有表的内存库
 始终走真实迁移，升级路径不受影响。
+
+L2 的普通 server 进程使用每个测试站点独立的 Victoria HTTP 协议夹具，配置保存在该站点数据目录内，
+进程重启复用端点和已写入的数据。原有 YAML 的出站策略、存储目录和扩展字段保留；显式外部端点、
+本地端口与数据库保存的存储模式仍按生产优先级生效。满盘用例只把配置放在 tmpfs 外，数据库、spool
+和 server 日志仍在被填满的文件系统中。HTTP 夹具不证明真实 Victoria 的持久性或性能。
+
+安装、升级和 install.json 迁移用例使用真实 Victoria Linux 子进程，保留从空目录安装、首次管理员创建
+与本地观测存储的覆盖。`make test-l2` 在 Linux 按 `victoria/manifest.txt` 准备并校验 bundle；直接执行
+相关 `go test -tags=multiproc` 前先运行 `make fetch-victoria`。发布夹具把同平台的真实 bundle 放在源
+二进制旁，并打入升级归档，不预写数据库或 server.yaml。当前 bundle 只有 Linux 版本，其他系统这些
+安装场景明确跳过，`AISEED_TEST_STRICT=1` 时失败；普通使用 HTTP 夹具的进程用例仍可在 macOS 运行。
 
 ## GitHub Actions 镜像门禁
 

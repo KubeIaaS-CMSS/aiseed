@@ -198,17 +198,18 @@ func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage,
 		transport = "relay"
 	}
 	observe := n.peerTransferPhaseReporter(p.ReportPhase, p.TransferID, transport)
-	// The sender passes the gate of the mount point it reads from before it
-	// marks the read (storages_remount.go).
-	leave, err := n.storageWork().enter(ctx, p.SourcePath, remountWait)
+	// Admit and pin the source before dialing. The archive callback uses that
+	// same admission, including if a remount starts while the peer connects.
+	root, release, err := n.storageWork().holdPath(ctx, n.resolveModelPath(p.SourcePath), remountWait)
 	if err != nil {
+		if s := n.storageWork(); s != nil {
+			s.poke(false)
+		}
 		return nil, err
 	}
-	release := n.storageWork().holdRead(p.SourcePath)
-	leave()
 	defer release()
 	writeArchive := func(w io.Writer) error {
-		return n.StreamModelArchive(ctx, p.SourcePath, agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs))
+		return streamModelArchive(ctx, root, agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs))
 	}
 	var result agentmodelsync.Result
 	if raw != nil {

@@ -102,6 +102,7 @@ read GET /api/v1/models
 read GET /api/v1/models/catalog
 read GET /api/v1/models/presence
 read GET /api/v1/models/{id}
+read GET /api/v1/models/{id}/deletion-preview
 read GET /api/v1/models/{id}/logo
 read GET /api/v1/monitor/deployments/{id}
 read GET /api/v1/monitor/deployments/{id}/latency
@@ -119,6 +120,7 @@ read GET /api/v1/node-enrollment
 read GET /api/v1/nodes
 read GET /api/v1/nodes/facets
 read GET /api/v1/nodes/{uuid}
+read GET /api/v1/nodes/{uuid}/deletion-preview
 read GET /api/v1/nodes/{uuid}/fs
 read GET /api/v1/nodes/{uuid}/health-checks
 read GET /api/v1/nodes/{uuid}/health-checks/detail

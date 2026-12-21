@@ -3,7 +3,7 @@ import { getJSON, sendJSON, type List } from "../http";
 import { storageFilesQuery, type StorageNodeUsage } from "../storage";
 
 export const storageApi = {
-  storages: () => getJSON<List<Storage>>("/api/v1/storages"),
+  storages: (attention?: string) => getJSON<List<Storage>>(`/api/v1/storages${attention ? `?attention=${encodeURIComponent(attention)}` : ""}`),
   storage: (id: number, allNodes = false) =>
     getJSON<Storage>(`/api/v1/storages/${id}${allNodes ? "?all_nodes=1" : ""}`),
   storageUsage: () => getJSON<List<StorageNodeUsage>>("/api/v1/storages/usage"),

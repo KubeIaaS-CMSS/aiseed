@@ -267,3 +267,16 @@ func (f *deploymentModels) reads() []store.InstanceModelFile {
 	}
 	return out
 }
+
+func (f *deploymentModels) snapshots() []store.ModelFile {
+	if f == nil {
+		return nil
+	}
+	files := make([]store.ModelFile, 0, len(f.Components))
+	for _, loc := range f.Components {
+		if loc.File != nil {
+			files = append(files, *loc.File)
+		}
+	}
+	return files
+}

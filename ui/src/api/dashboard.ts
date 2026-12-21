@@ -24,6 +24,9 @@ export interface SchedulingCardSummary {
 }
 
 export interface DashboardSummary {
+  attention?: { total: number; active_groups: number; groups: { key: string; count: number | null; href: string }[] };
+  models?: { total: number; ready: number; preparing: number; failed: number } | null;
+  storage?: { shared_count: number; rows: { id: number; name: string; total: number | null; available: number | null; problems: number }[] } | null;
   expiring_tokens?: ExpiringToken[];
   current_metrics?: {
     utilization_pct: number | null;

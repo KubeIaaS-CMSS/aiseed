@@ -260,7 +260,7 @@ func TargetSnapshot(st SnapshotReader, in SnapshotInput) (string, error) {
 			gpuByIndex[gpu.Index] = gpu
 		}
 		var indexes []int
-		if json.Unmarshal([]byte(instance.GPUIndexes), &indexes) != nil {
+		if json.Unmarshal([]byte(instance.GPUIndexes), &indexes) != nil || len(indexes) == 0 {
 			var instanceSpec proto.InstanceDesiredState
 			if json.Unmarshal([]byte(instance.DesiredStateJSON), &instanceSpec) == nil {
 				indexes = instanceSpec.GPUIndexes

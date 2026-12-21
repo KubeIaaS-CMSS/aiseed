@@ -1,9 +1,11 @@
 import { readSSE } from "../../sse";
 import { getJSON, localizedResponseError, sendJSON, type List } from "../http";
-import type { AIAnswer, AIAskRequest, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIFinding, AIModelFit, AIPresetDictionary, AIStreamEvent } from "../ai";
+import type { AIAnswer, AIAskRequest, AIChangeCard, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIFinding, AIModelFit, AIPresetDictionary, AIStreamEvent } from "../ai";
 
 export const aiApi = {
-  aiAvailable: () => getJSON<AIAvailability>("/api/v1/ai/available"),
+  aiChangeDecision: (id: string, decision: "confirm" | "ignore", signal?: AbortSignal) =>
+ sendJSON<AIChangeCard>("POST", `/api/v1/ai/changes/${encodeURIComponent(id)}/decision`, { decision }, signal),
+ aiAvailable: () => getJSON<AIAvailability>("/api/v1/ai/available"),
   aiConfigs: () =>
     getJSON<List<AIConfig>>("/api/v1/ai/configs"),
   aiPresets: () =>
@@ -35,7 +37,7 @@ export const aiApi = {
     if (!res.ok) throw await localizedResponseError(res, `${path}: ${res.status}`);
     if (!res.body) throw new Error(`${path}: no response body`);
     await readSSE(res.body, (type, data) => {
-      if (!["step", "text", "reasoning", "done", "error"].includes(type)) return;
+      if (!["step", "text", "reasoning", "changes", "done", "error"].includes(type)) return;
       onEvent({ type, ...JSON.parse(data) } as AIStreamEvent);
     });
   },

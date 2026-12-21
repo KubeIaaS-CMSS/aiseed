@@ -214,6 +214,7 @@ func (c *Controller) Run(ctx context.Context) {
 	go func() { defer close(imageRefsDone); c.imageRefsWorker(imageRefsCtx) }()
 	defer func() { stopImageRefs(); <-imageRefsDone }()
 	c.cacheQ.add("waiting")
+	c.cacheQ.add("recover-directories")
 	if storages, err := c.store.ListStorages(); err == nil {
 		for _, storage := range storages {
 			if storage.Type == proto.StorageNFSCache {

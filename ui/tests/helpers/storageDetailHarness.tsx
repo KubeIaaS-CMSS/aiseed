@@ -13,6 +13,7 @@ const { default: userEvent } = await import("@testing-library/user-event");
 const { api, usePolling } = await import("../../src/api.ts");
 const { ConfigProvider } = await import("antd");
 const { default: StorageDetailDrawer } = await import("../../src/pages/storage/StorageDetailDrawer.tsx");
+const { FeedbackHost, message } = await import("../../src/ui-kit/feedback");
 const { StorageDetailRedirect } = await import("../../src/pages/storage/storageLinks.tsx");
 const { numericDetailID, useDetailParam } = await import("../../src/components/detail/useDetailParam.ts");
 
@@ -27,7 +28,7 @@ export function DrawerHost() {
 export { api, rtl, dom, localStorage, modelFile, node, nodeStatus };
 export const s = locale.storage;
 const originals = { ...api };
-export const restoreApi = () => Object.assign(api, originals);
+export const restoreApi = () => { message.destroy(); Object.assign(api, originals); };
 
 export type Calls = Record<string, unknown[][]>;
 export interface DetailStub {
@@ -87,6 +88,7 @@ export function renderDetail(path: string, motion = true) {
   const { MemoryRouter, Route, Routes } = router;
   const view = rtl.render(
     <ConfigProvider theme={{ token: { motion } }}><I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           {/* The old detail address redirects to the drawer over the list. */}

@@ -178,6 +178,9 @@ var vendorSpecs = []vendorSpec{
 	hygonVendor,
 	appleVendor,
 	kunlunVendor,
+	iluvatarVendor,
+	mthreadsVendor,
+	metaxVendor,
 }
 
 // vendorsByPrecedence is vendorSpecs in the order names are tried.

@@ -32,6 +32,7 @@ var errStorageReadOnly = errors.New("storage is read-only on this node")
 // their last state. A storage is made usable in the background, so a slow or
 // hanging NFS mount never holds up the control connection.
 type storageRuntime struct {
+	removal directoryRemoval
 	log     *slog.Logger
 	manager *storagemount.Manager
 	// timeouts bound the calls into a share (storageDo); a test shortens its
@@ -263,10 +264,12 @@ func (s *storageRuntime) check(ctx context.Context, force bool) (report []proto.
 	}
 	waiting = make([]proto.ModelFileTask, 0, len(s.waiting))
 	for _, task := range s.waiting {
-		if st, ok := s.statuses[task.StorageID]; ok && st.State == storagemount.StateReady {
+		if st, ok := s.statuses[task.StorageID]; task.StorageID == 0 || ok && st.State == storagemount.StateReady {
 			// The retry removes or re-parks the task. Until then it stays queued
 			// so that eviction or a newer task for the key can fence this
 			// snapshot (see retryParkedModelFile).
+			// A copy into the default models root can be waiting on its source
+			// mount even though its destination has no storage status row.
 			waiting = append(waiting, task)
 		}
 	}

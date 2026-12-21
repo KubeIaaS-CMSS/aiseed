@@ -100,7 +100,7 @@ func (r *Reader) Append(entries []logstore.Entry) error {
 }
 
 // deliver posts one encoded payload, retrying retryable failures with
-// backoff (honouring VL's Retry-After). A Close cancels the remaining
+// backoff (honouring VL's Retry-After). StopRetries cancels the remaining
 // backoff at once: the batch then takes the spool path above, and shutdown
 // never waits on VL's availability.
 func (r *Reader) deliver(endpoint string, headers map[string]string, payload []byte) error {

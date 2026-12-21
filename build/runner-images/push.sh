@@ -73,12 +73,13 @@ export SKOPEO SRC DEST DRY
 export SKOPEO_ARGS="${args[*]}"
 
 rc=0
-printf '%s\n' "${TAGS[@]}" | xargs -P "$JOBS" -I{} bash -c '
+printf '%s\n' "${TAGS[@]}" | xargs -P "$JOBS" -n 1 bash -c '
+  tag="$1"
   args=($SKOPEO_ARGS)
-  if [ "$DRY" = 1 ]; then echo "(dry-run) $SRC:{} -> $DEST:{}"; exit 0; fi
-  if "$SKOPEO" "${args[@]}" "docker://$SRC:{}" "docker://$DEST:{}" >/dev/null 2>&1; then
-    echo "$(date +%H:%M:%S) OK   {}"
+  if [ "$DRY" = 1 ]; then echo "(dry-run) $SRC:$tag -> $DEST:$tag"; exit 0; fi
+  if "$SKOPEO" "${args[@]}" "docker://$SRC:$tag" "docker://$DEST:$tag" >/dev/null 2>&1; then
+    echo "$(date +%H:%M:%S) OK   $tag"
   else
-    echo "$(date +%H:%M:%S) FAIL {}"; exit 1
-  fi' || rc=1
+    echo "$(date +%H:%M:%S) FAIL $tag"; exit 1
+  fi' bash || rc=1
 exit $rc

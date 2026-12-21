@@ -1238,6 +1238,9 @@
     "memory": "内存上限"
   },
   "containerResources": {
+    "loading": "正在读取下次启动上限…",
+    "loadFailed": "无法读取下次启动上限。",
+    "retry": "重试读取上限",
     "cpu": "CPU 上限（核）",
     "memory": "内存上限（GiB）",
     "inherit": "沿用",

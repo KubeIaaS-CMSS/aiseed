@@ -1,0 +1,24 @@
+{
+  "contract_id": "aiseed/node/saved-management-address",
+  "name": "Saved management address remains separate from the real agent connection",
+  "priority": "P1",
+  "page_id": "nodes",
+  "control_id": "nodes.management-address",
+  "test_file": "test/e2e/node_management_address.py",
+  "test_function": "exercise_address",
+  "command": "python3 -B test/e2e/node_management_address.py --locale en",
+  "lane": "local-real-server-agent-no-runtime",
+  "identity": "admin browser / owned real agent",
+  "fixture": "Fresh server/SQLite and real agent explicitly configured with --driver none, no synthetic hardware facts",
+  "required_evidence": ["ui", "request", "persistence", "execution", "cleanup"],
+  "scope": "Agent-dial node address editing and explicit adoption only. No SSH recovery, server_dial, container or GPU inference is claimed.",
+  "controls": ["node-detail", "address-edit", "cancel", "required-validation", "save", "reload", "adopt", "adopt-cancel", "adopt-confirm"],
+  "missing": ["SSH recovery and reinstall actually using the saved address", "server_dial address editing", "non-admin and old-agent browser matrices", "complete keyboard/focus/loading/error component matrices", "fleet churn", "agent upgrade and downgrade"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "edit-cancel-save-reconnect-adopt",
+    "mainline": "A real no-runtime agent connects. Browser cancel and blank input send no update; a real invalid URL returns 400 and leaves the original record. Save submits the exact trimmed value, independent GET/reload distinguish the normalized saved address from the live agent address. Restarting the same agent with its original connection retains both facts. Explicit Adopt cancellation sends no write, and confirmation alone restores the original address. Stop owned processes and independently verify node deletion.",
+    "binding": "exercise_address()"
+  }]
+}

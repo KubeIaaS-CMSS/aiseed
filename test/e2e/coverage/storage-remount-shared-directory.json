@@ -1,0 +1,32 @@
+{
+  "contract_id": "aiseed/storage/remount-and-shared-directory-removal",
+  "name": "NFS remount and imported shared directory deletion",
+  "priority": "P0",
+  "page_id": "storage",
+  "control_id": "storage.nodes.remount",
+  "test_file": "test/e2e/storage_remount_browser.py",
+  "test_function": "run",
+  "helper_file": "test/e2e/storage_nfs_fixture.py",
+  "command": "python3 test/e2e/storage_remount_browser.py --docker-host <dedicated-socket> --fixture-image <image> --fixture-root <owned-root> --relay-address <private-interface> --server-bin <server> --agent-bin <agent> --victoria-bin-dir <directory> --browser-executable <chrome> --locale en",
+  "lane": "isolated-docker-real-kernel-nfs-server-ws-agent",
+  "identity": "admin browser and real root WS agent in a private mount namespace",
+  "fixture": "Owned Ganesha NFSv4 service and agent containers on an explicit isolated daemon; two minimal model directories on a real filesystem",
+  "scope": "Manual remount refuses an actively staged upload and an open download, preserves the live mount, releases completed/canceled stream occupancy, then applies options; shared scan/import, complete-directory physical deletion and changed-directory retention; no GPU inference claim",
+  "controls": ["storage-edit", "mount-options", "node-tab", "expand-node", "remount", "confirm", "scan", "selected-candidates", "import", "shared-delete", "reload"],
+  "required_evidence": {
+    "ui": "localized active-transfer refusal, edit/remount/import/delete controls and reload after shared-copy deletion",
+    "request": "exact real PATCH, three refused remounts during held streams, successful remount, scan, import and DELETE requests",
+    "persistence": "independent GET confirms desired options, agent mount status and shared copy identities then absence",
+    "execution": "real WS agent acknowledges remount and storage directory deletion",
+    "runtime": "held upload staging prefix and a real agent open download FD block remount without changing mount ID; completed upload/download hashes and canceled upload absence; kernel NFS mount ID and rsize then change; source hashes preserved by remount/import, complete directory removed and incomplete bytes retained",
+    "cleanup": "owned API resources absent, NFS unmounted, owned containers removed and server/relay stopped"
+  },
+  "missing": ["active model-copy and peer-archive transfers", "NFS outage", "local caches", "other control planes", "complete component inventory"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/parity-nfs-*/report.json; no historical PASS in this registration",
+  "mainlines": [{
+    "case": "remount-import-delete",
+    "mainline": "Edit desired NFS rsize, refuse remount during each real held upload/download with an unchanged kernel mount, complete or cancel each transfer and verify exact bytes/absence, confirm manual remount and a different kernel mount with the new option, scan/import two directories, remove one complete model and retain a changed model's bytes, then confirm cleanup.",
+    "binding": "run()"
+  }]
+}

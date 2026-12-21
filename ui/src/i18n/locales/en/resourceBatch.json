@@ -1,0 +1,31 @@
+{
+  "label": "Batch actions",
+  "selectFilter": "Select current filter",
+  "filterSelected": "Current filter selected",
+  "selected": "{{count}} selected",
+  "clear": "Clear selection",
+  "confirmTitle": "{{action}}: confirm selection",
+  "scope": "{{count}} resources selected by the server (maximum {{maximum}}).",
+  "registrationOnly": "Remove registrations; model files stay on disk.",
+  "resolving": "Resolving selection…",
+  "confirm": "Confirm batch",
+  "strategy": "Restart strategy",
+  "strategyLabel": {
+    "rolling": "Rolling",
+    "all": "All at once"
+  },
+  "action": {
+    "modelDelete": "Delete registration",
+    "start": "Start selected",
+    "stop": "Stop selected",
+    "restart": "Restart selected",
+    "delete": "Delete selected"
+  },
+  "status": {
+    "eligible": "Eligible",
+    "ineligible": "Unavailable",
+    "succeeded": "Succeeded",
+    "failed": "Failed",
+    "not_executed": "Not executed"
+  }
+}

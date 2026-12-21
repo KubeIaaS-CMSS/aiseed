@@ -48,6 +48,9 @@ func TestDashboardCurrentMetricsUseExistingOnlineHardwareAndFreshSamples(t *test
 			}
 			queries := 0
 			h := apiHandlers{d: Deps{Store: st, MetricsLatest: func(metric string, matchers map[string]string, since int64, asOf ...int64) ([]MetricLatest, error) {
+				if len(asOf) == 0 {
+					return nil, nil
+				} // GPU inventory has its own sampling window.
 				queries++
 				if len(asOf) != 1 || asOf[0]-since != int64(2*time.Minute/time.Millisecond) {
 					t.Fatalf("current query bounds = %d, %v", since, asOf)
@@ -214,6 +217,9 @@ func TestDashboardSummaryRetainsInventoryWhenMetricsFail(t *testing.T) {
 			before := read()
 			calls := 0
 			h.d.MetricsLatest = func(metric string, _ map[string]string, _ int64, asOf ...int64) ([]MetricLatest, error) {
+				if len(asOf) == 0 {
+					return nil, nil
+				}
 				calls++
 				if all || metric == "aiseed_gpu_temperature_celsius" {
 					return nil, errors.New("metric storage unavailable")

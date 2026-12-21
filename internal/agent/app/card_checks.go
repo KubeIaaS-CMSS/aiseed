@@ -195,7 +195,8 @@ func putFinding(round checkRound, ident, check string, f finding, at, now time.T
 // runtimeChecks records each card's runtime check: its last answer, or why it
 // was left unasked since.
 func (n *NodeRuntime) runtimeChecks(gpus []proto.GPUInfo, now time.Time, round checkRound) {
-	if n.cardSmoke == nil {
+	runner, _ := n.cardSmokeSnapshot()
+	if runner == nil {
 		if gpu.IsSynthetic(n.prober) {
 			return
 		}
@@ -207,7 +208,7 @@ func (n *NodeRuntime) runtimeChecks(gpus []proto.GPUInfo, now time.Time, round c
 		}
 		return
 	}
-	outcomes, skips := n.cardSmoke.Outcomes(), n.cardSmoke.Skips()
+	outcomes, skips := runner.Outcomes(), runner.Skips()
 	for _, card := range gpus {
 		ident := accelerator.CardIdent(card.UUID, card.PCIeBDF)
 		if ident == "" || !accelerator.CardUsable(card.Ownership) {
@@ -359,7 +360,8 @@ func (n *NodeRuntime) recheckCard(ctx context.Context, ident string) (proto.Card
 		return proto.CardCheckDetail{}, fmt.Errorf("no card %q on this node", ident)
 	}
 	var result checkResult
-	outcome, skip := n.cardSmoke.CheckCard(ctx, ident)
+	runner, _ := n.cardSmokeSnapshot()
+	outcome, skip := runner.CheckCard(ctx, ident)
 	switch {
 	case skip != "":
 		result = checkResult{status: proto.CheckSkip, code: runtimeSkipReason(skip), at: n.checks.clock()}

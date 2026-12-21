@@ -99,10 +99,12 @@
     "createTitle": "Create a platform API token",
     "namePlaceholder": "e.g. claude-code, ci",
     "scope": "Scope",
-    "scopeHelp": "MCP needs read only. A read-write token can change the platform; give one only to programs that need it.",
+    "scopeHelp": "MCP stays read only. Write capabilities apply to explicitly classified routes and remain limited by your account role. Legacy tokens keep their previous scope.",
     "scopes": {
       "read": "Read",
-      "write": "Read-write"
+      "write": "Legacy read-write",
+      "reversible_write": "Read and reversible changes",
+      "all_write": "Read and all available changes"
     },
     "expiresAt": "Expires",
     "noExpiry": "No expiry",

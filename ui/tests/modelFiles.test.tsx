@@ -16,8 +16,9 @@ const { ModelDetailModal } = await import("../src/pages/ModelsPageParts.tsx");
 const api = apiModule.api;
 const original = { me: api.me, deleteModelOnNode: api.deleteModelOnNode, syncModel: api.syncModel, downloadModel: api.downloadModel, downloadModelToStorage: api.downloadModelToStorage, deleteModelInStorage: api.deleteModelInStorage };
 const { message } = await import("antd");
+const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
 // A toast outlives the test that raised it; one left behind would answer the next test's question.
-afterEach(() => { cleanup(); message.destroy(); Object.assign(api, original); });
+afterEach(() => { cleanup(); message.destroy(); feedback.destroy(); Object.assign(api, original); });
 
 const fill = (template: string, values: Record<string, string | number>) => template.replace(/\{\{(\w+)\}\}/g, (_, key) => String(values[key]));
 const GiB = 1024 ** 3;
@@ -33,7 +34,7 @@ function modelWith(over: Record<string, unknown>) {
 }
 function stubMe(role: string) { api.me = (async () => ({ role })) as never; }
 function renderSection(model: unknown, onChanged = () => {}) {
-  return render(<I18nextProvider i18n={i18n}><ModelFilesSection model={model as never} onChanged={onChanged} /></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><ModelFilesSection model={model as never} onChanged={onChanged} /><FeedbackHost /></I18nextProvider>);
 }
 function expandFile(name: string) {
   const row = screen.getByText(name, { exact: true }).closest("tr")!;

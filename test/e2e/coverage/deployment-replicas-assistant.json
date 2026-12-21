@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/deployment/replicas-assistant",
+  "name": "Assistant exact approvals reconcile real deployment lifecycle and scaling",
+  "priority": "P0",
+  "page_id": "assistant",
+  "control_id": "assistant.deployment-changes",
+  "test_file": "test/e2e/assistant_deployment_browser.py",
+  "test_function": "test_assistant",
+  "driver_file": "test/e2e/deployment_replicas.py",
+  "command": "python3 test/e2e/deployment_replicas.py --case assistant --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "admin browser and run-owned inference key",
+  "fixture": "Fresh server/SQLite, real WS agent, dedicated Docker, fake-engine and strict external OpenAI tool SSE fixture; only GPU discovery is synthetic",
+  "scope": "Deployment lifecycle through existing assistant cards; no real GPU computation or full component acceptance.",
+  "controls": ["permission-mode", "new-thread", "question", "send", "exact-action-card", "keyboard-ignore", "keyboard-confirm", "result", "reload"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "cleanup"],
+  "missing": ["natural five-minute expiry", "cross-user browser isolation", "unknown-result recovery", "complete component loading/error/focus matrix", "real GPU inference"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "deny-ignore-confirm-stop-start-scale-delete-create",
+    "mainline": "Read-only refusal and Ignore preserve the running instance. Keyboard confirmation stops it and removes its real container. Automatic reversible start and scale create two real replicas and serve a gateway request. Explicit all-write deletion is independently absent. A fresh creation stays absent until confirmation, then becomes ready in Docker and survives browser reload. Consumed cards refuse replay and exact browser/LLM request ledgers are checked.",
+    "binding": "test_assistant()"
+  }]
+}

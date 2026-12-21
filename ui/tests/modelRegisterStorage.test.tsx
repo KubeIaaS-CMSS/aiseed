@@ -108,6 +108,25 @@ test("registering a node path sends no storage_id with one local storage", async
   assert.deepEqual(bodies[0], { node_uuid: "n1", path: "/models/qwen", source_id: "local/qwen", name: "qwen" });
 });
 
+test("the local preview action keeps its accessible name and reports when it is busy", async () => {
+  const bodies = await registerLocal(oneLocal);
+  let release!: (value: unknown) => void;
+  api.previewLocalModel = (() => new Promise((resolve) => { release = resolve; })) as never;
+  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
+  fireEvent.click(await screen.findByText("gpu3"));
+  fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/models/qwen" } });
+  fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview, exact: true }));
+  await waitFor(() => assert.equal(screen.getByRole("button", { name: models.register.parsePreview, exact: true }).getAttribute("aria-busy"), "true"));
+  assert.equal(bodies.length, 0);
+  const { act } = await import("@testing-library/react");
+  await act(async () => { release({ node_uuid: "n1", path: "/models/qwen", source_id: "local/qwen", name: "qwen", weight_bytes: 1024 }); });
+  const confirm = await screen.findByRole("button", { name: models.register.confirm, exact: true });
+  await waitFor(() => assert.equal(confirm.getAttribute("aria-busy"), "false"));
+  fireEvent.click(confirm);
+  await waitFor(() => assert.equal(bodies.length, 1));
+  assert.deepEqual(bodies[0], { node_uuid: "n1", path: "/models/qwen", source_id: "local/qwen", name: "qwen" });
+});
+
 test("registering a node path with several local storages sends the chosen storage_id", async () => {
   const bodies = await registerLocal(twoLocal);
   const combo = await screen.findByRole("combobox", { name: models.register.storage });
@@ -116,4 +135,96 @@ test("registering a node path with several local storages sends the chosen stora
   await submitLocal();
   await waitFor(() => assert.equal(bodies.length, 1));
   assert.deepEqual(bodies[0], { node_uuid: "n1", path: "/models/qwen", source_id: "local/qwen", name: "qwen", storage_id: 2 });
+});
+
+test("local force requires a server offer, previews the warning, and rechecks on confirmation", async () => {
+	const bodies = await registerLocal(oneLocal);
+	const { APIError } = await import("../src/apiError.ts");
+	const calls: unknown[][] = [];
+	api.previewLocalModel = (async (...args: unknown[]) => {
+		calls.push(args);
+		if (!args[2]) throw new APIError("MODEL_DIRECTORY_RECOGNITION", {force_allowed:true,entry_count:0}, "Unknown model layout",400);
+		return {node_uuid:"n1",path:"/models/qwen",source_id:"custom",name:"custom",weight_bytes:7,directory_warning:{code:"MODEL_DIRECTORY_RECOGNITION",params:{entry_count:0},message:"Unknown model layout"}};
+	}) as never;
+	fireEvent.mouseDown(await screen.findByRole("combobox", {name:models.detail.node}));
+	fireEvent.click(await screen.findByText("gpu3"));
+	fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"),{target:{value:"/models/qwen"}});
+	fireEvent.click(screen.getByRole("button",{name:models.register.parsePreview}));
+	fireEvent.click(await screen.findByRole("button",{name:models.register.force}));
+	await screen.findByRole("button",{name:models.register.confirm});
+	assert.equal(bodies.length,0,"forcing preview must not register");
+	assert.equal(calls.length,2);
+	assert.equal(calls[1][2],true);
+	fireEvent.click(screen.getByRole("button",{name:models.register.confirm}));
+	await waitFor(()=>assert.equal(bodies.length,1));
+	assert.equal((bodies[0] as {force:boolean}).force,true);
+});
+
+test("path registration offers force only after a server refusal and clears it when the path changes", async () => {
+  api.storages = (async () => list(oneLocal)) as never;
+  const { APIError } = await import("../src/apiError.ts");
+  const calls: unknown[][] = [];
+  api.registerModelPath = (async (...args: unknown[]) => {
+    calls.push(args);
+    if (!args[4]) throw new APIError("MODEL_DIRECTORY_RECOGNITION", { force_allowed: true, entry_count: 0 }, "Unknown model layout", 400);
+    return { status: "ok", directory_warning: { code: "MODEL_DIRECTORY_RECOGNITION", params: { entry_count: 0 }, message: "Unknown model layout" } };
+  }) as never;
+  renderPath();
+  await fillPath();
+  fireEvent.click(screen.getByRole("button", { name: models.path.register }));
+  await screen.findByRole("button", { name: models.register.force });
+  assert.equal(calls.length, 1);
+  fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/models/other" } });
+  assert.equal(screen.queryByRole("button", { name: models.register.force }), null);
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`${models.path.register}$`) }));
+  fireEvent.click(await screen.findByRole("button", { name: models.register.force }));
+  await waitFor(() => assert.equal(calls.length, 3));
+  assert.deepEqual(calls[2], [9, "n1", "/models/other", undefined, true]);
+});
+
+test("a registration refusal after preview needs a fresh forced preview before it can write", async () => {
+  const bodies = await registerLocal(oneLocal);
+  const { APIError } = await import("../src/apiError.ts");
+  let forcedPreviews = 0;
+  api.previewLocalModel = (async (_node: string, path: string, force: boolean) => {
+    if (force) forcedPreviews++;
+    return { node_uuid: "n1", path, source_id: "custom", name: "custom", weight_bytes: 7 };
+  }) as never;
+  api.registerLocalModel = (async (body: { force?: boolean }) => {
+    bodies.push(body);
+    if (!body.force) throw new APIError("MODEL_DIRECTORY_RECOGNITION", { force_allowed: true, entry_count: 0 }, "Directory changed", 400);
+    return {};
+  }) as never;
+  await submitLocal();
+  fireEvent.click(await screen.findByRole("button", { name: models.register.force }));
+  await waitFor(() => assert.equal(forcedPreviews, 1));
+  assert.equal(bodies.length, 1, "force must preview the changed directory before another write");
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+  await waitFor(() => assert.equal(bodies.length, 2));
+  assert.equal((bodies[1] as { force?: boolean }).force, true);
+});
+
+
+test("an old forced preview cannot restore a grant after the directory changes", async () => {
+  const bodies = await registerLocal(oneLocal);
+  const { APIError } = await import("../src/apiError.ts");
+  let release!: (value: unknown) => void;
+  let started = false;
+  api.previewLocalModel = (async (_node: string, path: string, force: boolean) => {
+    if (!force) throw new APIError("MODEL_DIRECTORY_RECOGNITION", { force_allowed: true }, "Unknown", 400);
+    started = true;
+    return new Promise((resolve) => { release = resolve; });
+  }) as never;
+  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
+  fireEvent.click(await screen.findByText("gpu3"));
+  const path = screen.getByPlaceholderText("/models/Qwen/Qwen3-8B");
+  fireEvent.change(path, { target: { value: "/models/qwen" } });
+  fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview }));
+  fireEvent.click(await screen.findByRole("button", { name: models.register.force }));
+  await waitFor(() => assert.equal(started, true));
+  fireEvent.change(path, { target: { value: "/models/other" } });
+  const { act } = await import("@testing-library/react");
+  await act(async () => { release({ node_uuid: "n1", path: "/models/qwen", source_id: "old-preview", name: "old-preview", weight_bytes: 7 }); });
+  assert.equal(screen.queryByDisplayValue("old-preview"), null);
+  assert.equal(bodies.length, 0);
 });

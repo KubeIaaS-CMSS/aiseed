@@ -116,7 +116,8 @@
     "search_metrics": "Find metric",
     "get_node_connection_diagnostics": "Check node connection",
     "get_gpu_topology": "GPU topology",
-    "compare_with_healthy_replica": "Compare with healthy replica"
+    "compare_with_healthy_replica": "Compare with healthy replica",
+    "change_api": "Platform action"
   },
   "investigating": "AI is looking up more information…",
   "reasoning": "Reasoning",
@@ -209,6 +210,34 @@
       "confirmHardware": "How do I confirm whether this is a hardware fault?",
       "acceptNew": "Can this node still take new deployments?",
       "thermals": "Check temperature and power over the last hour"
+    }
+  },
+  "changes": {
+    "title": "Platform actions",
+    "permission": "Permission",
+    "confirm": "Confirm",
+    "ignore": "Ignore",
+    "cancel": "Stop waiting",
+    "modes": {
+      "read_only": "Read only",
+      "confirm": "Confirm all changes",
+      "auto_reversible": "Automatically perform reversible changes",
+      "auto_all": "Allow all available changes"
+    },
+    "impact": {
+      "read": "Read / preview",
+      "reversible": "Reversible change",
+      "irreversible": "Irreversible change"
+    },
+    "status": {
+      "pending": "Awaiting confirmation",
+      "running": "Executing",
+      "done": "Completed",
+      "failed": "Failed; later actions stopped",
+      "skipped": "Skipped",
+      "ignored": "Ignored",
+      "expired": "Expired",
+      "unknown": "Result unknown. Check the resource before requesting another action."
     }
   }
 }

@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import React from "react";
-import { I18nextProvider } from "react-i18next";
-import { api, detailOf, i18n, locale, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail } from "./helpers/storageDetailHarness.tsx";
+import { api, detailOf, locale, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail } from "./helpers/storageDetailHarness.tsx";
 import { nfsStorage } from "./helpers/storageFixtures.ts";
 
-const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, fireEvent, screen, waitFor, within } = rtl;
 afterEach(() => { cleanup(); restoreApi(); });
 
@@ -25,9 +22,7 @@ function archive() {
 }
 
 function show() {
-  const view = renderDetail("/storage/5?tab=nodes");
-  rtl.render(<I18nextProvider i18n={i18n}><FeedbackHost /></I18nextProvider>);
-  return view;
+  return renderDetail("/storage/5?tab=nodes");
 }
 
 const row = async (name: string) => (await screen.findByText(name, { selector: "tbody a" })).closest("tr") as HTMLElement;

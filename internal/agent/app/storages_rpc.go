@@ -21,15 +21,16 @@ var errStoragesUnavailable = errors.New("storages are not available on this agen
 
 // storageHandlers are the RPCs the storage owner answers (ADR 0066).
 var storageHandlers = map[string]func(*storageRuntime, context.Context, json.RawMessage) (any, error){
-	proto.RPCStorageProbe:       (*storageRuntime).rpcProbe,
-	proto.RPCStorageScan:        (*storageRuntime).rpcScan,
-	proto.RPCStoragePeers:       (*storageRuntime).rpcPeers,
-	proto.RPCStorageRemove:      (*storageRuntime).rpcRemove,
-	proto.RPCStorageFilesList:   (*storageRuntime).rpcFilesList,
-	proto.RPCStorageFilesMkdir:  (*storageRuntime).rpcFilesMkdir,
-	proto.RPCStorageFilesRename: (*storageRuntime).rpcFilesRename,
-	proto.RPCStorageFilesDelete: (*storageRuntime).rpcFilesDelete,
-	proto.RPCStorageRemount:     (*storageRuntime).rpcRemount,
+	proto.RPCStorageDirectoryRemove: (*storageRuntime).rpcDirectoryRemove,
+	proto.RPCStorageProbe:           (*storageRuntime).rpcProbe,
+	proto.RPCStorageScan:            (*storageRuntime).rpcScan,
+	proto.RPCStoragePeers:           (*storageRuntime).rpcPeers,
+	proto.RPCStorageRemove:          (*storageRuntime).rpcRemove,
+	proto.RPCStorageFilesList:       (*storageRuntime).rpcFilesList,
+	proto.RPCStorageFilesMkdir:      (*storageRuntime).rpcFilesMkdir,
+	proto.RPCStorageFilesRename:     (*storageRuntime).rpcFilesRename,
+	proto.RPCStorageFilesDelete:     (*storageRuntime).rpcFilesDelete,
+	proto.RPCStorageRemount:         (*storageRuntime).rpcRemount,
 }
 
 // handler is the storage owner's answer to method, nil when it does not
@@ -143,7 +144,7 @@ func (s *storageRuntime) rpcPeers(_ context.Context, raw json.RawMessage) (any, 
 // rpcRemove deletes a model directory from a shared storage: it is
 // renamed into .aiseed/trash first, so no node ever reads a half-deleted
 // model, and the bytes are removed in the background.
-func (s *storageRuntime) rpcRemove(_ context.Context, raw json.RawMessage) (any, error) {
+func (s *storageRuntime) rpcRemove(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p proto.StorageRemoveParams
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
@@ -161,11 +162,22 @@ func (s *storageRuntime) rpcRemove(_ context.Context, raw json.RawMessage) (any,
 		return nil, fmt.Errorf("refusing to remove %q from the storage", p.RelPath)
 	}
 	trash := storagemount.TrashPath(root, rel, time.Now())
+	retained := false
 	err = s.do(p.StorageID, "remove/"+rel, s.limits().remove, func() error {
 		if _, err := os.Lstat(target); os.IsNotExist(err) {
 			return nil
 		} else if err != nil {
 			return err
+		}
+		if p.RequireCompleteModel {
+			complete, err := modelscan.CanRemoveDirectory(ctx, root, target)
+			if err != nil {
+				return err
+			}
+			if !complete {
+				retained = true
+				return nil
+			}
 		}
 		if err := os.MkdirAll(filepath.Dir(trash), 0o755); err != nil {
 			return err
@@ -174,6 +186,9 @@ func (s *storageRuntime) rpcRemove(_ context.Context, raw json.RawMessage) (any,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if retained {
+		return map[string]any{"files_retained": true}, nil
 	}
 	go func() {
 		if err := os.RemoveAll(trash); err != nil {

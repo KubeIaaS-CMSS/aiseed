@@ -1,14 +1,20 @@
+import { relatedDeletionQuery, type RelatedDeletionPreview } from "../../relatedDeletion";
+import type { BatchPreview, BatchRequest, BatchResult } from "../resourceBatch";
 import type { ModelLocationRef } from "../../storageTypes";
 import type { InferenceAPIOperation } from "../../inferenceApi";
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
 import type { LocalModelPreview, Model, ModelPage, ModelPresenceSummary, URLModelPreview } from "../models";
 
 export const modelsApi = {
+  previewModelsBatch: (action: string, body: BatchRequest) => sendJSON<BatchPreview>("POST", `/api/v1/models/batch/${encodeURIComponent(action)}/preview`, body),
+  executeModelsBatch: (action: string, body: BatchRequest) => sendJSON<BatchResult>("POST", `/api/v1/models/batch/${encodeURIComponent(action)}`, body),
+
   models: () => getJSON<List<Model>>("/api/v1/models"),
   modelsPage: (query: ListQuery) => getJSON<ModelPage>(`/api/v1/models?${listQueryString(query)}`),
   modelPresence: (ids: number[]) => getJSON<Record<number, ModelPresenceSummary>>(`/api/v1/models/presence?ids=${ids.join(",")}`),
   model: (id: number) => getJSON<Model>(`/api/v1/models/${id}`),
-  deleteModel: (id: number) => sendJSON<void>("DELETE", `/api/v1/models/${id}`),
+  modelDeletionPreview: (id: number) => getJSON<RelatedDeletionPreview>(`/api/v1/models/${id}/deletion-preview`),
+  deleteModel: (id: number, relatedIDs: number[] = []) => sendJSON<void>("DELETE", `/api/v1/models/${id}${relatedIDs.length ? `?${relatedDeletionQuery(relatedIDs)}` : ""}`),
   createModel: (body: {
     source: string;
     source_id: string;
@@ -55,12 +61,14 @@ export const modelsApi = {
       operations,
       input_modalities: inputModalities,
     }),
-  previewLocalModel: (nodeUuid: string, path: string) =>
+  previewLocalModel: (nodeUuid: string, path: string, force = false) =>
     sendJSON<LocalModelPreview>("POST", "/api/v1/models/local/preview", {
       node_uuid: nodeUuid,
       path,
+      ...(force ? { force: true } : {}),
     }),
   registerLocalModel: (body: {
+    force?: boolean;
     node_uuid: string;
     path: string;
     source_id?: string;
@@ -89,10 +97,10 @@ export const modelsApi = {
     sendJSON<{ state?: string; transfer_id?: string; message?: string }>("POST", `/api/v1/models/${id}/copy`, body),
   /** Delete a model's copy in a shared storage; force overrides other aiseed using it. */
   deleteModelInStorage: (id: number, storageId: number, force = false) =>
-    sendJSON<void>("DELETE", `/api/v1/models/${id}/storages/${storageId}${force ? "?force=1" : ""}`),
+    sendJSON<{files_retained?: boolean}>("DELETE", `/api/v1/models/${id}/storages/${storageId}${force ? "?force=1" : ""}`),
   /** Delete a node's local model files or cache; storageId picks one when the node has several. */
   deleteModelOnNode: (id: number, nodeUuid: string, storageId?: number) =>
-    sendJSON<void>("DELETE", `/api/v1/models/${id}/nodes/${nodeUuid}${storageId ? `?storage_id=${storageId}` : ""}`),
+    sendJSON<{files_retained?: boolean}>("DELETE", `/api/v1/models/${id}/nodes/${nodeUuid}${storageId ? `?storage_id=${storageId}` : ""}`),
   syncModel: (id: number, nodeUuid: string, sourceNode?: string, rateLimitKiB?: number) =>
     sendJSON<{ state: string; transfer_id?: string; message?: string }>(
       "POST",
@@ -104,10 +112,11 @@ export const modelsApi = {
       "POST",
       `/api/v1/models/${id}/nodes/${nodeUuid}/sync/cancel`,
     ),
-  registerModelPath: (id: number, nodeUuid: string, path: string, storageId?: number) =>
-    sendJSON<void>("POST", `/api/v1/models/${id}/register-path`, {
+  registerModelPath: (id: number, nodeUuid: string, path: string, storageId?: number, force = false) =>
+    sendJSON<{directory_warning?: import("../../apiError").ProductMessage}>("POST", `/api/v1/models/${id}/register-path`, {
       node_uuid: nodeUuid,
       path,
       ...(storageId ? { storage_id: storageId } : {}),
+      ...(force ? { force: true } : {}),
     }),
 };

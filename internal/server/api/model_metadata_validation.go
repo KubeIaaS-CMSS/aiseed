@@ -6,14 +6,12 @@ import (
 	"fmt"
 
 	"aiseed.ai/aiseed/internal/proto"
-	"aiseed.ai/aiseed/internal/server/messages"
-	"aiseed.ai/aiseed/pkg/model/modelmetadata"
 )
 
 // Metadata parsing is an optional extension of register_path. Keeping path validation
 // and metadata in one agent call avoids a second NFS traversal during preview.
 func callNodeParseModelMetadata(ctx context.Context, call func(context.Context, string, string, any) (json.RawMessage, error), nodeUUID, path string, storageID uint) (registerPathResponse, error) {
-	raw, err := call(ctx, nodeUUID, proto.RPCRegisterPath, map[string]any{"path": path, "inspect_metadata": true, "storage_id": storageID})
+	raw, err := call(ctx, nodeUUID, proto.RPCRegisterPath, map[string]any{"path": path, "inspect_metadata": true, "inspect_directory": true, "storage_id": storageID})
 	if err != nil {
 		return registerPathResponse{}, err
 	}
@@ -25,14 +23,4 @@ func callNodeParseModelMetadata(ctx context.Context, call func(context.Context, 
 		out.Path = path
 	}
 	return out, nil
-}
-
-// Both import paths reject known invalid entries before writing to Store.
-// Agents must identify one complete model entry in the selected directory.
-// Older agents that cannot return recognition evidence must be upgraded.
-func validateModelMetadata(report *modelmetadata.Report) error {
-	if report == nil {
-		return messages.NewProductError(messages.ErrorAgentUpgradeRequired, "upgrade the agent to validate model directory metadata before registration", nil)
-	}
-	return report.ValidateSingleEntry()
 }

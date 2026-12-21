@@ -8,6 +8,7 @@ import { wakeOnRequestQuery, wakeQuery } from "./deployments";
 export const instancesApi = {
   /** One page of GET /instances, newest first, searched on the server. */
   instancesPage: (query: ListQuery) => getJSON<ListPage<Instance>>(`/api/v1/instances?${listQueryString(query)}`),
+  instance: (uuid: string) => getJSON<Instance>(`/api/v1/instances/${encodeURIComponent(uuid)}`),
   instanceLaunchFacts: (uuid: string) =>
     getJSON<InstanceLaunchFacts>(
       `/api/v1/instances/${encodeURIComponent(uuid)}/launch-facts`,

@@ -308,11 +308,12 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 		defer n.doctorRunning.Store(false)
 		ctx, cancel := context.WithTimeout(ctx, doctorBudget)
 		defer cancel()
+		runner, _ := n.cardSmokeSnapshot()
 		ctx = withDoctorCardsInUse(ctx, func() (map[string]bool, bool) { return cardSet(n.cardsInUse()) })
 		ctx = withDoctorForeignCards(ctx, n.occupancy.foreign)
 		ctx = withDoctorRuntimeCheck(ctx, n.cardRuntimeCheck)
-		ctx = withDoctorAttempts(ctx, n.cardSmoke.Begin)
-		ctx = withDoctorOutcomes(ctx, n.cardSmoke.Record)
+		ctx = withDoctorAttempts(ctx, runner.Begin)
+		ctx = withDoctorOutcomes(ctx, runner.Record)
 		ctx = withDoctorHeldFindings(ctx, n.applyHeldHardwareFindings)
 		return buildDoctorReportForNode(ctx, n.prober, n.doctorPathUsage(), n.stateDir, n.runtimeDriver()), nil
 	case proto.RPCNodeCardCheckDetail:

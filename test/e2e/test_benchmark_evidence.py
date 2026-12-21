@@ -107,15 +107,14 @@ def versioned_fixture():
                warmup_requests=0, requests_per_point_multiplier=1), target_snapshot={"model": "fixture-model"},
                verdict={"kind": "grid_done", "best_point_seq": 1})
     context = {"run_id": 7, "run_name": "e2e-export", "model": "fixture-model", "mode": "grid",
-               "state": "done", "failure_diagnostic": "", "warmup_attempts": None,
+               "state": "done", "failure_diagnostic": "", "warmup_attempts": [],
                "created_at": start, "started_at": start, "ended_at": end, "detail_configured": False,
-               "detail_cap_mb": 20, "dataset": run["dataset"], "search": run["search"], "tokenizer": "",
+               "detail_cap_mb": 20, "dataset": run["dataset"], "search": run["search"], "tokenizer": "", "priority_class": "",
                "target_snapshot": run["target_snapshot"], "warnings": [], "persisted_verdict": run["verdict"],
                "point_eligibility": [["Point 1 (C=1)", "eligible under declared constraints"]],
                "recommendation": "best measured point in this run: concurrency 1; objective=output_tps; output throughput 2.000 tok/s; interactivity 100.000 tok/s/user (decode only); comparison warnings and declared constraints apply; no capacity upper bound",
                "recommendation_scope": "best measured point in this run; no capacity upper bound",
-               "repeats": "see point repeat; no uncertainty estimate",
-               "state": "done", "failure_diagnostic": None, "warmup_attempts": []}
+               "repeats": "see point repeat; no uncertainty estimate"}
     # All scalar wire values are literal; no production formatter/oracle supplies expectations.
     values = dict(zip(V1_COLUMNS, [
         "1", "", "1", "1", "3.000", "3", "2.000", "100.000", "5.000", "2.000", "1.000", "1.000", "10.000", "10.000", "11.000", "11.000", "", "", "0.00%", "100.00%",
@@ -135,6 +134,17 @@ class VersionedCSVTests(unittest.TestCase):
     def test_complete_literal_schema_and_versioned_values_match(self):
         self.assertEqual(CSV_COLUMNS, V1_COLUMNS)
         self.assertEqual(self.validate()["sessions"], "1")
+
+    def test_requested_priority_is_exact_and_distinct_from_an_omitted_dto_value(self):
+        context = json.loads(self.values['report_context_json'])
+        context['priority_class'] = 'interactive'
+        values = {**self.values, 'report_context_json': json.dumps(context)}
+        with self.assertRaises(AssertionError): self.validate(values)
+        self.run['priority_class'] = 'interactive'
+        self.validate(values)
+        del context['priority_class']
+        with self.assertRaises(AssertionError):
+            self.validate({**values, 'report_context_json': json.dumps(context)})
 
     def test_added_columns_cannot_be_missing_renamed_reordered_or_duplicated(self):
         for columns in [V1_COLUMNS[:-1], V1_COLUMNS[:20], V1_COLUMNS + ["extra"],

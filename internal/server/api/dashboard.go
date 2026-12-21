@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
@@ -16,27 +17,39 @@ import (
 // node and deployment to count them. label_key picks the label the capacity
 // is grouped by.
 func (a *apiHandlers) dashboardSummary(w http.ResponseWriter, r *http.Request) {
-	nodes, err := a.d.Store.FleetNodes()
+	out, err := a.buildDashboard(r.Context(), strings.TrimSpace(r.URL.Query().Get("label_key")))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	out.Tasks = a.dashboardTasks(r)
+	out.ExpiringTokens, err = a.overviewExpiringTokens(r, time.Now().UTC())
+	// Token failures do not turn an unknown count into zero or poison the
+	// public fleet cache; every request retains its own identity and deadline.
+	var tokenCount *int
+	if _, authenticated := a.claimsFromRequest(r); err == nil && authenticated && tokenMetadataVisible(r) {
+		tokenCount = countPointer(len(out.ExpiringTokens))
+	}
+	groups := append([]dto.DashboardAttentionGroup(nil), out.Attention.Groups...)
+	groups[0] = attentionGroup("expiringTokens", "/apikeys?expiry=expiring", tokenCount)
+	out.Attention = completeAttention(groups)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *apiHandlers) buildDashboard(ctx context.Context, labelKey string) (dto.DashboardSummary, error) {
+	nodes, err := a.d.Store.FleetNodes()
+	if err != nil {
+		return dto.DashboardSummary{}, err
 	}
 	nodes = a.nodeConnectionViews(nodes)
 	rows, deps, _, err := a.listRows()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
+		return dto.DashboardSummary{}, err
 	}
 	states := rows.States()
-	out := summarizeNodes(nodes, strings.TrimSpace(r.URL.Query().Get("label_key")))
+	out := summarizeNodes(nodes, labelKey)
 	out.CurrentMetrics = a.dashboardCurrentMetrics(nodes)
 	out.Cards = a.dashboardCards()
-	out.Tasks = a.dashboardTasks(r)
-	out.ExpiringTokens, err = a.overviewExpiringTokens(r, time.Now().UTC())
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
 	out.Deployments.Total = len(deps)
 	for i := range deps {
 		d := &deps[i]
@@ -58,7 +71,96 @@ func (a *apiHandlers) dashboardSummary(w http.ResponseWriter, r *http.Request) {
 			out.Deployments.Other++
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	facts, err := a.currentDashboardFacts(ctx, nodes)
+	if err == nil {
+		out.Attention, out.Models, out.Storage = facts.Attention, facts.Models, facts.Storage
+	}
+	return out, nil
+}
+
+func (a *apiHandlers) currentDashboardFacts(ctx context.Context, nodes []store.Node) (dto.DashboardSummary, error) {
+	c := &a.overview.dashboard
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	generation := a.dashboardGeneration()
+	if c.value != nil {
+		age := time.Since(c.at)
+		if age < 10*time.Second && (generation == c.generation || age < 2*time.Second) {
+			return *c.value, nil
+		}
+	}
+	out, err := a.buildDashboardFacts(ctx, nodes)
+	if err != nil {
+		return out, err
+	}
+	c.value = &out
+	c.generation = generation
+	c.at = time.Now().UTC()
+	return out, nil
+}
+func (a *apiHandlers) buildDashboardFacts(ctx context.Context, nodes []store.Node) (dto.DashboardSummary, error) {
+	var out dto.DashboardSummary
+	out.Attention.Groups = []dto.DashboardAttentionGroup{attentionGroup("expiringTokens", "", nil)}
+	offline := 0
+	offlineQuery := listQuery{states: map[string]bool{"offline": true}}
+	for _, node := range nodes {
+		if offlineQuery.matchesState(node.ConnectionState()) {
+			offline++
+		}
+	}
+	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("offlineNodes", "/nodes?state=offline", countPointer(offline)))
+	var unusable *int
+	if inventory, e := a.currentGPUInventory(); e == nil {
+		n := 0
+		filter := gpuListFilter{allocation: map[string]bool{"unusable": true}}
+		for i := range inventory.physical.Items {
+			if filter.matches(&inventory.physical.Items[i]) {
+				n++
+			}
+		}
+		unusable = countPointer(n)
+	}
+	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("unusableGPUs", "/gpus?allocation_state=unusable", unusable))
+	var failed *int
+	if a.d.Monitor != nil {
+		if monitor, e := a.d.Monitor.Overview(ctx, 6*time.Hour); e == nil {
+			n := 0
+			for _, service := range monitor.Services {
+				if failedService(service) {
+					n++
+				}
+			}
+			failed = countPointer(n)
+		}
+	}
+	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("failedServices", "/monitor?attention=failed", failed))
+	var failedModels *int
+	if models, e := a.dashboardModels(); e == nil {
+		out.Models = models
+		failedModels = countPointer(models.Failed)
+	}
+	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("failedModels", "/models?presence=failed", failedModels))
+	var problemStorages *int
+	if storage, n, e := a.dashboardStorage(); e == nil {
+		out.Storage = storage
+		problemStorages = countPointer(n)
+	}
+	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("problemStorages", "/storage?attention=problem", problemStorages))
+	var public, private *int
+	if providers, e := a.d.Store.ListProviders(); e == nil {
+		public, private = countPointer(0), countPointer(0)
+		for _, p := range providers {
+			if providerMatches(p, map[string]bool{"invalid": true}, map[string]bool{"public_cloud": true}) {
+				*public++
+			}
+			if providerMatches(p, map[string]bool{"invalid": true}, map[string]bool{"private_cloud": true}) {
+				*private++
+			}
+		}
+	}
+	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("invalidPublicClouds", "/providers?state=invalid&category=public_cloud", public), attentionGroup("invalidPrivateClouds", "/providers?state=invalid&category=private_cloud", private))
+	out.Attention = completeAttention(out.Attention.Groups)
+	return out, nil
 }
 
 // dashboardCards is the scheduling overview's fleet summary, read from its

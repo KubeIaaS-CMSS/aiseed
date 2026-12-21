@@ -1,3 +1,4 @@
+import { relatedDeletionQuery, type RelatedDeletionPreview } from "../../relatedDeletion";
 import type { NetworkRole, NodeNetworks } from "../../networkTypes";
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
 import type { CardCheckDetail, CardHealthChecks, CardHealthRecords, CardRef } from "../cardHealth";
@@ -81,8 +82,11 @@ export const nodesApi = {
     sendJSON<Node>("PUT", `/api/v1/nodes/${uuid}/labels`, { labels }),
   renameNode: (uuid: string, name: string) =>
     sendJSON<Node>("PATCH", `/api/v1/nodes/${uuid}/name`, { name }),
-  deleteNode: (uuid: string, force = false) =>
-    sendJSON<{ status: "deleted"; agent_uninstalled: boolean }>("DELETE", `/api/v1/nodes/${encodeURIComponent(uuid)}${force ? "?force=true" : ""}`),
+  nodeDeletionPreview: (uuid: string) => getJSON<RelatedDeletionPreview>(`/api/v1/nodes/${encodeURIComponent(uuid)}/deletion-preview`),
+  deleteNode: (uuid: string, force = false, relatedIDs: number[] = []) => {
+    const query = [force ? "force=true" : "", relatedDeletionQuery(relatedIDs)].filter(Boolean).join("&");
+    return sendJSON<{ status: "deleted"; agent_uninstalled: boolean }>("DELETE", `/api/v1/nodes/${encodeURIComponent(uuid)}${query ? `?${query}` : ""}`);
+  },
   upgradeNode: (uuid: string) =>
     sendJSON<{ status: string; run_id?: number }>("POST", `/api/v1/nodes/${uuid}/upgrade`),
   precheckNode: (body: SSHPrecheckRequest) =>

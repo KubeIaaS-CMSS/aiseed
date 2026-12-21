@@ -246,7 +246,7 @@ func (r *Reader) Checkpoint() (busy bool, logPages, checkpointed int64, err erro
 // Close stops the replay loop (bounded), releases the HTTP client's idle
 // connections and cancels in-flight retries.
 func (r *Reader) Close() error {
-	r.stopOnce.Do(func() { close(r.stop) })
+	r.StopRetries()
 	if r.spool != nil {
 		r.spool.stop()
 	}
@@ -257,3 +257,8 @@ func (r *Reader) Close() error {
 	}
 	return nil
 }
+
+// StopRetries interrupts write retry backoff while keeping the spool and
+// reader open. Shutdown calls it before joining producers: their final
+// writes still get one delivery attempt and park on a retryable refusal.
+func (r *Reader) StopRetries() { r.stopOnce.Do(func() { close(r.stop) }) }

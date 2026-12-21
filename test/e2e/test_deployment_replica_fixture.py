@@ -11,10 +11,30 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch, MagicMock
 from types import SimpleNamespace
 import deployment_replica_fixture as fixture
+import deployment_replica_browser as browser_case
 from deployment_replica_browser import mutation_wire
 
 
 class Protocol(unittest.TestCase):
+    def test_gateway_chat_checks_complete_current_fake_engine_response(self):
+        response = {"id": "fake-engine-completion", "object": "chat.completion", "created": 1235,
+            "model": "owned-served", "choices": [{"index": 0, "logprobs": None,
+            "message": {"role": "assistant", "content": fixture.CONTENT}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 16, "completion_tokens": 8, "total_tokens": 24}}
+        with patch.object(browser_case, "http", return_value=(200, response)) as request, \
+                patch.object(browser_case.time, "time", side_effect=[1234, 1236]):
+            self.assertEqual(browser_case.chat(SimpleNamespace(base="http://fixture"), "synthetic-key", "owned-served"), response)
+        request.assert_called_once_with("http://fixture", "POST", "/v1/chat/completions", "synthetic-key", {
+            "model": "owned-served", "messages": [{"role": "user", "content": "replica-recovery"}]})
+        for change in ({"created": 1233}, {"created": 1237}, {"created": True},
+                       {"model": "another-model"}, {"unexpected": "extra"},
+                       {"usage": {"prompt_tokens": 16, "completion_tokens": 8, "total_tokens": 25}}):
+            with self.subTest(change=change), \
+                    patch.object(browser_case, "http", return_value=(200, {**response, **change})), \
+                    patch.object(browser_case.time, "time", side_effect=[1234, 1236]), \
+                    self.assertRaises(AssertionError):
+                browser_case.chat(SimpleNamespace(base="http://fixture"), "synthetic-key", "owned-served")
+
     def complete(self):
         delta = {"id": "fake-engine-completion", "choices": [{"delta": {"content": fixture.CONTENT}}]}
         return ["data: " + json.dumps(delta)] * fixture.CHUNKS + [

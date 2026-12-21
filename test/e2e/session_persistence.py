@@ -19,11 +19,21 @@ ME = "/api/v1/auth/me"
 COOKIE = "aiseed_session"
 
 
+def _management_identity(body):
+    return {key: body[key] for key in ("id", "username", "role")}
+
+
+def _management_me(base, token=""):
+    status, body = http(base, "GET", ME, token)
+    return status, _management_identity(body) if status == 200 else body
+
+
 def _cookie_identity(play, base, value):
     client = play.request.new_context(extra_http_headers={"Cookie": f"{COOKIE}={value}"})
     try:
         response = client.get(base + ME)
-        return response.status, response.json()
+        body = response.json()
+        return response.status, _management_identity(body) if response.status == 200 else body
     finally:
         client.dispose()
 
@@ -31,11 +41,11 @@ def _cookie_identity(play, base, value):
 def exercise_session_persistence(page, context, play, server, identity, networks, settings, auth, observe, cookie, bearer):
     page.reload()
     refreshed = page.request.get(server.base + ME)
-    check(refreshed.status == 200 and refreshed.json() == identity,
+    check(refreshed.status == 200 and _management_identity(refreshed.json()) == identity,
           "independent session query after re-entering networks differs from the saved login")
     check(_cookie_identity(play, server.base, cookie) == (200, identity),
           "cookie-only session query after re-entry differs from the saved login")
-    check(http(server.base, "GET", ME, bearer) == (200, identity),
+    check(_management_me(server.base, bearer) == (200, identity),
           "bearer session query after re-entry differs from the saved login")
     expect(page).to_have_url(server.base + "/networks")
     expect(page.get_by_role("heading", name=networks["title"], exact=True)).to_be_visible()
@@ -48,7 +58,7 @@ def exercise_session_persistence(page, context, play, server, identity, networks
     expect(peer.get_by_role("heading", name=settings["page"]["title"], exact=True)).to_be_visible()
     peer.reload()
     deep = peer.request.get(server.base + ME)
-    check(deep.status == 200 and deep.json() == identity,
+    check(deep.status == 200 and _management_identity(deep.json()) == identity,
           "independent session query after the settings deep link differs from the saved login")
     expect(peer).to_have_url(server.base + "/settings")
     expect(peer.get_by_role("heading", name=settings["page"]["title"], exact=True)).to_be_visible()
@@ -116,7 +126,10 @@ def exercise_navigation_entries(page, server, report):
         check(bool(title), f"the page behind {entry['href']} rendered no heading")
         # Reloading keeps both the address and the highlighted entry.
         page.reload()
-        expect(page).to_have_url(re.compile(re.escape(server.base + landed) + r"(?:\?.*)?$"))
+        # The analytics entry owns a child route after its initial redirect
+        # (/analytics -> /analytics/usage). Reloading must preserve that owned
+        # route, even when the redirect settles after the reload response.
+        expect(page).to_have_url(re.compile(re.escape(server.base + entry["href"].rstrip("/")) + r"(?:/.*)?(?:\?.*)?$"))
         expect(nav.locator('[data-slot="nav-item"][data-active="true"]')).to_have_count(1)
         expect(nav.locator('[data-slot="nav-item"][data-active="true"]')).to_contain_text(entry["label"])
         expect(page.get_by_role("heading").first).to_contain_text(title)

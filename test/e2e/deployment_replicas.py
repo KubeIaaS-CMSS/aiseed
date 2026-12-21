@@ -4,7 +4,7 @@
 E2E standard: test/e2e/browser-e2e-testing-standard.md
 Run: make test-e2e-deployment-replicas REPLICA_CASE=scale LOCALE=en
 After build: python3 test/e2e/deployment_replicas.py --case scale --locale en
-Cases: scale, drain, immediate (independent server/DB/agent per invocation).
+Cases: scale, drain, immediate, batch, related, node-related, resources, assistant (independent server/DB/agent per invocation).
 Requires explicit DOCKER_HOST for a dedicated local unix-socket Docker daemon
 (shared default socket is refused), Chrome, Playwright and aiseed/fake-engine:test with
 STREAM_CHUNKS support. Synthetic A100x2 facts enable scheduling only; drain fills both whole-card
@@ -31,6 +31,11 @@ import deployment_container_fixture as container_fixture
 import deployment_replica_fixture as replica_fixture
 from deployment_replica_browser import test_replicas
 from deployment_replica_checks import FAMILIES
+from deployment_batch_browser import test_batch
+from model_related_browser import test_related
+from node_related_browser import test_node_related
+from container_resources_browser import test_resources
+from assistant_deployment_browser import test_assistant
 IMAGE = "aiseed/fake-engine:test"
 
 def require_dedicated_daemon(host, context=""):
@@ -47,13 +52,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
     parser.add_argument("--agent-bin", type=Path, default=ROOT / "bin/aiseed-agent")
+    parser.add_argument("--victoria-bin-dir", type=Path, default=ROOT / "data/victoria-bin")
+    parser.add_argument("--target-ref", default="HEAD", help="Source reference recorded as the comparison target")
     parser.add_argument("--artifact-dir", type=Path)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
-    parser.add_argument("--case", choices=["scale", "drain", "immediate"], required=True)
+    parser.add_argument("--case", choices=["scale", "drain", "immediate", "batch", "related", "node-related", "resources", "assistant"], required=True)
     parser.add_argument("--mutation", help="Product mutation label recorded in evidence")
     parser.add_argument("--check-family", choices=FAMILIES, default="all",
                         help="Isolate new checks for mutation diagnostics; formal en/zh must use all")
     args = parser.parse_args()
+    browser_case = {"batch": test_batch, "related": test_related, "node-related": test_node_related,
+                    "resources": test_resources, "assistant": test_assistant}.get(args.case, test_replicas)
     require_dedicated_daemon(os.environ.get("DOCKER_HOST"), os.environ.get("DOCKER_CONTEXT", ""))
     os.umask(0o077)
     check(shutil.which("docker") is not None, "docker is required for this lane")
@@ -62,12 +71,14 @@ def main():
           f"{IMAGE} is missing; run make fake-engine-image")
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
     artifacts = Artifacts(args.artifact_dir or ROOT / "secrets/e2e" / run_id)
-    contract = "aiseed/deployment/replicas-" + args.case
-    manifest_path = ROOT / f"test/e2e/coverage/deployment-replicas-{args.case}.json"
+    contract = ("aiseed/node/related-deletion" if args.case == "node-related"
+                else "aiseed/deployment/replicas-" + args.case)
+    manifest_name = "node-related-deletion" if args.case == "node-related" else "deployment-replicas-" + args.case
+    manifest_path = ROOT / f"test/e2e/coverage/{manifest_name}.json"
     manifest = json.loads(manifest_path.read_text())
     check(manifest["contract_id"] == contract
-          and manifest["test_function"] == test_replicas.__name__
-          and Path(test_replicas.__code__.co_filename).resolve() == (ROOT / manifest["test_file"]).resolve()
+          and manifest["test_function"] == browser_case.__name__
+          and Path(browser_case.__code__.co_filename).resolve() == (ROOT / manifest["test_file"]).resolve()
           and manifest["driver_file"] == str(Path(__file__).resolve().relative_to(ROOT)),
           "coverage manifest does not bind this case")
     report = {"contract": contract, "case": manifest["name"], "run_id": run_id, "status": "NOT_RUN", "step": "preflight", "last_step": None,
@@ -86,12 +97,16 @@ def main():
         "replica_fixture_sha256": digest(ROOT / "test/e2e/deployment_replica_fixture.py"),
         "browser_case_sha256": digest(ROOT / "test/e2e/deployment_replica_browser.py"),
         "batch_checks_sha256": digest(ROOT / "test/e2e/deployment_replica_checks.py"),
-        "target_sha": subprocess.check_output(["git", "rev-parse", "wei/master"], cwd=ROOT, text=True).strip(),
-        "execution": "API creates the initial fixture deployment; browser mutates replicas; real agent and Docker launch the audited fake-engine; synthetic GPU facts only",
+        "target_ref": args.target_ref,
+        "target_sha": subprocess.check_output(["git", "rev-parse", args.target_ref], cwd=ROOT, text=True).strip(),
+        "execution": ("API creates the initial fixture deployment; browser stops it and explicitly deletes its node and stopped deployment; real agent and Docker run the audited fake-engine; synthetic GPU facts only"
+                      if args.case == "node-related" else
+                      "API creates the initial fixture deployment; browser mutates replicas; real agent and Docker launch the audited fake-engine; synthetic GPU facts only"),
         "runtime": "real engine and gateway requests; no real GPU compute or vendor driver",
         "not_covered": manifest["missing"],
         "command": ["python3", "test/e2e/deployment_replicas.py", *sys.argv[1:]]}
-    server = LocalServer(args.server_bin, artifacts.private)
+    server = LocalServer(args.server_bin, artifacts.private, auto_check_updates=False,
+                         victoria_bin_dir=args.victoria_bin_dir)
     holder = {"agent": None, "log": None}
     token = None
 
@@ -141,7 +156,7 @@ def main():
         report["last_step"] = "fixture admin authenticated"
         report["step"] = "real agent and fixture resources creation"
         data = replica_fixture.create(server, token, run_id, report, holder,
-                                         agent_bin, artifacts.remember, 1 if args.case == "scale" else 2)
+                                         agent_bin, artifacts.remember, 1 if args.case in ("scale", "batch", "related", "node-related", "resources", "assistant") else 2)
         report["last_step"] = "fixture resources created"
         report["step"] = "browser setup and login"
         save_report()
@@ -154,7 +169,7 @@ def main():
                 report["browser_version"] = browser.version
                 page = context.new_page()
                 page.set_default_timeout(10000)
-                test_replicas(page, context, server, artifacts, report,
+                browser_case(page, context, server, artifacts, report,
                                            args.locale, data, token, holder, args.case)
                 layers = {item["layer"] for item in report["evidence"]}
                 check(set(manifest["required_evidence"]) - {"cleanup"} <= layers,
@@ -163,6 +178,8 @@ def main():
                       "replica checks changed during execution")
                 check(report["browser_case_sha256"] == digest(ROOT / "test/e2e/deployment_replica_browser.py"),
                       "replica browser changed during execution")
+                check(report["test_sha256"] == digest(ROOT / manifest["test_file"]),
+                      "browser test changed during execution")
                 report["case_completed"] = True
             except Exception:
                 report["status"] = "FAIL_TEST"

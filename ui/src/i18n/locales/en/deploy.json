@@ -1238,6 +1238,9 @@
     "memory": "memory limit"
   },
   "containerResources": {
+    "loading": "Loading next-start limits…",
+    "loadFailed": "Could not load next-start limits.",
+    "retry": "Retry limits",
     "cpu": "CPU limit (cores)",
     "memory": "Memory limit (GiB)",
     "inherit": "Inherit",

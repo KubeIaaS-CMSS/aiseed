@@ -1,5 +1,6 @@
+import { message } from "../../ui-kit/feedback";
 import { useState } from "react";
-import { Alert, Button, Checkbox, List, Modal, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Checkbox, List, Modal, Tooltip, Typography } from "antd";
 import { DeleteOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
@@ -45,8 +46,9 @@ export function ModelStorageFileDelete({ modelId, storageId, storageName, storag
     setBusy(true);
     setError(null);
     try {
-      await api.deleteModelInStorage(modelId, storageId, sharedBy !== null && force);
-      message.success(t("storageDelete.deleted", { storage: storageName }));
+      const result = await api.deleteModelInStorage(modelId, storageId, sharedBy !== null && force);
+      if (result?.files_retained) message.warning(t("files.retained"));
+      else message.success(t("storageDelete.deleted", { storage: storageName }));
       close();
       onDone();
     } catch (e) {

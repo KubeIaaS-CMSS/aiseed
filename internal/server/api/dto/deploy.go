@@ -44,7 +44,8 @@ type Model struct {
 	// MODEL_REPO_ACCESS_DENIED), it could not reach any address the rules
 	// give it (MODEL_METADATA_UNREACHABLE), or the rules forbid it every
 	// address (MODEL_METADATA_FORBIDDEN). The model is registered either way.
-	MetadataNotice *ProductMessage `json:"metadata_notice,omitempty"`
+	MetadataNotice   *ProductMessage `json:"metadata_notice,omitempty"`
+	DirectoryWarning *ProductMessage `json:"directory_warning,omitempty"`
 }
 
 // Deployment is the API view of a deployment.

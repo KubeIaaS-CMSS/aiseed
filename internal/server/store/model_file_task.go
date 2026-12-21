@@ -55,6 +55,10 @@ func (s *Store) modelFileTask(mf *ModelFile, model *Model, ctx *taskContext) (pr
 	if mf == nil || model == nil {
 		return proto.ModelFileTask{}, false
 	}
+	// Adopted deletions require receipt-aware RPC; legacy absent tasks cannot acknowledge them.
+	if mf.State == proto.MFDeleting && mf.AdoptedDirectory() {
+		return proto.ModelFileTask{}, false
+	}
 	task := proto.ModelFileTask{
 		Key:          ModelFileKey(mf.ID),
 		ModelID:      mf.ModelID,

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"aiseed.ai/aiseed/internal/server/installcred"
 )
 
 // diskFullRig is a real server process whose data directory sits on a small
@@ -27,18 +29,20 @@ import (
 // holder keeps alive while servers are stopped and started inside it with
 // nsenter.
 type diskFullRig struct {
-	t       *testing.T
-	holder  *exec.Cmd // nil on a tmpfs mounted for the test
-	mount   string
-	total   int64
-	data    string
-	stderr  string
-	base    string
-	addr    string
-	server  *exec.Cmd
-	exited  chan error
-	binary  string
-	scratch string
+	t                *testing.T
+	holder           *exec.Cmd // nil on a tmpfs mounted for the test
+	mount            string
+	total            int64
+	data             string
+	stderr           string
+	base             string
+	addr             string
+	server           *exec.Cmd
+	exited           chan error
+	binary           string
+	scratch          string
+	config           string
+	credentialsReady bool
 }
 
 // fullDiskTmpfsEnv names a tmpfs mounted for this test alone. It is filled
@@ -76,6 +80,9 @@ func newDiskFullRig(t *testing.T) *diskFullRig {
 	t.Helper()
 	scratch := t.TempDir()
 	r := &diskFullRig{t: t, scratch: scratch, mount: filepath.Join(scratch, "fs"), stderr: filepath.Join(scratch, "server.stderr"), binary: buildBinary(t, "./cmd/aiseed")}
+	// Register HTTP-store cleanup before process cleanup, so stores outlive
+	// the last server even when the case fails during a restart.
+	r.config = fixtureObservationConfig(t, filepath.Join(scratch, "server.yaml"), "")
 	r.addr = "127.0.0.1:" + freePort(t)
 	r.base = "http://" + r.addr
 	if mount := os.Getenv(fullDiskTmpfsEnv); mount != "" {
@@ -175,7 +182,18 @@ func (r *diskFullRig) start() (bool, error) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	cmd := r.in("env", "AISEED_ADMIN_PASSWORD=multiproc-password", r.binary, "serve", "--data", r.data, "--addr", r.addr)
+	if !r.credentialsReady {
+		// Keep only the deployment configuration off the filesystem this case
+		// fills. SQLite, spool and server logs still meet the real ENOSPC.
+		if err := installcred.WriteInitialCredentials(r.scratch, "admin", "multiproc-password"); err != nil {
+			r.t.Fatal(err)
+		}
+		if out, err := r.in("cp", filepath.Join(r.scratch, "initial-credentials"), filepath.Join(r.data, "initial-credentials")).CombinedOutput(); err != nil {
+			r.t.Fatalf("write first-start credentials in mounted data directory: %v %s", err, out)
+		}
+		r.credentialsReady = true
+	}
+	cmd := r.in(r.binary, "serve", "--config", r.config, "--data", r.data, "--addr", r.addr)
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		r.t.Fatal(err)

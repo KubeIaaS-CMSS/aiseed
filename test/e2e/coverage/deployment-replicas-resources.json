@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/deployment/replicas-resources",
+  "name": "Container CPU and memory tri-state editor and effective Linux limits",
+  "priority": "P0",
+  "page_id": "deploy",
+  "control_id": "deploy.container-resources",
+  "test_file": "test/e2e/container_resources_browser.py",
+  "test_function": "test_resources",
+  "driver_file": "test/e2e/deployment_replicas.py",
+  "command": "python3 test/e2e/deployment_replicas.py --case resources --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "admin browser and run-owned inference key",
+  "fixture": "Fresh server/SQLite, real WS agent, dedicated labelled Docker-in-Docker and pinned fake-engine; synthetic GPU discovery only",
+  "scope": "Edit an existing deployment through inherit, specified and unlimited resource values, save-only and restart. This is not full component acceptance.",
+  "controls": ["cpu-source", "memory-source", "cpu-number", "memory-number", "review", "cancel", "save-only", "restart", "restart-all", "reload", "instance-current-limits", "instance-next-limits"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "cleanup"],
+  "missing": ["new-deployment creation", "template and site-default inheritance combinations", "invalid numeric and server-error matrices", "node and settings page resource controls", "complete keyboard/focus/layout matrices", "cgroup v1 and non-Docker runtimes", "real GPU inference"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "tri-state-save-and-kernel-limits",
+    "mainline": "Initially inherited limits are unlimited. Browser specifies 1.5 CPU and 0.25 GiB, cancels once with no write, then saves without restarting: current container remains unlimited and next-start limits differ. UI restarts, real replacement enforces CPU/memory/swap in kernel cgroup2 and serves chat. Explicit unlimited and inherit are independently saved and reread with exact -1 and 0 wire values.",
+    "binding": "test_resources()"
+  }]
+}

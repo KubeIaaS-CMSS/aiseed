@@ -48,12 +48,10 @@ func (a *apiHandlers) listDeployments(w http.ResponseWriter, r *http.Request) {
 	nodeOptions := map[string]dto.DeploymentNodeOption{}
 	for i := range deps {
 		runtimeNodes, _ := deploymentRuntimeNodes(rows, rows.Instances(deps[i].ID))
-		nodeMatches := len(nodes) == 0
 		for _, node := range runtimeNodes {
 			nodeOptions[node.NodeUUID] = dto.DeploymentNodeOption{UUID: node.NodeUUID, Name: node.NodeName}
-			nodeMatches = nodeMatches || nodes[node.NodeUUID]
 		}
-		if nodeMatches && deploymentMatches(rows, states, &deps[i], query) {
+		if deploymentNodeMatches(rows, &deps[i], nodes) && deploymentMatches(rows, states, &deps[i], query) {
 			matched = append(matched, &deps[i])
 		}
 	}
@@ -95,7 +93,7 @@ func (a *apiHandlers) listDeployments(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(options, func(a, b dto.DeploymentNodeOption) int {
 		return cmp.Or(compareText(a.Name, b.Name), cmp.Compare(a.UUID, b.UUID))
 	})
-	writeJSON(w, http.StatusOK, dto.DeploymentPage{ListPage: page, NodeOptions: options})
+	writeJSON(w, http.StatusOK, dto.DeploymentPage{ListPage: page, NodeOptions: options, Bulk: deploymentBatchCapabilities()})
 }
 
 // deploymentListSorts names the orders GET /deployments offers; the

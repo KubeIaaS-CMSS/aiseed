@@ -380,12 +380,52 @@ def _image_enums(root, group):
                     [file + ": " + marker for marker in markers], contract_map=value_contracts)]
 
 
+def _token_scope_options(root, ui):
+    """Follow the current server dictionary through the unfiltered UI binding.
+
+    Unknown dataflow stays unknown: a filtered map or an unresolved Go
+    constant cannot supply a complete product denominator.
+    """
+    normalized = re.sub(r"\s+", "", ui)
+    if not all(binding in normalized for binding in (
+            "useQueryPolling(()=>api.platformTokens(expiry||undefined),15000,expiry)",
+            "scopes={data?.scopes??[]}",
+            'options={scopes.map((value)=>({value,label:t(`platform.scopes.${value}`)}))}')):
+        return []
+    # Recognize every use of the dictionary variable, including its prop and
+    # parameter declarations. Any additional use may rebind, mutate or filter
+    # it, so do not infer a complete universe for that unrecognized flow.
+    remaining = normalized
+    for binding in (
+            "scopes={data?.scopes??[]}",
+            "functionCreateModal({open,scopes,expiryRange,onClose,onCreated}:",
+            'scopes:PlatformToken["scope"][];',
+            'options={scopes.map((value)=>({value,label:t(`platform.scopes.${value}`)}))}'):
+        if remaining.count(binding) != 1:
+            return []
+        remaining = remaining.replace(binding, "")
+    remaining = remaining.replace("platform.scopes.", "platform.scopeLabels.")
+    if "scopes" in remaining:
+        return []
+    source = _text(root, "internal/server/api/platform_tokens.go")
+    match = re.search(r"Scopes:\s*\[\]string\{([^}]+)\}", source)
+    constants = dict(re.findall(r'\b(PlatformToken\w+)\s*=\s*"([^"]+)"',
+                               _text(root, "internal/server/store/entities_platform_token.go")))
+    if not match:
+        return []
+    names = [name.strip() for name in match[1].split(",") if name.strip()]
+    if not names or any(not re.fullmatch(r"store\.PlatformToken\w+", name) for name in names):
+        return []
+    values = [constants.get(name.removeprefix("store.")) for name in names]
+    return values if all(values) and len(set(values)) == len(values) else []
+
+
 def _token_enums(root, group):
     if group[0].get("test_file") != "test/e2e/platform_token_options.py":
         return []
     ui_file = "ui/src/pages/apikeys/PlatformTokensCard.tsx"
     ui = _text(root, ui_file)
-    scopes = _select_options(ui, "scope")
+    scopes = _token_scope_options(root, ui)
     expiry_file = "ui/src/pages/apikeys/TokenExpiryInput.tsx"
     modes = (re.findall(r'<RadioItem\b[^>]*\bvalue="([^"]+)"', _text(root, expiry_file))
              if "<TokenExpiryInput " in ui else [])

@@ -4,7 +4,7 @@ import React from "react";
 import { createI18n } from "./helpers/dom.ts";
 import { I18nextProvider } from "react-i18next";
 
-const { i18n } = await createI18n(["common"]);
+const { i18n } = await createI18n(["common", "vendors"]);
 const { cleanup, render, screen } = await import("@testing-library/react");
 const { default: VendorLogo, VendorMarkImage, hasVendorMark } = await import("../src/components/VendorLogo.tsx");
 const { VENDOR_ASSETS, VENDOR_LOGO_INK } = await import("../src/components/vendorAssets.ts");
@@ -33,4 +33,11 @@ test("VendorMarkImage keeps the caller's sizing and draws nothing for a vendor w
 
 test("every mapped mark declares an ink tone", () => {
   assert.deepEqual(Object.keys(VENDOR_LOGO_INK).sort(), Object.keys(VENDOR_ASSETS).sort());
+});
+
+test("native accelerator vendors have distinct accessible icons", () => {
+ render(<I18nextProvider i18n={i18n}><VendorLogo vendor="iluvatar" /><VendorLogo vendor="mthreads" /><VendorLogo vendor="metax" /></I18nextProvider>);
+ for (const name of ["Iluvatar", "Moore Threads", "MetaX"]) {
+  assert.ok(screen.getByRole("img", {name}));
+ }
 });

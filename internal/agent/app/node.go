@@ -91,8 +91,12 @@ type NodeRuntime struct {
 	heldCards func() engine.HeldCards
 	// sleepingCards overrides where sleepingCardPIDs reads the cards of ours
 	// whose instances all sleep, for the same tests. Nil means ask the engine.
-	sleepingCards                 func() map[string]map[int]bool
-	partitionProbeStateMu         sync.Mutex
+	sleepingCards func() map[string]map[int]bool
+	// cardStateMu guards card-owned state whose lifetime is shared by the
+	// collector and RPC paths. In particular, the periodic runtime-check
+	// runner is installed by the background loop while status/RPC work may
+	// inspect or trigger it concurrently.
+	cardStateMu                   sync.Mutex
 	partitionProbeInputsSeen      bool
 	partitionProbeFingerprintSeen string
 	// modelsDirMu guards modelsDir: the server can move the models root at any
@@ -303,6 +307,7 @@ func newNodeRuntime(log *slog.Logger, driver runtime.Driver, modelsDir, forceDri
 	}
 	n.occupancy.load(filepath.Join(stateDir, cardOccupancyFile))
 	n.storage = newStorageRuntime(log, stateDir, n.mountBusy, storageUsers(n), mountRunner, nodeRoot)
+	n.storage.removal = directoryRemoval{stateDir: stateDir, roots: n.storageRoots, remove: n.removeModelPathWith}
 	n.servingForward = newServingForwarder(log, n.currentNodeToken, n.instanceAPIPort)
 	n.perftest = perftest.Host(stateDir)
 	if accelerator.HasRuntimeAssetBundles(prober.Vendor()) {
@@ -485,8 +490,8 @@ func (n *NodeRuntime) CachedPartitionProbes() []proto.PartitionProbeResult {
 
 func (n *NodeRuntime) partitionProbeNeedsRefresh(reports []proto.AssetReport, gpus []proto.GPUInfo) bool {
 	fingerprint := partitionProbeFingerprint(reports, gpus, n.RuntimeDriverName())
-	n.partitionProbeStateMu.Lock()
-	defer n.partitionProbeStateMu.Unlock()
+	n.cardStateMu.Lock()
+	defer n.cardStateMu.Unlock()
 	changed := n.partitionProbeInputsSeen && n.partitionProbeFingerprintSeen != fingerprint
 	n.partitionProbeInputsSeen = true
 	n.partitionProbeFingerprintSeen = fingerprint

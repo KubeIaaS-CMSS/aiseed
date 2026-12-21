@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -206,8 +207,9 @@ func TestRegistryCredentialTestWithAnUnreadableSecret(t *testing.T) {
 
 // The success and rejection paths need a registry the server trusts, which an
 // httptest server's certificate is not. The scenario therefore runs in a child
-// copy of this test binary whose system roots are the fake registry's
-// certificate (SSL_CERT_FILE); the parent owns the registry and checks what it
+// copy of this test binary whose roots are the fake registry's certificate.
+// Explicit fallback roots also work on platforms whose native verifier ignores
+// SSL_CERT_FILE. The parent owns the registry and checks what it
 // received.
 const loginChildEnv = "AISEED_TEST_REGISTRY_LOGIN_HOST"
 
@@ -267,7 +269,7 @@ func TestRegistryCredentialTestAgainstATrustedRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestRegistryLoginChild$", "-test.v")
-	cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+certFile, "SSL_CERT_DIR="+t.TempDir(), loginChildEnv+"="+strings.TrimPrefix(server.URL, "https://"))
+	cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+certFile, "SSL_CERT_DIR="+t.TempDir(), "GODEBUG="+os.Getenv("GODEBUG")+",x509usefallbackroots=1", loginChildEnv+"="+strings.TrimPrefix(server.URL, "https://"))
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestRegistryLoginChild") {
 		t.Fatalf("child run failed: %v\n%s", err, out)
@@ -297,6 +299,15 @@ func TestRegistryLoginChild(t *testing.T) {
 	if host == "" {
 		t.Skip("runs only as the child of TestRegistryCredentialTestAgainstATrustedRegistry")
 	}
+	cert, err := os.ReadFile(os.Getenv("SSL_CERT_FILE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(cert) {
+		t.Fatal("fixture certificate is not valid PEM")
+	}
+	x509.SetFallbackRoots(roots)
 	rig := newPullRig(t)
 	if code, body := rig.do(rig.admin, "POST", "/api/v1/pull/credentials", fmt.Sprintf(`{"host":%q,"username":"basic-ok","secret":"pw-1"}`, host)); code != 201 {
 		t.Fatalf("create = %d %s", code, body)

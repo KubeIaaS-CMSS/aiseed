@@ -52,6 +52,17 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], qualityItems: impor
 afterEach(() => { cleanup(); toast.dismiss(); Object.assign(api, original); analyticsApi.keyUsage = originalKeyUsage; analyticsApi.keyQuality = originalKeyQuality; });
 after(() => closeChannels());
 
+async function showTTFTColumn() {
+  const user = userEvent.setup();
+  const card = screen.getByText(k.table.requests7d).closest(".ant-card")!;
+  await user.click(within(card as HTMLElement).getByRole("button", { name: locale.common.resourceTable.settings }));
+  const drawer = within(await screen.findByRole("dialog"));
+  const checkbox = drawer.getByRole("checkbox", { name: k.table.ttftP95 });
+  if (checkbox.getAttribute("aria-checked") !== "true") await user.click(checkbox);
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+}
+
 for (const restore of [false, true]) {
   test(`a committed ${restore ? "restoration" : "renewal"} is confirmed after its response is lost`, async () => {
     const minimum = new Date(2030, 0, 1);
@@ -727,6 +738,7 @@ test("token table shows per-key requests, TTFT p95 and errors when the quality f
     { prefix: "gw-agent001", requests: 6913, error: 27, ttft_p95_ms: 1180 },
   ]);
   assert.ok(await screen.findByText(k.table.requests7d));
+  await showTTFTColumn();
   assert.ok(screen.getByText(k.table.ttftP95));
   assert.ok(screen.getByText(k.table.errors7d));
   assert.ok(screen.getByText("18,420"));
@@ -759,6 +771,7 @@ test("token table keeps other columns when the quality feed fails", async () => 
   setup([{ name: "ops", prefix: "gw-ops00001", user_id: 7, created_at: "2026-10-01T00:00:00Z", ...all }], [], new Error("key-quality not deployed"));
   assert.ok(await screen.findByText("gw-ops00001"));
   assert.ok(screen.getByText(k.table.requests7d));
+  await showTTFTColumn();
   assert.ok(screen.getByText(k.table.ttftP95));
   assert.ok(screen.getByText(k.table.errors7d));
   assert.ok(screen.getAllByText("—").length >= 3);

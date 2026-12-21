@@ -289,7 +289,7 @@ test("ticking sources asks the server for the nodes of any of them and keeps the
   assert.equal(address(), "/providers");
 });
 
-test("a status filter set on a list opened on a source keeps the source: both go to the server and the address is left as it was", async () => {
+test("a status filter set on a list opened on a source keeps both filters in the server request and the address", async () => {
   const offline = { ...node("ecs-down", { resource: "vm", provider_id: 3, provider_name: "ali-prod", provider_kind: "aliyun" }), state: "offline" as const };
   stubApi([...fleet, offline]);
   const { address } = renderAt(platformNodesPath(3));
@@ -300,7 +300,7 @@ test("a status filter set on a list opened on a source keeps the source: both go
   fireEvent.click(within(await screen.findByRole("group", { name: "Filter by Status" })).getByRole("checkbox", { name: "Offline" }));
   await waitFor(() => assert.deepEqual(listed(), ["ecs-down"]));
   assert.deepEqual([queries.at(-1)?.state, queries.at(-1)?.extra?.source], [["offline"], ["provider:3"]]);
-  assert.equal(address(), platformNodesPath(3));
+  assert.equal(address(), `${platformNodesPath(3)}&state=offline`);
   assert.deepEqual(chips(), ["Status: Offline", "Source: ali-prod"]);
 });
 

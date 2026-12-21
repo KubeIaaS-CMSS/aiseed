@@ -23,6 +23,7 @@ var rpcRules = map[string]rule{
 	proto.RPCFSReadFile:                allowInDir,
 	proto.RPCFSStat:                    allowInDir,
 	proto.RPCRegisterPath:              allowInDir,
+	proto.RPCStorageDirectoryRemove:    allowInDir, // receipt replay and removal stay inside this node's models
 	proto.RPCPartitionReprobe:          allow,
 	proto.RPCModelCopyStop:             allow,
 	proto.RPCModelDownloadStop:         allow, // stops a task by key/attempt; no host filesystem or network access

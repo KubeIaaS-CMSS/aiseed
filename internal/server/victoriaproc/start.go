@@ -41,18 +41,16 @@ func (p *Proc) spawn(life context.Context, port int) (*generation, error) {
 	stderr := &lineWriter{p: p, tail: g.stderr, stream: "stderr"}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("%s: could not start %s: %w", p.opts.Kind, p.opts.Binary, err)
-	}
 	g.cmd = cmd
 	g.writers = []*lineWriter{stdout, stderr}
+	if err := startChild(cmd, func() { p.wait(g) }); err != nil {
+		return nil, fmt.Errorf("%s: could not start %s: %w", p.opts.Kind, p.opts.Binary, err)
+	}
 
 	p.mu.Lock()
 	p.current = g
 	p.port = port
 	p.mu.Unlock()
-
-	go p.wait(g)
 
 	p.log.Info("victoria process started",
 		"kind", p.opts.Kind, "pid", cmd.Process.Pid, "port", port, "retention", retentionArg(retention))

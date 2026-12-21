@@ -260,4 +260,6 @@ type StoragePeersResult struct {
 type StorageRemoveParams struct {
 	StorageID uint   `json:"storage_id"`
 	RelPath   string `json:"rel_path"`
+	// RequireCompleteModel rechecks an adopted directory before renaming it.
+	RequireCompleteModel bool `json:"require_complete_model,omitempty"`
 }

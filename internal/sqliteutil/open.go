@@ -35,7 +35,7 @@ func WrapOpenError(dsn string, err error) error {
 	if !errors.As(err, &coded) || coded.Code()&255 != 14 {
 		return err
 	}
-	message := strings.Replace(err.Error(), coded.Error(),
+	message := strings.Replace(fmt.Sprint(err), fmt.Sprint(coded),
 		fmt.Sprintf("cannot open database file (SQLITE_CANTOPEN, code %d)", coded.Code()), 1)
 	path, readOnly, memory := databasePath(dsn)
 	if memory {

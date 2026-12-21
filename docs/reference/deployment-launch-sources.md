@@ -307,6 +307,8 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 
 评估的 `resources`、创建、编辑与 controller 下发使用同一个解析结果。实例 `resources` 来自启动快照；详情在数值变化时给出 `next_resources`，下次不限则为 `next_unlimited: true`。站点设置变化影响之后新建的容器，不改变现有容器；编辑省略本字段保留原值，显式零值恢复沿用。
 
+部署详情只为当前选中的实例读取并每 5 秒刷新实例详情，以展示当前与下次启动上限；不逐个读取其他实例。读取失败时保留当前启动快照，明确提示下次上限读取失败并提供重试，切换实例不会显示上一个实例的迟到结果。
+
 Docker、nerdctl 写 CPU 配额和内存硬上限，交换上限等于内存上限；Kubernetes 写 limits，并保证 requests 不高于 limits。host 与 runveil 不能执行这些上限。agent 还须通过 cgroup 能力探针，旧 agent、缺少 cpu/memory controller 或不能限制交换空间的节点不能承接有限制的启动。在线旧 agent 没有声明能力时属于已知不支持，不能按离线未知处理。
 
 原始 `--cpus`、CPU quota/period、`--memory`、swap 和 `--cgroup-conf` 直接写 cgroup 等 docker 选项不能成为第二入口，返回 `DOCKER_ARG_USE_RESOURCE_FIELD`；升级只把可无损表示的旧配置迁到类型字段；显式零值不限迁为 `-1`，不会改成沿用。无效值、CPU 表达形式冲突、软预留或不能表达的交换配置会拒绝升级并回滚整笔迁移与版本 marker；修正错误指出的原配置后可重试。标签、主机名等选项的值即使以 `--cpus` 开头也不是资源限制。明确的 CPU KV 层和权重 CPU 卸载需求超过内存上限时拒绝启动；CPU 卸载预算按每个本地 GPU worker 累计，KV 层只计一次。共享内存与引擎预算接近上限时告警，未采集的进程开销不当作已知值。L1 休眠与启动 prewarm 共用容器预算：从实例实际命令及卡分配计算本地模型份额，计入 DP 副本和 TP/PP 分片；CPU 卸载的权重已经属于模型，使用模型份额与卸载预算的较大者，再加本地 KV 层，不重复相加。未应用的部署编辑不会改变当前实例的预算。OOM 文案引用实例启动时的上限，启动期间在该上限被杀的相同配置不自动重试。

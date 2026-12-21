@@ -303,6 +303,18 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if mf != nil && registeredDirectory(mf) && mf.State == proto.MFDeleting {
+		a.resumeDirectoryDeletion(w, r, mf)
+		return
+	}
+	if mf != nil && registeredDirectory(mf) {
+		release, err := a.reserveDirectoryDeletion(mf, storage)
+		if err != nil {
+			writeModelDirectoryForgetError(w, err)
+			return
+		}
+		defer release()
+	}
 	if err := a.d.Store.CheckModelFileEviction(ref); err != nil {
 		if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, err)
@@ -313,30 +325,60 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	filesRetained := false
+	if mf != nil && registeredDirectory(mf) {
+		canDelete, err := a.mayDeleteDirectory(r.Context(), node.UUID, mf.Path, 0)
+		if err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+		filesRetained = !canDelete
+		release, err := a.reserveInspectedDirectory(mf)
+		if err != nil {
+			writeModelDirectoryForgetError(w, err)
+			return
+		}
+		defer release()
+		if err := a.d.Store.CheckInspectedModelFile(*mf); err != nil {
+			writeModelDirectoryForgetError(w, err)
+			return
+		}
+	}
+	if mf != nil && registeredDirectory(mf) && !filesRetained {
+		a.finishDirectoryDeletion(w, r, mf, store.DirectoryDeletionTarget{NodeID: node.ID})
+		return
+	}
 	if mf != nil && mf.State == proto.MFSyncing && a.d.ModelTransfers != nil {
 		if _, err := a.d.ModelTransfers.Cancel(r.Context(), modelID, node.UUID); err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
 	}
-	if mf != nil && a.d.CallNode != nil {
-		if _, err := a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": mf.Path}); err != nil {
+	if mf != nil && !filesRetained && a.d.CallNode != nil {
+		_, err := a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": mf.Path})
+		if err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
 	}
-	result, err := a.d.Store.EvictModelFile(ref)
+	var result store.ModelFileEviction
+	if mf != nil && registeredDirectory(mf) {
+		err = a.d.Store.ForgetInspectedModelFile(*mf)
+		result = store.ModelFileEviction{LogicalBytes: mf.SizeBytes, PhysicalBytes: mf.Downloaded}
+	} else {
+		result, err = a.d.Store.EvictModelFile(ref)
+	}
 	if err != nil {
-		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, err)
-		} else {
-			writeErr(w, http.StatusInternalServerError, err)
-		}
+		writeModelDirectoryForgetError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	if filesRetained {
+		result.PhysicalBytes = 0
+	}
+	writeJSON(w, http.StatusOK, struct {
+		store.ModelFileEviction
+		FilesRetained bool `json:"files_retained,omitempty"`
+	}{ModelFileEviction: result, FilesRetained: filesRetained})
 }
 
 // deleteModelInStorage removes a model from a shared storage: the one copy
@@ -358,6 +400,18 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeStoreErr(w, err)
 		return
+	}
+	if registeredDirectory(row) && row.State == proto.MFDeleting {
+		a.resumeDirectoryDeletion(w, r, row)
+		return
+	}
+	if registeredDirectory(row) {
+		release, err := a.reserveDirectoryDeletion(row, storage)
+		if err != nil {
+			writeModelDirectoryForgetError(w, err)
+			return
+		}
+		defer release()
 	}
 	if err := a.d.Store.StorageAcceptsWrites(storage); err != nil {
 		writeStorageWriteErr(w, storage, err)
@@ -393,37 +447,92 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			map[string]any{"control_planes": inUse, "storage": storage.Name})
 		return
 	}
-	// Node caches of an nfs_cache storage go first: they are this control
-	// plane's own and must not outlive the authoritative copy.
-	if storage.Type == proto.StorageNFSCache {
-		if files, err := a.d.Store.ModelFilesForModel(modelID); err == nil {
-			for _, file := range files {
-				if file.StorageID != storage.ID || file.NodeID == 0 {
-					continue
-				}
-				if node, err := a.d.Store.NodeByID(file.NodeID); err == nil && a.d.CallNode != nil && file.Path != "" {
-					_, _ = a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": file.Path})
-				}
-				_ = a.d.Store.DeleteModelFileRow(file.ID)
-			}
-		}
-	}
 	node, err := a.storageWriteNode(storage)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
+	if registeredDirectory(row) {
+		state, err := a.d.Store.StorageNodeStateFor(storage.ID, node.ID)
+		if err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+		host, ok := store.SharedHostPath(state.Path, row.Path)
+		if !ok {
+			writeProductError(w, http.StatusConflict, ErrorModelPathRequired, "invalid model directory path", nil)
+			return
+		}
+		canDelete, err := a.mayDeleteDirectory(r.Context(), node.UUID, host, storage.ID)
+		if err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+		release, err := a.reserveInspectedDirectory(row)
+		if err != nil {
+			writeModelDirectoryForgetError(w, err)
+			return
+		}
+		defer release()
+		if err := a.d.Store.CheckInspectedModelFile(*row); err != nil {
+			writeModelDirectoryForgetError(w, err)
+			return
+		}
+		if !canDelete {
+			if err := a.d.Store.ForgetInspectedModelFile(*row); err != nil {
+				writeModelDirectoryForgetError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"deleted": row.Path, "size_bytes": int64(0), "files_retained": true})
+			return
+		}
+		a.finishDirectoryDeletion(w, r, row, store.DirectoryDeletionTarget{NodeID: node.ID, Storage: *storage, Root: state.Path})
+		return
+	}
+	// Node caches of an nfs_cache storage go first: they are this control
+	// plane's own and must not outlive the authoritative copy.
+	if storage.Type == proto.StorageNFSCache {
+		files, err := a.d.Store.ModelFilesForModel(modelID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		{
+			for _, file := range files {
+				if file.StorageID != storage.ID || file.NodeID == 0 {
+					continue
+				}
+				cacheNode, err := a.d.Store.NodeByID(file.NodeID)
+				if err != nil {
+					writeErr(w, http.StatusConflict, err)
+					return
+				}
+				if file.Path != "" {
+					if _, err := a.d.CallNode(r.Context(), cacheNode.UUID, proto.RPCModelEvict, map[string]string{"path": file.Path}); err != nil {
+						writeErr(w, http.StatusConflict, err)
+						return
+					}
+				}
+				if err := a.d.Store.DeleteModelFileRow(file.ID); err != nil {
+					writeErr(w, http.StatusInternalServerError, err)
+					return
+				}
+			}
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
+	_, err = a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path})
+	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	if err := a.d.Store.DeleteModelFileRow(row.ID); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	err = a.d.Store.DeleteModelFileRow(row.ID)
+	if err != nil {
+		writeModelDirectoryForgetError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": row.Path, "size_bytes": row.SizeBytes})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": row.Path, "size_bytes": row.SizeBytes, "files_retained": false})
 }
 
 func (a *apiHandlers) storageWriteNode(storage *store.Storage) (*store.Node, error) {

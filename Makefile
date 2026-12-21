@@ -637,6 +637,7 @@ L2_SHARD_WEIGHTS ?= $(if $(wildcard test/l2/shard-weights.txt),test/l2/shard-wei
 
 .PHONY: test-l2
 test-l2:
+	@if [ "$$($(GO) env GOOS)" = linux ]; then ./scripts/fetch-victoria.sh; fi
 	@set -eu; \
 	mkdir -p $(TEST_LOG_DIR); \
 	run_flag=""; \

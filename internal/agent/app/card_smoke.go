@@ -35,7 +35,7 @@ func (n *NodeRuntime) startCardSmoke(ctx context.Context) {
 	if gpu.IsSynthetic(n.prober) {
 		return
 	}
-	n.cardSmoke = cardsmoke.New(cardsmoke.Config{
+	runner := cardsmoke.New(cardsmoke.Config{
 		Cards: func(ctx context.Context) []cardsmoke.Card { return n.smokeCards(ctx, check) },
 		Try:   cardSmokeAttempt(check),
 		Busy: func(card cardsmoke.Card) bool {
@@ -60,10 +60,22 @@ func (n *NodeRuntime) startCardSmoke(ctx context.Context) {
 		Interval:    accelerator.RuntimeCheckPeriod,
 	})
 	if n.engine != nil {
-		n.engine.SetCardGate(n.cardSmoke.WaitIdle)
+		n.engine.SetCardGate(runner.WaitIdle)
 	}
+	n.cardStateMu.Lock()
+	n.cardSmoke = runner
 	n.cardSmokeCtx = ctx
-	go n.cardSmoke.Run(ctx)
+	n.cardStateMu.Unlock()
+	go runner.Run(ctx)
+}
+
+// cardSmokeSnapshot returns the installed runtime-check runner and its
+// lifetime together. The background loop installs both while status and RPC
+// paths may be reading them concurrently.
+func (n *NodeRuntime) cardSmokeSnapshot() (*cardsmoke.Runner, context.Context) {
+	n.cardStateMu.Lock()
+	defer n.cardStateMu.Unlock()
+	return n.cardSmoke, n.cardSmokeCtx
 }
 
 // cardSmokeAttempt translates a runtime that never reached the card into the
@@ -144,10 +156,11 @@ func (n *NodeRuntime) CardHealthFindings(ctx context.Context, gpus []proto.GPUIn
 
 // applyRuntimeFindings marks the cards the runtime check last failed on.
 func (n *NodeRuntime) applyRuntimeFindings(gpus []proto.GPUInfo) {
-	if n.cardSmoke == nil {
+	runner, _ := n.cardSmokeSnapshot()
+	if runner == nil {
 		return
 	}
-	outcomes := n.cardSmoke.Outcomes()
+	outcomes := runner.Outcomes()
 	if len(outcomes) == 0 {
 		return
 	}
@@ -219,7 +232,8 @@ func runtimeUnusableEvidence(at time.Time, detail string) []accelerator.HealthFi
 // failed is still found: its instances stop serving, and the failure of the
 // last of them asks it.
 func (n *NodeRuntime) recheckCardsAfterStartFailure(uuid string) {
-	if n.cardSmoke == nil || uuid == "" {
+	runner, runnerCtx := n.cardSmokeSnapshot()
+	if runner == nil || uuid == "" {
 		return
 	}
 	idents := map[string]bool{}
@@ -239,13 +253,13 @@ func (n *NodeRuntime) recheckCardsAfterStartFailure(uuid string) {
 	if len(idents) == 0 {
 		return
 	}
-	ctx := n.cardSmokeCtx
+	ctx := runnerCtx
 	if ctx == nil {
 		return
 	}
 	// Off the reporting path: the check shells out per card, and an instance
 	// status must not wait for it.
-	go n.cardSmoke.CheckNow(ctx, idents)
+	go runner.CheckNow(ctx, idents)
 }
 
 // instanceCards is a seam over the engine, which starts containers and has no

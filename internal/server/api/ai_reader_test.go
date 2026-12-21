@@ -112,7 +112,7 @@ func TestAIReaderLogsEachReadWithTheAsker(t *testing.T) {
 	}
 	claims, _ := signer.Verify(token)
 	if record["msg"] != "ai api read" || record["user"] != claims.Username || record["route"] != "/api/v1/monitor/metrics" ||
-		record["target"] != "/api/v1/monitor/metrics?x=1" || record["status"] != float64(200) || record["bytes"].(float64) <= 0 {
+		record["target"] != nil || record["impact"] != "read" || record["status"] != float64(200) || record["bytes"].(float64) <= 0 {
 		t.Fatalf("log record = %v", record)
 	}
 }

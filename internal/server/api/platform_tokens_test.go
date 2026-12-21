@@ -174,7 +174,7 @@ func TestPlatformTokenCreateWireAndValidation(t *testing.T) {
 	}
 
 	for body, want := range map[string]string{
-		`{"name":"x","scope":"admin"}`:          `{"code":"PLATFORM_TOKEN_SCOPE_INVALID","error":"scope must be read or write","params":{"scope":"admin"}}`,
+		`{"name":"x","scope":"admin"}`:          `{"code":"PLATFORM_TOKEN_SCOPE_INVALID","error":"unknown platform token scope","params":{"scope":"admin"}}`,
 		`{"name":"  "}`:                         `"code":"PLATFORM_TOKEN_NAME_INVALID"`,
 		`{"name":"x","expires_in_days":-1}`:     `"code":"PLATFORM_TOKEN_EXPIRY_INVALID"`,
 		`{"name":"x","expires_in_days":100000}`: `"code":"PLATFORM_TOKEN_EXPIRY_INVALID"`,

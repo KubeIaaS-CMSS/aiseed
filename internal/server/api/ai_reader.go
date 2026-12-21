@@ -113,7 +113,7 @@ func (rd *aiReader) readRequest(ctx context.Context, method, target, pattern str
 	start := time.Now().UTC()
 	rd.mux.ServeHTTP(w, req)
 	if rd.log != nil {
-		rd.log.Info("ai api read", slog.String("user", rd.user), slog.String("route", pattern), slog.String("target", target), slog.String("method", method),
+		rd.log.Info("ai api read", slog.String("user", rd.user), slog.String("route", pattern), slog.String("impact", string(aihelper.ClassifyRequest(method, pattern, req.URL.RawQuery))), slog.String("method", method),
 			slog.Int("status", w.status), slog.Int("bytes", w.body.Len()), slog.Int64("ms", time.Since(start).Milliseconds()), slog.Bool("too_large", w.over))
 	}
 	if w.over {

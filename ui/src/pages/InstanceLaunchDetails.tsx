@@ -5,7 +5,7 @@ import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { Instance } from "../api";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
-import InstanceContainerResources from "./InstanceContainerResources";
+import { LiveInstanceContainerResources } from "./InstanceContainerResources";
 import InstanceLaunchFacts from "./InstanceLaunchFacts";
 import InstanceLaunchValue from "./InstanceLaunchValue";
 
@@ -28,7 +28,7 @@ export default function InstanceLaunchDetails({ inst, preparation }: { inst: Ins
 
   return (
     <div className="instance-launch-details">
-      <InstanceContainerResources inst={inst} />
+      <LiveInstanceContainerResources inst={inst} />
       <div className="instance-launch-buttons">
         {preparation && (
           <Button

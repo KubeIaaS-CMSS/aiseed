@@ -9,15 +9,16 @@ package dto
 // question, and a user turn of history carries its own; the limits are those
 // GET /api/v1/ai/available answers.
 type AIAskRequest struct {
-	Task         string      `json:"task"`
-	InstanceUUID string      `json:"instance_uuid,omitempty"`
-	ModelID      uint        `json:"model_id,omitempty"`
-	DeploymentID uint        `json:"deployment_id,omitempty"`
-	NodeUUID     string      `json:"node_uuid,omitempty"`
-	Question     string      `json:"question,omitempty"`
-	Images       []string    `json:"images,omitempty"`
-	History      []AIMessage `json:"history,omitempty"`
-	Locale       string      `json:"locale,omitempty"`
+	PermissionMode string      `json:"permission_mode,omitempty"`
+	Task           string      `json:"task"`
+	InstanceUUID   string      `json:"instance_uuid,omitempty"`
+	ModelID        uint        `json:"model_id,omitempty"`
+	DeploymentID   uint        `json:"deployment_id,omitempty"`
+	NodeUUID       string      `json:"node_uuid,omitempty"`
+	Question       string      `json:"question,omitempty"`
+	Images         []string    `json:"images,omitempty"`
+	History        []AIMessage `json:"history,omitempty"`
+	Locale         string      `json:"locale,omitempty"`
 }
 
 // AIMessage is one earlier turn of a thread.
@@ -31,9 +32,11 @@ type AIMessage struct {
 // answer, and whether the service in use takes images - with the limits an
 // ask's images must keep - so the console offers pasting only then.
 type AIAvailability struct {
-	Available  bool          `json:"available"`
-	ImageInput bool          `json:"image_input"`
-	Images     *AIImageLimit `json:"images,omitempty"`
+	PermissionModes       []string      `json:"permission_modes"`
+	DefaultPermissionMode string        `json:"default_permission_mode"`
+	Available             bool          `json:"available"`
+	ImageInput            bool          `json:"image_input"`
+	Images                *AIImageLimit `json:"images,omitempty"`
 }
 
 // AIImageLimit bounds the images of one ask: per message, per request (the
@@ -49,10 +52,11 @@ type AIImageLimit struct {
 // AIAnswer is the answer and how the model reached it: every tool it called,
 // the LLM round trips and the tokens they cost.
 type AIAnswer struct {
-	Answer string   `json:"answer"`
-	Steps  []AIStep `json:"steps"`
-	Calls  int      `json:"calls"`
-	Usage  AIUsage  `json:"usage"`
+	Changes []AIChangeCard `json:"changes,omitempty"`
+	Answer  string         `json:"answer"`
+	Steps   []AIStep       `json:"steps"`
+	Calls   int            `json:"calls"`
+	Usage   AIUsage        `json:"usage"`
 }
 
 type AIStep struct {

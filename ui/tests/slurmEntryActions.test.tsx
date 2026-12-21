@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { REMOVE_CHECK_COMMAND, UNINSTALL_AGENTS_COMMAND, ehpcEntry, slurmEntry, SLURM_DEFAULTS, SETUP_COMMAND } from "./helpers/platformFixtures.ts";
 import { chooseRowAction, rowActions } from "./helpers/rowActions.ts";
+import { framesSettled } from "./helpers/platformDialog.ts";
 
 // What an administrator does to a Slurm entry (ui/src/pages/slurm/SlurmEntryActions.tsx):
 // the actions it offers by what the server says of the entry, revoking, the
@@ -250,15 +251,15 @@ test("Escape closes the delete dialog and Tab reaches its controls in order", as
   const calls = stubApi();
   const { user } = renderActions(slurmEntry({ node_count: 3, delete_with_nodes_allowed: true, delete_with_nodes_blocker: "" }));
   await chooseRowAction(user, group().parentElement as HTMLElement, s.actions.delete);
-  await dialog();
-  const order: string[] = [];
-  for (let i = 0; i < 6 && order.length < 4; i += 1) {
+  const d = await dialog();
+  await framesSettled();
+  const checkbox = d.getByRole("checkbox", { name: /Delete the cluster together with/ });
+  await waitFor(() => assert.ok(document.activeElement === checkbox, "the dialog focuses its first control"));
+  for (const name of [s.delete.uninstall, s.delete.cancel, en.locale.common.actions.close]) {
     await user.tab();
-    const name = document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent || document.activeElement?.getAttribute("role") || "";
-    if (name && !order.includes(name)) order.push(name);
+    assert.ok(document.activeElement === d.getByRole("button", { name }), `Tab reaches ${name} in order`);
   }
-  assert.ok(order.includes(s.delete.uninstall) && order.includes(s.delete.cancel), order.join("|"));
-  escape();
+  await user.keyboard("{Escape}");
   await noDialog();
   assert.equal(calls.delete, undefined);
 });

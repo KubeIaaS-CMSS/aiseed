@@ -114,6 +114,7 @@ type cachedView struct {
 	stats     map[string]FileInfo
 	reads     map[rangeKey][]byte
 	readBytes int64
+	readError bool
 }
 
 func cacheView(view FileView) *cachedView {
@@ -127,6 +128,7 @@ func (v *cachedView) ReadDir(ctx context.Context, name string) ([]FileInfo, erro
 		return found, nil
 	}
 	found, err := v.FileView.ReadDir(ctx, name)
+	v.recordReadError(err)
 	if err == nil {
 		v.dirs[name] = found
 	}
@@ -140,6 +142,7 @@ func (v *cachedView) Stat(ctx context.Context, name string) (FileInfo, error) {
 		return found, nil
 	}
 	found, err := v.FileView.Stat(ctx, name)
+	v.recordReadError(err)
 	if err == nil {
 		v.stats[name] = found
 	}
@@ -154,6 +157,7 @@ func (v *cachedView) ReadRange(ctx context.Context, name string, offset, length 
 		return found, nil
 	}
 	found, err := v.FileView.ReadRange(ctx, name, offset, length)
+	v.recordReadError(err)
 	// Streaming indices and GGUF token tables must not accumulate their
 	// entire contents in the cache. Small shared documents still reuse reads.
 	if err == nil && v.readBytes+int64(len(found)) <= maxDocumentBytes {
@@ -161,4 +165,12 @@ func (v *cachedView) ReadRange(ctx context.Context, name string, offset, length 
 		v.readBytes += int64(len(found))
 	}
 	return found, err
+}
+
+func (v *cachedView) recordReadError(err error) {
+	// Missing optional files are normal format evidence. Other failures leave
+	// the directory's contents unknown, even if another rule recognizes it.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		v.readError = true
+	}
 }

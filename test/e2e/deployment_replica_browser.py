@@ -64,11 +64,17 @@ def ui_ready(drawer, labels, document):
 
 
 def chat(server, key, served):
+    before = int(time.time())
     status, value = http(server.base, "POST", "/v1/chat/completions", key, {
         "model": served, "messages": [{"role": "user", "content": "replica-recovery"}]})
+    after = int(time.time())
     check(status == 200, f"gateway HTTP {status}: {value}")
+    created = value.get("created")
+    check(type(created) is int and before <= created <= after,
+          "gateway completion timestamp is not within the actual request interval")
     fixture.strict(value, {"id": "fake-engine-completion", "object": "chat.completion",
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": fixture.CONTENT}, "finish_reason": "stop"}],
+        "created": created, "model": served,
+        "choices": [{"index": 0, "logprobs": None, "message": {"role": "assistant", "content": fixture.CONTENT}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 16, "completion_tokens": 8, "total_tokens": 24}}, "gateway response")
     return value
 

@@ -19,7 +19,7 @@ from local_browser_fixture import Artifacts as RealArtifacts
 
 class MainLifecycle(unittest.TestCase):
     def run_main(self, *, fail_write=0, context_error=False, browser_error=False,
-                 business_error=False, screenshot_error=False, context_setup_error=False, server_stop="ok", admin_token="fixture-admin-secret", stream_stop=True, prepare_error=False, discovery_error=False, cleanup_error=False, agent_stop_error=False, image_cleanup_timeout=False):
+                 business_error=False, screenshot_error=False, context_setup_error=False, server_stop="ok", admin_token="fixture-admin-secret", stream_stop=True, prepare_error=False, discovery_error=False, cleanup_error=False, agent_stop_error=False, image_cleanup_timeout=False, selected_case="scale"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / "binary"
@@ -63,6 +63,8 @@ class MainLifecycle(unittest.TestCase):
                     super().write_json(name, value)
 
             def prepare(server, token, run_id, report, holder, agent_bin, remember, replicas):
+                if selected_case in ("node-related", "assistant"):
+                    self.assertEqual(replicas, 1)
                 holder["agent"] = agent
                 holder["stream"] = MagicMock()
                 holder["stream"].stop.return_value = stream_stop
@@ -93,11 +95,16 @@ class MainLifecycle(unittest.TestCase):
                 if business_error:
                     raise AssertionError("primary business failure")
                 report["evidence"] = [{"layer": name} for name in
-                    ("ui", "request", "persistence", "execution", "cleanup")]
-            business.__name__ = "test_replicas"
+                    ("ui", "request", "persistence", "execution", "runtime", "cleanup")]
+            business.__name__ = {"batch": "test_batch", "related": "test_related", "resources": "test_resources",
+                                 "node-related": "test_node_related", "assistant": "test_assistant"}.get(selected_case, "test_replicas")
             # Simulate the bound case definition while exercising real main.
             business.__code__ = business.__code__.replace(
-                co_filename=str(case.ROOT / "test/e2e/deployment_replica_browser.py"))
+                co_filename=str(case.ROOT / {"batch": "test/e2e/deployment_batch_browser.py",
+                    "related": "test/e2e/model_related_browser.py",
+                    "node-related": "test/e2e/node_related_browser.py",
+                    "resources": "test/e2e/container_resources_browser.py",
+                    "assistant": "test/e2e/assistant_deployment_browser.py"}.get(selected_case, "test/e2e/deployment_replica_browser.py")))
 
             def command(args, **kwargs):
                 if args[:2] == ["docker", "info"]:
@@ -113,25 +120,36 @@ class MainLifecycle(unittest.TestCase):
 
             previous_umask = os.umask(0o077)
             try:
-                def local_server(binary, work):
+                def local_server(binary, work, *, auto_check_updates, victoria_bin_dir):
+                    self.assertIs(auto_check_updates, False)
+                    self.assertEqual(victoria_bin_dir, case.ROOT / "data/victoria-bin")
                     server.work = work
                     return server
-                with patch.dict(case.os.environ, {"DOCKER_HOST": "unix:///tmp/replica-unit-docker.sock", "DOCKER_CONTEXT": ""}), \
-                        patch.object(case, "Artifacts", Artifacts), patch.object(case, "LocalServer", side_effect=local_server), \
-                        patch.object(case, "http", return_value=(200, {"token": admin_token})), \
-                        patch.object(case.replica_fixture, "create", side_effect=prepare), \
+                with contextlib.ExitStack() as stack:
+                    reclaimed = stack.enter_context(patch.object(case.container_fixture, "cleanup", side_effect=cleanup))
+                    for boundary in (
+                        patch.dict(case.os.environ, {"DOCKER_HOST": "unix:///tmp/replica-unit-docker.sock", "DOCKER_CONTEXT": ""}),
+                        patch.object(case, "Artifacts", Artifacts), patch.object(case, "LocalServer", side_effect=local_server),
+                        patch.object(case, "http", return_value=(200, {"token": admin_token})),
+                        patch.object(case.replica_fixture, "create", side_effect=prepare),
                         patch.object(case.replica_fixture, "http", side_effect=(TimeoutError("injected discovery failure")
-                            if discovery_error else lambda *a, **k: (200, {"items": [{"id": 73, "name": "e2e-own-deployment"}]}))), \
-                        patch.object(case.container_fixture, "cleanup", side_effect=cleanup) as reclaimed, \
-                        patch.object(case, "test_replicas", business), \
-                        patch.object(case, "sync_playwright", return_value=playwright), \
-                        patch.object(case.shutil, "which", return_value="/fixture/docker"), \
-                        patch.object(case.subprocess, "run", side_effect=run_command), \
-                        patch.object(case.replica_fixture, "docker", return_value=""), \
-                        patch.object(case.subprocess, "check_output", side_effect=command), \
-                        patch.object(case.sys, "argv", ["case", "--case", "scale", "--server-bin", str(binary),
-                            "--agent-bin", str(binary), "--artifact-dir", str(output)]), \
-                        contextlib.redirect_stdout(io.StringIO()):
+                            if discovery_error else lambda *a, **k: (200, {"items": [{"id": 73, "name": "e2e-own-deployment"}]}))),
+                        patch.object(case, "test_replicas", business),
+                        patch.object(case, "test_batch", business),
+                        patch.object(case, "test_related", business),
+                        patch.object(case, "test_resources", business),
+                        patch.object(case, "test_node_related", business),
+                        patch.object(case, "test_assistant", business),
+                        patch.object(case, "sync_playwright", return_value=playwright),
+                        patch.object(case.shutil, "which", return_value="/fixture/docker"),
+                        patch.object(case.subprocess, "run", side_effect=run_command),
+                        patch.object(case.replica_fixture, "docker", return_value=""),
+                        patch.object(case.subprocess, "check_output", side_effect=command),
+                        patch.object(case.sys, "argv", ["case", "--case", selected_case, "--server-bin", str(binary),
+                            "--agent-bin", str(binary), "--artifact-dir", str(output)]),
+                        contextlib.redirect_stdout(io.StringIO()),
+                    ):
+                        stack.enter_context(boundary)
                     result = case.main()
             finally:
                 os.umask(previous_umask)
@@ -195,6 +213,50 @@ class MainLifecycle(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(report["status"], "PASS")
         self.assertTrue(report["browser_close_ok"])
+        self.assertTrue(report["environment_cleanup_ok"])
+
+    def test_batch_uses_its_bound_case_and_requires_runtime_evidence(self):
+        result, report = self.run_main(selected_case="batch")
+        self.assertEqual(result, 0)
+        self.assertEqual(report["contract"], "aiseed/deployment/replicas-batch")
+        self.assertEqual(report["target_ref"], "HEAD")
+        self.assertIn("runtime", {item["layer"] for item in report["evidence"]})
+
+    def test_assistant_requires_business_success_and_closes_owned_boundaries(self):
+        result, report = self.run_main(selected_case="assistant")
+        self.assertEqual(result, 0)
+        self.assertEqual(report["contract"], "aiseed/deployment/replicas-assistant")
+        self.assertTrue(report["environment_cleanup_ok"])
+        result, report = self.run_main(selected_case="assistant", business_error=True)
+        self.assertEqual(result, 1)
+        self.assertEqual(report["status"], "FAIL_TEST")
+        self.assertTrue(report["agent_stopped"])
+        self.assertTrue(report["server_stopped"])
+
+    def test_related_uses_its_bound_case_and_cleanup(self):
+        result, report = self.run_main(selected_case="related")
+        self.assertEqual(result, 0)
+        self.assertEqual(report["contract"], "aiseed/deployment/replicas-related")
+        self.assertTrue(report["environment_cleanup_ok"])
+
+    def test_node_related_uses_a_node_contract_and_requires_its_business_result(self):
+        result, report = self.run_main(selected_case="node-related")
+        self.assertEqual(result, 0)
+        self.assertEqual(report["contract"], "aiseed/node/related-deletion")
+        self.assertTrue(report["environment_cleanup_ok"])
+        result, report = self.run_main(selected_case="node-related", business_error=True)
+        self.assertEqual(result, 1)
+        self.assertEqual(report["status"], "FAIL_TEST")
+        self.assertTrue(report["environment_cleanup_ok"])
+
+    def test_resources_uses_its_bound_case_and_cleanup(self):
+        result, report = self.run_main(selected_case="resources")
+        self.assertEqual(result, 0)
+        self.assertEqual(report["status"], "PASS")
+        self.assertTrue(report["environment_cleanup_ok"])
+        result, report = self.run_main(selected_case="resources", business_error=True)
+        self.assertEqual(result, 1)
+        self.assertEqual(report["status"], "FAIL_TEST")
         self.assertTrue(report["environment_cleanup_ok"])
 
     def test_close_errors_keep_nonpass_and_all_other_cleanup_runs(self):

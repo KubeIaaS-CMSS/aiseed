@@ -180,6 +180,18 @@ func DecodeWeightSources(raw string) ([]WeightSource, error) {
 	}
 	var sources []WeightSource
 	err := json.Unmarshal([]byte(raw), &sources)
+	if typeErr := new(json.UnmarshalTypeError); errors.As(err, &typeErr) {
+		// Go 1.27 reports array element paths (for example ".1.repo_id")
+		// where earlier versions reported the owning Go type. Keep the stored
+		// column's public diagnostic stable across toolchain versions.
+		field := typeErr.Field
+		if dot := strings.LastIndexByte(field, '.'); dot >= 0 {
+			field = field[dot+1:]
+		}
+		if field != "" {
+			err = fmt.Errorf("json: cannot unmarshal %s into Go struct field WeightSource.%s of type %s", typeErr.Value, field, typeErr.Type)
+		}
+	}
 	return sources, err
 }
 

@@ -191,7 +191,7 @@ func (a *apiHandlers) listSlurmClusters(w http.ResponseWriter, r *http.Request) 
 	claims, _ := a.claimsFromRequest(r)
 	// The assistant reads this list as the asking administrator but never
 	// gets the commands: they carry the enrollment token.
-	admin := claims.Role == "admin" && !isAssistantRead(r)
+	admin := claims.Role == "admin" && requestToken(r) == nil && !isAssistantRead(r)
 	views, err := a.slurmViews(r.Context(), rows)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
