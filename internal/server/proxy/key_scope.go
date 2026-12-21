@@ -32,5 +32,27 @@ func keyScopeFrom(ctx context.Context) *store.APIKeyIdentity {
 func (p *Proxy) selectForRequest(ctx context.Context, modelName, affinity string) (*store.Deployment, target, *refusal, bool) {
 	adm := admissionFrom(ctx)
 	adm.rejectBusy = busyDeclared(ctx)
+	if id, ok := deploymentIDFrom(ctx); ok {
+		return p.selectFixedDeployment(ctx, id, modelName, affinity, adm)
+	}
 	return p.selectScopedDeploymentInstance(keyScopeFrom(ctx), modelName, affinity, adm)
+}
+
+// selectFixedDeployment routes an internal caller to the deployment saved in
+// its configuration. It deliberately does not fall back to another deployment
+// serving the same name; a changed or unavailable saved target is surfaced to
+// the caller and the assistant can ask the user to choose again.
+func (p *Proxy) selectFixedDeployment(ctx context.Context, id uint, modelName, affinity string, adm admission) (*store.Deployment, target, *refusal, bool) {
+	if scope := keyScopeFrom(ctx); scope != nil && !scope.Allows(id) {
+		return nil, target{}, refuse(ErrorModelAccessDenied, map[string]any{"model": modelName}), false
+	}
+	dep, err := p.store.GetDeployment(id)
+	if err != nil || dep == nil || dep.ServedName != modelName || dep.State != store.DeployActive {
+		return dep, target{}, refuse(ErrorModelNotFound, map[string]any{"model": modelName}), false
+	}
+	tgt, rejection, asleep := p.selectDeploymentInstances(dep, modelName, affinity, adm)
+	if rejection != nil {
+		return dep, target{}, rejection, asleep
+	}
+	return dep, tgt, nil, false
 }

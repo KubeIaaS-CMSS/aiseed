@@ -17,13 +17,17 @@ import "time"
 // those transactions safe on SQLite; the index is the backstop that does not
 // depend on it.
 type AIConfig struct {
-	ID        uint   `gorm:"primaryKey"`
-	Name      string `gorm:"size:64"`
-	Preset    string `gorm:"size:32"`  // deepseek|bailian|siliconflow|openrouter|custom
-	BaseURL   string `gorm:"size:255"` // e.g. https://api.deepseek.com/v1
-	APIKey    string `gorm:"size:512"` // enc:v1:<base64>; legacy plaintext is migrated on read
-	Model     string `gorm:"size:64"`
-	IsDefault bool
+	ID     uint   `gorm:"primaryKey"`
+	Name   string `gorm:"size:64"`
+	Preset string `gorm:"size:32"` // deepseek|bailian|siliconflow|openrouter|custom
+	// Source selects the assistant backend shape. Empty legacy rows are treated
+	// as external by the read and write paths until migration 265 has run.
+	Source       string `gorm:"size:32;not null;default:external"`
+	DeploymentID *uint  `gorm:"index"`
+	BaseURL      string `gorm:"size:255"` // e.g. https://api.deepseek.com/v1
+	APIKey       string `gorm:"size:512"` // enc:v1:<base64>; legacy plaintext is migrated on read
+	Model        string `gorm:"size:64"`
+	IsDefault    bool
 	// ProxyMode is how calls to the service leave the server
 	// (aihelper.ProxyMode): management, direct or custom. Rows stored before
 	// the choice existed were migrated to management.

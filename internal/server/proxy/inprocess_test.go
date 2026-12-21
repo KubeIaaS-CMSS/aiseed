@@ -59,6 +59,51 @@ func TestDoSendsARequestAsTheCallersAndAccountsIt(t *testing.T) {
 	}
 }
 
+func TestDoWithDeploymentIDDoesNotFallBackToAnotherModel(t *testing.T) {
+	var forwarded atomic.Bool
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwarded.Store(true)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"wrong"}}]}`)
+	})
+	p, _, _, depID, closeUpstream := newAccountingProxy(t, upstream)
+	defer closeUpstream()
+	reply := p.Do(context.Background(), uxrecord.Caller{Source: uxrecord.SourcePlayground}, chatPath,
+		[]byte(`{"model":"a-different-model","messages":[]}`), WithDeploymentID(depID))
+	if reply.Status != http.StatusNotFound {
+		t.Fatalf("reply = %+v, want fixed-target refusal", reply)
+	}
+	if forwarded.Load() {
+		t.Fatal("fixed deployment request reached the engine after model mismatch")
+	}
+}
+
+func TestInternalTransportStreamsGatewayResponse(t *testing.T) {
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl := w.(http.Flusher)
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n")
+		fl.Flush()
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	})
+	p, _, _, depID, closeUpstream := newAccountingProxy(t, upstream)
+	defer closeUpstream()
+	tr := p.InternalTransport(uxrecord.Caller{Source: uxrecord.SourcePlayground}, depID)
+	req := httptest.NewRequest(http.MethodPost, "http://aiseed.internal/v1/chat/completions", strings.NewReader(`{"model":"omni","messages":[]}`))
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "hel") || !strings.Contains(string(body), "lo") {
+		t.Fatalf("status=%d body=%q", resp.StatusCode, body)
+	}
+}
+
 func TestDoReportsTheGatewaysRefusalsAndTheContext(t *testing.T) {
 	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

@@ -53,7 +53,7 @@ func TestAIAvailableAnswersImageInputAndLimits(t *testing.T) {
 	if _, err := st.CreateAIConfig(&store.AIConfig{Name: "v", BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", ImageInput: true}); err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf(`{"permission_modes":["read_only","confirm","auto_reversible","auto_all"],"default_permission_mode":"confirm","available":true,"image_input":true,"images":{"per_message":4,"per_request":8,"max_bytes":%d,"max_side":1568}}`, 2<<20)
+	want := fmt.Sprintf(`{"permission_modes":["read_only","confirm","auto_reversible","auto_all"],"default_permission_mode":"confirm","available":true,"source":"external","backend_name":"deepseek-flash","image_input":true,"images":{"per_message":4,"per_request":8,"max_bytes":%d,"max_side":1568}}`, 2<<20)
 	if rec := aiDo(t, h, token, "GET", "/api/v1/ai/available", ""); strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("vision service = %s", rec.Body)
 	}

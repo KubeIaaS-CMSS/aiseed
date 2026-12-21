@@ -190,6 +190,8 @@ interface AssistantValue {
   ask: (question: string, subject?: AssistantSubject, images?: string[]) => void;
   /** imageLimit is the image limits of the AI service in use, or null when it does not take images. */
   imageLimit: AIImageLimit | null;
+  /** backendName is the server supplied readable name of the configured source. */
+  backendName: string | null;
   /** threads are this account's kept threads, newest first; threadID is the one shown, null for a new one. */
   threads: Thread[];
   threadID: string | null;
@@ -217,6 +219,7 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   const [permissionMode, setPermissionMode] = useState("confirm");
  const [permissionModes, setPermissionModes] = useState<string[]>([]);
  const [imageLimit, setImageLimit] = useState<AIImageLimit | null>(null);
+ const [backendName, setBackendName] = useState<string | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadID, setThreadID] = useState<string | null>(null);
   const store = useRef<{ db: ThreadDB; userID: number } | null>(null);
@@ -286,8 +289,8 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
     if (!open) return;
     let alive = true;
     api.aiAvailable().then(
-      (a) => { if (!alive) return; setImageLimit(a.image_input && a.images ? a.images : null); setPermissionModes(a.permission_modes ?? []); },
-      () => alive && setImageLimit(null),
+      (a) => { if (!alive) return; setImageLimit(a.image_input && a.images ? a.images : null); setPermissionModes(a.permission_modes ?? []); setBackendName(a.backend_name ?? null); },
+      () => alive && (setImageLimit(null), setBackendName(null)),
     );
     return () => { alive = false; };
   }, [open]);
@@ -486,8 +489,8 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   }, [update]);
   const pageSubjects = useMemo(() => Object.values(registry).flat(), [registry]);
   const value = useMemo<AssistantValue>(
-    () => ({ permissionMode, setPermissionMode, permissionModes, recordChange, open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, threads, threadID, openThread, deleteThread }),
-    [permissionMode, permissionModes, recordChange, open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, threads, threadID, openThread, deleteThread],
+    () => ({ permissionMode, setPermissionMode, permissionModes, recordChange, open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, backendName, threads, threadID, openThread, deleteThread }),
+    [permissionMode, permissionModes, recordChange, open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, backendName, threads, threadID, openThread, deleteThread],
   );
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }

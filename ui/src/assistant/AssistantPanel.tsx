@@ -31,7 +31,7 @@ const followUps: Record<AssistantTask, string[]> = {
 export default function AssistantPanel() {
   const { t } = useTranslation("ai");
   const assistant = useAssistant();
-  const { open, setOpen, turns, pageSubjects, imageLimit } = assistant;
+  const { open, setOpen, turns, pageSubjects, imageLimit, backendName } = assistant;
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [imageNote, setImageNote] = useState("");
@@ -109,6 +109,7 @@ export default function AssistantPanel() {
         <Space>
           <RobotOutlined />
           <span>{t("title")}</span>
+          {backendName && <span className="text-xs text-fg-muted">{backendName}</span>}
           <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>{t("panel.shortcut")}</Text>
         </Space>
       }

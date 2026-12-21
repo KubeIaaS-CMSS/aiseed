@@ -27,6 +27,7 @@ read GET /api/v1/agent/rejects
 read GET /api/v1/agent/upgrade-errors
 read GET /api/v1/ai/available
 read GET /api/v1/ai/configs
+read GET /api/v1/ai/deployments
 read GET /api/v1/ai/instances/{uuid}/findings
 read GET /api/v1/ai/models/{id}/fit
 read GET /api/v1/ai/presets

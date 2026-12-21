@@ -42,7 +42,7 @@ func TestAIConfigRoutesExposeOnlyOneDefault(t *testing.T) {
 		t.Fatalf("unauthenticated=%d %s", rec.Code, rec.Body.String())
 	}
 	for i, isDefault := range []bool{false, true, false} {
-		rec := request(http.MethodPost, fmt.Sprintf(`{"name":"config-%d","is_default":%t}`, i, isDefault), token)
+		rec := request(http.MethodPost, fmt.Sprintf(`{"name":"config-%d","base_url":"https://api.example.com/v1","model":"model-%d","is_default":%t}`, i, i, isDefault), token)
 		var created map[string]uint
 		if err := json.Unmarshal(rec.Body.Bytes(), &created); rec.Code != http.StatusCreated || err != nil || len(created) != 1 || created["id"] == 0 {
 			t.Fatalf("create=%d %s err=%v", rec.Code, rec.Body.String(), err)
@@ -54,8 +54,8 @@ func TestAIConfigRoutesExposeOnlyOneDefault(t *testing.T) {
 		t.Fatalf("list=%d %s err=%v", rec.Code, rec.Body.String(), err)
 	}
 	for _, row := range rows {
-		// Eight keys: proxy_url is present only for a custom proxy.
-		if len(row) != 8 || row["is_default"] != (row["name"] == "config-1") || row["proxy_mode"] != "management" || row["image_input"] != false {
+		// Nine keys: proxy_url is present only for a custom proxy.
+		if len(row) != 9 || row["source"] != "external" || row["is_default"] != (row["name"] == "config-1") || row["proxy_mode"] != "management" || row["image_input"] != false {
 			t.Fatalf("unexpected wire row=%+v", row)
 		}
 		if _, ok := row["api_key"]; ok {

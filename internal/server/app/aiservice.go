@@ -7,6 +7,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/proxy"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -21,11 +22,14 @@ type aiService struct {
 	box                       *auth.Secretbox
 	log                       *slog.Logger
 	online                    func(string) bool
+	proxy                     *proxy.Proxy
 }
 
 func newAIService(st *store.Store, obs *observability, box *auth.Secretbox, online func(string) bool) *aiService {
 	return &aiService{store: st, obs: obs, box: box, online: online}
 }
+
+func (a *aiService) setProxy(p *proxy.Proxy) { a.proxy = p }
 
 // Available reports whether an LLM endpoint is configured.
 func (a *aiService) Available() bool { return a.store.HasAIConfig() }
@@ -150,3 +154,5 @@ type staticAIErr string
 func (e staticAIErr) Error() string { return string(e) }
 
 const errNoAI = staticAIErr("no AI endpoint configured")
+
+var errAIDeploymentUnavailable = aihelper.ErrInferenceServiceUnavailable

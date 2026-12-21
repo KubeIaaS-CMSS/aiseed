@@ -350,6 +350,7 @@
     "NODE_CONNECTION_SETTINGS_UNAVAILABLE": "无法读取节点连接配置，请重试或查看控制面日志。",
     "NODE_RECOVERY_UNAVAILABLE": "节点恢复功能尚未配置。",
     "AI_ENDPOINT_NOT_CONFIGURED": "尚未配置 AI 服务端点。",
+    "AI_ASSISTANT_DEPLOYMENT_UNAVAILABLE": "当前配置的 AISeed 推理服务不可用，请选择其他部署。",
     "AI_TASK_INVALID": "未知的助手任务“{{task}}”。",
     "AI_TARGET_REQUIRED": "助手需要指定这个任务针对的一个实例、模型、部署、节点或问题。",
     "AI_ASK_BUSY": "你已有 {{limit}} 个问题在处理中，请等其中一个完成。",

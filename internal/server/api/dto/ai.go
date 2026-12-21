@@ -35,6 +35,8 @@ type AIAvailability struct {
 	PermissionModes       []string      `json:"permission_modes"`
 	DefaultPermissionMode string        `json:"default_permission_mode"`
 	Available             bool          `json:"available"`
+	Source                string        `json:"source,omitempty"`
+	BackendName           string        `json:"backend_name,omitempty"`
 	ImageInput            bool          `json:"image_input"`
 	Images                *AIImageLimit `json:"images,omitempty"`
 }

@@ -11,6 +11,11 @@ import (
 
 const encryptedAIKeyPrefix = "enc:v1:"
 
+const (
+	AIConfigSourceExternal         = "external"
+	AIConfigSourceInferenceService = "inference_service"
+)
+
 // ErrAIDefaultRequired answers a patch that would clear the mark on the only
 // service the assistant uses. The platform is fully usable without AI, so a
 // service may be deleted - but while any service is stored, exactly one of them
@@ -90,6 +95,16 @@ func (s *Store) ListAIConfigs() ([]AIConfig, error) {
 	return cs, err
 }
 
+// ListAIDeploymentSources returns deployment rows for the AI assistant picker.
+// The API layer applies the inference contract and lifecycle rules; keeping
+// the broad deployment read here avoids adding another direct ListDeployments
+// caller to the API package.
+func (s *Store) ListAIDeploymentSources() ([]Deployment, error) {
+	var deployments []Deployment
+	err := s.db.Order("id desc").Find(&deployments).Error
+	return deployments, err
+}
+
 // DefaultAIConfig returns the default AI config, or ErrNotFound if none.
 //
 // There is no fallback to an arbitrary row: one is the default or the assistant
@@ -132,12 +147,14 @@ func (s *Store) AIConfigByID(id uint) (*AIConfig, error) {
 // AIConfigPatch is a partial change to an AI config: a nil field keeps the
 // stored value. APIKey is the ciphertext to store, not a plaintext key.
 type AIConfigPatch struct {
-	Name      *string
-	Preset    *string
-	BaseURL   *string
-	APIKey    *string
-	Model     *string
-	IsDefault *bool
+	Name         *string
+	Preset       *string
+	Source       *string
+	DeploymentID **uint
+	BaseURL      *string
+	APIKey       *string
+	Model        *string
+	IsDefault    *bool
 	// ProxyMode and ProxyURL change together: the caller clears the URL when
 	// the mode leaves custom. ProxyURL is the ciphertext to store.
 	ProxyMode  *string
@@ -172,6 +189,16 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 		}
 		if patch.Preset != nil {
 			updates["preset"] = *patch.Preset
+		}
+		if patch.Source != nil {
+			updates["source"] = *patch.Source
+		}
+		if patch.DeploymentID != nil {
+			if *patch.DeploymentID == nil {
+				updates["deployment_id"] = nil
+			} else {
+				updates["deployment_id"] = **patch.DeploymentID
+			}
 		}
 		if patch.BaseURL != nil {
 			updates["base_url"] = *patch.BaseURL

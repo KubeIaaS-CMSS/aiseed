@@ -102,6 +102,7 @@ type dtoRow struct {
 	ID        uint   `json:"id"`
 	Name      string `json:"name"`
 	Preset    string `json:"preset"`
+	Source    string `json:"source"`
 	BaseURL   string `json:"base_url"`
 	Model     string `json:"model"`
 	IsDefault bool   `json:"is_default"`
@@ -304,11 +305,9 @@ func TestAIConfigStoresNormalizedAddress(t *testing.T) {
 			t.Fatalf("%s: stored %q, want %q", body, got, want)
 		}
 	}
-	// A create that names no address is not rejected: a preset fills it in,
-	// and a service stored without one is a configuration the assistant
-	// reports as unusable rather than a write that failed.
-	if got := rig.config(t, rig.create(t, `{"name":"none","model":"m"}`)).BaseURL; got != "" {
-		t.Fatalf("an address the create did not name was invented: %q", got)
+	// External configurations must name both the endpoint and model.
+	if rec := rig.do(t, http.MethodPost, "/api/v1/ai/configs", `{"name":"none","model":"m"}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"base_url"`) {
+		t.Fatalf("missing external address = %d %s", rec.Code, rec.Body.String())
 	}
 	// A preset's address is stored in the normalized form too.
 	if got := rig.config(t, rig.create(t, `{"name":"preset","preset":"deepseek"}`)).BaseURL; got != "https://api.deepseek.com" {

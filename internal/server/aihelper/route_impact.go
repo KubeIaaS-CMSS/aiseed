@@ -44,6 +44,7 @@ GET /api/v1/agent-upgrades/{id}/items
 GET /api/v1/agent/rejects
 GET /api/v1/agent/upgrade-errors
 GET /api/v1/ai/available
+GET /api/v1/ai/deployments
 GET /api/v1/ai/instances/{uuid}/findings
 GET /api/v1/ai/models/{id}/fit
 GET /api/v1/ai/presets

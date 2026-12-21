@@ -14,6 +14,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/outbound"
 	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/uxrecord"
 )
 
 // preparedAsk is one prepared ask: the endpoint's runner and the laid-out
@@ -39,11 +40,7 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 	if err != nil {
 		return preparedAsk{}, errNoAI
 	}
-	key, err := store.DecryptAIKey(a.box, cfg.APIKey)
-	if err != nil {
-		return preparedAsk{}, errNoAI
-	}
-	if carriesImages(req) && !cfg.ImageInput {
+	if carriesImages(req) && !a.aiImageInput(cfg) {
 		return preparedAsk{}, aihelper.ErrImageInputOff
 	}
 	if req.Question == "" && len(req.Images) > 0 {
@@ -57,11 +54,10 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 	if err != nil {
 		return preparedAsk{}, err
 	}
-	route, err := a.serviceRoute(cfg)
+	client, err := a.aiClient(cfg, req)
 	if err != nil {
-		return preparedAsk{}, errNoAI
+		return preparedAsk{}, err
 	}
-	client := aihelper.NewClientRouted(aihelper.Endpoint{BaseURL: cfg.BaseURL, APIKey: key, Model: cfg.Model}, a.privateHosts, route)
 	prompt := aihelper.WithPlatformReading(system, time.Now())
 	if req.Task == aihelper.TaskNodeHealth {
 		prompt += aihelper.NodeHealthClose
@@ -76,6 +72,78 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 		runner:   aihelper.NewRunner(client, askEnv{aiService: a, api: req.API}),
 		messages: messages,
 	}, nil
+}
+
+func (a *aiService) aiClient(cfg *store.AIConfig, req aihelper.AskRequest) (*aihelper.Client, error) {
+	if cfg.Source == store.AIConfigSourceInferenceService {
+		if a.proxy == nil || cfg.DeploymentID == nil || *cfg.DeploymentID == 0 {
+			return nil, errAIDeploymentUnavailable
+		}
+		dep, err := a.store.GetDeployment(*cfg.DeploymentID)
+		if err != nil || dep == nil || dep.ServedName == "" || dep.State != store.DeployActive {
+			return nil, errAIDeploymentUnavailable
+		}
+		model, err := a.store.GetModel(dep.ModelID)
+		if err != nil || !modelAllowsChat(model.Operations) {
+			return nil, errAIDeploymentUnavailable
+		}
+		caller := uxrecord.Caller{UserID: req.UserID, Source: uxrecord.SourcePlayground}
+		return aihelper.NewClientWithTransport(
+			aihelper.Endpoint{BaseURL: "http://aiseed.internal/v1", Model: dep.ServedName},
+			a.proxy.InternalTransport(caller, dep.ID),
+		), nil
+	}
+	key, err := store.DecryptAIKey(a.box, cfg.APIKey)
+	if err != nil {
+		return nil, errNoAI
+	}
+	route, err := a.serviceRoute(cfg)
+	if err != nil {
+		return nil, errNoAI
+	}
+	return aihelper.NewClientRouted(aihelper.Endpoint{BaseURL: cfg.BaseURL, APIKey: key, Model: cfg.Model}, a.privateHosts, route), nil
+}
+
+func (a *aiService) aiImageInput(cfg *store.AIConfig) bool {
+	if cfg.Source != store.AIConfigSourceInferenceService {
+		return cfg.ImageInput
+	}
+	if cfg.DeploymentID == nil {
+		return false
+	}
+	dep, err := a.store.GetDeployment(*cfg.DeploymentID)
+	if err != nil {
+		return false
+	}
+	model, err := a.store.GetModel(dep.ModelID)
+	if err != nil {
+		return false
+	}
+	var modalities []string
+	if err := json.Unmarshal([]byte(model.InputModalities), &modalities); err != nil {
+		return false
+	}
+	for _, modality := range modalities {
+		if modality == "image" || modality == "image_url" {
+			return true
+		}
+	}
+	return false
+}
+
+func modelAllowsChat(raw string) bool {
+	var operations []struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal([]byte(raw), &operations); err != nil {
+		return false
+	}
+	for _, operation := range operations {
+		if operation.Type == "openai.chat" {
+			return true
+		}
+	}
+	return false
 }
 
 // carriesImages reports whether an ask sends any image, in the question or

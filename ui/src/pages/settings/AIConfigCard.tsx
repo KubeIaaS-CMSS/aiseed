@@ -3,7 +3,7 @@ import { Alert, Button, Card, Popconfirm, Space, Table, Tag, Tooltip, Typography
 import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import { api, type AIConfig } from "../../api";
-import AIConfigModal, { presetLabel } from "./AIConfigModal";
+import AIConfigModal from "./AIConfigModal";
 
 const { Text } = Typography;
 
@@ -44,7 +44,7 @@ export default function AICard() {
   // one, while the server's own reader fell back to the oldest; the notice could
   // name a host the assistant never called.
   const active = configs.find((c) => c.is_default);
-  const egressHost = active ? externalHost(active.base_url) : "";
+  const egressHost = active && active.source !== "inference_service" ? externalHost(active.base_url) : "";
   useEffect(() => {
     load();
   }, [load]);
@@ -74,11 +74,13 @@ export default function AICard() {
 
   const columns: ColumnsType<AIConfig> = [
     { title: t("ai.name"), dataIndex: "name" },
-    { title: t("ai.preset"), dataIndex: "preset", width: 180, render: (preset: string) => presetLabel(t, preset) },
+    { title: t("ai.source"), dataIndex: "source", width: 180, render: (source: AIConfig["source"]) => source === "inference_service" ? t("ai.sourceInferenceService") : t("ai.sourceExternal") },
     {
       title: t("ai.baseUrl"),
       dataIndex: "base_url",
-      render: (baseURL: string) =>
+      render: (baseURL: string, c: AIConfig) => c.source === "inference_service" ? (
+        <span>{c.deployment_name || c.deployment_served_name || `#${c.deployment_id ?? "?"}`}</span>
+      ) :
         baseURL ? (
           <Tooltip title={baseURL}>
             <Text ellipsis style={{ maxWidth: 260, display: "inline-block" }}>
@@ -89,7 +91,7 @@ export default function AICard() {
           "—"
         ),
     },
-    { title: t("ai.model"), dataIndex: "model", render: (model: string) => model || "—" },
+    { title: t("ai.model"), dataIndex: "model", render: (model: string, c: AIConfig) => c.source === "inference_service" ? c.deployment_served_name || "—" : model || "—" },
     {
       title: t("ai.default"),
       dataIndex: "is_default",

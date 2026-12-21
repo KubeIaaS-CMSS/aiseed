@@ -684,6 +684,13 @@
   "ai": {
     "empty": "尚未配置 AI 服务",
     "service": "AI 服务",
+    "source": "模型来源",
+    "sourceExternal": "外部集成",
+    "sourceInferenceService": "AISeed 推理服务",
+    "deployment": "推理服务",
+    "deploymentRequired": "请选择推理服务",
+    "deploymentsEmpty": "没有可用的推理服务",
+    "deploymentsFailed": "推理服务列表加载失败：{{detail}}",
     "notice": "不配置 AI 也能 100% 使用平台；配置后解锁部署建议、错误诊断和模型问答。",
     "egressNotice": "AI 助手会读取提问用户能看到的平台数据（节点、部署、模型、日志与指标），并把读到的内容发送给当前使用的 AI 服务（{{host}}）。如需数据不出平台，请改用本平台部署的模型。",
     "name": "名称",

@@ -107,7 +107,7 @@ func (c *Client) streamIdle() time.Duration {
 // NewClient builds a client for an endpoint.
 func NewClient(ep Endpoint, allowPrivateHosts ...string) *Client {
 	transport := outbound.Transport(func() (proto.NetworkConfig, error) { return proto.NetworkConfig{}, nil }, allowPrivateHosts...)
-	return &Client{ep: ep, http: &http.Client{Timeout: 120 * time.Second, Transport: transport}, stream: &http.Client{Transport: transport}}
+	return NewClientWithTransport(ep, transport)
 }
 
 // NewClientWithPrivateHosts checks the live administrator policy on each call,
@@ -120,6 +120,16 @@ func NewClientWithPrivateHosts(ep Endpoint, readHosts func() []string) *Client {
 // readRoute answers: the service's own proxy choice (ProxyRoute).
 func NewClientRouted(ep Endpoint, readHosts func() []string, readRoute func() (outbound.Route, error)) *Client {
 	transport := outbound.TransportWithRoute(readRoute, readHosts)
+	return NewClientWithTransport(ep, transport)
+}
+
+// NewClientWithTransport builds a client over a caller-owned HTTP transport.
+// The in-process gateway uses this seam to preserve the OpenAI wire contract
+// while avoiding a loopback HTTP request back into the same server.
+func NewClientWithTransport(ep Endpoint, transport http.RoundTripper) *Client {
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
 	return &Client{ep: ep, http: &http.Client{Timeout: 120 * time.Second, Transport: transport}, stream: &http.Client{Transport: transport}}
 }
 
