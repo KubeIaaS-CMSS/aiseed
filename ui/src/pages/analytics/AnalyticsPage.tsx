@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Skeleton, Tabs } from "antd";
+import { Skeleton } from "antd";
 import { Trans, useTranslation } from "react-i18next";
 import { api, type DataRetention } from "../../api";
 import type { Granularity } from "../../analyticsApi";
 import PageHeader from "../../components/PageHeader";
+import { Tabs, TabsList, TabItem } from "../../components/ui/tabs";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import type { IconComponent } from "../../lib/icon-context";
 import { downloadCsv, type CsvModel } from "./csv";
 import { ExportContext } from "./exportContext";
 import GpuTab from "./GpuTab";
@@ -12,6 +15,17 @@ import GpuTimeTab from "./GpuTimeTab";
 import QualityTab from "./QualityTab";
 import Toolbar, { type DeploymentOption } from "./Toolbar";
 import { TAB_KEYS, isTabKey, type TabKey, type TabProps } from "./types";
+// Icons give each analytics section a shape to scan by; inactive labels are
+// darkened and slightly weighted to match the settings tabs.
+const TAB_ICONS: Record<TabKey, IconComponent> = {
+  usage: ConsoleIcon.analytics,
+  quality: ConsoleIcon.monitor,
+  gpus: ConsoleIcon.gpus,
+  "gpu-time": ConsoleIcon.history,
+};
+const TAB_CLASS =
+  "[&_[role=tab][aria-selected=false]_[data-label]>span]:font-medium [&_[role=tab][aria-selected=false]_[data-label]>span]:text-fg-default";
+
 import UsageTab from "./UsageTab";
 import { compactDate, isQuickKey, quickRange, usableZone, type QuickKey } from "./zoned";
 
@@ -148,7 +162,13 @@ export default function AnalyticsPage({ now = Date.now }: { now?: () => number }
             onRefresh={() => { setAnchor(now()); setReload((n) => n + 1); }}
           />
       } />
-      <Tabs activeKey={tab} onChange={changeTab} items={TAB_KEYS.map((key) => ({ key, label: t(`tabs.${key}`) }))} />
+      <Tabs className="mb-4" value={tab} onValueChange={changeTab} variant="segment">
+        <TabsList aria-label={t("title")}>
+          {TAB_KEYS.map((key) => (
+            <TabItem key={key} value={key} icon={TAB_ICONS[key]} label={t(`tabs.${key}`)} className={TAB_CLASS} />
+          ))}
+        </TabsList>
+      </Tabs>
       <ExportContext.Provider value={exportRegistration}>
         {!retentionSettled ? <Skeleton active paragraph={{ rows: 8 }} /> : (
           <>

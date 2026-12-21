@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   Space,
-  Tabs,
   Typography,
   Upload,
 } from "antd";
@@ -12,8 +11,10 @@ import { PlusOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons"
 import { useTranslation } from "react-i18next";
 import type { ImageSeries } from "../../api";
 import PageHeader from "../../components/PageHeader";
+import { Tabs, TabsList, TabItem } from "../../components/ui/tabs";
 import { Button as ZButton } from "../../components/ui/button";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import type { IconComponent } from "../../lib/icon-context";
 import { formatClock, formatTime } from "../../i18n/datetime";
 import ImageSeriesTable from "./ImageSeriesTable";
 import ImageSummaryCards from "./ImageSummaryCards";
@@ -23,6 +24,17 @@ const RefreshIcon = ConsoleIcon.refresh;
 const ColumnsIcon = ConsoleIcon.settings;
 
 export type ImageSourceTab = "official" | "community" | "custom";
+const IMAGE_SOURCE_TABS: readonly ImageSourceTab[] = ["official", "community", "custom"];
+const IMAGE_SOURCE_ICONS: Record<ImageSourceTab, IconComponent> = {
+  official: ConsoleIcon.images,
+  community: ConsoleIcon.platforms,
+  custom: ConsoleIcon.imageAdd,
+};
+// Inactive tab labels are darkened and slightly weighted so the three sources
+// stay legible at a glance.
+const IMAGE_TAB_CLASS =
+  "[&_[role=tab][aria-selected=false]_[data-label]>span]:font-medium [&_[role=tab][aria-selected=false]_[data-label]>span]:text-fg-default";
+
 
 type Props = {
   sourceTab: ImageSourceTab;
@@ -92,14 +104,13 @@ export default function ImagesPageOverview({
           </Button>
         }
       />
-      <Tabs
-        activeKey={sourceTab}
-        onChange={(key) => onSourceTabChange(key as ImageSourceTab)}
-        items={(["official", "community", "custom"] as const).map((key) => ({
-          key,
-          label: t(`page.tab.${key}`),
-        }))}
-      />
+      <Tabs className="mb-4" value={sourceTab} onValueChange={(key) => onSourceTabChange(key as ImageSourceTab)} variant="segment">
+        <TabsList>
+          {IMAGE_SOURCE_TABS.map((key) => (
+            <TabItem key={key} value={key} icon={IMAGE_SOURCE_ICONS[key]} label={t(`page.tab.${key}`)} className={IMAGE_TAB_CLASS} />
+          ))}
+        </TabsList>
+      </Tabs>
       {sourceTab === "official" && (
         <Card size="small" style={{ marginBottom: 16 }}>
           <Space wrap>

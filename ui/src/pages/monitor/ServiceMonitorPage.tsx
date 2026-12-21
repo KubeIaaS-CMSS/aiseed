@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Col, Row, Skeleton, Space, Tabs, Typography } from "antd";
+import { Alert, Button, Card, Col, Row, Skeleton, Space, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { APIError } from "../../apiError";
 import { rangeWindow } from "../../monitorRange";
 import { engineReportsNoMetrics, type MonitorDeploymentCharts } from "../../api";
 import PageHeader from "../../components/PageHeader";
+import { Tabs, TabsList, TabItem } from "../../components/ui/tabs";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import TimeSeriesChart, { type RightAxis } from "../../components/TimeSeriesChart";
 import AsOfCaption from "./AsOfCaption";
 import InfoTitle from "./InfoTitle";
@@ -21,6 +23,11 @@ import TimeRangeControl, { PickedRangeNote, TimeRangeProvider, useTimeRange } fr
 import { DistributionState, InputOutputHeatmap, UncachedTTFTHeatmap } from "./RequestShapeCards";
 import RequestView from "./RequestView";
 import { useMonitorDeployment, useMonitorDistributions } from "./useMonitor";
+
+// Inactive tab labels are darkened and slightly weighted so the three views
+// stay legible at a glance.
+const SERVICE_TAB_CLASS =
+  "[&_[role=tab][aria-selected=false]_[data-label]>span]:font-medium [&_[role=tab][aria-selected=false]_[data-label]>span]:text-fg-default";
 
 const CHART_KEYS: Array<keyof MonitorDeploymentCharts> = ["latency", "tpot", "concurrency", "kv", "throughput", "stage_time", "preemptions"];
 // Height of a chart card's body, shared by the chart and its empty state so a
@@ -215,15 +222,13 @@ function ServiceMonitorPageContent() {
           </div>
           <LiveRequestsOverview deploymentId={deploymentId} replicas={layoutData.replicas} />
 
-          <Tabs
-            activeKey={tab}
-            onChange={(next) => setTab(next as ServiceTab)}
-            items={[
-              { key: "overview", label: t("deployment.tabs.overview") },
-              { key: "live", label: t("requests.live") },
-              { key: "history", label: t("requests.history") },
-            ]}
-          />
+          <Tabs className="mb-4" value={tab} onValueChange={(next) => setTab(next as ServiceTab)} variant="segment">
+            <TabsList>
+              <TabItem value="overview" icon={ConsoleIcon.dashboard} label={t("deployment.tabs.overview")} className={SERVICE_TAB_CLASS} />
+              <TabItem value="live" icon={ConsoleIcon.play} label={t("requests.live")} className={SERVICE_TAB_CLASS} />
+              <TabItem value="history" icon={ConsoleIcon.history} label={t("requests.history")} className={SERVICE_TAB_CLASS} />
+            </TabsList>
+          </Tabs>
           {tab !== "overview" && (
             <Card title={<InfoTitle title={t("requests.title")} help={t("requests.help")} />}>
               <RequestView view={tab} deploymentId={deploymentId} range={range} replicas={layoutData.replicas} pd={layoutData.pd != null} />

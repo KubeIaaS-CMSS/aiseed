@@ -7,10 +7,12 @@ import {
   InputNumber,
   Space,
   Switch,
-  Tabs,
   Typography,
   message,
 } from "antd";
+import { Tabs, TabsList, TabItem, TabPanel } from "../components/ui/tabs";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import type { IconComponent } from "../lib/icon-context";
 import PageHeader from "../components/PageHeader";
 import { HelpTip } from "../ui-kit/HelpTip";
 import { api } from "../api";
@@ -83,6 +85,28 @@ function tabLabel(t: (key: string) => string, tab: SettingsTab | ResolvedSetting
   return isExtensionTab(tab) ? t(tab.labelKey) : t(`page.tabs.${tab.key}`);
 }
 
+// One icon per built-in settings section so the tab bar scans by shape, not
+// only by reading its labels. Extensions' tabs have no icon of their own.
+const SETTINGS_TAB_ICONS: Record<string, IconComponent> = {
+  general: ConsoleIcon.settings,
+  pull: ConsoleIcon.images,
+  nodes: ConsoleIcon.nodes,
+  access: ConsoleIcon.locked,
+  integrations: ConsoleIcon.external,
+  data: ConsoleIcon.history,
+  diagnostics: ConsoleIcon.terminal,
+};
+
+function tabIcon(tab: SettingsTab | ResolvedSettingsTab) {
+  return isExtensionTab(tab) ? undefined : SETTINGS_TAB_ICONS[tab.key];
+}
+
+// Inactive tabs use muted, regular text by default; darken and slightly weight
+// them so the seven sections stay legible at a glance. Selected tabs keep
+// their inverted foreground and semibold weight.
+const SETTINGS_TAB_CLASS =
+  "[&_[role=tab][aria-selected=false]_[data-label]>span]:font-medium [&_[role=tab][aria-selected=false]_[data-label]>span]:text-fg-default";
+
 function tabCards(tab: SettingsTab | ResolvedSettingsTab, active: boolean) {
   if (!isExtensionTab(tab)) return tab.cards(active);
   return <FeatureSlot availability={tab.availability} component={tab.extension.component} locked={tab.extension.locked} />;
@@ -96,6 +120,12 @@ export default function SettingsPage() {
   const isAdmin = useViewerIsAdmin();
   const tabs = useMemo(() => mergeSettingsTabs(SETTINGS_TABS, consoleExtensions(), availabilityOf, isAdmin), [availabilityOf, isAdmin]);
   const active = settingsTabFor(hash, tabs);
+  // Keep the panels opened once mounted, so a half-filled card is still there
+  // after visiting another tab and coming back.
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([active]));
+  useEffect(() => {
+    setVisited((previous) => (previous.has(active) ? previous : new Set([...previous, active])));
+  }, [active]);
   // A card's fragment opens its tab; then bring the card into view once the
   // tab has rendered it (the browser's own jump ran against an empty page).
   useEffect(() => {
@@ -116,14 +146,21 @@ export default function SettingsPage() {
       <PageHeader title={t("page.title")} description={t("page.description")} />
       <Tabs
         className="settings-tabs"
-        activeKey={active}
-        onChange={(key) => navigate({ hash: key }, { replace: true })}
-        items={tabs.map((tab) => ({
-          key: tab.key,
-          label: tabLabel(t, tab),
-          children: <Space direction="vertical" size={16} style={{ width: "100%" }}>{tabCards(tab, active === tab.key)}</Space>,
-        }))}
-      />
+        value={active}
+        onValueChange={(key) => navigate({ hash: key }, { replace: true })}
+        variant="segment"
+      >
+        <TabsList aria-label={t("page.title")}>
+          {tabs.map((tab) => (
+            <TabItem key={tab.key} value={tab.key} icon={tabIcon(tab)} label={tabLabel(t, tab)} className={SETTINGS_TAB_CLASS} />
+          ))}
+        </TabsList>
+        {tabs.map((tab) => (
+          <TabPanel key={tab.key} value={tab.key} keepMounted={visited.has(tab.key)} className="pt-4">
+            <Space direction="vertical" size={16} style={{ width: "100%" }}>{tabCards(tab, active === tab.key)}</Space>
+          </TabPanel>
+        ))}
+      </Tabs>
     </>
   );
 }
