@@ -106,9 +106,9 @@
 | [0100](0100-deployment-routes-and-gateway-cooperation.md) | 部署专属地址、自带 API 路由与繁忙协作 | 2026-12-12 | 已接受，待实施 |
 | [0101](0101-assistant-controlled-changes.md) | AI 助手通过现有用例执行受控修改 | 2026-12-12 | 已接受，待实施 |
 | [0102](0102-additional-accelerator-families.md) | 新增天数智芯、摩尔线程与沐曦接入 | 2026-12-12 | 已接受，待实施 |
-| [0103](0103-tenant-identity-and-resource-governance.md) | 租户、账号与资源治理的独立实施边界 | 2026-12-12 | 提议中，等待用户确认后方可实施 |
+| [0103](0103-tenant-identity-and-resource-governance.md) | 租户、账号与资源治理的独立实施边界 | 2026-12-12 | 已接受，暂不实施 |
 | [0104](0104-local-adr-decision-records.md) | 决策记录随功能变更在本仓库 ADR 中强制校验 | 2026-12-12 | 已接受（已实施） |
 | [0105](0105-benchmark-error-code-declarations.md) | 评测失败码沿用统一消息产地，文案校验解析显式别名 | 2026-12-13 | 已接受 |
-| [0106](0106-ai-assistant-model-sources.md) | AI 助手支持外部集成与内部推理服务两类模型来源 | 2026-12-21 | 已接受，实施完成 |
+| [0106](0106-ai-assistant-model-sources.md) | AI 助手支持外部集成与内部推理服务两类模型来源 | 2026-12-21 | 已接受，待按多租户设计修订 |
 
 说明：0012–0014 原分别与 0004、0004、0006 撞号，2026-09-03 整理时按创建顺序重新编号；历史提交信息与 MR 描述中的旧编号不再准确。原 0024（节点网络对象）同理，因与数据面 lane 的 0024 撞号，2026-09-30 改为 0030；此前引用「ADR 0024」指网络对象的文字已随之更新，`CLAUDE.md` 与 `todo.md` 中的「ADR 0024」指数据面 lane。
