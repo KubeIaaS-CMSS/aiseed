@@ -89,7 +89,7 @@ func (c *evaluateFieldErrors) empty() bool { return len(c.items) == 0 && c.failu
 func launchErrorField(fallback string, productErr *messages.ProductError) string {
 	switch productErr.Code() {
 	case deploy.ErrorLaunchConfigConflict, deploy.ErrorLaunchConfigUnsetConflict,
-		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamPath,
+		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamJSONObject, deploy.ErrorQuickParamPath,
 		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor,
 		messages.ErrorKVOffloadTierUnsupportedByImage, messages.ErrorKVOffloadNeedsHMAOff:
 		if key, ok := productErr.Params()["key"].(string); ok && key != "" {

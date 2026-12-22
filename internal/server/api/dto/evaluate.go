@@ -124,7 +124,11 @@ type EvaluateResponse struct {
 	// configuration (dictionary defaults included, template projection merged)
 	// plus the extra-args text after moved flags left it. The client sets its
 	// fields from this instead of deriving any of it itself.
+	// A null chat-template value clears the hidden editor field. If the value
+	// moved to custom arguments, extra_args carries it in the same response.
 	FormValues map[string]any `json:"form_values,omitempty"`
+	// ChatTemplateKwargs describes the form controls, which are disabled in manual mode.
+	ChatTemplateKwargs *ChatTemplateKwargsControls `json:"chat_template_kwargs,omitempty"`
 	// Defaults carries the constants the form used to hardcode, so the client
 	// reads them from the response instead of its own literals.
 	Defaults *EvaluateDefaults `json:"defaults,omitempty"`
@@ -169,6 +173,12 @@ type EvaluateResponse struct {
 	// engine with per-request priority scheduling, judged on the arguments
 	// the engine will receive; absent until the draft's engine is known.
 	PriorityScheduling *PrioritySchedulingEligibility `json:"priority_scheduling,omitempty"`
+}
+
+// ChatTemplateKwargsControls describes the JSON edits offered by the deployment form.
+type ChatTemplateKwargsControls struct {
+	ThinkingKeys           []string `json:"thinking_keys"`
+	ReasoningEffortOptions []string `json:"reasoning_effort_options"`
 }
 
 // PrioritySchedulingEligibility is whether a draft may turn on priority

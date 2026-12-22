@@ -406,6 +406,7 @@ const (
 	ErrorAcceleratorFeatureUnsupported      = messages.ErrorAcceleratorFeatureUnsupported
 	ErrorAcceleratorDeviceSelectionRequired = messages.ErrorAcceleratorDeviceSelectionRequired
 	ErrorQuickParamJSON                     = "QUICK_PARAM_JSON_INVALID"
+	ErrorQuickParamJSONObject               = "QUICK_PARAM_JSON_OBJECT_REQUIRED"
 	ErrorQuickParamPath                     = "QUICK_PARAM_PATH_INVALID"
 )
 

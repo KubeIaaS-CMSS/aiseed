@@ -59,6 +59,15 @@ controller 都经 `planning.PlanLaunch` 调它，产物是 `proto.ResolvedLaunch
 
 参数字典（`GET /api/v1/engines` 的 `param_specs`）列出平台认识的引擎参数，描述每个参数在各引擎里的 flag 拼写与取值格式。
 
+聊天模板参数 `default_chat_template_kwargs` 以一个 JSON 对象写入
+`--default-chat-template-kwargs`。未设置时由引擎和模型模板决定默认行为。
+部署 vLLM 或 SGLang 时，模型声明对话接口才显示 JSON 输入框和两个快捷项。填写后，实际运行的引擎需要支持该启动参数。
+「开启思考」可编辑 `enable_thinking`，「默认思考强度」可编辑
+`reasoning_effort`。选用实际聊天模板支持的键和值。模型自定义键也可在同一个对象里填写。
+vLLM 的点号写法在可等价转换时回填成对象，无法安全转换的原始参数仍保留在启动命令中。
+在「自定义参数」中填写合法的 `--default-chat-template-kwargs` 时，表单将该参数移到可见的 JSON 输入框。`sglang serve` 的各服务类型均使用这条回填规则。对于未声明对话接口的模型，该参数仍可在「自定义参数」中编辑。
+切到手写命令后，聊天模板输入框和快捷项置灰，切回表单模式时恢复草稿。
+
 - **只有新请求会写入默认值**。已存部署不补默认值。
 - 默认值写进配置，**不等于出现在 argv 里**：
   - 会出 flag：vLLM `gpu_memory_utilization` 0.9、`enable_cache_report`；SGLang `log_level`、`--mem-fraction-static 0.88`、`--enable-cache-report`。
