@@ -15,11 +15,11 @@ const (
 	// RuntimeEnvDeviceSwitch keys hand host devices beyond the cards to the
 	// container. A deployment may state them only where the platform
 	// administrator allows host access; without one in the launch, the
-	// agent writes Off over the image's own.
+	// agent writes a declared non-empty Off over the image's own.
 	RuntimeEnvDeviceSwitch
 	// RuntimeEnvPlatformOwned keys change host state or what the runtime
 	// mounts. A deployment may not state them at all; without one in the
-	// launch, the agent writes Off over the image's own.
+	// launch, the agent writes a declared non-empty Off over the image's own.
 	RuntimeEnvPlatformOwned
 	// RuntimeEnvRuntimeOption keys choose among what the node's administrator
 	// set up for the runtime. They are accepted and warned about.
@@ -33,8 +33,10 @@ type RuntimeEnv struct {
 	Key    string
 	Prefix bool
 	Class  RuntimeEnvClass
-	// Off is the value the agent writes for a device switch or a
-	// platform-owned key the launch does not state, over the image's own.
+	// Off, when non-empty, is the value the agent writes for a device switch
+	// or a platform-owned key the launch does not state, over the image's own.
+	// Empty means the key remains platform-owned for admission but is not
+	// rendered as a container environment variable.
 	Off string
 }
 

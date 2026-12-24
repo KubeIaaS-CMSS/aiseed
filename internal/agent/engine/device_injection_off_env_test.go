@@ -9,27 +9,28 @@ import (
 	"aiseed.ai/aiseed/internal/agent/runtime"
 )
 
-// The off values of the vendor's device switches and platform-owned keys
-// travel in the grant, which the driver renders, and never in the
-// workload's environment: the workload's env stays what the server
-// planned, so a launch does not drift from its desired state (ADR 0095
-// decision 8). A key the workload states keeps its value.
+// The non-empty off values of the vendor's device switches and platform-owned
+// keys travel in the grant, which the driver renders, and never in the
+// workload's environment: the workload's env stays what the server planned, so
+// a launch does not drift from its desired state (ADR 0095 decision 8). A key
+// the workload states keeps its value. Ascend's platform keys have no off value
+// because Ascend Docker Runtime rejects empty hook parameters.
 func TestAGrantedLaunchCarriesTheOffValuesInTheGrant(t *testing.T) {
 	nvidiaOff := map[string]string{"NVIDIA_GDS": "disabled", "NVIDIA_MOFED": "disabled", "NVIDIA_NVSWITCH": "disabled", "NVIDIA_GDRCOPY": "disabled", "NVIDIA_IMEX_CHANNELS": "void"}
-	ascendOff := map[string]string{"ASCEND_VNPU_SPECS": "", "ASCEND_RUNTIME_OPTIONS": ""}
 	for _, tc := range []struct {
 		name   string
 		prober gpu.Prober
 		driver string
 		off    map[string]string
+		absent []string
 	}{
-		{"nvidia-docker", &gpu.SMIProber{}, "docker", nvidiaOff},
-		{"nvidia-nerdctl", &gpu.SMIProber{}, "nerdctl", nvidiaOff},
-		{"ascend-docker", &gpu.AscendProber{}, "docker", ascendOff},
+		{"nvidia-docker", &gpu.SMIProber{}, "docker", nvidiaOff, nil},
+		{"nvidia-nerdctl", &gpu.SMIProber{}, "nerdctl", nvidiaOff, nil},
+		{"ascend-docker", &gpu.AscendProber{}, "docker", nil, []string{"ASCEND_VNPU_SPECS", "ASCEND_RUNTIME_OPTIONS"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := NewWithProber(&headlessTestDriver{name: tc.driver}, nil, slog.Default(), t.TempDir(), tc.prober)
-			own := map[string]string{"USER_SETTING": "kept", "NVIDIA_MOFED": "enabled", "ASCEND_RUNTIME_OPTIONS": "NODRV"}
+			own := map[string]string{"USER_SETTING": "kept", "NVIDIA_MOFED": "enabled"}
 			ws := runtime.WorkloadSpec{Env: maps.Clone(own)}
 			if err := e.applyDeviceInjectionForLaunch(t.Context(), &ws, []int{3, 7}, runtime.TargetNamed(tc.driver), 1); err != nil {
 				t.Fatal(err)
@@ -50,6 +51,11 @@ func TestAGrantedLaunchCarriesTheOffValuesInTheGrant(t *testing.T) {
 				}
 				if rendered[key] != want {
 					t.Fatalf("rendered %s=%q, want %q", key, rendered[key], want)
+				}
+			}
+			for _, key := range tc.absent {
+				if value, ok := rendered[key]; ok {
+					t.Fatalf("rendered %s=%q, want the key to be absent", key, value)
 				}
 			}
 		})

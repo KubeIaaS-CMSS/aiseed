@@ -140,11 +140,16 @@ func UngrantedLaunch(p Prober, target runtime.Target) (inj RuntimeInjection, ok 
 }
 
 // offRuntimeEnv is the value written for each of the vendor's device
-// switches and platform-owned keys a workload does not state.
+// switches and platform-owned keys a workload does not state. An empty value
+// is not a valid off value to pass to a container runtime; Ascend Docker
+// Runtime, for example, fails its hook injection on an empty parameter.
 func offRuntimeEnv(vendor string) map[string]string {
 	var env map[string]string
 	for _, key := range accelerator.VendorRuntimeEnv(vendor) {
-		if key.Prefix || (key.Class != accelerator.RuntimeEnvDeviceSwitch && key.Class != accelerator.RuntimeEnvPlatformOwned) {
+		if key.Off == "" || key.Prefix {
+			continue
+		}
+		if key.Class != accelerator.RuntimeEnvDeviceSwitch && key.Class != accelerator.RuntimeEnvPlatformOwned {
 			continue
 		}
 		if env == nil {
