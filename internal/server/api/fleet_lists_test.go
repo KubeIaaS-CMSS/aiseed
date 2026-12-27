@@ -28,9 +28,12 @@ func fleetFixture(t *testing.T) *networkAPI {
 	n := newNetworkAPI(t)
 	add := func(name, state, vendor string, memKB int64, labels map[string]string, gpus ...proto.GPUInfo) {
 		t.Helper()
-		if _, err := n.store.RegisterNode(name, store.HashToken(name), name); err != nil {
+		grantedNode918, err := n.store.RegisterNode(name, store.HashToken(name), name)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode918)
+		n.grantNode(name)
 		if err := n.store.UpdateNodeStatus(name, proto.NodeStatus{Sys: proto.SysInfo{Hostname: name, Arch: "amd64", GPUVendor: vendor, MemTotalKB: memKB}, GPUs: gpus}); err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +213,7 @@ func TestDashboardSummaryCountsTheFleet(t *testing.T) {
 		t.Fatal(err)
 	}
 	deploy := func(name string, sleepable bool, instanceState string) {
-		dep, err := n.store.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: sleepable})
+		dep, err := n.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: sleepable})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -400,7 +403,7 @@ func TestDashboardSummaryDoesNotCountSleepingDeploymentsAsRunning(t *testing.T) 
 		t.Fatal(err)
 	}
 	mk := func(name string) uint {
-		dep, err := n.store.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: true})
+		dep, err := n.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ModelID: model.ID, NodeID: nodeA.ID, Replicas: 1, Sleepable: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,10 +455,10 @@ func TestDashboardSummaryCountsUnnamedStatesAsOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.CreateDeployment(&store.Deployment{Name: "queued", ModelID: model.ID, Replicas: 1}); err != nil {
+	if _, err := n.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "queued", ModelID: model.ID, Replicas: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.CreateDeployment(&store.Deployment{Name: "stopped", ModelID: model.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
+	if _, err := n.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "stopped", ModelID: model.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
 		t.Fatal(err)
 	}
 	var got dto.DashboardSummary

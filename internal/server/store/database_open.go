@@ -65,6 +65,7 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
+	s.publishDatabaseConnection(gdb)
 	watchDatabase(gdb)
 	// SQLite: one writer. Keep a small pool and enable WAL for concurrent reads.
 	sqlDB, err := gdb.DB()
@@ -72,13 +73,11 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 		return nil, err
 	}
 	sqlDB.SetMaxOpenConns(1)
+	if err := checkTenantDatabase(gdb); err != nil {
+		return nil, err
+	}
 
 	if !inMemory {
-		// Normal startup must fence newer schemas before migrations or defaults
-		// can run. Legacy installations may still need the version table created.
-		if err := checkKnownSchema(gdb, true); err != nil {
-			return nil, err
-		}
 		// Opened with mode=ro (belt) and query_only (braces, see readOnlyDSN)
 		// so the read pool can never write even by accident — a bug that
 		// routed a write through reader() should fail loudly at the

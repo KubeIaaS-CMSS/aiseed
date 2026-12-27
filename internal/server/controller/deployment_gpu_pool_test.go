@@ -39,14 +39,14 @@ func TestManualGPUPoolWithTP1AllocatesOnlyTheFreeCard(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/manual-gpu"}); err != nil {
 		t.Fatal(err)
 	}
-	holder, err := st.CreateDeployment(&store.Deployment{Name: "holder-a", ServedName: "holder-a", ModelID: model.ID, NodeID: node.ID, State: store.DeployActive, Replicas: 1})
+	holder, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "holder-a", ServedName: "holder-a", ModelID: model.ID, NodeID: node.ID, State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "holder-a", DeploymentID: holder.ID, NodeID: node.ID, State: proto.InstRunning, GPUIndexes: "[0]"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "manual-gpu", ModelID: model.ID, NodeID: node.ID, ServedName: "manual-gpu", Engine: "vllm",
 		Placement: `{"tp":1,"gpus":[0,1]}`, QuickParams: `{"max_model_len":512}`,
 	})

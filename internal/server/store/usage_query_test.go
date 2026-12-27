@@ -128,8 +128,18 @@ func TestUsageQueriesUseTheirIndexes(t *testing.T) {
 
 func TestAnalyticsNames(t *testing.T) {
 	st := newTestStore(t)
-	live, _ := st.CreateDeployment(&Deployment{Name: "live", ServedName: "org/live", State: DeployActive})
-	gone, _ := st.CreateDeployment(&Deployment{Name: "gone", ServedName: "org/gone", State: DeployActive})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "live", ServedName: "org/live", State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "gone", ServedName: "org/gone", State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := st.DeleteDeployment(gone.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -35,14 +35,22 @@ class Owner:
         self.username = 'e2e-' + run_id + '-host-reader'
         now = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.db) as db:
-            cursor = db.execute("INSERT INTO users(username,password_hash,role,created_at,updated_at) SELECT ?,password_hash,'user',?,? FROM users WHERE username='admin'", (self.username, now, now))
+            cursor = db.execute("INSERT INTO users(username,password_hash,role,login_status,created_at,updated_at) "
+                                "SELECT ?,password_hash,'user','active',?,? FROM users WHERE username='admin'",
+                                (self.username, now, now))
             require(cursor.rowcount == 1, 'owned user not created')
+            db.execute("INSERT INTO tenant_memberships(tenant_id,user_id,role,status,version,created_at,updated_at) "
+                       "SELECT tenant_id,?,'tenant_viewer','active',1,?,? FROM tenant_memberships "
+                       "WHERE user_id=(SELECT id FROM users WHERE username='admin')",
+                       (cursor.lastrowid, now, now))
         status, value = self.call('POST', '/api/v1/nodes', {'name': 'e2e-' + run_id + '-host-second',
                                                         'server_url': self.server.base})
         if isinstance(value, dict) and isinstance(value.get('node'), dict):
             self.node = value['node']
         require(status == 201 and self.node and value.get('token'), 'second real node creation failed')
         self.artifacts.remember(value['token'])
+        from terminal_host import grant_host_fixture_node, wait_online
+        grant_host_fixture_node(self.server, self.token, self.node['uuid'], self.artifacts)
         state = self.root / 'agent-state'
         state.mkdir()
         self.log = (self.root / 'agent.log').open('w')
@@ -50,7 +58,6 @@ class Owner:
             '--token', value['token'], '--state', str(state), '--driver', 'none'],
             stdout=self.log, stderr=subprocess.STDOUT, text=True)
         self.agents[self.node['uuid']] = self.extra.pid
-        from terminal_host import wait_online
         self.node = wait_online(self.server.base, self.token, self.node['uuid'], self.extra)
         deadline = time.monotonic() + 25
         while True:
@@ -66,20 +73,43 @@ class Owner:
                                 for n in (self.first, self.node)]
 
     def audits(self):
-        status, value = self.call('GET', '/api/v1/terminal/sessions?limit=200')
-        require(status == 200 and type(value.get('items')) is list, 'host audit GET failed')
-        return value['items']
+        out = []
+        with sqlite3.connect(self.db) as db:
+            db.row_factory = sqlite3.Row
+            for saved in db.execute("SELECT id,username,node_uuid,target,client_ip,started_at,ended_at,"
+                                    "bytes_in,bytes_out,close_reason FROM terminal_sessions "
+                                    "WHERE tenant_id=0 AND target='host' ORDER BY id DESC LIMIT 200"):
+                row = dict(saved)
+                row['active'] = not row['ended_at']
+                if row['active']:
+                    row.pop('ended_at')
+                    row.pop('close_reason')
+                else:
+                    row['duration_sec'] = int((datetime.fromisoformat(row['ended_at'])
+                                               - datetime.fromisoformat(row['started_at'])).total_seconds())
+                out.append(row)
+        return out
 
     def active(self, node):
-        status, value = self.call('GET', '/api/v1/nodes/' + node + '/terminal/settings')
-        require(status == 200, 'host preflight GET failed')
-        return value
+        from terminal_host import CAPABILITIES, HOST_ACTION, HOST_REASON
+        status, value = self.call('POST', CAPABILITIES, {
+            'action': HOST_ACTION, 'target_node_uuid': node, 'reason': HOST_REASON,
+        })
+        require(status == 201, 'platform host preflight failed')
+        self.artifacts.remember(value['capability'])
+        return value['terminal']
 
     def db_audit(self, row):
         with sqlite3.connect(self.db) as db:
             db.row_factory = sqlite3.Row
             saved = dict(db.execute('SELECT * FROM terminal_sessions WHERE id=?', (row['id'],)).fetchone())
             admin = db.execute("SELECT id FROM users WHERE username='admin'").fetchone()[0]
+            admission = db.execute("SELECT details FROM audit_events WHERE tenant_id=0 AND actor_user_id=? "
+                                   "AND action='platform.host_terminal.admit' AND resource_id=? "
+                                   "AND principal_kind='platform_capability' AND result_code='OK'",
+                                   (admin, row['node_uuid'])).fetchall()
+        require(sum(json.loads(a[0]).get('terminal_session_id') == row['id'] for a in admission) == 1,
+                'host session has no matching platform admission audit')
         require(saved['user_id'] == admin, 'audit DB principal differs')
         for key in ('id', 'username', 'node_uuid', 'target', 'bytes_in', 'bytes_out', 'client_ip'):
             require(saved[key] == row[key], 'audit DB/wire differs: ' + key)
@@ -88,7 +118,8 @@ class Owner:
         require(stamp(saved['started_at']) == stamp(row['started_at']), 'audit DB start timestamp differs')
         if not row['active']:
             require(saved['close_reason'] == row['close_reason'] and stamp(saved['ended_at']) == stamp(row['ended_at']), 'DB close reason/timestamp differs')
-        require(set(saved) == {'id', 'user_id', 'username', 'node_uuid', 'target', 'ref', 'client_ip',
+        require(saved['tenant_id'] == 0, 'host session was written to a tenant')
+        require(set(saved) == {'id', 'tenant_id', 'user_id', 'username', 'node_uuid', 'target', 'ref', 'client_ip',
                               'started_at', 'ended_at', 'bytes_in', 'bytes_out', 'close_reason'},
                 'audit DB contains unexpected content fields')
 
@@ -167,6 +198,8 @@ class Owner:
         if self.username:
             def delete_user():
                 with sqlite3.connect(self.db) as db:
+                    db.execute("DELETE FROM tenant_memberships WHERE user_id IN "
+                               "(SELECT id FROM users WHERE username=? AND role='user')", (self.username,))
                     db.execute("DELETE FROM users WHERE username=? AND role='user'", (self.username,))
                     return db.execute('SELECT count(*) FROM users WHERE username=?', (self.username,)).fetchone()[0] == 0
             stage('owned permission user gone', delete_user)

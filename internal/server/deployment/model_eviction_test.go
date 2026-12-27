@@ -25,7 +25,7 @@ func modelEvictionFixture(t *testing.T, st *store.Store) (*store.Model, *store.N
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := st.RegisterNode("eviction-node", store.HashToken("token"), "eviction-node")
+	node, err := registerNodeForTest(t, st, "eviction-node", store.HashToken("token"), "eviction-node")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,27 +16,27 @@ type ModelTransfers struct{ c *Controller }
 // Transfers is the operator's view of the controller's model transfers.
 func (c *Controller) Transfers() ModelTransfers { return ModelTransfers{c: c} }
 
-// Sync starts or retries a peer transfer of the model to the node. An empty
+// SyncForTenant starts or retries a peer transfer of the model to the node. An empty
 // sourceUUID lets the controller choose the source; rateLimitKiB is per
 // target transfer, and -1 keeps the rate the row last recorded.
-func (t ModelTransfers) Sync(ctx context.Context, modelID uint, nodeUUID, sourceUUID string, rateLimitKiB int) (*store.ModelFile, error) {
-	return t.c.syncModelToNode(ctx, modelID, nodeUUID, sourceUUID, rateLimitKiB)
+func (t ModelTransfers) SyncForTenant(ctx context.Context, tenantID, modelID uint, nodeUUID, sourceUUID string, rateLimitKiB int) (*store.ModelFile, error) {
+	return t.c.syncModelToNode(ctx, tenantID, modelID, nodeUUID, sourceUUID, rateLimitKiB)
 }
 
-// Probe asks the target node to accept the transfer a peer sync of the model
+// ProbeForTenant asks the target node to accept the transfer a peer sync of the model
 // from the source would start (same paths and addresses) without copying:
 // the source must still hold the whole model.
-func (t ModelTransfers) Probe(ctx context.Context, modelID uint, targetUUID, sourceUUID string) error {
-	return t.c.probeModelSync(ctx, modelID, targetUUID, sourceUUID)
+func (t ModelTransfers) ProbeForTenant(ctx context.Context, tenantID, modelID uint, targetUUID, sourceUUID string) error {
+	return t.c.probeModelSync(ctx, tenantID, modelID, targetUUID, sourceUUID)
 }
 
-// Cancel stops the model's peer transfer to the node: the coordinator here
+// CancelForTenant stops the model's peer transfer to the node: the coordinator here
 // and the listener on the target.
-func (t ModelTransfers) Cancel(ctx context.Context, modelID uint, nodeUUID string) (*store.ModelFile, error) {
-	return t.c.cancelModelSync(ctx, modelID, nodeUUID)
+func (t ModelTransfers) CancelForTenant(ctx context.Context, tenantID, modelID uint, nodeUUID string) (*store.ModelFile, error) {
+	return t.c.cancelModelSync(ctx, tenantID, modelID, nodeUUID)
 }
 
-// Copy copies the model's files from one location to another (copyModelFile).
-func (t ModelTransfers) Copy(ctx context.Context, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error) {
-	return t.c.copyModelFile(ctx, modelID, src, dst, rateLimitKiB)
+// CopyForTenant copies model files within the authenticated tenant.
+func (t ModelTransfers) CopyForTenant(ctx context.Context, tenantID, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error) {
+	return t.c.copyModelFileForTenant(ctx, tenantID, modelID, src, dst, rateLimitKiB)
 }

@@ -21,6 +21,22 @@ type changeAI struct {
 	actions []aihelper.ChangeAction
 }
 
+func TestChangeOwnerBindsTenantAndMembershipVersion(t *testing.T) {
+	base := identity{claims: auth.Claims{UserID: 7, TenantID: 11, MembershipVersion: 3, SessionID: "session"}}
+	otherTenant := base
+	otherTenant.claims.TenantID = 12
+	otherVersion := base
+	otherVersion.claims.MembershipVersion = 4
+	if got := changeOwner(base); got == changeOwner(otherTenant) || got == changeOwner(otherVersion) {
+		t.Fatalf("change owner omitted tenant or membership version: %q", got)
+	}
+	token := base
+	token.token = &store.PlatformToken{ID: 99}
+	if got := changeOwner(token); got == changeOwner(base) || !strings.Contains(got, "tenant:11") || !strings.Contains(got, "membership:3") {
+		t.Fatalf("token change owner = %q", got)
+	}
+}
+
 func (f *changeAI) Ask(ctx context.Context, req aihelper.AskRequest) (aihelper.Result, error) {
 	_, err := req.API.(aihelper.APIChanger).Change(ctx, f.actions)
 	return aihelper.Result{Answer: "action proposed"}, err
@@ -167,7 +183,7 @@ func TestAIChangesIgnoreAndDifferentSessionCannotConfirm(t *testing.T) {
 }
 
 func TestAIChangesReauthenticateRoleAndSessionAtConfirmation(t *testing.T) {
-	for _, boundary := range []string{"role", "session"} {
+	for _, boundary := range []string{"role", "session", "membership"} {
 		t.Run(boundary, func(t *testing.T) {
 			ai := &changeAI{fakeAI: &fakeAI{available: true}, actions: []aihelper.ChangeAction{{Method: "POST", Path: "/api/v1/priority-classes", Reason: "create", Body: json.RawMessage(`{"name":"must-not-create","value":5}`)}}}
 			rig := newTokenRig(t, func(d *Deps) { d.AI = ai })
@@ -183,6 +199,18 @@ func TestAIChangesReauthenticateRoleAndSessionAtConfirmation(t *testing.T) {
 				if err := rig.st.DB().Model(&store.User{}).Where("username = ?", "admin").Update("role", "user").Error; err != nil {
 					t.Fatal(err)
 				}
+			} else if boundary == "membership" {
+				admin, ok := rig.st.VerifyUser("admin", "aiseed-test-password-2026")
+				if !ok {
+					t.Fatal("no admin")
+				}
+				var membership store.TenantMembership
+				if err := rig.st.DB().Where("tenant_id = ? AND user_id = ?", 1, admin.ID).First(&membership).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := rig.st.DB().Model(&store.TenantMembership{}).Where("id = ?", membership.ID).Update("version", membership.Version+1).Error; err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				if rec := rig.do(rig.session, "POST", "/api/v1/auth/logout", ""); rec.Code != 200 {
 					t.Fatalf("logout %d", rec.Code)
@@ -194,6 +222,9 @@ func TestAIChangesReauthenticateRoleAndSessionAtConfirmation(t *testing.T) {
 			}
 			if boundary == "session" && rec.Code != 401 {
 				t.Fatalf("expired %d %s", rec.Code, rec.Body)
+			}
+			if boundary == "membership" && rec.Code != http.StatusForbidden {
+				t.Fatalf("stale membership %d %s", rec.Code, rec.Body)
 			}
 			var count int64
 			if err := rig.st.DB().Model(&store.PriorityClass{}).Where("name = ?", "must-not-create").Count(&count).Error; err != nil || count != 0 {

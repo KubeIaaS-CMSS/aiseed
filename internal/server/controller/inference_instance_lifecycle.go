@@ -9,21 +9,21 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-func (c *Controller) inferenceNodeHandlerBeforeCreate(ctx context.Context, node *store.Node, gpus []int, instanceUUID string) error {
+func (c *Controller) inferenceNodeHandlerBeforeCreate(ctx context.Context, node *store.Node, gpus []int, instanceUUID string, deploymentID uint) error {
 	if c.inferenceNodeHandler == nil {
 		return nil
 	}
 	return c.inferenceNodeHandler.BeforeCreate(ctx, provider.InferenceNodeCreateRequest{
-		NodeUUID: node.UUID, InstanceUUID: instanceUUID, GPUIndexes: gpus,
+		DeploymentID: deploymentID, NodeUUID: node.UUID, InstanceUUID: instanceUUID, GPUIndexes: gpus,
 	})
 }
 
-func (c *Controller) inferenceNodeHandlerCreateFailed(ctx context.Context, node *store.Node, gpus []int, instanceUUID string) error {
+func (c *Controller) inferenceNodeHandlerCreateFailed(ctx context.Context, node *store.Node, gpus []int, instanceUUID string, deploymentID uint) error {
 	if c.inferenceNodeHandler == nil {
 		return nil
 	}
 	return c.inferenceNodeHandler.OnCreateFailed(ctx, provider.InferenceNodeCreateRequest{
-		NodeUUID: node.UUID, InstanceUUID: instanceUUID, GPUIndexes: gpus,
+		DeploymentID: deploymentID, NodeUUID: node.UUID, InstanceUUID: instanceUUID, GPUIndexes: gpus,
 	})
 }
 
@@ -69,7 +69,7 @@ func (c *Controller) finalizeInstanceRemoval(ctx context.Context, inst store.Ins
 				return false, err
 			}
 			if err := c.inferenceNodeHandler.AfterInstanceTerminal(ctx, provider.InferenceNodeStopRequest{
-				NodeUUID: node.UUID, InstanceUUID: inst.UUID, State: inst.State, Message: inst.Message,
+				DeploymentID: inst.DeploymentID, NodeUUID: node.UUID, InstanceUUID: inst.UUID, State: inst.State, Message: inst.Message,
 			}); err != nil {
 				return false, err
 			}

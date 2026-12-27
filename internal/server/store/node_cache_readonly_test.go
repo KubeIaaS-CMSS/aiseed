@@ -35,7 +35,7 @@ func TestDisabledCacheDeletionProtections(t *testing.T) {
 			case "missing_source":
 				must(f.st.db.Model(shared).Update("state", proto.MFFailed).Error)
 			case "active_deployment":
-				_, err := f.st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID, SaveToStorageID: f.cache.ID})
+				_, err := f.st.CreateDeployment(&Deployment{TenantID: testTenantID(t, f.st), Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID, SaveToStorageID: f.cache.ID})
 				must(err)
 			case "old_directory":
 				must(f.st.db.Model(f.cache).Update("cache_path", "/other-cache").Error)

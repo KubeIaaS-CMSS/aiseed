@@ -1,13 +1,11 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/server/slurmboot"
-	"aiseed.ai/aiseed/internal/server/store"
 )
 
 // slurmScriptRedacted stands for the enrollment token in the script an
@@ -21,9 +19,9 @@ const slurmScriptRedacted = "REDACTED-ENROLLMENT-TOKEN"
 // is not shown here: the commands that carry it are the ones to copy, and a
 // script text that is read, scrolled and pasted around is no place for it.
 func (a *apiHandlers) slurmClusterScript(w http.ResponseWriter, r *http.Request) {
-	c, err := a.d.Store.SlurmClusterByUUID(chi.URLParam(r, "uuid"))
+	c, err := a.d.Store.SlurmClusterByUUIDForTenant(chi.URLParam(r, "uuid"), requestTenantID(r.Context()))
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+		if isStoreNotFound(err) {
 			writeErr(w, http.StatusNotFound, err)
 			return
 		}

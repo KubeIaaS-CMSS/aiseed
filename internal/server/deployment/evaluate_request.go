@@ -4,23 +4,24 @@ import (
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
+	"context"
 )
 
 // collectEvaluationRequestErrors runs every independent request rule in order.
 // Some rules also normalize defaults; keep those effects before template and
 // launch resolution, even when an earlier rule already found a field error.
-func (s *Service) collectEvaluationRequestErrors(req *dto.DeployRequest, errs *evaluateFieldErrors) map[string][]string {
+func (s *Service) collectEvaluationRequestErrors(ctx context.Context, req *dto.DeployRequest, errs *evaluateFieldErrors) map[string][]string {
 	errs.add("replicas", ValidateReplicaShape(req))
 	errs.add("start_timeout_sec", ValidateStartTimeout(req))
 	errs.add("container_resources", ValidateContainerResources(req))
 	errs.add("health_check_threshold_sec", ValidateHealthCheckThreshold(req))
-	_, pdErr := s.preparePDDeployRequest(req, "")
+	_, pdErr := s.preparePDDeployRequestContext(ctx, req, "")
 	errs.add(fieldPDPlacement, pdErr)
 	_, placementErr := planning.ParsePlacement(req.Placement)
 	errs.add("placement", placementErr)
 	reqs, reqsErr := requestRequirements(req)
 	if !errs.add("node_requirements", reqsErr) {
-		errs.add("node_requirements", s.validateRequestNodes(req, reqs))
+		errs.add("node_requirements", s.validateRequestNodesContext(ctx, req, reqs))
 	}
 	_, strategyErr := planning.PlacementStrategyOf(req.PlacementStrategy)
 	errs.add("placement_strategy", strategyErr)
@@ -45,6 +46,6 @@ func evaluationLaunchRequest(env evaluatePlanEnv, node *store.Node) planning.Lau
 		MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
 		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		RuntimeImageCached: env.nodeImageCached, APIContract: selection.APIContract,
-		ModelRules: store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements)},
+		ModelRules: store.SourceRules{TenantID: env.model.TenantID, Pinned: store.StoragePins(req.NodeRequirements)},
 	}
 }

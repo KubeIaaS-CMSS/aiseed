@@ -223,6 +223,7 @@ func TestStorageControlPlanesPreservesQueryFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, f.st, second)
 			if err := f.st.ApplyStorageStatus(second.ID, proto.StorageStatusReport{Storages: f.statuses}); err != nil {
 				t.Fatal(err)
 			}
@@ -288,6 +289,7 @@ func TestStorageControlPlanesSkipsUnreadableNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, f.st, second)
 	if err := f.st.ApplyStorageStatus(second.ID, proto.StorageStatusReport{Storages: f.statuses}); err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +375,7 @@ func TestStorageDeleteDatabaseFailureRollsBackAllRecords(t *testing.T) {
 			if err := f.st.DB().Create(&profiles).Error; err != nil {
 				t.Fatal(err)
 			}
-			dep, err := f.st.CreateDeployment(&store.Deployment{Name: "download-only", ServedName: "download-only",
+			dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "download-only", ServedName: "download-only",
 				ModelID: unrelated.ID, SaveToStorageID: f.target.ID})
 			if err != nil {
 				t.Fatal(err)

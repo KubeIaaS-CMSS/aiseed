@@ -13,6 +13,10 @@ ARCHIVE_NAME = "image_archive_url"
 def exercise_register_inventory(page, dialog, form, mutations):
     """Labels, types, defaults, and the archive control's name before any edit."""
     url = form["url"]
+    method = dialog.get_by_role("combobox", name=form["method"], exact=True)
+    method.click()
+    dialog.page.locator('[role="option"][data-value="url"]').filter(visible=True).click()
+    expect(method).to_contain_text(url["title"])
     address = dialog.get_by_role("textbox", name=url["label"], exact=True)
     expect(address).to_have_attribute("name", ARCHIVE_NAME)
     expect(address).to_have_attribute("type", "text")

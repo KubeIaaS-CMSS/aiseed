@@ -27,18 +27,20 @@ func TestCacheUsageCountsDownloadedBytesButKeepsTransferBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	const gib = int64(1 << 30)
 	cache, err := st.CreateStorage(&store.Storage{Name: "usage-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/usage", CacheMaxBytes: 20 * gib}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, cache.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{PathUsage: []proto.PathUsage{{Kind: proto.PathKindStorageCache, StorageID: cache.ID, Path: cache.CachePath, TotalBytes: 1000 * gib, AvailableBytes: 800 * gib}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: cache.ID, State: proto.StorageStateReady, CachePath: cache.CachePath}}}); err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Name: "usage-model", Source: "local", SourceID: "usage-model"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Name: "usage-model", Source: "local", SourceID: "usage-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +113,7 @@ func TestCacheUsageFleetProjectionUsesFixedQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Name: "fleet-model", Source: "local", SourceID: "fleet-model"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Name: "fleet-model", Source: "local", SourceID: "fleet-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,12 +168,14 @@ func TestCacheUsageExcludesHistoricalDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	cache, err := st.CreateStorage(&store.Storage{Name: "directory-usage", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/directory-usage", CacheMaxBytes: 100}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, cache.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	for i, dir := range []string{"/historical-cache", cache.CachePath} {
-		model, err := st.UpsertModel(&store.Model{Name: dir, Source: "local", SourceID: dir})
+		model, err := st.UpsertModel(&store.Model{TenantID: 1, Name: dir, Source: "local", SourceID: dir})
 		if err != nil {
 			t.Fatal(err)
 		}

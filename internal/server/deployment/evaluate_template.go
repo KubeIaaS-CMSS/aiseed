@@ -15,14 +15,14 @@ import (
 func (r *evaluateState) resolveTemplate() bool {
 	// An automatic multi-node or PD request is previewed on the nodes the
 	// server would pick now; the create picks again.
-	autoPlaced, autoErr := r.s.autoPlaceRequest(r.req)
+	autoPlaced, autoErr := r.s.autoPlaceRequest(r.ctx, r.req)
 	if autoErr != nil {
 		r.errs.add("placement_mode", autoErr)
 		r.out.fieldErrors(&dto.EvaluateResponse{SchemaVersion: evaluateSchemaVersion, Replicas: r.req.Replicas, AutoPlaced: true}, r.errs)
 		return false
 	}
-	r.reqs = r.s.collectEvaluationRequestErrors(r.req, r.errs)
-	r.profileNode, _ = r.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(r.req.NodeUUID, r.req.NodeUUIDs))
+	r.reqs = r.s.collectEvaluationRequestErrors(r.ctx, r.req, r.errs)
+	r.profileNode, _ = r.s.nodeWithGPUsForTenant(r.ctx, templateTargetNodeUUID(r.req.NodeUUID, r.req.NodeUUIDs))
 	r.targetVendor = accelerator.NormalizeVendor(r.statedVendor)
 	if strings.TrimSpace(r.statedVendor) != "" && r.targetVendor == "" {
 		r.errs.add("target_vendor", productError(messages.ErrorTargetVendorInvalid, "target_vendor is not supported", map[string]any{"vendor": r.statedVendor}))
@@ -40,7 +40,7 @@ func (r *evaluateState) resolveTemplate() bool {
 		hardware.GPU.Vendor = r.targetVendor
 	}
 	var err error
-	r.selection, err = r.s.applyTemplateDefaults(r.req, hardware)
+	r.selection, err = r.s.applyTemplateDefaultsForTenant(r.s.tenantID(r.ctx), r.req, hardware)
 	if err != nil {
 		r.out.fail(err)
 		return false

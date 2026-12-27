@@ -1,6 +1,13 @@
 package api
 
-import "sync"
+import (
+	"fmt"
+	"sync"
+)
+
+func tenantUserInFlightKey(tenantID, userID uint) string {
+	return fmt.Sprintf("tenant:%d:user:%d", tenantID, userID)
+}
 
 // inFlightLimiter counts each user's requests in flight against limit:
 // questions to the assistant, tool calls over MCP.

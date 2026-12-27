@@ -7,7 +7,10 @@ import (
 
 // Deployment is the desired state of a served model (user-facing config).
 type Deployment struct {
-	ID                       uint   `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
+	// TenantID is the ownership boundary for the deployment and its served
+	// route. Nodes and GPUs remain platform facts; grants bind them later.
+	TenantID                 uint   `gorm:"index;not null;default:0"`
 	Name                     string `gorm:"size:128;index"`
 	ModelID                  uint   `gorm:"index"`
 	TemplateID               uint   `gorm:"index"`

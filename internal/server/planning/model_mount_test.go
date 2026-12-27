@@ -12,7 +12,7 @@ import (
 // template component: the controller makes it readable on the node, and the
 // launch carries the directory it found there.
 func TestDeploymentModelMountIsADependencyAndLaunchesFromItsNodePath(t *testing.T) {
-	dep := &store.Deployment{ID: 3, Engine: "vllm", ModelID: 1,
+	dep := &store.Deployment{TenantID: 1, ID: 3, Engine: "vllm", ModelID: 1,
 		ContainerOverrides: `{"extra_mounts":[{"model_id":7,"container_path":"/draft"},{"model_id":1,"container_path":"/again"},{"host_path":"/srv","container_path":"/srv"}]}`}
 	ids, err := DeploymentModelIDs(dep)
 	if err != nil {

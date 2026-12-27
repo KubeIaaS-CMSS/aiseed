@@ -17,9 +17,11 @@ import (
 func TestARecoveringNodeReadsAsConnectingEverywhere(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, name := range []string{"node-recovering", "node-gave-up"} {
-		if _, err := n.store.RegisterNode(name, store.HashToken(name), name); err != nil {
+		grantedNode647, err := n.store.RegisterNode(name, store.HashToken(name), name)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode647)
 		if err := n.store.UpdateNodeStatus(name, proto.NodeStatus{Sys: proto.SysInfo{Hostname: name}}); err != nil {
 			t.Fatal(err)
 		}

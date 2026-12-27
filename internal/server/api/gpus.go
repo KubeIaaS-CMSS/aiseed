@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -67,7 +68,7 @@ func (a *apiHandlers) listGPUs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	inventory, err := a.currentGPUInventory()
+	inventory, err := a.currentGPUInventoryForContext(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -79,8 +80,8 @@ func (a *apiHandlers) listGPUs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, gpuPage(inventory.physical, query, filter, order))
 }
 
-func (a *apiHandlers) listDGPUs(w http.ResponseWriter, _ *http.Request) {
-	inventory, err := a.currentGPUInventory()
+func (a *apiHandlers) listDGPUs(w http.ResponseWriter, r *http.Request) {
+	inventory, err := a.currentGPUInventoryForContext(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -89,6 +90,16 @@ func (a *apiHandlers) listDGPUs(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (a *apiHandlers) currentGPUInventory() (*gpuInventoryCache, error) {
+	return a.currentGPUInventoryForContext(withPlatformInventoryContext(context.Background()))
+}
+
+func (a *apiHandlers) currentGPUInventoryForContext(ctx context.Context) (*gpuInventoryCache, error) {
+	// The cache is intentionally platform-wide for legacy/internal callers.
+	// Tenant-scoped reads must build from the grant-filtered node set instead of
+	// reusing another tenant's inventory snapshot.
+	if requestTenantID(ctx) != 0 && !isPlatformInventoryContext(ctx) {
+		return a.buildGPUInventoryForContext(ctx)
+	}
 	a.gpuCacheMu.Lock()
 	defer a.gpuCacheMu.Unlock()
 	generation := a.inventoryGeneration()
@@ -98,7 +109,7 @@ func (a *apiHandlers) currentGPUInventory() (*gpuInventoryCache, error) {
 			return a.gpuCache, nil
 		}
 	}
-	inventory, err := a.buildGPUInventory()
+	inventory, err := a.buildGPUInventoryForContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -126,11 +137,25 @@ func (a *apiHandlers) inventoryGeneration() uint64 {
 // arithmetic as the per-node ledger), so a rebuild reads no more as the fleet
 // grows: a node report rebuilds it at most once per refresh floor.
 func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
-	nodes, err := a.d.Store.FleetNodes()
+	return a.buildGPUInventoryForContext(context.Background())
+}
+
+func (a *apiHandlers) buildGPUInventoryForContext(ctx context.Context) (*gpuInventoryCache, error) {
+	tenantID := requestTenantID(ctx)
+	if tenantID == 0 && !isPlatformInventoryContext(ctx) {
+		return nil, store.ErrTenantContextRequired
+	}
+	var nodes []store.Node
+	var err error
+	if isPlatformInventoryContext(ctx) {
+		nodes, err = a.d.Store.FleetNodes()
+	} else {
+		nodes, err = a.d.Store.FleetNodesForTenant(tenantID)
+	}
 	if err != nil {
 		return nil, err
 	}
-	rows, deps, insts, err := a.listRows()
+	rows, deps, insts, err := a.listRowsForContext(ctx)
 	if err != nil {
 		return nil, err
 	}

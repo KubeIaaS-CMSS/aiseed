@@ -35,7 +35,7 @@ func ucxHangOn(h *apiHandlers, hangs map[string]*proto.UCXNetlinkHang) {
 func evaluatePD(t *testing.T, h *apiHandlers, body string) dto.EvaluateResponse {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("evaluate = %d %s", rec.Code, rec.Body.String())
 	}
@@ -111,7 +111,7 @@ func TestPDOverEthernetWarnsOnANamedNodeThatHangsUCX(t *testing.T) {
 	// The warning does not stop the operator: create goes ahead.
 	ucxHangOn(h, map[string]*proto.UCXNetlinkHang{"pd-a": {Kernel: "5.15.0-203-generic"}})
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create on a named affected node = %d %s", rec.Code, rec.Body.String())
 	}
@@ -166,7 +166,7 @@ func TestPDOverRDMAWarnsOnANodeThatHangsUCX(t *testing.T) {
 		"fixes":`+wantUCXFixes+`,
 		"fix":"`+wantUCXFixNow+`"}`)
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create over RDMA = %d %s", rec.Code, rec.Body.String())
 	}
@@ -186,7 +186,7 @@ func TestOrdinaryDeploymentOnANodeThatHangsUCXIsUntouched(t *testing.T) {
 		t.Fatalf("an ordinary deployment was warned: %+v", resp.Warnings)
 	}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
 	}
@@ -210,9 +210,11 @@ func TestNodeAPICarriesTheUCXNetlinkHangAsWireJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, uuid := range []string{"hangs", "fine"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode8990, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode8990)
 	}
 	runtime := &fakeNodeRuntime{ucxHang: map[string]*proto.UCXNetlinkHang{"hangs": {Kernel: "5.15.0-203-generic"}}}
 	router := Router(Deps{Store: st, AuthSigner: signer, Online: func(string) bool { return true }, NodeRuntime: runtime})

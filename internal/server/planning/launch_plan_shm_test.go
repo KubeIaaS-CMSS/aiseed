@@ -43,7 +43,7 @@ func TestPlanLaunchTakesTheTemplateShmFromTheSnapshot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep := &store.Deployment{ID: 13, ModelID: model.ID, NodeID: node.ID, ServedName: "fixture", Engine: "vllm", Image: "registry.example/app:v1", ContainerOverrides: tc.overrides}
+			dep := &store.Deployment{TenantID: 1, ID: 13, ModelID: model.ID, NodeID: node.ID, ServedName: "fixture", Engine: "vllm", Image: "registry.example/app:v1", ContainerOverrides: tc.overrides}
 			request := LaunchRequest{
 				Engine: "vllm", Model: model, Node: node, Selection: selection,
 				Placement: Placement{GPUIndexes: []int{0}}, Topology: DistTopology{NNodes: 1, Role: "leader"},

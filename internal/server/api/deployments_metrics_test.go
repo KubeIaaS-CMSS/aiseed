@@ -77,7 +77,7 @@ func metricsAPIRequest(t *testing.T, h *apiHandlers, endpoint string, templateID
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(raw))
+	request := tenantHTTPRequest(http.MethodPost, endpoint, bytes.NewReader(raw))
 	if endpoint == "/api/v1/evaluate" {
 		h.evaluate(recorder, request)
 	} else {
@@ -278,7 +278,7 @@ func TestCustomDeploymentMetricsApplicabilityUsesEntrypointOverride(t *testing.T
 			t.Fatal(marshalErr)
 		}
 		recorder := httptest.NewRecorder()
-		h.evaluate(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", bytes.NewReader(raw)))
+		h.evaluate(recorder, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", bytes.NewReader(raw)))
 		return recorder
 	}
 

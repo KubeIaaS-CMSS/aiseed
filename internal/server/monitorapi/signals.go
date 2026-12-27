@@ -38,7 +38,7 @@ func (s *Service) Signals(ctx context.Context, id uint, startMS, endMS int64, st
 	if stepMS < 1000 {
 		stepMS = 1000
 	}
-	signals, err := monitor.BuildPanelSignals(s.deps.TSDB, id, instances, startMS, endMS, stepMS)
+	signals, err := monitor.BuildPanelSignals(scopedTSDB(s.deps.TSDB, inv, s.deps.tenantID(ctx)), id, instances, startMS, endMS, stepMS)
 	if err != nil {
 		return dto.MonitorDeploymentSignals{}, err
 	}

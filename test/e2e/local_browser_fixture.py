@@ -36,9 +36,9 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def http(base: str, method: str, path: str, token: str = "", body=None):
+def http(base: str, method: str, path: str, token: str = "", body=None, *, extra_headers=None):
     """A fresh transport with no cookie jar: bearer tests cannot inherit admin."""
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", **(extra_headers or {})}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(base + path, method=method, headers=headers,
@@ -113,7 +113,7 @@ def write_server_config(work: Path, storage_root: Path, listen: str, *, auto_che
 
 class LocalServer:
     def __init__(self, binary: Path, work: Path, *, env_overrides=None, auto_check_updates=None,
-                 session_idle_timeout=None, victoria_bin_dir=None):
+                 session_idle_timeout=None, victoria_bin_dir=None, bind_ip="127.0.0.1"):
         # Resolved once: storage roots compare lexically cleaned paths, so cases
         # must build their paths from the same spelling the root uses.
         self.binary, self.work = binary.resolve(), work.resolve()
@@ -121,6 +121,12 @@ class LocalServer:
         self.auto_check_updates = auto_check_updates
         # None keeps the product's own 24h inactivity default and writes no key.
         self.session_idle_timeout = session_idle_timeout
+        self.bind_ip = bind_ip
+        if victoria_bin_dir is None:
+            bundled = ROOT / "data/victoria-bin"
+            if all((bundled / name).is_file() and os.access(bundled / name, os.X_OK)
+                   for name in ("victoria-metrics", "victoria-logs")):
+                victoria_bin_dir = bundled
         self.victoria_bin_dir = victoria_bin_dir
         # The only storage root; cases put every storage path below it.
         self.storage_root = self.work / "storage"
@@ -153,12 +159,12 @@ class LocalServer:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 with socket.socket() as probe:
-                    probe.bind(("127.0.0.1", port))
+                    probe.bind((self.bind_ip, port))
             except (BlockingIOError, OSError):
                 lock.close()
                 continue
             self.port_lock = lock
-            self.base = f"http://127.0.0.1:{port}"
+            self.base = f"http://{self.bind_ip}:{port}"
             break
         if not self.port_lock:
             raise RuntimeError("no available isolated server port (8800..8898, step 2)")

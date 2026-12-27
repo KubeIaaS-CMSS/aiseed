@@ -29,8 +29,8 @@ func scheduleCode(t *testing.T, err error) string {
 // but PD; a PD role 1..MaxUnitsPerRole, or from 0 where the mode lets the
 // role be empty.
 func TestReplicaBounds(t *testing.T) {
-	plain := &store.Deployment{}
-	pd := &store.Deployment{Placement: schedulePDPlacement}
+	plain := &store.Deployment{TenantID: 1}
+	pd := &store.Deployment{TenantID: 1, Placement: schedulePDPlacement}
 	for _, tc := range []struct {
 		name            string
 		dep             *store.Deployment

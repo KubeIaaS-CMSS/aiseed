@@ -60,3 +60,39 @@ func TestNodeDiskUsageSumsPerNodeInOneRead(t *testing.T) {
 		t.Fatalf("image bytes = %v, want node a 40 and node b 60", images)
 	}
 }
+
+func TestNodeDiskUsageForTenantFiltersModelBytes(t *testing.T) {
+	s := newTestStore(t)
+	t.Cleanup(func() { _ = s.Close() })
+	node, err := s.RegisterNode("tenant-usage", HashToken("t"), "tenant-usage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := Tenant{Slug: "second", Name: "Second", Status: TenantStatusActive}
+	if err := s.DB().Create(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, tenantID := range []uint{first.ID, second.ID} {
+		model, err := s.UpsertModel(&Model{TenantID: tenantID, Source: "huggingface", SourceID: "org/tenant-usage", Revision: string(rune('a' + i)), Name: "usage"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Downloaded: int64((i + 1) * 10), Path: "/m"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	models, _, err := s.NodeDiskUsageForTenant(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if models[node.ID] != 10 || len(models) != 1 {
+		t.Fatalf("tenant model bytes = %v, want only first tenant", models)
+	}
+	if _, _, err := s.NodeDiskUsageForTenant(0); err != ErrTenantContextRequired {
+		t.Fatalf("missing tenant error = %v, want ErrTenantContextRequired", err)
+	}
+}

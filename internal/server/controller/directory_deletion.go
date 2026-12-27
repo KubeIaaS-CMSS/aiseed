@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -33,14 +32,21 @@ func (c *Controller) reconcileDirectoryDeletion(ctx context.Context, key string)
 	if err != nil {
 		return err
 	}
-	row, err := c.store.ModelFileByID(uint(id))
+	tenantID, err := c.store.ModelFileTenantID(uint(id))
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if row.State != proto.MFDeleting || !row.AdoptedDirectory() {
+	row, err := c.store.ModelFileByIDForTenant(uint(id), tenantID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !row.HasDirectoryDeletionIntent() {
 		return nil
 	}
 	release, ok := c.store.TryEvictModelFile(store.FileRef{ModelID: row.ModelID, StorageID: row.StorageID, NodeID: row.NodeID})
@@ -49,14 +55,14 @@ func (c *Controller) reconcileDirectoryDeletion(ctx context.Context, key string)
 	}
 	defer release()
 	// API completion may have won while the worker was reading the old row.
-	current, err := c.store.ModelFileByID(row.ID)
+	current, err := c.store.ModelFileByIDForTenant(row.ID, tenantID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if current.TransferID != row.TransferID || current.State != proto.MFDeleting {
+	if current.TransferID != row.TransferID || !current.HasDirectoryDeletionIntent() {
 		return store.ErrStateChanged
 	}
 	caller, ok := c.hub.(nodeCaller)

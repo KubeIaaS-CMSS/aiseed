@@ -36,9 +36,11 @@ func TestEvaluateEligibilityUsesActualArchitectureForTemplateLaunch(t *testing.T
 	h, _ := eligibleNodeFixture(t)
 	for _, arch := range []string{"gfx942", "gfx1151"} {
 		uuid := "eligible-" + arch
-		if _, err := h.d.Store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode1080, err := h.d.Store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, h.d.Store, grantedNode1080)
 		if err := h.d.Store.UpdateNodeStatus(uuid, proto.NodeStatus{Sys: proto.SysInfo{Hostname: uuid, OS: "linux", Arch: "amd64", GPUVendor: "amd", Framework: "rocm", RuntimeDriver: "docker"}, GPUs: []proto.GPUInfo{{Index: 0, Vendor: "amd", Name: "AMD GPU " + arch, ArchID: arch, Healthy: true, MemoryTotalBytes: 96 << 30}}}); err != nil {
 			t.Fatal(err)
 		}

@@ -2,15 +2,13 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
-	"sort"
+	"errors"
 	"strings"
 	"time"
 
 	"aiseed.ai/aiseed/internal/accelerator"
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/aihelper"
-	"aiseed.ai/aiseed/internal/server/logstore"
 	"aiseed.ai/aiseed/internal/server/outbound"
 	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -20,6 +18,7 @@ import (
 // preparedAsk is one prepared ask: the endpoint's runner and the laid-out
 // conversation.
 type preparedAsk struct {
+	internal bool
 	runner   *aihelper.Runner
 	messages []aihelper.Message
 }
@@ -36,22 +35,26 @@ const (
 // On a first turn the question is folded into the seed; on a follow-up the
 // seed stays the task's own and the question comes after the thread.
 func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
+	tenantID := req.TenantID
+	if tenantID == 0 {
+		return preparedAsk{}, store.ErrTenantContextRequired
+	}
 	var cfg *store.AIConfig
 	var err error
-	if req.PlatformModel == "" {
-		cfg, err = a.store.DefaultAIConfig()
-		if req.ConfigID != 0 {
-			cfg, err = a.store.AIConfigByID(req.ConfigID)
-		}
-		if err != nil {
-			if req.ConfigID != 0 {
-				return preparedAsk{}, err
-			}
+	if req.ConfigID != 0 {
+		cfg, err = a.store.AIConfigByIDForTenant(req.ConfigID, tenantID)
+	} else {
+		cfg, err = a.store.DefaultAIConfigForTenant(tenantID)
+		if errors.Is(err, store.ErrNotFound) {
 			return preparedAsk{}, errNoAI
 		}
-		if carriesImages(req) && !a.aiImageInput(cfg) {
-			return preparedAsk{}, aihelper.ErrImageInputOff
-		}
+	}
+	if err != nil {
+		return preparedAsk{}, err
+	}
+	client, err := a.aiClient(cfg, req)
+	if err != nil {
+		return preparedAsk{}, err
 	}
 	if req.Question == "" && len(req.Images) > 0 {
 		req.Question = aihelper.ImageOnlyQuestion
@@ -60,16 +63,7 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 	if len(req.History) > 0 {
 		inSeed, after = "", req.Question
 	}
-	system, seed, err := a.seed(req.Task, req.Target, inSeed)
-	if err != nil {
-		return preparedAsk{}, err
-	}
-	var client *aihelper.Client
-	if req.PlatformModel != "" {
-		client, err = a.clientFor(req)
-	} else {
-		client, err = a.aiClient(cfg, req)
-	}
+	system, seed, err := a.seed(tenantID, req.Task, req.Target, inSeed)
 	if err != nil {
 		return preparedAsk{}, err
 	}
@@ -84,24 +78,10 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 		messages[len(messages)-1].Images = req.Images
 	}
 	return preparedAsk{
-		runner:   aihelper.NewRunner(client, askEnv{aiService: a, api: req.API}),
+		internal: cfg.Source == store.AIConfigSourceInferenceService,
+		runner:   aihelper.NewRunner(client, askEnv{aiService: a, api: req.API, tenantID: tenantID}),
 		messages: messages,
 	}, nil
-}
-
-const platformEntryPath = "/api/v1/playground/v1"
-
-// clientFor handles a model served by this platform. The API layer validates
-// the served name and supplies a caller token before the request reaches here.
-func (a *aiService) clientFor(req aihelper.AskRequest) (*aihelper.Client, error) {
-	loopback := ""
-	if a.loopback != nil {
-		loopback = strings.TrimRight(strings.TrimSpace(a.loopback()), "/")
-	}
-	if loopback == "" {
-		return nil, aihelper.ErrNoLoopback
-	}
-	return aihelper.NewClientSelf(aihelper.Endpoint{BaseURL: loopback + platformEntryPath, APIKey: req.PlatformToken, Model: req.PlatformModel})
 }
 
 func (a *aiService) aiClient(cfg *store.AIConfig, req aihelper.AskRequest) (*aihelper.Client, error) {
@@ -109,19 +89,25 @@ func (a *aiService) aiClient(cfg *store.AIConfig, req aihelper.AskRequest) (*aih
 		if a.proxy == nil || cfg.DeploymentID == nil || *cfg.DeploymentID == 0 {
 			return nil, errAIDeploymentUnavailable
 		}
-		dep, err := a.store.GetDeployment(*cfg.DeploymentID)
-		if err != nil || dep == nil || dep.ServedName == "" || dep.State != store.DeployActive {
+		dep, err := a.store.GetDeploymentForTenant(*cfg.DeploymentID, req.TenantID)
+		if err != nil || req.UserID == 0 {
 			return nil, errAIDeploymentUnavailable
 		}
-		model, err := a.store.GetModel(dep.ModelID)
-		if err != nil || !modelAllowsChat(model.Operations) {
+		backend, ok, err := planning.ResolveAssistantBackend(a.store, dep, req.TenantID)
+		if err != nil || !ok {
 			return nil, errAIDeploymentUnavailable
 		}
-		caller := uxrecord.Caller{UserID: req.UserID, Source: uxrecord.SourcePlayground}
-		return aihelper.NewClientWithTransport(
-			aihelper.Endpoint{BaseURL: "http://aiseed.internal/v1", Model: dep.ServedName},
-			a.proxy.InternalTransport(caller, dep.ID),
-		), nil
+		if carriesImages(req) && !backend.ImageInput() {
+			return nil, aihelper.ErrImageInputOff
+		}
+		caller := uxrecord.Caller{UserID: req.UserID, TenantID: req.TenantID, Source: uxrecord.SourcePlayground}
+		return aihelper.NewInternalClient(dep.ServedName, a.proxy.InternalTransport(caller, dep.ID))
+	}
+	if cfg.Source != store.AIConfigSourceExternal && cfg.Source != "" {
+		return nil, errNoAI
+	}
+	if carriesImages(req) && !cfg.ImageInput {
+		return nil, aihelper.ErrImageInputOff
 	}
 	key, err := store.DecryptAIKey(a.box, cfg.APIKey)
 	if err != nil {
@@ -132,48 +118,6 @@ func (a *aiService) aiClient(cfg *store.AIConfig, req aihelper.AskRequest) (*aih
 		return nil, errNoAI
 	}
 	return aihelper.NewClientRouted(aihelper.Endpoint{BaseURL: cfg.BaseURL, APIKey: key, Model: cfg.Model}, a.privateHosts, route), nil
-}
-
-func (a *aiService) aiImageInput(cfg *store.AIConfig) bool {
-	if cfg.Source != store.AIConfigSourceInferenceService {
-		return cfg.ImageInput
-	}
-	if cfg.DeploymentID == nil {
-		return false
-	}
-	dep, err := a.store.GetDeployment(*cfg.DeploymentID)
-	if err != nil {
-		return false
-	}
-	model, err := a.store.GetModel(dep.ModelID)
-	if err != nil {
-		return false
-	}
-	var modalities []string
-	if err := json.Unmarshal([]byte(model.InputModalities), &modalities); err != nil {
-		return false
-	}
-	for _, modality := range modalities {
-		if modality == "image" || modality == "image_url" {
-			return true
-		}
-	}
-	return false
-}
-
-func modelAllowsChat(raw string) bool {
-	var operations []struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal([]byte(raw), &operations); err != nil {
-		return false
-	}
-	for _, operation := range operations {
-		if operation.Type == "openai.chat" {
-			return true
-		}
-	}
-	return false
 }
 
 // carriesImages reports whether an ask sends any image, in the question or
@@ -193,34 +137,34 @@ func carriesImages(req aihelper.AskRequest) bool {
 // seed picks the task's system prompt and gathers its subject's context. A
 // free question about a subject is seeded like that subject's task, under the
 // general prompt; a free question about nothing is the question alone.
-func (a *aiService) seed(task string, target aihelper.Target, question string) (system, seed string, err error) {
+func (a *aiService) seed(tenantID uint, task string, target aihelper.Target, question string) (system, seed string, err error) {
 	switch task {
 	case aihelper.TaskInstanceDiagnose:
-		c, err := a.errorContext(target.InstanceUUID)
+		c, err := a.errorContext(tenantID, target.InstanceUUID)
 		c.Question = question
 		return aihelper.SystemErrorDiagnosis, c.Prompt(), err
 	case aihelper.TaskModelFit:
-		c, err := a.modelContext(target.ModelID)
+		c, err := a.modelContext(tenantID, target.ModelID)
 		c.Question = question
 		return aihelper.SystemModelQA, c.Prompt(), err
 	case aihelper.TaskDeploymentUnscheduled:
-		c, err := a.deploymentContext(target.DeploymentID)
+		c, err := a.deploymentContext(tenantID, target.DeploymentID)
 		c.Question = question
 		return aihelper.SystemSchedulingDiagnosis, c.Prompt(), err
 	case aihelper.TaskNodeHealth:
-		c, err := a.nodeContext(target.NodeUUID)
+		c, err := a.nodeContext(tenantID, target.NodeUUID)
 		c.Question = question
 		return aihelper.SystemNodeHealth, c.Prompt(), err
 	}
 	switch {
 	case target.InstanceUUID != "":
-		_, seed, err = a.seed(aihelper.TaskInstanceDiagnose, target, question)
+		_, seed, err = a.seed(tenantID, aihelper.TaskInstanceDiagnose, target, question)
 	case target.ModelID != 0:
-		_, seed, err = a.seed(aihelper.TaskModelFit, target, question)
+		_, seed, err = a.seed(tenantID, aihelper.TaskModelFit, target, question)
 	case target.DeploymentID != 0:
-		_, seed, err = a.seed(aihelper.TaskDeploymentUnscheduled, target, question)
+		_, seed, err = a.seed(tenantID, aihelper.TaskDeploymentUnscheduled, target, question)
 	case target.NodeUUID != "":
-		_, seed, err = a.seed(aihelper.TaskNodeHealth, target, question)
+		_, seed, err = a.seed(tenantID, aihelper.TaskNodeHealth, target, question)
 	default:
 		seed = question
 	}
@@ -229,8 +173,8 @@ func (a *aiService) seed(task string, target aihelper.Target, question string) (
 
 // deploymentContext gathers why a deployment's replicas are not placed: what
 // one replica needs, where it may go, and the scheduler's own refusal.
-func (a *aiService) deploymentContext(id uint) (aihelper.DeploymentContext, error) {
-	dep, err := a.store.GetDeployment(id)
+func (a *aiService) deploymentContext(tenantID, id uint) (aihelper.DeploymentContext, error) {
+	dep, err := a.store.GetDeploymentForTenant(id, tenantID)
 	if err != nil {
 		return aihelper.DeploymentContext{}, err
 	}
@@ -238,7 +182,7 @@ func (a *aiService) deploymentContext(id uint) (aihelper.DeploymentContext, erro
 		DeploymentID: dep.ID, Name: dep.Name, State: string(dep.State), Engine: dep.Engine, Replicas: dep.Replicas,
 		GPUNeed: planning.ReplicaGPUNeed(dep), VRAMLimitBytes: dep.VRAMLimitBytes, NNodes: dep.NNodes, Strategy: string(dep.PlacementStrategy),
 	}
-	if m, err := a.store.GetModel(dep.ModelID); err == nil {
+	if m, err := a.store.GetModelForTenant(dep.ModelID, tenantID); err == nil {
 		c.Model = m.Name
 	}
 	if reqs, err := a.store.DeploymentRequirements(dep.ID); err == nil {
@@ -273,11 +217,10 @@ func (a *aiService) deploymentContext(id uint) (aihelper.DeploymentContext, erro
 	return c, nil
 }
 
-// nodeContext gathers a node health check: each card's health level and the
-// agent's evidence, the node's state, what runs there, and its recent
-// warnings from the node and agent logs.
-func (a *aiService) nodeContext(uuid string) (aihelper.NodeContext, error) {
-	n, err := a.store.NodeWithGPUs(uuid)
+// nodeContext gathers granted hardware health and this tenant's workloads.
+// Platform logs and foreign process identities have no tenant-safe projection.
+func (a *aiService) nodeContext(tenantID uint, uuid string) (aihelper.NodeContext, error) {
+	n, err := a.store.NodeWithGPUsForTenant(uuid, tenantID, store.GrantActionRead)
 	if err != nil {
 		return aihelper.NodeContext{}, err
 	}
@@ -295,25 +238,21 @@ func (a *aiService) nodeContext(uuid string) (aihelper.NodeContext, error) {
 	if n.LastSeenAt != nil {
 		c.LastSeenMS = n.LastSeenAt.UnixMilli()
 	}
-	if hw, err := a.NodeProfile(uuid); err == nil {
+	if hw, err := a.nodeProfileForTenant(uuid, tenantID); err == nil {
 		c.Hardware = hw
 	}
-	// Every card, not only the node's own: "why can this card not serve"
-	// is the question, and lent to a virtual machine is an answer.
+	// Grant-filtered card status is safe to show; foreign process identities
+	// and free-form agent evidence may contain another tenant's workload.
 	for _, g := range n.GPUs {
-		var foreign []string
-		for _, p := range g.ForeignUse() {
-			foreign = append(foreign, fmt.Sprintf("%s pid %d", p.Name, p.PID))
-		}
 		c.GPUs = append(c.GPUs, aihelper.GPUHealthLine{
 			Index: g.Index, PCIeBDF: g.PCIeBDF, Name: g.Name, Level: gpuHealthLevel(g), Code: g.HealthCode,
-			Schedulable: g.CanTakeWork(), Ownership: g.Ownership, ForeignUse: foreign, Evidence: g.HealthMessage,
+			Schedulable: g.CanTakeWork(), Ownership: g.Ownership,
 		})
 	}
-	if t := a.store.NodeTopology(n.ID); t != nil {
+	if t, topoErr := a.store.NodeTopologyForTenant(uuid, tenantID); topoErr == nil && t != nil {
 		c.FastCliques = t.FastCliques
 	}
-	insts, err := a.store.InstancesForNode(n.ID)
+	insts, err := a.store.InstancesForNodeForTenant(n.ID, tenantID, seedInstances)
 	if err != nil {
 		return aihelper.NodeContext{}, err
 	}
@@ -323,20 +262,6 @@ func (a *aiService) nodeContext(uuid string) (aihelper.NodeContext, error) {
 		}
 		c.Instances = append(c.Instances, aihelper.InstanceLine{UUID: in.UUID, State: in.State, Message: in.Message})
 	}
-	if a.obs != nil {
-		var lines []aihelper.LogLine
-		for _, source := range []string{logstore.SourceNode, logstore.SourceAgent} {
-			res, err := a.obs.Logs().Search(logstore.Filter{Node: uuid, Source: source, Level: logstore.LevelWarn, Limit: seedNodeLogs})
-			if err != nil {
-				return aihelper.NodeContext{}, err
-			}
-			for _, e := range res.Entries {
-				lines = append(lines, aihelper.LogLine{TimeMS: e.TimeMS, Level: e.Level, Line: "[" + source + "] " + e.Line})
-			}
-		}
-		sortLogLines(lines)
-		c.Logs = lines
-	}
 	return c, nil
 }
 
@@ -345,10 +270,6 @@ func (a *aiService) nodeContext(uuid string) (aihelper.NodeContext, error) {
 // (accelerator.CardHealthLevel), so there is nothing to interpret here.
 func gpuHealthLevel(g store.GPU) string {
 	return strings.ToLower(accelerator.NormalizeHealthLevel(g.HealthStatus))
-}
-
-func sortLogLines(lines []aihelper.LogLine) {
-	sort.SliceStable(lines, func(i, j int) bool { return lines[i].TimeMS < lines[j].TimeMS })
 }
 
 // serviceRoute is how calls to the service leave the server: its own proxy

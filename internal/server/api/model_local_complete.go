@@ -32,7 +32,7 @@ func (a *apiHandlers) completeFromLocalCopy(ctx context.Context, m *store.Model,
 		return nil //nolint:nilerr // Metadata completion is optional; retain the already registered local model.
 	}
 	local := dir.model(m.Source, m.SourceID, m.Revision, m.Name, reg.SizeBytes)
-	current, err := a.d.Store.GetModel(m.ID)
+	current, err := a.d.Store.GetModelForTenant(m.ID, m.TenantID)
 	if err != nil {
 		return err
 	}
@@ -56,6 +56,6 @@ func (a *apiHandlers) completeFromLocalCopy(ctx context.Context, m *store.Model,
 	if !changed {
 		return nil
 	}
-	_, err = a.d.Store.UpsertModel(current)
+	_, err = a.d.Store.UpdateModelMetadataForTenant(current)
 	return err
 }

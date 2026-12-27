@@ -28,6 +28,10 @@ type nodeSSHResponse struct {
 }
 
 func (a *apiHandlers) getNodeSSH(w http.ResponseWriter, r *http.Request) {
+	if _, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionRead); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	row, secrets, err := a.d.Store.GetNodeSSHCredential(chi.URLParam(r, "uuid"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)

@@ -64,7 +64,7 @@ func newObservedProxy(t *testing.T, upstream http.Handler, buf *syncBuffer) (*Pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}

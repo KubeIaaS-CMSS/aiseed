@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,7 +21,7 @@ import (
 
 // getDeploymentDraft answers GET /deployments/{id}/draft.
 func (a *apiHandlers) getDeploymentDraft(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -30,7 +31,7 @@ func (a *apiHandlers) getDeploymentDraft(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	draft, err := a.deploymentDraft(dep, reqs)
+	draft, err := a.deploymentDraft(r.Context(), dep, reqs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -95,7 +96,7 @@ func lockedFields(shape string) []string {
 // The launch configuration is the stored one in full: an edit starts from
 // what the deployment runs (deploy.MaterializeInput.Base), not from what its
 // template says today, so nothing the edit does not touch can move.
-func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]string) (dto.DeploymentDraft, error) {
+func (a *apiHandlers) deploymentDraft(ctx context.Context, dep *store.Deployment, reqs map[string][]string) (dto.DeploymentDraft, error) {
 	shape, err := deploymentShape(dep)
 	if err != nil {
 		return dto.DeploymentDraft{}, err
@@ -143,7 +144,7 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		if stated.ManualNode != "" {
 			// A manual placement is stored as a requirement naming its node.
 			req.PlacementMode, req.NodeUUID = "manual", stated.ManualNode
-		} else if node, err := a.d.Store.NodeByID(dep.NodeID); err == nil {
+		} else if node, err := a.nodeForTenantIDByID(dep.NodeID, requestTenantID(ctx)); err == nil {
 			req.NodeUUID = node.UUID
 		}
 	} else {
@@ -156,7 +157,7 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 			return dto.DeploymentDraft{}, err
 		}
 		for _, id := range ids {
-			node, err := a.d.Store.NodeByID(id)
+			node, err := a.nodeForTenantIDByID(id, requestTenantID(ctx))
 			if err != nil {
 				return dto.DeploymentDraft{}, err
 			}

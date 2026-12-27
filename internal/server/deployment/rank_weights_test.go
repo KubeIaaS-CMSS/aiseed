@@ -30,7 +30,7 @@ func rankScopedTemplate(t *testing.T, name string) (*store.Store, *Service, uint
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st, New(Deps{Store: st}), template.ID
+	return st, New(Deps{Store: st, TenantID: testTenantIDContext(st)}), template.ID
 }
 
 func rankScopedSelection(t *testing.T, h *Service, templateID uint, nnodes int) (templateSelection, *store.Model) {
@@ -155,7 +155,7 @@ func TestRankScopedWeightTargetsPairRanksWithTheirNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := &store.Deployment{ModelID: model.ID, CatalogSelectionSnapshot: snapshot}
+	dep := &store.Deployment{TenantID: 1, ModelID: model.ID, CatalogSelectionSnapshot: snapshot}
 	if ids, err := planning.RankModelIDs(dep, 1); err != nil || ids[0] != selection.RankWeights[1].StoreModelID {
 		t.Fatalf("rank 1 models = %v %v", ids, err)
 	}
@@ -272,7 +272,7 @@ func TestWholeRepositoryTemplateRevisionKeepsItsPreferenceRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	for _, explicit := range []bool{false, true} {
 		req := dto.DeployRequest{TemplateID: template.ID, TemplateSpecName: "fp8-balanced"}
 		if explicit {

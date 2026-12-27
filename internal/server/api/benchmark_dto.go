@@ -154,6 +154,10 @@ func benchmarkPointDTOFromEntity(p store.BenchmarkPoint) benchmarkPointDTO {
 // once, from the open runs, for all of them.
 func (a *apiHandlers) benchmarkDTOs(runs []store.BenchmarkRun, points bool) ([]benchmarkDTO, error) {
 	var queue store.BenchmarkQueueView
+	visibleRuns := make(map[uint]struct{}, len(runs))
+	for _, run := range runs {
+		visibleRuns[run.ID] = struct{}{}
+	}
 	for i := range runs {
 		if runs[i].State == "queued" {
 			view, err := a.d.Store.BenchmarkQueueView()
@@ -166,21 +170,34 @@ func (a *apiHandlers) benchmarkDTOs(runs []store.BenchmarkRun, points bool) ([]b
 	}
 	out := make([]benchmarkDTO, 0, len(runs))
 	for i := range runs {
-		out = append(out, a.benchmarkDTO(&runs[i], points, queue))
+		out = append(out, a.benchmarkDTO(&runs[i], points, queue, visibleRuns))
 	}
 	return out, nil
 }
 
 // oneBenchmarkDTO renders one run.
 func (a *apiHandlers) oneBenchmarkDTO(rn *store.BenchmarkRun, points bool) (benchmarkDTO, error) {
-	out, err := a.benchmarkDTOs([]store.BenchmarkRun{*rn}, points)
+	runs, err := a.d.Store.ListBenchmarkRunsForTenant(rn.TenantID)
+	if err != nil || len(runs) == 0 {
+		runs = []store.BenchmarkRun{*rn}
+	}
+	out, err := a.benchmarkDTOs(runs, points)
 	if err != nil {
 		return benchmarkDTO{}, err
 	}
-	return out[0], nil
+	for i := range out {
+		if out[i].ID == rn.ID {
+			return out[i], nil
+		}
+	}
+	return benchmarkDTO{}, store.ErrNotFound
 }
 
-func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool, queue store.BenchmarkQueueView) benchmarkDTO {
+func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool, queue store.BenchmarkQueueView, visible ...map[uint]struct{}) benchmarkDTO {
+	visibleRuns := map[uint]struct{}{rn.ID: {}}
+	if len(visible) > 0 && visible[0] != nil {
+		visibleRuns = visible[0]
+	}
 	d := benchmarkDTO{ID: rn.ID, Name: rn.Name, TargetKind: rn.TargetKind, DeploymentID: rn.DeploymentID, InstanceUUID: rn.InstanceUUID, BaseURL: rn.BaseURL, Model: rn.Model, LoadOrigin: rn.LoadOrigin, PriorityClass: rn.PriorityClass, NumGPUs: rn.NumGPUs, Dataset: json.RawMessage(rn.Dataset), Mode: rn.Mode, Search: json.RawMessage(rn.Search), TokenizerRef: rn.TokenizerRef, TargetSnapshot: json.RawMessage(rn.TargetSnapshot), KeepDetail: rn.KeepDetail, DetailCapMB: rn.DetailCapMB, State: rn.State, Progress: json.RawMessage(rn.Progress), Verdict: json.RawMessage(rn.Verdict), Error: rn.Error, CreatedAt: utcTime(rn.CreatedAt), AdmittedAt: utcTimePtr(rn.AdmittedAt), StartedAt: utcTimePtr(rn.StartedAt), EndedAt: utcTimePtr(rn.EndedAt)}
 	open := store.BenchmarkRunOpen(rn.State)
 	d.CanCancel, d.CanDelete, d.Ended = open, !open, !open
@@ -191,6 +208,9 @@ func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool, queue st
 	if standing, ok := queue.Standing(rn.ID); ok && rn.State == "queued" {
 		d.Queue = &benchmarkQueueDTO{Position: standing.Position, Blockers: make([]benchmarkBlockerDTO, 0, len(standing.Blockers)), ExpiresAt: utcTime(rn.CreatedAt.Add(queue.MaxWait))}
 		for _, b := range standing.Blockers {
+			if _, visible := visibleRuns[b.RunID]; !visible {
+				continue
+			}
 			d.Queue.Blockers = append(d.Queue.Blockers, benchmarkBlockerDTO{RunID: b.RunID, RunName: b.RunName, Kind: b.Kind})
 		}
 	}
@@ -198,11 +218,12 @@ func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool, queue st
 		_ = json.Unmarshal([]byte(rn.Warnings), &d.Warnings)
 	}
 	if rn.TargetKind == "instance" {
-		if _, err := a.d.Store.GetDeployment(rn.DeploymentID); err == store.ErrNotFound {
+		if _, err := a.d.Store.GetDeploymentForTenant(rn.DeploymentID, rn.TenantID); err == store.ErrNotFound {
 			d.DeploymentDeleted = true
 		}
 		if rn.InstanceUUID != "" {
-			if _, err := a.d.Store.InstanceByUUID(rn.InstanceUUID); err == store.ErrNotFound {
+			_, instanceErr := a.d.Store.InstanceByUUIDForTenant(rn.InstanceUUID, rn.TenantID)
+			if instanceErr == store.ErrNotFound {
 				d.InstanceDeleted = true
 			}
 		}
@@ -210,13 +231,13 @@ func (a *apiHandlers) benchmarkDTO(rn *store.BenchmarkRun, points bool, queue st
 	d.Failure = benchmarkFailure(rn)
 	var verdict store.BenchmarkVerdict
 	if json.Unmarshal([]byte(rn.Verdict), &verdict) == nil && verdict.BestPointSeq > 0 {
-		if entity, err := a.d.Store.GetBenchmarkPoint(rn.ID, verdict.BestPointSeq); err == nil {
+		if entity, err := a.d.Store.GetBenchmarkPointForTenant(rn.ID, verdict.BestPointSeq, rn.TenantID); err == nil {
 			point := benchmarkPointSummaryDTO{Seq: entity.Seq, Concurrency: entity.Concurrency, TargetISL: entity.TargetISL, TargetOSL: entity.TargetOSL, RequestRate: entity.RequestRate, OutputTput: entity.OutputTput, RequestTput: entity.RequestTput, P99TTFT: entity.P99TTFT}
 			d.BestPoint = &point
 		}
 	}
 	if points {
-		entities, _ := a.d.Store.ListBenchmarkPoints(rn.ID)
+		entities, _ := a.d.Store.ListBenchmarkPointsForTenant(rn.ID, rn.TenantID)
 		d.Points = make([]benchmarkPointDTO, 0, len(entities))
 		for _, p := range entities {
 			if p.State == "running" {

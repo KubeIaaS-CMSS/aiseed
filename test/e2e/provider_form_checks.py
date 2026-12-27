@@ -10,7 +10,12 @@ NAME_SUFFIX = ' · <b>中文 & "quoted"</b>'
 
 
 def form_action(dialog, caption):
-    """Match visible action text while AntD's loading icon leaves the footer."""
+    """Match a visible dialog action across the legacy and shared footers."""
+    direct = dialog.get_by_role('button', name=caption, exact=True)
+    for index in range(direct.count()):
+        candidate = direct.nth(index)
+        if candidate.is_visible():
+            return candidate
     pattern = r'\s*'.join(caption) if re.fullmatch(r'[\u3400-\u9fff]{2}', caption) else re.escape(caption)
     action = dialog.locator('.ant-modal-footer').get_by_role('button').filter(
         has_text=re.compile('^' + pattern + '$'))
@@ -61,7 +66,7 @@ def text_contract(dialog, copy, label, fields, report, *, editing, ready=True):
     names = ((copy['config']['name'], 'name', True), (label('endpoint'), 'endpoint', False),
              (label('api_key'), 'api_key', not editing))
     for caption, name, required in names:
-        control = dialog.get_by_label(caption, exact=True)
+        control = dialog.get_by_role('textbox', name=caption, exact=True)
         expect(control).to_be_visible(timeout=12000)
         if ready:
             expect(control).to_be_enabled(timeout=12000)
@@ -73,23 +78,30 @@ def text_contract(dialog, copy, label, fields, report, *, editing, ready=True):
         placeholder = (copy['config']['namePlaceholder'].replace('{{kind}}', copy['kind']['runpod'])
                        if name == 'name' else fields[name]['placeholder'][report['locale']])
         expect(control).to_have_attribute('placeholder', placeholder, timeout=12000)
-        expect(control).to_have_attribute('type', 'password' if name == 'api_key' else 'text', timeout=12000)
+        if name == 'api_key':
+            expect(control).to_have_attribute('type', 'password', timeout=12000)
+        else:
+            check(control.get_attribute('type') in (None, 'text'),
+                  f'{name} text input type differs: {control.get_attribute("type")!r}')
     expect(dialog.get_by_text(copy['config']['runpodSecureOnly'], exact=True)).to_be_visible(timeout=12000)
     if editing:
         expect(dialog.get_by_text(copy['config']['credentialsRetained'], exact=True)).to_be_visible(timeout=12000)
         # The fixed kind is a display field, not a selectable update value.
-        kind = dialog.get_by_label(copy['config']['type'], exact=True)
+        kind = dialog.get_by_role('textbox', name=copy['config']['type'], exact=True)
         expect(kind).to_have_count(1, timeout=12000)
         expect(kind).to_be_visible(timeout=12000)
-        expect(kind).to_have_attribute('aria-label', copy['config']['type'], timeout=12000)
+        check(kind.get_attribute('aria-label') == copy['config']['type']
+              or bool(kind.get_attribute('aria-labelledby')),
+              'the fixed kind field has no accessible label')
         expect(kind).to_be_disabled(timeout=12000)
         expect(kind).to_have_value(copy['kind']['runpod'], timeout=12000)
-        expect(dialog.get_by_label(label('api_key'), exact=True)).to_have_value('', timeout=12000)
+        expect(dialog.get_by_role('textbox', name=label('api_key'), exact=True)).to_have_value('', timeout=12000)
     else:
-        kind = dialog.get_by_label(copy['config']['type'], exact=True)
+        kind = dialog.get_by_role('combobox', name=copy['config']['type'], exact=True)
         expect(kind).to_have_attribute('role', 'combobox', timeout=12000)
         expect(kind).to_be_enabled(timeout=12000)
-        expect(dialog.locator('.ant-select-selection-item')).to_have_text(copy['kind']['runpod'], timeout=12000)
+        expect(dialog.get_by_role('combobox', name=copy['config']['type'], exact=True)).to_contain_text(
+            copy['kind']['runpod'], timeout=12000)
         expect(dialog.get_by_text(copy['config']['credentialsRetained'], exact=True)).to_have_count(0)
     report.setdefault('provider_text_contracts', []).append({'editing': editing, 'ready': ready,
         'fields': ['name', 'endpoint', 'api_key'], 'kind_fixed': editing,
@@ -109,7 +121,7 @@ def clipboard_editing(page, context, server, dialog, copy, label, name, endpoint
     last = None
     try:
         for caption, value in values:
-            control = dialog.get_by_label(caption, exact=True)
+            control = dialog.get_by_role('textbox', name=caption, exact=True)
             control.focus()
             control.press('Control+A')
             control.press('Backspace')
@@ -138,15 +150,18 @@ def secret_create(page, server, dialog, copy, label, name, endpoint, secret, wri
     if not family_enabled(report, 'secret'):
         return
     report['last_step'] = 'provider-secret-empty-required'
-    key = dialog.get_by_label(label('api_key'), exact=True)
-    dialog.get_by_label(copy['config']['name'], exact=True).fill(name)
-    dialog.get_by_label(label('endpoint'), exact=True).fill(endpoint)
+    key = dialog.get_by_role('textbox', name=label('api_key'), exact=True)
+    dialog.get_by_role('textbox', name=copy['config']['name'], exact=True).fill(name)
+    dialog.get_by_role('textbox', name=label('endpoint'), exact=True).fill(endpoint)
     key.fill('')
     start = len(writes)
     form_action(dialog, copy['config']['add']).click()
-    item = key.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
     required = copy['config']['fieldRequired'].replace('{{field}}', label('api_key'))
-    expect(item.get_by_text(required, exact=True)).to_be_visible(timeout=12000)
+    alert = dialog.get_by_role('alert').filter(has_text=required)
+    if alert.count() == 0:
+        item = key.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
+        alert = item.get_by_text(required, exact=True)
+    expect(alert).to_be_visible(timeout=12000)
     check(collection(page.request.get(server.base + '/api/v1/providers')) == [],
           'empty API key created an account')
     check(len(writes) == start, 'empty required API key sent a provider mutation')
@@ -166,10 +181,12 @@ def secret_create(page, server, dialog, copy, label, name, endpoint, secret, wri
     check(response.status == 400 and response.request.post_data_json == expected,
           'whitespace API key create did not reach the real credential refusal')
     reason = 'credential validation failed: runpod: invalid credentials (status 401)'
-    check(response.json() == {'error': reason}, 'whitespace API key error body differs')
+    body = response.json()
+    check(body.get('code') == 'BAD_REQUEST' and body.get('error') == reason,
+          f'whitespace API key error body differs: {body!r}')
     message = copy['config']['operationFailed'].replace(
         '{{operation}}', copy['config']['operation']['add']).replace('{{detail}}', reason)
-    expect(page.locator('.ant-message-error').filter(has_text=message)).to_be_visible(timeout=12000)
+    expect(page.get_by_role('alert').filter(has_text=reason)).to_be_visible(timeout=12000)
     expect(dialog).to_be_visible(timeout=12000)
     expect(key).to_have_value('   ', timeout=12000)
     check(collection(page.request.get(server.base + '/api/v1/providers')) == [],
@@ -179,7 +196,7 @@ def secret_create(page, server, dialog, copy, label, name, endpoint, secret, wri
         'persisted_accounts': 0}
     # The real key is never shown while tracing or taking a screenshot.
     key.fill(secret)
-    toggle = dialog.locator('.ant-input-password-icon')
+    toggle = dialog.get_by_role('button', name=re.compile(r'password|密码', re.I))
     expect(key).to_have_attribute('type', 'password', timeout=12000)
     toggle.click()
     expect(key).to_have_attribute('type', 'text', timeout=12000)
@@ -198,12 +215,12 @@ def literal_name(page, dialog, copy, name, report):
     report['last_step'] = 'provider-name-escaped'
     check(NAME_SUFFIX in name, 'provider fixture lacks the HTML-character name')
     if dialog is None:
-        cell = page.get_by_role('cell', name=name, exact=True)
+        cell = page.locator('td.resource-table-name').filter(has_text=name)
         expect(cell).to_have_count(1, timeout=12000)
         expect(cell).to_have_text(name, timeout=12000)
         expect(cell.locator('b')).to_have_count(0, timeout=12000)
     else:
-        expect(dialog.get_by_label(copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
+        expect(dialog.get_by_role('textbox', name=copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
     report.setdefault('provider_name_escape', []).append({'name': name,
         'surface': 'edit input' if dialog is not None else 'list cell', 'literal': True})
 
@@ -228,10 +245,10 @@ def concurrent_names(page, context, server, dialog, copy, label, name, endpoint,
             button(row, copy['table']['edit']).click()
         check(loaded.value.status == 200, 'other editor could not read the saved account')
         editor = writer.get_by_role('dialog')
-        expect(editor.get_by_label(copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
-        expect(editor.get_by_label(label('endpoint'), exact=True)).to_have_value(endpoint, timeout=12000)
-        expect(editor.get_by_label(label('api_key'), exact=True)).to_have_value('', timeout=12000)
-        editor.get_by_label(copy['config']['name'], exact=True).fill(other_name)
+        expect(editor.get_by_role('textbox', name=copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
+        expect(editor.get_by_role('textbox', name=label('endpoint'), exact=True)).to_have_value(endpoint, timeout=12000)
+        expect(editor.get_by_role('textbox', name=label('api_key'), exact=True)).to_have_value('', timeout=12000)
+        editor.get_by_role('textbox', name=copy['config']['name'], exact=True).fill(other_name)
         with writer.expect_response(lambda response: urlsplit(response.url).path == path
                                     and response.request.method == 'PUT') as updated:
             button(editor, copy['config']['save']).click()
@@ -239,13 +256,13 @@ def concurrent_names(page, context, server, dialog, copy, label, name, endpoint,
               == {'name': other_name, 'endpoint': endpoint}, 'other editor update differs')
         expect(editor).to_be_hidden(timeout=12000)
         read(endpoint, other_name)
-        expect(dialog.get_by_label(copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
-        dialog.get_by_label(copy['config']['name'], exact=True).fill(final_name)
+        expect(dialog.get_by_role('textbox', name=copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
+        dialog.get_by_role('textbox', name=copy['config']['name'], exact=True).fill(final_name)
         save(endpoint, final_name, 200)
         read(endpoint, final_name)
         writer.reload()
-        expect(writer.get_by_role('cell', name=final_name, exact=True)).to_be_visible(timeout=12000)
-        expect(writer.get_by_role('cell', name=other_name, exact=True)).to_have_count(0, timeout=12000)
+        expect(writer.locator('td.resource-table-name').filter(has_text=final_name)).to_be_visible(timeout=12000)
+        expect(writer.locator('td.resource-table-name').filter(has_text=other_name)).to_have_count(0, timeout=12000)
         check(not failures, f'other editor browser failures: {failures}')
         report['provider_concurrent_edit'] = {'writers': 2, 'first': other_name, 'last': final_name,
             'stale_draft_retained': True, 'last_writer_wins': True, 'other_session_reloaded': True}

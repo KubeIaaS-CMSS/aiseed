@@ -43,7 +43,7 @@ export default function NodeDetailDrawer({
   highlight?: TopoHighlight;
   upgradePhase?: UpgradePhase;
   isAdmin: boolean;
-  onUpgrade: (node: Node) => void;
+  onUpgrade: (node: Node, reason: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("nodes");
@@ -141,7 +141,7 @@ export default function NodeDetailDrawer({
               {doctor ? t("doctorChecks.rerun") : t("action.doctor")}
             </Button>
             <AIAssistant task="node.health" subject={{ kind: "node", uuid: node.uuid, label: nodeDisplayName(node) }} buttonSize="small" />
-            {isAdmin && <AgentUpgradeButton nodeUUID={node.uuid} online={shown?.state === "online"} eligibility={shown?.agent_eligibility} phase={upgradePhase} onUpgrade={() => onUpgrade(shown ?? node)} />}
+            {isAdmin && <AgentUpgradeButton nodeUUID={node.uuid} online={shown?.state === "online"} eligibility={shown?.agent_eligibility} phase={upgradePhase} onUpgrade={(reason) => onUpgrade(shown ?? node, reason)} />}
           </Space>
         )
       }

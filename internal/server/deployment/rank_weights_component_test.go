@@ -39,7 +39,7 @@ func rankScopedComponentTemplate(t *testing.T, name, primarySubfolder string) (*
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st, New(Deps{Store: st}), template.ID
+	return st, New(Deps{Store: st, TenantID: testTenantIDContext(st)}), template.ID
 }
 
 func componentByName(t *testing.T, components []deploy.ComponentBinding, name string) deploy.ComponentBinding {
@@ -97,7 +97,7 @@ func TestRankScopedComponentResolvesOneArtifactPerRank(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := &store.Deployment{ModelID: model.ID, CatalogSelectionSnapshot: snapshot, NodeIDs: "[7,8]"}
+	dep := &store.Deployment{TenantID: 1, ModelID: model.ID, CatalogSelectionSnapshot: snapshot, NodeIDs: "[7,8]"}
 	for rank := range 2 {
 		ids, err := planning.RankModelIDs(dep, rank)
 		if err != nil {

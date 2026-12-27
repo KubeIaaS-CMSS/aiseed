@@ -44,6 +44,9 @@ func openCredentialStoreWith(cfg Config, log *slog.Logger, open func(store.OpenO
 // database: extension validation, credential file protection and the
 // credential encryption key.
 func startupCredentials(cfg Config, log *slog.Logger) (securefile.Policy, string, error) {
+	if err := store.ValidateTenantDatabase(cfg.DBPath); err != nil {
+		return securefile.Policy{}, "", err
+	}
 	policy, err := protectedCredentialPolicy(cfg, log)
 	if err != nil {
 		return securefile.Policy{}, "", err

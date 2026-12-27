@@ -8,12 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
 func scopeRigDeployment(t *testing.T, st *store.Store, name string) uint {
 	t.Helper()
-	dep, err := st.CreateDeployment(&store.Deployment{Name: name, ServedName: name + "-served"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ServedName: name + "-served"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +65,38 @@ func TestAPIKeyCreateWithScopeWire(t *testing.T) {
 		if keys[name]["all_deployments"] != false || !reflect.DeepEqual(keys[name]["deployments"], want) {
 			t.Fatalf("%s = %v", name, keys[name])
 		}
+	}
+}
+
+func TestAPIKeyManagementRequiresTenantAdmin(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	hash, err := auth.HashPassword("operator-password-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	operator := &store.User{Username: "operator", Role: "user", PasswordHash: hash}
+	if err := rig.st.DB().Create(operator).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.EnsureDefaultMembership(operator); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.DB().Model(&store.TenantMembership{}).Where("tenant_id = ? AND user_id = ?", 1, operator.ID).Update("role", store.TenantRoleOperator).Error; err != nil {
+		t.Fatal(err)
+	}
+	login := rig.do("", http.MethodPost, "/api/v1/auth/login", `{"username":"operator","password":"operator-password-2026"}`)
+	var body struct {
+		Token string `json:"token"`
+	}
+	if login.Code != http.StatusOK || json.Unmarshal(login.Body.Bytes(), &body) != nil || body.Token == "" {
+		t.Fatalf("operator login: %d %s", login.Code, login.Body)
+	}
+	if rec := rig.do(body.Token, http.MethodGet, "/api/v1/apikeys", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("operator key list = %d %s, want 403", rec.Code, rec.Body)
+	}
+	if rec := rig.do(body.Token, http.MethodPost, "/api/v1/apikeys", `{"name":"operator-key"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("operator key create = %d %s, want 403", rec.Code, rec.Body)
 	}
 }
 

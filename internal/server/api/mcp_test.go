@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
+	"aiseed.ai/aiseed/internal/server/auth"
 )
 
 func (r *tokenRig) rpc(bearer, body string) map[string]any {
@@ -21,6 +22,17 @@ func (r *tokenRig) rpc(bearer, body string) map[string]any {
 		r.t.Fatalf("%s: %s", body, rec.Body)
 	}
 	return out
+}
+
+func TestMCPCallLimiterKeyIncludesTenantScope(t *testing.T) {
+	claims := auth.Claims{UserID: 7, Username: "same-user", TenantID: 11}
+	if got, want := mcpCallKey(claims), "tenant:11:user:7"; got != want {
+		t.Fatalf("key=%q, want %q", got, want)
+	}
+	claims.TenantID = 12
+	if got := mcpCallKey(claims); got == "tenant:11:user:7" || got != "tenant:12:user:7" {
+		t.Fatalf("tenant switch reused limiter key: %q", got)
+	}
 }
 
 func TestMCPIsOffUntilAnAdministratorTurnsItOn(t *testing.T) {

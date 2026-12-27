@@ -47,7 +47,7 @@ def exercise_name_boundaries(page, context, server, fixture, copy, label, path, 
     records = report['provider_name_boundaries'] = []
     common = json.loads((ROOT / 'ui/src/i18n/locales' / report['locale'] / 'common.json').read_text())
     dialog = page.get_by_role('dialog')
-    name_input = dialog.get_by_label(copy['config']['name'], exact=True)
+    name_input = dialog.get_by_role('textbox', name=copy['config']['name'], exact=True)
     last_clipboard = None
     context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=server.base)
 
@@ -63,14 +63,15 @@ def exercise_name_boundaries(page, context, server, fixture, copy, label, path, 
     def open_editor():
         page.reload()
         row = page.get_by_role('row').filter(has=page.get_by_text(current_name, exact=True))
-        expect(row.get_by_role('cell', name=current_name, exact=True)).to_have_text(current_name, timeout=12000)
+        name_cell = row.locator('td.resource-table-name').filter(has_text=current_name).first
+        expect(name_cell).to_contain_text(current_name, timeout=12000)
         with page.expect_response(lambda response: urlsplit(response.url).path == path
                                   and response.request.method == 'GET') as loaded:
             button(row, copy['table']['edit']).click()
         check(loaded.value.status == 200, 'name boundary edit GET failed')
         expect(name_input).to_have_value(current_name, timeout=12000)
-        expect(dialog.get_by_label(label('endpoint'), exact=True)).to_have_value(endpoint, timeout=12000)
-        expect(dialog.get_by_label(label('api_key'), exact=True)).to_have_value('', timeout=12000)
+        expect(dialog.get_by_role('textbox', name=label('endpoint'), exact=True)).to_have_value(endpoint, timeout=12000)
+        expect(dialog.get_by_role('textbox', name=label('api_key'), exact=True)).to_have_value('', timeout=12000)
         expect(form_action(dialog, copy['config']['save'])).to_be_enabled(timeout=12000)
 
     def save(value, *, saved=None, rejected=False, stage):
@@ -100,9 +101,9 @@ def exercise_name_boundaries(page, context, server, fixture, copy, label, path, 
             reason = common['apiError']['FIELD_INVALID'].replace('{{detail}}', DETAIL).replace('{{field}}', 'name')
             message = copy['config']['operationFailed'].replace('{{operation}}', copy['config']['operation']['update'])
             message = message.replace('{{detail}}', reason)
-            notice = page.locator('.ant-message-error').filter(has_text=message)
+            notice = page.get_by_role('alert').filter(has_text=reason)
             expect(notice).to_be_visible(timeout=12000)
-            expect(notice).to_have_text(message, timeout=12000)
+            expect(notice).to_contain_text(reason, timeout=12000)
             expect(dialog).to_be_visible(timeout=12000)
             expect(name_input).to_have_value(value, timeout=12000)
             check(len(fixture.requests) == before_calls, 'rejected name contacted the external provider')
@@ -121,7 +122,8 @@ def exercise_name_boundaries(page, context, server, fixture, copy, label, path, 
             current_name = saved
             read(current_name)
             page.reload()
-            expect(page.get_by_role('cell', name=current_name, exact=True)).to_have_text(current_name, timeout=12000)
+            expect(page.locator('td.resource-table-name').filter(has_text=current_name).first).to_contain_text(
+                current_name, timeout=12000)
         records.append({'stage': stage, 'input': value, 'input_code_points': len(value),
             'input_utf8_bytes': len(value.encode('utf-8')), 'status': expected_status,
             'saved_name': current_name, 'outbound_calls': 0 if rejected else 1})
@@ -164,8 +166,11 @@ def exercise_name_boundaries(page, context, server, fixture, copy, label, path, 
         name_input.fill('')
         before_writes, before_calls = len(writes), len(fixture.requests)
         form_action(dialog, copy['config']['save']).click()
-        item = name_input.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
-        expect(item.get_by_text(copy['config']['nameRequired'], exact=True)).to_be_visible(timeout=12000)
+        required_alert = dialog.get_by_role('alert').filter(has_text=copy['config']['nameRequired'])
+        if required_alert.count() == 0:
+            item = name_input.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
+            required_alert = item.get_by_text(copy['config']['nameRequired'], exact=True)
+        expect(required_alert).to_be_visible(timeout=12000)
         check(len(writes) == before_writes and len(fixture.requests) == before_calls,
               'empty name validation sent a mutation or external request')
         check(not errors, f'empty name validation caused a browser page error: {errors}')
@@ -181,9 +186,14 @@ def exercise_name_boundaries(page, context, server, fixture, copy, label, path, 
         before_writes = len(writes)
         before_calls = len(fixture.requests)
         form_action(dialog, copy['config']['save']).click()
-        name_item = name_input.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
-        expect(name_item.get_by_text(copy['config']['nameRequired'], exact=True)).to_be_visible(timeout=12000)
-        expect(name_item).to_have_class(re.compile(r'ant-form-item-has-error'), timeout=12000)
+        required_alert = dialog.get_by_role('alert').filter(has_text=copy['config']['nameRequired'])
+        if required_alert.count() == 0:
+            name_item = name_input.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
+            required_alert = name_item.get_by_text(copy['config']['nameRequired'], exact=True)
+        expect(required_alert).to_be_visible(timeout=12000)
+        if name_input.get_attribute('aria-invalid') != 'true':
+            name_item = name_input.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
+            expect(name_item).to_have_class(re.compile(r'ant-form-item-has-error'), timeout=12000)
         check(len(writes) == before_writes, 'a whitespace-only name sent a provider mutation')
         check(len(fixture.requests) == before_calls,
               'a whitespace-only name contacted the external provider')

@@ -117,7 +117,7 @@ func TestAnUnreadableNodeListIsLoggedOncePerDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := f.st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: n2.ID, NodeIDs: "[1,2", NNodes: 2, ServedName: "torn", Engine: "vllm", State: "stopped"})
+	dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: n2.ID, NodeIDs: "[1,2", NNodes: 2, ServedName: "torn", Engine: "vllm", State: "stopped"})
 	if err != nil {
 		t.Fatal(err)
 	}

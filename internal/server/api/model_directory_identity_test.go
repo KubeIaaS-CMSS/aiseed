@@ -51,7 +51,7 @@ func TestSharedDirectoryDeletionRejectsChangedStorageDuringInspection(t *testing
 					return nil, nil
 				}
 			}
-			req := httptest.NewRequest(http.MethodDelete, "/", nil)
+			req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID), "storage_id": fmt.Sprint(r.nfs.ID)}))
 			rec := httptest.NewRecorder()
 			r.h.deleteModelInStorage(rec, req)
@@ -77,7 +77,7 @@ func TestAgentRetainedSharedDirectoryDefersConcurrentReader(t *testing.T) {
 		case proto.RPCRegisterPath:
 			return json.RawMessage(`{"directory":{"has_payload":true},"metadata":{"entries":[{"path":".","format":"transformers"}]}}`), nil
 		case proto.RPCStorageDirectoryRemove:
-			dep, err := r.st.CreateDeployment(&store.Deployment{Name: "concurrent", ServedName: "concurrent", ModelID: r.model.ID, State: store.DeployActive})
+			dep, err := r.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "concurrent", ServedName: "concurrent", ModelID: r.model.ID, State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +94,7 @@ func TestAgentRetainedSharedDirectoryDefersConcurrentReader(t *testing.T) {
 			return nil, nil
 		}
 	}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID), "storage_id": fmt.Sprint(r.nfs.ID)}))
 	rec := httptest.NewRecorder()
 	r.h.deleteModelInStorage(rec, req)
@@ -116,7 +116,7 @@ func TestLocalDirectoryForgettingPreservesReplacedRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "example", Name: "example"})
+	m, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "example", Name: "example"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestLocalDirectoryForgettingPreservesReplacedRegistration(t *testing.T) {
 		}
 		return json.RawMessage(`{"directory":{"has_payload":true},"metadata":{"entries":[]}}`), nil
 	}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(m.ID), "uuid": node.UUID}))
 	rec := httptest.NewRecorder()
 	h.evictModelNode(rec, req)
@@ -149,7 +149,7 @@ func TestLocalDirectoryForgettingPreservesDeletedAndRecreatedRegistration(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "example", Name: "example"})
+	m, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "example", Name: "example"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestLocalDirectoryForgettingPreservesDeletedAndRecreatedRegistration(t *tes
 		}
 		return json.RawMessage(`{"directory":{"has_payload":true},"metadata":{"entries":[]}}`), nil
 	}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(m.ID), "uuid": node.UUID}))
 	rec := httptest.NewRecorder()
 	h.evictModelNode(rec, req)

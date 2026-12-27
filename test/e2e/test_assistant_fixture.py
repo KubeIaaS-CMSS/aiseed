@@ -32,6 +32,37 @@ def body(messages, tools=True):
                       if tools else [])}
 
 
+class DirectAssistantFixtureTests(unittest.TestCase):
+    def test_only_the_expected_held_question_can_arrive_without_history(self):
+        held = "hold this request"
+        with AssistantEndpoint(direct_question="first", held_question=held) as endpoint:
+            endpoint.release_slow()
+            old = {"role": "user", "content": "previous conversation"}
+            current = {"role": "user", "content": held}
+            status, _ = request(endpoint, body([old, current]))
+            self.assertEqual(status, 400)
+            self.assertFalse(endpoint.slow_started.is_set())
+            status, raw = request(endpoint, body([current]))
+            self.assertEqual(status, 200, raw)
+            self.assertTrue(endpoint.slow_started.is_set())
+            self.assertTrue(raw.rstrip().endswith(b"data: [DONE]"))
+
+    def test_requires_the_new_question_and_correct_credential(self):
+        question = "new external conversation"
+        with AssistantEndpoint(api_key="new-key", direct_question=question) as endpoint:
+            request_body = body([{"role": "user", "content": question}])
+            status, _ = request(endpoint, request_body)
+            self.assertEqual(status, 401)
+            status, raw = request(endpoint, body([{"role": "user", "content": "old conversation"}]),
+                                  api_key="new-key")
+            self.assertEqual(status, 400, raw)
+            self.assertIn(b"direct question", raw)
+            status, raw = request(endpoint, request_body, api_key="new-key")
+            self.assertEqual(status, 200, raw)
+            self.assertIn(b"External model answered: new external conversation", raw)
+            self.assertTrue(raw.rstrip().endswith(b"data: [DONE]"))
+
+
 class AssistantFixtureTests(unittest.TestCase):
     def setUp(self):
         self.endpoint = AssistantEndpoint(slow_seconds=0.1).start()

@@ -5,6 +5,7 @@ import { api, type Node } from "../api";
 import { nodeConnection } from "../nodes/connectionState";
 import { useRecoveryProbe } from "../nodes/recoveryProbe";
 import { useCopy } from "./CopyButton";
+import { PlatformReasonField } from "./PlatformReasonField";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Tooltip } from "./ui/tooltip";
@@ -26,6 +27,9 @@ export function NodeReconnectButton({ node, onUpdated, size = "small" }: {
   const { t } = useTranslation("nodes");
   const { t: tCommon } = useTranslation("common");
   const { loading, probe } = useRecoveryProbe(node, onUpdated);
+  const [recoveryReason, setRecoveryReason] = useState<string | null>(null);
+  const [reasonAction, setReasonAction] = useState<"recovery" | "install" | null>(null);
+  const [installLoading, setInstallLoading] = useState(false);
   const [command, setCommand] = useState<string | null>(null);
   const [copy, copyHolder] = useCopy();
 
@@ -38,15 +42,7 @@ export function NodeReconnectButton({ node, onUpdated, size = "small" }: {
   // install command nothing to run on, so there is no way back to offer.
   const gone = node.recovery_phase === "stopped";
 
-  const byHand = async () => {
-    try {
-      const full = await api.node(node.uuid);
-      onUpdated(full);
-      setCommand(full.install_command ?? "");
-    } catch (error) {
-      message.error(t("recovery.message.probeFailed", { detail: (error as Error).message }));
-    }
-  };
+  const busy = loading || installLoading;
 
   return (
     <>
@@ -58,9 +54,9 @@ export function NodeReconnectButton({ node, onUpdated, size = "small" }: {
             <Button
               variant="tertiary"
               size={size === "small" ? "sm" : "md"}
-              loading={loading}
+              loading={busy}
               disabled={gone}
-              onClick={node.has_ssh_credential ? probe : byHand}
+              onClick={() => { setReasonAction(node.has_ssh_credential ? "recovery" : "install"); setRecoveryReason(""); }}
             >
               {t("recovery.reconnect")}
             </Button>
@@ -68,6 +64,38 @@ export function NodeReconnectButton({ node, onUpdated, size = "small" }: {
         );
         return gone ? <Tooltip content={t("recovery.reconnectGone")}>{button}</Tooltip> : button;
       })()}
+      <Dialog open={recoveryReason !== null} onOpenChange={(open) => { if (!open && !busy) { setRecoveryReason(null); setReasonAction(null); } }}>
+        <DialogContent closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
+          <DialogHeader><DialogTitle>{reasonAction === "install" ? t("recovery.manual.title") : t("recovery.reconnect")}</DialogTitle></DialogHeader>
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const reason = recoveryReason?.trim();
+            if (!reason || busy) return;
+            if (reasonAction === "install") {
+              setInstallLoading(true);
+              try {
+                const result = await api.nodeInstallCommand(node.uuid, reason);
+                setCommand(result.install_command);
+                setRecoveryReason(null);
+              } catch (error) {
+                message.error(t("recovery.message.probeFailed", { detail: (error as Error).message }));
+              } finally {
+                setInstallLoading(false);
+              }
+            } else {
+              await probe(reason);
+              setRecoveryReason(null);
+              setReasonAction(null);
+            }
+          }}>
+            <PlatformReasonField value={recoveryReason ?? ""} onChange={setRecoveryReason} disabled={busy} />
+            <DialogFooter>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => { setRecoveryReason(null); setReasonAction(null); }}>{tCommon("actions.cancel")}</Button>
+              <Button type="submit" variant="primary" loading={busy} disabled={!recoveryReason?.trim()}>{tCommon("actions.confirm")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={command !== null} onOpenChange={(open) => { if (!open) setCommand(null); }}>
         <DialogContent closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
           <DialogHeader><DialogTitle>{t("recovery.manual.title")}</DialogTitle></DialogHeader>

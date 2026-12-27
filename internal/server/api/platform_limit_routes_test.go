@@ -11,7 +11,9 @@ package api
 // one that does belongs in platformChangingReads.
 const platformLimitRoutes = `
 change GET /api/v1/kube/clusters/{uuid}/manifest
+change GET /api/v1/nodes/{uuid}/install-command
 change GET /api/v1/nodes/{uuid}/terminal
+change GET /api/v1/platform/nodes/{uuid}/host-terminal
 change GET /api/v1/slurm/clusters/{uuid}/script
 change GET /api/v1/slurm/clusters/{uuid}/setup
 change GET /install.sh
@@ -38,6 +40,7 @@ read GET /api/v1/analytics/key-usage
 read GET /api/v1/analytics/quality
 read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
+read GET /api/v1/auth/tenants
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary
 read GET /api/v1/batches/{id}
@@ -133,8 +136,11 @@ read GET /api/v1/nodes/{uuid}/replicas
 read GET /api/v1/nodes/{uuid}/ssh
 read GET /api/v1/nodes/{uuid}/terminal/settings
 read GET /api/v1/notices
-read GET /api/v1/peer-transfers
 read GET /api/v1/platform-tokens
+read GET /api/v1/platform/audit
+read GET /api/v1/platform/peer-transfers
+read GET /api/v1/platform/tenants
+read GET /api/v1/platform/tenants/{tenant_id}/local-accounts
 read GET /api/v1/playground/models
 read GET /api/v1/playground/openapi.json
 read GET /api/v1/priority-classes
@@ -173,6 +179,12 @@ read GET /api/v1/storages/{id}/files
 read GET /api/v1/storages/{id}/files/download
 read GET /api/v1/storages/{id}/model-files
 read GET /api/v1/telemetry/export
+read GET /api/v1/tenant/audit
+read GET /api/v1/tenant/grants
+read GET /api/v1/tenant/invitations
+read GET /api/v1/tenant/management
+read GET /api/v1/tenant/members
+read GET /api/v1/tenant/quotas
 read GET /api/v1/terminal/sessions
 read GET /api/v1/usage-report
 read GET /api/v1/usage-report/preview

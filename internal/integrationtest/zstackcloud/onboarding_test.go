@@ -204,7 +204,24 @@ func waitForInstalledHost(t *testing.T, env *testenv.Env, providerPath, hostID s
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Production onboarding deliberately creates a platform node without an
+	// implicit tenant grant. Every caller of this helper continues as the
+	// installation tenant through tenant-scoped APIs, so make that assignment
+	// explicit in the fixture before returning the node identity.
+	grantDefaultTenantNode(t, env, node)
 	return node.UUID
+}
+
+func grantDefaultTenantNode(t *testing.T, env *testenv.Env, node *store.Node) {
+	t.Helper()
+	tenant, err := env.Store().DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Store().GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestZStackCloudOnboardingRegistersGPUHostsWithoutReservingResources(t *testing.T) {

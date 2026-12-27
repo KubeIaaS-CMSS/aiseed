@@ -63,7 +63,7 @@ func newPDFixture(t *testing.T, name string, placement func(n1, n2 string) strin
 	if _, err := st.UpsertImage(&store.Image{ImageRef: "vllm/vllm-openai:v0.25.1", Source: "custom", Engine: "vllm", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.dep, err = createTestDeployment(t, st, &store.Deployment{
+	f.dep, err = createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "pd", ModelID: model.ID, NodeID: f.nodes["n2"].ID, NodeIDs: fmt.Sprintf("[%d,%d]", f.nodes["n2"].ID, f.nodes["n1"].ID),
 		ServedName: "pd", Engine: "vllm", Image: "vllm/vllm-openai:v0.25.1", State: "active",
 		QuickParams: `{"kv_offloading_size":2}`,
@@ -239,7 +239,7 @@ func TestPDReconcileDrainsInstancesWithoutUnit(t *testing.T) {
 	probe := fakeDrainProbe{extra: 1}
 	f.ctrl.SetDrainProbe(probe)
 	oneEach := fmt.Sprintf(`{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"units":[{"node_uuid":%q,"gpus":[0]}]},"decode":{"units":[{"node_uuid":%q}]}}}}`, f.nodes["n1"].UUID, f.nodes["n2"].UUID)
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.dep.ID).Update("placement", oneEach).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.dep.ID).Update("placement", oneEach).Error; err != nil {
 		t.Fatal(err)
 	}
 	removing := func() []string {
@@ -516,7 +516,7 @@ func TestAttemptsOfARemovedUnitAreRetired(t *testing.T) {
 	}
 	f.reconcile(t)
 	placement := fmt.Sprintf(`{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":%q}]},"decode":{"tp":1,"units":[{"node_uuid":%q}]}}}}`, f.nodes["n1"].UUID, f.nodes["n2"].UUID)
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.dep.ID).Update("placement", placement).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.dep.ID).Update("placement", placement).Error; err != nil {
 		t.Fatal(err)
 	}
 	f.reconcile(t)
@@ -598,7 +598,7 @@ func TestPDIsHeldOnANetworkItsTransportCannotUse(t *testing.T) {
 func TestPDReconcileWithLMCacheCreatesPrefillAndDecode(t *testing.T) {
 	f := newPDFixture(t, "pd_reconcile_lmcache", twoPrefillOneDecode)
 	quick := fmt.Sprintf(`{"kv_offload_backend":%q}`, kvbackend.LMCache)
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.dep.ID).Update("quick_params", quick).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.dep.ID).Update("quick_params", quick).Error; err != nil {
 		t.Fatal(err)
 	}
 	insts := f.reconcile(t)

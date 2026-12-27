@@ -51,7 +51,7 @@ func TestOperatorSleepWakesOnRequestByPolicyOrOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSleepFixture(t)
-			dep := f.deployment(t, &store.Deployment{Name: "d", ServedName: "d", Engine: "vllm", Sleepable: true})
+			dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "d", ServedName: "d", Engine: "vllm", Sleepable: true})
 			f.instance(t, dep, "d-0", 0)
 			if tc.policy != yieldpolicy.Never {
 				dep = f.sharing(t, dep, tc.policy)
@@ -212,7 +212,7 @@ func TestReleaseSleepHold(t *testing.T) {
 		t.Fatalf("an empty release was recorded: %d events, was %d", len(after), before)
 	}
 
-	plain := f.deployment(t, &store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm"})
+	plain := f.deployment(t, &store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm"})
 	if status, body := f.call(t, f.h.releaseSleepHold, "/api/v1/deployments/x/wake-on-request", plain.ID); status != http.StatusBadRequest || body["code"] != ErrorSleepNotEnabled {
 		t.Fatalf("a deployment without sleep = %d %v", status, body)
 	}

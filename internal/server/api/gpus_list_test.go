@@ -51,7 +51,11 @@ func gpuFleet() []dto.PhysicalGPU {
 func getGPUPage(t *testing.T, h *apiHandlers, query string) (int, dto.GPUPage, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.listGPUs(rec, httptest.NewRequest(http.MethodGet, "/api/v1/gpus?"+query, nil))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/gpus?"+query, nil)
+	if h.d.Store != nil {
+		req = tenantHTTPRequest(http.MethodGet, "/api/v1/gpus?"+query, nil)
+	}
+	h.listGPUs(rec, req)
 	var page dto.GPUPage
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {

@@ -38,8 +38,9 @@ var reasonCount = len(store.ActivityReasons())
 // cardHit is one switch on a card; depHit one yield, yield-to or wake of a
 // deployment.
 type cardHit struct {
-	node uint32
-	gpu  int32
+	tenant uint32
+	node   uint32
+	gpu    int32
 }
 
 type hitKind uint8
@@ -51,8 +52,9 @@ const (
 )
 
 type depHit struct {
-	dep  uint32
-	kind hitKind
+	tenant uint32
+	dep    uint32
+	kind   hitKind
 }
 
 // nodeHit says a deployment hit (deps[hit] of the same minute) happened on
@@ -66,11 +68,12 @@ type nodeHit struct {
 
 // bucket is one minute.
 type bucket struct {
-	minute   int64 // Unix minute it holds; a slot holding another is empty
-	reasons  []int64
-	cards    []cardHit
-	deps     []depHit
-	nodeHits []nodeHit
+	minute        int64 // Unix minute it holds; a slot holding another is empty
+	reasons       []int64
+	tenantReasons map[uint][]int64
+	cards         []cardHit
+	deps          []depHit
+	nodeHits      []nodeHit
 }
 
 // spans is a set of stretches of time (Unix ms) kept merged: closed ones and,
@@ -159,6 +162,7 @@ type Tracker struct {
 	ring      []bucket
 	instances map[string]*instance
 	deps      map[uint]*deployment
+	depTenant map[uint]uint
 	nodes     map[string]uint32
 	nodeNames []string
 
@@ -176,7 +180,7 @@ type Tracker struct {
 // NewTracker is an empty memory that holds what it observes until Ready.
 func NewTracker() *Tracker {
 	return &Tracker{
-		ring: make([]bucket, ringMinutes), instances: map[string]*instance{}, deps: map[uint]*deployment{}, nodes: map[string]uint32{},
+		ring: make([]bucket, ringMinutes), instances: map[string]*instance{}, deps: map[uint]*deployment{}, depTenant: map[uint]uint{}, nodes: map[string]uint32{},
 	}
 }
 
@@ -254,12 +258,19 @@ func (t *Tracker) slot(minute int64) *bucket {
 	switch {
 	case b.minute == minute:
 	case b.minute < minute:
-		*b = bucket{minute: minute, reasons: b.reasons[:0], cards: b.cards[:0], deps: b.deps[:0], nodeHits: b.nodeHits[:0]}
+		*b = bucket{minute: minute, reasons: b.reasons[:0], tenantReasons: b.tenantReasons, cards: b.cards[:0], deps: b.deps[:0], nodeHits: b.nodeHits[:0]}
 		if b.reasons == nil {
 			b.reasons = make([]int64, reasonCount)
 		} else {
 			b.reasons = b.reasons[:reasonCount]
 			clear(b.reasons)
+		}
+		if b.tenantReasons == nil {
+			b.tenantReasons = map[uint][]int64{}
+		} else {
+			for tenant := range b.tenantReasons {
+				clear(b.tenantReasons[tenant])
+			}
 		}
 	default:
 		return nil
@@ -270,6 +281,9 @@ func (t *Tracker) slot(minute int64) *bucket {
 func (t *Tracker) apply(ev store.ObservedEvent) {
 	at := ev.At.UnixMilli()
 	if ev.Residency != nil {
+		if ev.DeploymentID != 0 && ev.TenantID != 0 {
+			t.depTenant[ev.DeploymentID] = ev.TenantID
+		}
 		t.applyResidency(ev, at)
 		return
 	}
@@ -277,20 +291,31 @@ func (t *Tracker) apply(ev store.ObservedEvent) {
 	if b == nil {
 		return
 	}
+	if ev.DeploymentID != 0 && ev.TenantID != 0 {
+		t.depTenant[ev.DeploymentID] = ev.TenantID
+	}
 	if ev.Counted {
 		if i := store.ActivityReasonIndex(ev.Reason); i >= 0 {
 			b.reasons[i]++
+			if ev.TenantID != 0 {
+				counts := b.tenantReasons[ev.TenantID]
+				if counts == nil {
+					counts = make([]int64, reasonCount)
+					b.tenantReasons[ev.TenantID] = counts
+				}
+				counts[i]++
+			}
 		}
 	}
 	first := len(b.deps)
 	switch {
 	case ev.Yield:
-		b.deps = append(b.deps, depHit{uint32(ev.DeploymentID), hitYielded})
+		b.deps = append(b.deps, depHit{uint32(ev.TenantID), uint32(ev.DeploymentID), hitYielded})
 		if ev.ForDeployment != 0 && ev.ForDeployment != ev.DeploymentID {
-			b.deps = append(b.deps, depHit{uint32(ev.ForDeployment), hitYieldedTo})
+			b.deps = append(b.deps, depHit{uint32(ev.TenantID), uint32(ev.ForDeployment), hitYieldedTo})
 		}
 	case ev.Wake:
-		b.deps = append(b.deps, depHit{uint32(ev.DeploymentID), hitWake})
+		b.deps = append(b.deps, depHit{uint32(ev.TenantID), uint32(ev.DeploymentID), hitWake})
 	default:
 		return
 	}
@@ -299,7 +324,7 @@ func (t *Tracker) apply(ev store.ObservedEvent) {
 	var last uint32
 	for i, c := range ev.Cards {
 		node := t.node(c.NodeUUID)
-		b.cards = append(b.cards, cardHit{node, int32(c.GPU)})
+		b.cards = append(b.cards, cardHit{uint32(ev.TenantID), node, int32(c.GPU)})
 		if i > 0 && node == last {
 			continue
 		}

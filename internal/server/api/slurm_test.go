@@ -35,7 +35,7 @@ func decodeMap(t *testing.T, body []byte) map[string]any {
 // the token read out of the command the administrator is given.
 func createSlurm(t *testing.T, rig *tokenRig, body string) (uuid, token string, created map[string]any) {
 	t.Helper()
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/slurm/clusters", body)
+	rec := withPlatformResourceGrant(t, rig.st, store.ResourceTypeSlurmCluster, rig.do(rig.session, http.MethodPost, "/api/v1/slurm/clusters", body))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -117,6 +117,13 @@ func TestSlurmClusterLifecycleOverTheWire(t *testing.T) {
 	}
 	tok, _ := json.Marshal(token)
 	code, first := enroll(`{"token":` + string(tok) + `,"slurm_cluster_name":"demo","node_name":"gpu-1"}`)
+	if code == http.StatusOK {
+		n, err := rig.st.NodeByUUID(first["node_uuid"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		grantTestNode(t, rig.st, n)
+	}
 	settings := map[string]any{"sbatch_args": "-A ai --time=7-0", "idle_return_seconds": float64(60), "pending_timeout_seconds": float64(600), "account_user": ""}
 	if code != http.StatusOK || first["node_uuid"] == "" || first["node_token"] == "" || !reflect.DeepEqual(first["settings"], settings) || len(first) != 3 {
 		t.Fatalf("enroll = %d %v", code, first)
@@ -242,7 +249,7 @@ func TestSlurmClusterValidation(t *testing.T) {
 		t.Fatalf("explicit settings = %d %s", rec.Code, rec.Body)
 	}
 	// A cloud cluster entry needs a real account, and is made once.
-	acct := &store.Provider{Name: "ali", Kind: "aliyun"}
+	acct := &store.Provider{TenantID: 1, Name: "ali", Kind: "aliyun"}
 	if err := rig.st.DB().Create(acct).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -340,6 +347,7 @@ func TestSlurmNodeDeleteNeedsNoSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, node)
 	rec := rig.do(rig.session, http.MethodDelete, "/api/v1/nodes/"+node.UUID, "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"deleted"`) {
 		t.Fatalf("delete slurm node = %d %s", rec.Code, rec.Body)
@@ -559,7 +567,7 @@ func TestDeleteSlurmClusterWithNodesRevokesTheEntryBeforeDeletingNodes(t *testin
 	r.Delete("/slurm/clusters/{uuid}", a.deleteSlurmCluster)
 	del := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/slurm/clusters/"+uuid+"?with_offline_nodes=true", nil))
+		r.ServeHTTP(rec, tenantHTTPRequest(http.MethodDelete, "/slurm/clusters/"+uuid+"?with_offline_nodes=true", nil))
 		return rec
 	}
 	if rec := del(); rec.Code != http.StatusConflict {

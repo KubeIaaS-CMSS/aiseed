@@ -45,7 +45,7 @@ func TestSuggestUnitTrialsAStoredMismatchedScriptAsItLaunches(t *testing.T) {
 		t.Fatal(err)
 	}
 	overrides := `{"command_mode":"manual","cmd_display":"exec vllm serve /model --tensor-parallel-size 1 --port 8000"}`
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("container_overrides", overrides).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("container_overrides", overrides).Error; err != nil {
 		t.Fatal(err)
 	}
 	status, body, got := postSuggest(t, h, dep.ID, listedReplica)

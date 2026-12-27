@@ -136,7 +136,9 @@ func (c *Client) ChatStream(ctx context.Context, messages []Message, tools []Too
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+c.ep.APIKey)
+	if c.ep.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.ep.APIKey)
+	}
 	resp, err := c.stream.Do(req)
 	if err != nil {
 		return Message{}, Usage{}, watch.explain(err)

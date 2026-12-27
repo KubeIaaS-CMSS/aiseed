@@ -29,7 +29,7 @@ func (a *apiHandlers) listPlatformTokens(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	claims, _ := a.claimsFromRequest(r)
-	rows, err := a.d.Store.ListPlatformTokens(claims.UserID)
+	rows, err := a.d.Store.ListPlatformTokensForTenant(claims.UserID, claims.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -79,7 +79,7 @@ func (a *apiHandlers) renewPlatformToken(w http.ResponseWriter, r *http.Request)
 			"expires_at must be an RFC3339 timestamp in the allowed future range", map[string]any{"max": store.MaxTokenExpiryDays})
 		return
 	}
-	switch err := a.d.Store.RenewPlatformToken(claims.UserID, uint(id), *deadline, req.ConfirmExpired); {
+	switch err := a.d.Store.RenewPlatformTokenForTenant(claims.UserID, claims.TenantID, uint(id), *deadline, req.ConfirmExpired); {
 	case err == nil:
 		if a.d.Log != nil {
 			a.d.Log.Info("platform token renewed", "user", claims.Username, "token_id", id, "expires_at", deadline.UTC(), "restored", req.ConfirmExpired)
@@ -123,7 +123,7 @@ func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	full, row, err := a.d.Store.CreatePlatformToken(claims.UserID, req.Name, req.Scope, expires)
+	full, row, err := a.d.Store.CreatePlatformTokenForTenant(claims.UserID, claims.TenantID, req.Name, req.Scope, expires)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -175,7 +175,7 @@ func (a *apiHandlers) deletePlatformToken(w http.ResponseWriter, r *http.Request
 		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenIDInvalid, "invalid token id", nil)
 		return
 	}
-	row, err := a.d.Store.DeletePlatformToken(claims.UserID, uint(id))
+	row, err := a.d.Store.DeletePlatformTokenForTenant(claims.UserID, claims.TenantID, uint(id))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return

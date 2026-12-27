@@ -94,6 +94,32 @@ func (s *Store) DeploymentsReadingFiles(storageID uint) (map[uint][]uint, error)
 	return out, nil
 }
 
+// DeploymentsReadingFilesForTenant keeps both sides of the relation in the
+// active tenant. Model files derive ownership from models; live readers derive
+// it from deployments.
+func (s *Store) DeploymentsReadingFilesForTenant(storageID, tenantID uint) (map[uint][]uint, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var rows []struct {
+		ModelFileID  uint
+		DeploymentID uint
+	}
+	if err := liveReads(s.reader()).
+		Joins("JOIN models ON models.id = model_files.model_id").
+		Joins("JOIN deployments ON deployments.id = instances.deployment_id").
+		Where("model_files.storage_id = ? AND models.tenant_id = ? AND deployments.tenant_id = ?", storageID, tenantID, tenantID).
+		Distinct("instance_model_files.model_file_id", "instances.deployment_id").
+		Order("instances.deployment_id asc").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := map[uint][]uint{}
+	for _, row := range rows {
+		out[row.ModelFileID] = append(out[row.ModelFileID], row.DeploymentID)
+	}
+	return out, nil
+}
+
 // touchInstanceModelFiles records that an instance started or stopped on its
 // model files, which is what "least recently used" orders node caches by.
 func (s *Store) touchInstanceModelFiles(inst *Instance) {

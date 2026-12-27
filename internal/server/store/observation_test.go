@@ -114,7 +114,7 @@ func TestDeploymentCannotPinDeletedCatalogSelection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep := &Deployment{TemplateID: resolved.ID, TemplateSpecName: "general", TemplateSpecSource: "user", ServedName: "stale"}
+			dep := &Deployment{TenantID: testTenantID(t, st), TemplateID: resolved.ID, TemplateSpecName: "general", TemplateSpecSource: "user", ServedName: "stale"}
 			if target == "template" {
 				err = st.DeleteUserInferenceTemplate(model.ModelID)
 			} else {
@@ -190,7 +190,7 @@ func observedInstance(t *testing.T, st *Store, deploymentID uint, uuid string, s
 func TestDeploymentsForObservationScopesByTemplateAndSkipsDeleting(t *testing.T) {
 	st := openObservationStore(t)
 	create := func(name string, template uint, state DeploymentState) *Deployment {
-		dep, err := st.CreateDeployment(&Deployment{Name: name, TemplateID: template, State: state})
+		dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: name, TemplateID: template, State: state})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +251,7 @@ func TestDeploymentsForObservationScopesByTemplateAndSkipsDeleting(t *testing.T)
 
 func TestRewriteObservationsStoresOnlyChangedInstancesAtomically(t *testing.T) {
 	st := openObservationStore(t)
-	dep, err := st.CreateDeployment(&Deployment{Name: "obs"})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "obs"})
 	if err != nil {
 		t.Fatal(err)
 	}

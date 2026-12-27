@@ -13,7 +13,11 @@ import "time"
 // BytesIn/BytesOut are the compromise that keeps this useful: they surface an
 // anomaly like "someone moved 40 GB off a node" without touching content.
 type TerminalSession struct {
-	ID       uint   `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
+	// TenantID is captured at admission because node grants can later be
+	// revoked or reassigned; deriving it from the current node grant would make
+	// historical audit rows appear under the wrong tenant.
+	TenantID uint   `gorm:"index:idx_terminal_tenant_started,priority:1;not null;default:0"`
 	UserID   uint   `gorm:"index"`
 	Username string `gorm:"size:64;index"`
 	NodeUUID string `gorm:"size:64;index"`
@@ -21,7 +25,7 @@ type TerminalSession struct {
 	Ref      string `gorm:"size:128"` // container id when Target is container
 	ClientIP string `gorm:"size:64"`
 
-	StartedAt time.Time  `gorm:"index"`
+	StartedAt time.Time  `gorm:"index:idx_terminal_tenant_started,priority:2"`
 	EndedAt   *time.Time // nil while the session is still open
 
 	BytesIn     int64

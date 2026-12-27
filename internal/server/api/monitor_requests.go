@@ -28,6 +28,9 @@ func (a *apiHandlers) monitorRequests(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorDeploymentIDInvalid, "invalid deployment id", nil)
 		return
 	}
+	if !a.ensureTenantDeployment(w, r, id) {
+		return
+	}
 	q := r.URL.Query()
 	view := q.Get("view")
 	if view == "" {
@@ -174,6 +177,9 @@ func (a *apiHandlers) monitorLatency(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorDeploymentIDInvalid, "invalid deployment id", nil)
 		return
 	}
+	if !a.ensureTenantDeployment(w, r, id) {
+		return
+	}
 	svc, rng, ok := a.monitorWindow(w, r)
 	if !ok {
 		return
@@ -206,6 +212,9 @@ func (a *apiHandlers) monitorDistributions(w http.ResponseWriter, r *http.Reques
 	if raw := q.Get("deployment"); raw != "" {
 		if deployment = parseUint(raw); deployment == 0 {
 			writeProductError(w, http.StatusBadRequest, ErrorDeploymentIDInvalid, "invalid deployment id", nil)
+			return
+		}
+		if !a.ensureTenantDeployment(w, r, deployment) {
 			return
 		}
 	}

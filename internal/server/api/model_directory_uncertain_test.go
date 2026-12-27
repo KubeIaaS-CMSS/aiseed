@@ -39,7 +39,7 @@ func TestRegisteredDirectoryUnknownRemovalWithdrawsFile(t *testing.T) {
 					return nil, context.DeadlineExceeded
 				}
 			}
-			req := httptest.NewRequest(http.MethodDelete, "/", nil)
+			req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 			params := map[string]string{"id": fmt.Sprint(r.model.ID), "uuid": r.node.UUID, "storage_id": fmt.Sprint(storageID)}
 			req = req.WithContext(chiRouteContext(req.Context(), params))
 			rec := httptest.NewRecorder()
@@ -133,7 +133,7 @@ func TestRegisteredDirectoryRetryUsesPersistedIntent(t *testing.T) {
 				}
 			}
 			for i := 1; i <= 3; i++ {
-				req := httptest.NewRequest(http.MethodDelete, "/", nil)
+				req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 				req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID), "uuid": r.node.UUID, "storage_id": fmt.Sprint(sid)}))
 				rec := httptest.NewRecorder()
 				if shared {

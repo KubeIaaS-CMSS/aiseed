@@ -13,6 +13,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/agent/modelscan"
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -56,7 +57,7 @@ func TestStorageDirectoryForceUsesFreshFactsAndPersistsOnlyAcceptedItems(t *test
 	for _, force := range []bool{false, true} {
 		body := fmt.Sprintf(`{"items":[{"rel_path":"unknown","force":%t},{"rel_path":"unfinished","force":%t},{"rel_path":"empty","force":%t}]}`, force, force, force)
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-		req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.nfs.ID)}))
+		req = req.WithContext(auth.WithPrincipal(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.nfs.ID)}), auth.Principal{TenantID: 1}))
 		rec := httptest.NewRecorder()
 		r.h.importStorageModels(rec, req)
 		var response struct {
@@ -107,11 +108,11 @@ func TestRegisterExistingModelDirectoryForceReturnsWarning(t *testing.T) {
 		}
 		return `{"path":"/models/custom","size_bytes":7,"directory":{"has_payload":true},"metadata":{"entries":[]}}`
 	})
-	m, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "custom", Name: "custom"})
+	m, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "custom", Name: "custom"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"node_uuid":"node-1","path":"/models/custom","force":true}`))
+	req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(`{"node_uuid":"node-1","path":"/models/custom","force":true}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(m.ID)}))
 	rec := httptest.NewRecorder()
 	h.registerModelPath(rec, req)

@@ -46,14 +46,14 @@ func TestAdmissionReadsTheSourceOncePerModel(t *testing.T) {
 	}
 	var nodes []*store.Node
 	for i := 0; i < 3; i++ {
-		node, err := st.RegisterNode(fmt.Sprintf("admit-once-%d", i), store.HashToken("t"), fmt.Sprintf("admit-once-%d", i))
+		node, err := registerNodeForTest(t, st, fmt.Sprintf("admit-once-%d", i), store.HashToken("t"), fmt.Sprintf("admit-once-%d", i))
 		if err != nil {
 			t.Fatal(err)
 		}
 		nodes = append(nodes, node)
 	}
 	reads := &metadataReads{}
-	h := New(Deps{Store: st, FetchModelMeta: reads.hook(&modelmeta.Meta{})})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st), FetchModelMeta: reads.hook(&modelmeta.Meta{})})
 	if err := h.admitDeploymentModel(context.Background(), model, store.SourceRules{}, nodes); err != nil {
 		t.Fatal(err)
 	}

@@ -173,6 +173,13 @@ func writeAPIKeyPriorityError(w http.ResponseWriter, err error) {
 // setAPIKeyPriority binds a live key's requests to a class; the gateway
 // applies it from the key's next request.
 func (a *apiHandlers) setAPIKeyPriority(w http.ResponseWriter, r *http.Request) {
+	prefix := chi.URLParam(r, "prefix")
+	// The route already requires an administrator with an active tenant. The
+	// key itself still has to be owned by that tenant before its binding can be
+	// changed.
+	if !a.requireAPIKeyOwner(w, r, prefix) {
+		return
+	}
 	var req dto.APIKeyPriority
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -181,7 +188,6 @@ func (a *apiHandlers) setAPIKeyPriority(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	prefix := chi.URLParam(r, "prefix")
 	if err := a.d.Store.SetAPIKeyPriority(prefix, binding); err != nil {
 		writeAPIKeyPriorityError(w, err)
 		return

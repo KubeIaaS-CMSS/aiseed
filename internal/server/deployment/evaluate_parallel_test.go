@@ -23,7 +23,7 @@ func TestDistributedRequestStatesItsParallelism(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	for _, tc := range []struct {
 		placement map[string]any
 		tp, pp    int
@@ -54,7 +54,7 @@ func TestDistributedDPDefaultsTPAfterCountingReplicas(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{Engine: "vllm", NodeUUIDs: []string{"dp-default-a", "dp-default-b"}, NNodes: 2, QuickParams: map[string]any{"data_parallel_size": 2}}
 	if _, err := h.PrepareDistributedDeployRequest(&req, 2); err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestDistributedDPRequiresReplicaCardsOnEachNode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{NodeUUIDs: []string{"dp-a", "dp-b"}, NNodes: 2, Placement: map[string]any{"tp": float64(2)}}
 	_, err = h.PrepareDistributedDeployRequest(&req, 2)
 	var refusal *messages.ProductError

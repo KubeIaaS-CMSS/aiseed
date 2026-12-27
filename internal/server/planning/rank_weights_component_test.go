@@ -28,7 +28,7 @@ func componentRankDeployment(t *testing.T, selection deploy.CatalogSelection) *s
 		t.Fatal(err)
 	}
 	ids, _ := json.Marshal([]uint{3, 4})
-	return &store.Deployment{ID: 1, Engine: "vllm", ModelID: 1, NNodes: 2, NodeIDs: string(ids), CatalogSelectionSnapshot: string(snapshot)}
+	return &store.Deployment{TenantID: 1, ID: 1, Engine: "vllm", ModelID: 1, NNodes: 2, NodeIDs: string(ids), CatalogSelectionSnapshot: string(snapshot)}
 }
 
 // A rank reads its own artifact of a rank-scoped component and the

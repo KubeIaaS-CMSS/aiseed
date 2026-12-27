@@ -481,12 +481,12 @@ func insertLegacyDeploymentRow(t *testing.T, dataDir, nodeUUID string, modelID u
 	// The timestamp layout is the one the store's own driver writes.
 	now := time.Now().UTC().Format("2006-01-02 15:04:05.999999999-07:00")
 	result, err := db.Exec(`INSERT INTO deployments
-		(name, model_id, template_id, template_spec_source, template_spec_name, template_scenario,
+		(tenant_id, name, model_id, template_id, template_spec_source, template_spec_name, template_scenario,
 		 template_deviated, template_snapshot, node_id, node_ids, served_name, engine, image,
 		 quick_params, extra_args, env, container_overrides, replicas, v_ram_limit_bytes,
 		 partition_backend, sm_limit_pct, sleepable, desired_sleep, placement, dist_group, dist_role,
 		 n_nodes, node_rank, master_addr, master_port, desired_state, created_at, updated_at)
-		VALUES (?, ?, 0, '', '', '', 0, ?, ?, ?, ?, 'vllm', 'aiseed/fake-engine:test',
+		VALUES (1, ?, ?, 0, '', '', '', 0, ?, ?, ?, ?, 'vllm', 'aiseed/fake-engine:test',
 		 ?, ?, '', '', 1, 0, '', 0, 0, 0, '', '', '', 0, 0, '', 0, 'stopped', ?, ?)`,
 		"legacy-launch-config", modelID, snapshot, nodeID, fmt.Sprintf("[%d]", nodeID),
 		"legacy-launch-config", quickParams, extraArgs, now, now)

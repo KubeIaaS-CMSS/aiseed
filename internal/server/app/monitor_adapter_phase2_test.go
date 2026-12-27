@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,7 +109,7 @@ func TestMonitorServiceDeploymentPhase2FieldsEndToEnd(t *testing.T) {
 	fx := buildPhase2Fixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	out, err := svc.Deployment(context.Background(), fx.dep.ID, time.Hour)
+	out, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour)
 	if err != nil {
 		t.Fatalf("Deployment: %v", err)
 	}
@@ -146,7 +145,7 @@ func TestMonitorServiceOverviewPhase2SignalsEndToEnd(t *testing.T) {
 	fx := buildPhase2Fixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	out, err := svc.Overview(context.Background(), time.Hour)
+	out, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatalf("Overview: %v", err)
 	}
@@ -192,7 +191,7 @@ func TestMonitorServiceOverviewPhase2SignalsIdleWindowEndToEnd(t *testing.T) {
 	fx := buildPhase2IdleWindowFixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	out, err := svc.Overview(context.Background(), time.Hour)
+	out, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatalf("Overview: %v", err)
 	}

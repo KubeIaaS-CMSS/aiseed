@@ -53,7 +53,7 @@ func TestDeclaredRouteOnlyDeploymentAppearsInPlaygroundWithoutChat(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "adapter", State: store.DeployActive, Engine: "callable", CatalogSelectionSnapshot: `{"api":{"health_probe":"responds","operations":[],"routes":[{"name":"predict","path":"/predict"}]}}`})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "adapter", State: store.DeployActive, Engine: "callable", CatalogSelectionSnapshot: `{"api":{"health_probe":"responds","operations":[],"routes":[{"name":"predict","path":"/predict"}]}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestDeclaredRouteOnlyDeploymentAppearsInPlaygroundWithoutChat(t *testing.T)
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.playgroundModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/playground/models", nil))
+	h.playgroundModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/playground/models", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("catalog = %d %s", rec.Code, rec.Body)
 	}

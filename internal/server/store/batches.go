@@ -18,14 +18,19 @@ var (
 )
 
 // BatchOwnerFilter narrows a listing to a user, and to its original API key
-// for historical rows of user zero. An empty filter lists every user's rows
-// (the console's administrators).
+// for historical rows of user zero. A tenant administrator may omit the user
+// filter, but every listing requires a tenant.
 type BatchOwnerFilter struct {
+	TenantID uint
 	UserID   *uint
 	APIKeyID *uint
 }
 
 func (f BatchOwnerFilter) apply(db *gorm.DB) *gorm.DB {
+	if f.TenantID == 0 {
+		return db.Where("1 = 0")
+	}
+	db = db.Where("tenant_id = ?", f.TenantID)
 	if f.UserID != nil {
 		db = db.Where("user_id = ?", *f.UserID)
 	}
@@ -41,16 +46,22 @@ func createBatchTables(db *gorm.DB) error {
 
 // CreateBatchFile records an uploaded or written file.
 func (s *Store) CreateBatchFile(f *BatchFile) error {
+	if f.TenantID == 0 {
+		return ErrTenantContextRequired
+	}
 	if f.CreatedAt.IsZero() {
 		f.CreatedAt = time.Now().UTC()
 	}
 	return s.db.Create(f).Error
 }
 
-// GetBatchFile reads one file's row, ErrNotFound when there is none.
-func (s *Store) GetBatchFile(id string) (*BatchFile, error) {
+// GetBatchFileForTenant reads a file only inside the requested tenant.
+func (s *Store) GetBatchFileForTenant(id string, tenantID uint) (*BatchFile, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	var f BatchFile
-	err := s.reader().Where("id = ?", id).First(&f).Error
+	err := s.reader().Where("id = ? AND tenant_id = ?", id, tenantID).First(&f).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -67,7 +78,7 @@ func (s *Store) ListBatchFiles(owner BatchOwnerFilter, purpose, after string, li
 	}
 	if after != "" {
 		var anchor BatchFile
-		if err := s.reader().Where("id = ?", after).First(&anchor).Error; err == nil {
+		if err := owner.apply(s.reader()).Where("id = ?", after).First(&anchor).Error; err == nil {
 			q = q.Where("created_at < ? OR (created_at = ? AND id < ?)", anchor.CreatedAt, anchor.CreatedAt, anchor.ID)
 		}
 	}
@@ -76,20 +87,22 @@ func (s *Store) ListBatchFiles(owner BatchOwnerFilter, purpose, after string, li
 	return out, err
 }
 
-// DeleteBatchFile removes a file's row. A file a batch that has not finished
-// reads is kept: ErrBatchFileInUse.
-func (s *Store) DeleteBatchFile(id string) error {
+// DeleteBatchFileForTenant removes a file only when it belongs to tenantID.
+func (s *Store) DeleteBatchFileForTenant(id string, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var busy int64
 		if err := tx.Model(&Batch{}).
-			Where("input_file_id = ? AND status NOT IN ?", id, []string{BatchFailed, BatchCompleted, BatchExpired, BatchCancelled}).
+			Where("input_file_id = ? AND tenant_id = ? AND status NOT IN ?", id, tenantID, []string{BatchFailed, BatchCompleted, BatchExpired, BatchCancelled}).
 			Count(&busy).Error; err != nil {
 			return err
 		}
 		if busy > 0 {
 			return ErrBatchFileInUse
 		}
-		res := tx.Where("id = ?", id).Delete(&BatchFile{})
+		res := tx.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&BatchFile{})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -103,6 +116,9 @@ func (s *Store) DeleteBatchFile(id string) error {
 // CreateBatch records a new batch and its metadata in one transaction and
 // announces it once committed.
 func (s *Store) CreateBatch(b *Batch, metadata map[string]string) error {
+	if b.TenantID == 0 {
+		return ErrTenantContextRequired
+	}
 	if b.CreatedAt.IsZero() {
 		b.CreatedAt = time.Now().UTC()
 	}
@@ -110,7 +126,17 @@ func (s *Store) CreateBatch(b *Batch, metadata map[string]string) error {
 		if err := requirePriorityClass(tx, b.PriorityClass); err != nil {
 			return err
 		}
+		var input BatchFile
+		if err := tx.Select("id").Where("id = ? AND tenant_id = ? AND purpose = ?", b.InputFileID, b.TenantID, BatchFilePurposeInput).Take(&input).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
 		if err := tx.Create(b).Error; err != nil {
+			return err
+		}
+		if err := reserveTenantResourcesTxState(tx, b.TenantID, "batch", batchReservationID(b.ID), map[string]int64{QuotaBatchBenchmarkConcurrency: 1}, b.CreatedAt.UTC(), QuotaReservationReserved); err != nil {
 			return err
 		}
 		if len(metadata) == 0 {
@@ -129,10 +155,13 @@ func (s *Store) CreateBatch(b *Batch, metadata map[string]string) error {
 	return nil
 }
 
-// GetBatch reads one batch, ErrNotFound when there is none.
-func (s *Store) GetBatch(id string) (*Batch, error) {
+// GetBatchForTenant reads a batch only inside the requested tenant.
+func (s *Store) GetBatchForTenant(id string, tenantID uint) (*Batch, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	var b Batch
-	err := s.reader().Where("id = ?", id).First(&b).Error
+	err := s.reader().Where("id = ? AND tenant_id = ?", id, tenantID).First(&b).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -140,13 +169,16 @@ func (s *Store) GetBatch(id string) (*Batch, error) {
 }
 
 // BatchMetadataOf reads the metadata of the named batches in one query.
-func (s *Store) BatchMetadataOf(ids []string) (map[string]map[string]string, error) {
+func (s *Store) BatchMetadataOf(tenantID uint, ids []string) (map[string]map[string]string, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	out := make(map[string]map[string]string, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var rows []BatchMetadata
-	if err := s.reader().Where("batch_id IN ?", ids).Find(&rows).Error; err != nil {
+	if err := s.reader().Where("batch_id IN (?)", s.reader().Model(&Batch{}).Select("id").Where("tenant_id = ? AND id IN ?", tenantID, ids)).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
@@ -164,7 +196,7 @@ func (s *Store) ListBatchesAfter(owner BatchOwnerFilter, after string, limit int
 	q := owner.apply(s.reader().Model(&Batch{}))
 	if after != "" {
 		var anchor Batch
-		if err := s.reader().Where("id = ?", after).First(&anchor).Error; err == nil {
+		if err := owner.apply(s.reader()).Where("id = ?", after).First(&anchor).Error; err == nil {
 			q = q.Where("created_at < ? OR (created_at = ? AND id < ?)", anchor.CreatedAt, anchor.CreatedAt, anchor.ID)
 		}
 	}
@@ -227,20 +259,6 @@ func (s *Store) UnfinishedBatches() ([]Batch, error) {
 	return out, err
 }
 
-// StartBatch moves a validated batch to in_progress; false when it was
-// already past validating (a resumed batch, or one cancelled meanwhile).
-func (s *Store) StartBatch(id string, at time.Time) (bool, error) {
-	res := s.db.Model(&Batch{}).Where("id = ? AND status = ?", id, BatchValidating).
-		Updates(map[string]any{"status": BatchInProgress, "in_progress_at": at.UTC()})
-	if res.Error != nil {
-		return false, res.Error
-	}
-	if res.RowsAffected > 0 {
-		s.Bus.PublishChange("batch", id, BatchInProgress)
-	}
-	return res.RowsAffected > 0, nil
-}
-
 // BatchProgress is the executor's checkpoint: how many requests have a result
 // and the byte length of the partial result file that holds them.
 type BatchProgress struct {
@@ -248,26 +266,32 @@ type BatchProgress struct {
 	Offset            int64
 }
 
-// SaveBatchProgress writes a checkpoint. It is one update per checkpoint,
+// SaveBatchProgressForTenant writes a checkpoint. It is one update per checkpoint,
 // never one per request, and announces nothing: the console reads progress by
 // polling.
-func (s *Store) SaveBatchProgress(id string, p BatchProgress) error {
+func (s *Store) SaveBatchProgressForTenant(id string, tenantID uint, p BatchProgress) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
 	return s.db.Model(&Batch{}).
-		Where("id = ? AND status IN ?", id, []string{BatchInProgress, BatchFinalizing, BatchCancelling}).
+		Where("id = ? AND tenant_id = ? AND status IN ?", id, tenantID, []string{BatchInProgress, BatchFinalizing, BatchCancelling}).
 		Updates(map[string]any{"completed": p.Completed, "failed": p.Failed, "checkpoint_offset": p.Offset}).Error
 }
 
-// RequestBatchCancel moves a batch that has not finished to cancelling and
+// RequestBatchCancelForTenant moves a batch that has not finished to cancelling and
 // returns it; a batch already cancelling is returned as it is, a finished one
 // is ErrBatchTerminal.
-func (s *Store) RequestBatchCancel(id string, at time.Time) (*Batch, error) {
+func (s *Store) RequestBatchCancelForTenant(id string, tenantID uint, at time.Time) (*Batch, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	res := s.db.Model(&Batch{}).
-		Where("id = ? AND status IN ?", id, []string{BatchValidating, BatchInProgress}).
+		Where("id = ? AND tenant_id = ? AND status IN ?", id, tenantID, []string{BatchValidating, BatchInProgress}).
 		Updates(map[string]any{"status": BatchCancelling, "cancelling_at": at.UTC()})
 	if res.Error != nil {
 		return nil, res.Error
 	}
-	b, err := s.GetBatchFresh(id)
+	b, err := s.GetBatchFreshForTenant(id, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -280,21 +304,27 @@ func (s *Store) RequestBatchCancel(id string, at time.Time) (*Batch, error) {
 	return b, nil
 }
 
-// GetBatchFresh reads a batch through the writer connection, for a read that
+// GetBatchFreshForTenant reads a batch through the writer connection, for a read that
 // must see the write just made.
-func (s *Store) GetBatchFresh(id string) (*Batch, error) {
+func (s *Store) GetBatchFreshForTenant(id string, tenantID uint) (*Batch, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	var b Batch
-	err := s.db.Where("id = ?", id).First(&b).Error
+	err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&b).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
 	return &b, err
 }
 
-// BeginBatchFinalize moves an in_progress batch to finalizing, when the
+// BeginBatchFinalizeForTenant moves an in_progress batch to finalizing, when the
 // executor starts assembling its files; a cancelling batch keeps its status.
-func (s *Store) BeginBatchFinalize(id string, at time.Time) error {
-	res := s.db.Model(&Batch{}).Where("id = ? AND status = ?", id, BatchInProgress).
+func (s *Store) BeginBatchFinalizeForTenant(id string, tenantID uint, at time.Time) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	res := s.db.Model(&Batch{}).Where("id = ? AND tenant_id = ? AND status = ?", id, tenantID, BatchInProgress).
 		Updates(map[string]any{"status": BatchFinalizing, "finalizing_at": at.UTC()})
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.Bus.PublishChange("batch", id, BatchFinalizing)
@@ -315,10 +345,13 @@ type BatchFinish struct {
 	Error        *BatchFile
 }
 
-// FinishBatch ends a batch that has not finished: the files' rows and the
+// FinishBatchForTenant ends a batch that has not finished: the files' rows and the
 // batch's terminal status are written in one transaction, announced once
 // committed. A batch that finished already is ErrBatchTerminal.
-func (s *Store) FinishBatch(id string, f BatchFinish) error {
+func (s *Store) FinishBatchForTenant(id string, tenantID uint, f BatchFinish) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
 	at := f.At.UTC()
 	column := map[string]string{
 		BatchCompleted: "completed_at", BatchFailed: "failed_at",
@@ -329,7 +362,8 @@ func (s *Store) FinishBatch(id string, f BatchFinish) error {
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var b Batch
-		if err := tx.Where("id = ?", id).First(&b).Error; err != nil {
+		query := tx.Where("id = ?", id).Where("tenant_id = ?", tenantID)
+		if err := query.First(&b).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -346,6 +380,9 @@ func (s *Store) FinishBatch(id string, f BatchFinish) error {
 			if file == nil {
 				continue
 			}
+			if file.TenantID != b.TenantID || file.Purpose != BatchFilePurposeOutput || file.UserID != b.UserID || file.APIKeyID != b.APIKeyID {
+				return ErrNotFound
+			}
 			if file.CreatedAt.IsZero() {
 				file.CreatedAt = at
 			}
@@ -359,7 +396,11 @@ func (s *Store) FinishBatch(id string, f BatchFinish) error {
 		if f.Error != nil {
 			update["error_file_id"] = f.Error.ID
 		}
-		return tx.Model(&Batch{}).Where("id = ?", id).Updates(update).Error
+		updateQuery := tx.Model(&Batch{}).Where("id = ?", id).Where("tenant_id = ?", tenantID)
+		if err := updateQuery.Updates(update).Error; err != nil {
+			return err
+		}
+		return releaseTenantReservationsTx(tx, b.TenantID, "batch", batchReservationID(b.ID), at)
 	})
 	if err != nil {
 		return err

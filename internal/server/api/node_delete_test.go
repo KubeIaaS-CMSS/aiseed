@@ -72,6 +72,7 @@ func assertNodeDeleteImageRows(t *testing.T, st *store.Store, node *store.Node, 
 func deleteNodeRequest(h *apiHandlers, uuid, query string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/"+uuid+query, nil)
 	req = withNodeRecoveryURLParam(req, "uuid", uuid)
+	req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{TenantID: 1, TenantRole: auth.TenantRoleOperator}))
 	rec := httptest.NewRecorder()
 	h.deleteNode(rec, req)
 	return rec

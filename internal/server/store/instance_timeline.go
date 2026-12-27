@@ -72,7 +72,7 @@ func (s *Store) InstanceTimeline(uuid string, before uint, limit int) ([]Instanc
 	if uuid == "" {
 		return nil, nil
 	}
-	return s.eventTimeline("instance_uuid = ?", uuid, before, limit)
+	return s.eventTimeline("instance_uuid = ?", before, limit, uuid)
 }
 
 // DeploymentTimeline returns one page of a deployment's folded timeline,
@@ -81,16 +81,63 @@ func (s *Store) DeploymentTimeline(deploymentID uint, before uint, limit int) ([
 	if deploymentID == 0 {
 		return nil, nil
 	}
-	return s.eventTimeline("deployment_id = ?", deploymentID, before, limit)
+	return s.eventTimeline("deployment_id = ?", before, limit, deploymentID)
 }
 
-func (s *Store) eventTimeline(scope string, scopeValue any, before uint, limit int) ([]InstanceEvent, error) {
+// Filter before folding or applying the cursor: an instance UUID may
+// appear in unrelated history. Deleted nodes alone are not ownership proof.
+const timelineOwner = `(EXISTS (SELECT 1 FROM deployments d WHERE d.id=instance_events.deployment_id AND d.tenant_id=?)
+ OR EXISTS (SELECT 1 FROM deleted_deployments d WHERE d.id=instance_events.deployment_id AND d.tenant_id=?))`
+
+func (s *Store) InstanceTimelineForTenant(uuid string, tenantID, before uint, limit int) ([]InstanceEvent, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	if uuid == "" {
+		return nil, ErrNotFound
+	}
+	const scope = "instance_uuid = ? AND " + timelineOwner
+	rows, err := s.eventTimeline(scope, before, limit, uuid, tenantID, tenantID)
+	if err != nil || len(rows) > 0 {
+		return rows, err
+	}
+	// Distinguish a real empty page from an unknown or foreign UUID.
+	var known bool
+	err = s.reader().Raw(`SELECT EXISTS(SELECT 1 FROM instances i JOIN deployments d ON d.id=i.deployment_id WHERE i.uuid=? AND d.tenant_id=?)
+ OR EXISTS(SELECT 1 FROM instance_events WHERE `+scope+")", uuid, tenantID, uuid, tenantID, tenantID).Scan(&known).Error
+	if err == nil && !known {
+		return nil, ErrNotFound
+	}
+	return rows, err
+}
+
+func (s *Store) DeploymentTimelineForTenant(id, tenantID, before uint, limit int) ([]InstanceEvent, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	if id == 0 {
+		return nil, ErrNotFound
+	}
+	rows, err := s.eventTimeline("deployment_id = ? AND "+timelineOwner, before, limit, id, tenantID, tenantID)
+	if err != nil || len(rows) > 0 {
+		return rows, err
+	}
+	var known bool
+	err = s.reader().Raw(`SELECT EXISTS(SELECT 1 FROM deployments WHERE id=? AND tenant_id=?)
+ OR EXISTS(SELECT 1 FROM deleted_deployments WHERE id=? AND tenant_id=?)`, id, tenantID, id, tenantID).Scan(&known).Error
+	if err == nil && !known {
+		return nil, ErrNotFound
+	}
+	return rows, err
+}
+
+func (s *Store) eventTimeline(scope string, before uint, limit int, args ...any) ([]InstanceEvent, error) {
 	var evs []InstanceEvent
-	// The scope predicate is one of two package constants, never caller input;
+	// The scope predicate is a package constant, never caller input;
 	// the scope value itself stays a bound parameter. A timeline page is a
 	// pure read (InstanceTimeline/DeploymentTimeline), so it goes through the
 	// read pool like the other hot list/detail queries (see Store.reader).
 	query := fmt.Sprintf(eventTimelineQuery, scope)
-	err := s.reader().Raw(query, scopeValue, before, before, NormalizeEventTimelineLimit(limit)).Scan(&evs).Error
+	err := s.reader().Raw(query, append(args, before, before, NormalizeEventTimelineLimit(limit))...).Scan(&evs).Error
 	return evs, err
 }

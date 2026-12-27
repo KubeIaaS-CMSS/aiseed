@@ -95,7 +95,7 @@ func writableStorageFilePath(raw string) (string, error) {
 // (and writable for a write), or for a shared storage the first fitting node
 // whose data lane is attached. Every refusal here precedes reading a body.
 func (a *apiHandlers) storageFilesTargetFor(r *http.Request, nodeUUID string, need storageFilesNeed) (*storageFilesTarget, error) {
-	storage, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	storage, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (a *apiHandlers) storageFilesTargetFor(r *http.Request, nodeUUID string, ne
 	}
 	var node *store.Node
 	if uuid := strings.TrimSpace(nodeUUID); uuid != "" {
-		node, err = a.namedStorageFilesNode(storage, uuid, need)
+		node, err = a.namedStorageFilesNode(storage, uuid, need, requestTenantID(r.Context()))
 	} else if !proto.StorageShared(storage.Type) {
 		return nil, storageFilesRefusal(http.StatusBadRequest, ErrorStorageFileNodeRequired, "a local storage is browsed on one node: name it with node_uuid", map[string]any{"storage": storage.Name})
 	} else {
@@ -123,6 +123,18 @@ func (a *apiHandlers) storageFilesTargetFor(r *http.Request, nodeUUID string, ne
 	}
 	if err != nil {
 		return nil, err
+	}
+	// Storage applicability is independent from the tenant's node grant. A
+	// shared storage may apply to many platform nodes, so enforce the active
+	// tenant's node permission after picking the serving node as well.
+	action := store.GrantActionRead
+	if need.write {
+		action = store.GrantActionManage
+	}
+	if checked, grantErr := a.nodeForContext(r.Context(), node.UUID, action); grantErr != nil {
+		return nil, grantErr
+	} else {
+		node = checked
 	}
 	writable := false
 	if storage.Enabled {
@@ -133,13 +145,20 @@ func (a *apiHandlers) storageFilesTargetFor(r *http.Request, nodeUUID string, ne
 	return &storageFilesTarget{storage: storage, node: node, writable: writable}, nil
 }
 
-func (a *apiHandlers) namedStorageFilesNode(storage *store.Storage, uuid string, need storageFilesNeed) (*store.Node, error) {
+func (a *apiHandlers) namedStorageFilesNode(storage *store.Storage, uuid string, need storageFilesNeed, tenantID uint) (*store.Node, error) {
 	unavailable := func() error {
 		return storageFilesRefusal(http.StatusConflict, ErrorStorageUnavailableOnNode, "storage "+storage.Name+" is not usable on node "+uuid,
 			map[string]any{"storage": storage.Name, "node": uuid})
 	}
-	node, err := a.d.Store.NodeByUUID(uuid)
+	action := store.GrantActionRead
+	if need.write {
+		action = store.GrantActionManage
+	}
+	node, err := a.nodeForTenantID(uuid, tenantID, action)
 	if errors.Is(err, store.ErrNotFound) {
+		if tenantID != 0 {
+			return nil, store.ErrNotFound
+		}
 		return nil, unavailable()
 	}
 	if err != nil {

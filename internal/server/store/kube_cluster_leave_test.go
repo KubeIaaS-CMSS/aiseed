@@ -34,7 +34,7 @@ func newLeaveRig(t *testing.T) *leaveRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := st.CreateDeployment(&Deployment{Name: "chat"})
+	d, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "chat"})
 	if err != nil {
 		t.Fatal(err)
 	}

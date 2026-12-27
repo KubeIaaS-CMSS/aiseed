@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -16,7 +17,11 @@ import (
 // per rank, distinct, online - and its parallelism and master port, and
 // points the request's leader fields at its first node.
 func (s *Service) PrepareDistributedDeployRequest(req *dto.DeployRequest, dp int) ([]*store.Node, error) {
-	nodes, placement, err := s.distributedNodes(req)
+	return s.PrepareDistributedDeployRequestContext(context.Background(), req, dp)
+}
+
+func (s *Service) PrepareDistributedDeployRequestContext(ctx context.Context, req *dto.DeployRequest, dp int) ([]*store.Node, error) {
+	nodes, placement, err := s.distributedNodes(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +81,7 @@ func nodeParallelism(nodes []*store.Node, placement planning.Placement, dp int) 
 // distributedNodes checks a multi-node request's node count, placement,
 // master port and nodes, in that order, and returns the nodes and the parsed
 // placement.
-func (s *Service) distributedNodes(req *dto.DeployRequest) ([]*store.Node, planning.Placement, error) {
+func (s *Service) distributedNodes(ctx context.Context, req *dto.DeployRequest) ([]*store.Node, planning.Placement, error) {
 	if len(req.NodeUUIDs) != req.NNodes {
 		return nil, planning.Placement{}, productError(messages.ErrorDistributedNodeCount, "node_uuids count must equal nnodes", map[string]any{"actual": len(req.NodeUUIDs), "required": req.NNodes})
 	}
@@ -97,7 +102,7 @@ func (s *Service) distributedNodes(req *dto.DeployRequest) ([]*store.Node, plann
 			return nil, placement, productError(messages.ErrorDistributedDuplicateNode, "distributed node list contains duplicates", map[string]any{"node": uuid})
 		}
 		seen[uuid] = true
-		n, err := s.d.Store.NodeByUUID(uuid)
+		n, err := s.nodeWithGPUsForTenant(ctx, uuid)
 		if err != nil {
 			return nil, placement, fmt.Errorf("node %s: %w", uuid, err)
 		}

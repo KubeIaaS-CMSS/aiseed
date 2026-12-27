@@ -6,9 +6,62 @@ import (
 	"testing"
 )
 
+func TestAPIKeyCreationRequiresAnUnambiguousTenantMembership(t *testing.T) {
+	st := newTestStore(t)
+	user := User{Username: "api-key-owner", PasswordHash: "x", Role: "user"}
+	if err := st.DB().Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateAPIKey("unassigned", user.ID); !errors.Is(err, ErrTenantMembershipRequired) {
+		t.Fatalf("unassigned key creation = %v", err)
+	}
+	if err := st.EnsureDefaultMembership(&user); err != nil {
+		t.Fatal(err)
+	}
+	key, err := st.CreateAPIKey("single-tenant", user.ID)
+	if err != nil || key == "" {
+		t.Fatalf("single-tenant key creation = %v", err)
+	}
+	other := Tenant{Slug: "api-key-other-tenant", Name: "Other", Status: TenantStatusActive}
+	if err := st.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Create(&TenantMembership{TenantID: other.ID, UserID: user.ID, Role: TenantRoleViewer, Status: MembershipStatusActive, Version: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateAPIKey("ambiguous", user.ID); !errors.Is(err, ErrTenantContextRequired) {
+		t.Fatalf("ambiguous key creation = %v", err)
+	}
+	key, err = st.CreateAPIKeyForTenant("explicit", user.ID, other.ID)
+	if err != nil || key == "" {
+		t.Fatalf("explicit tenant key creation = %v", err)
+	}
+	foreign := scopeTestDeployment(t, st, "foreign-deployment")
+	if _, err := st.CreateScopedAPIKeyForTenant("foreign-grant", user.ID, other.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{foreign}}); err == nil {
+		t.Fatal("a tenant-scoped key accepted a deployment owned by another tenant")
+	}
+}
+
+func TestAPIKeyIdentityRequiresTenantToAllowDeployment(t *testing.T) {
+	deployment := &Deployment{ID: 9, TenantID: 7}
+	if (APIKeyIdentity{}).AllowsDeployment(deployment) {
+		t.Fatal("an identity without a tenant allowed a tenant-owned deployment")
+	}
+	if !(APIKeyIdentity{TenantID: 7}).AllowsDeployment(deployment) {
+		t.Fatal("an unrestricted key bound to the deployment tenant was refused")
+	}
+	if (APIKeyIdentity{TenantID: 8}).AllowsDeployment(deployment) {
+		t.Fatal("a key bound to another tenant allowed the deployment")
+	}
+}
+
 func scopeTestDeployment(t *testing.T, st *Store, name string) uint {
 	t.Helper()
-	dep, err := st.CreateDeployment(&Deployment{Name: name, ServedName: name})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: name, ServedName: name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +104,7 @@ func TestScopedAPIKeyResolvesItsDeploymentsOnBothPaths(t *testing.T) {
 	calls := countSlowChecks(t)
 	st := openAPIKeyStore(t)
 	a, b := scopeTestDeployment(t, st, "a"), scopeTestDeployment(t, st, "b")
+	createCredentialOwner(t, st, 3)
 	key, err := st.CreateScopedAPIKey("scoped", 3, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a, a}})
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +188,37 @@ func TestSetAPIKeyScopeTakesEffectOnTheNextRequest(t *testing.T) {
 	}
 	if err := st.SetAPIKeyScope(prefix, APIKeyScope{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoked key: %v", err)
+	}
+}
+
+func TestSetAPIKeyScopeForTenantRejectsForeignDeployments(t *testing.T) {
+	st := openAPIKeyStore(t)
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := Tenant{Slug: "foreign-grant-tenant", Name: "Foreign", Status: TenantStatusActive}
+	if err := st.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := st.CreateDeployment(&Deployment{TenantID: other.ID, Name: "foreign", ServedName: "foreign"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createCredentialOwner(t, st, 1)
+	key, err := st.CreateAPIKeyForTenant("owned", 1, tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := keyPrefix(t, st, "owned")
+	if err := st.SetAPIKeyScopeForTenant(prefix, tenant.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{foreign.ID}}); err == nil {
+		t.Fatal("a key in one tenant gained a grant to another tenant's deployment")
+	}
+	if identity, ok := st.ResolveAPIKey(key); !ok || identity.Restricted {
+		t.Fatalf("a failed scope edit changed the key: %+v ok=%v", identity, ok)
+	}
+	if err := st.SetAPIKeyScopeForTenant(prefix, other.ID, APIKeyScope{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another tenant edited the key: %v", err)
 	}
 }
 

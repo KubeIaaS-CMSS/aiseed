@@ -43,7 +43,11 @@ export const logsApi = {
       p.set("instances", f.instances.join(","));
     if (f.node) p.set("node", f.node);
     if (f.level) p.set("level", f.level);
-    if (f.source !== undefined) p.set("source", f.source);
+    // An empty source means the server default. Omitting it is important for
+    // tenant-scoped requests: an explicit source= asks the API for the
+    // platform-wide source union, which is intentionally forbidden to tenant
+    // principals by ADR 0103.
+    if (f.source) p.set("source", f.source);
     if (f.from) p.set("from", String(f.from));
     if (f.to) p.set("to", String(f.to));
     if (f.cursor_ts) p.set("cursor_ts", String(f.cursor_ts));
@@ -72,7 +76,7 @@ export const logsApi = {
       p.set("instances", f.instances.join(","));
     if (f.node) p.set("node", f.node);
     if (f.level) p.set("level", f.level);
-    if (f.source !== undefined) p.set("source", f.source);
+    if (f.source) p.set("source", f.source);
     if (f.from) p.set("from", String(f.from));
     if (f.to) p.set("to", String(f.to));
     p.set("by", by);
@@ -87,7 +91,7 @@ export const logsApi = {
       p.set("instances", f.instances.join(","));
     if (f.node) p.set("node", f.node);
     if (f.level) p.set("level", f.level);
-    if (f.source !== undefined) p.set("source", f.source);
+    if (f.source) p.set("source", f.source);
     if (f.from) p.set("from", String(f.from));
     if (f.to) p.set("to", String(f.to));
     p.set("bucket", String(bucketMS));

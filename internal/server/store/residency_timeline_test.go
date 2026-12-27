@@ -104,7 +104,7 @@ func seedResidency(t *testing.T) (*Store, *Node, map[string]uint) {
 	}
 	ids := map[string]uint{}
 	for _, name := range []string{"alpha", "beta"} {
-		dep, err := s.CreateDeployment(withPolicy(&Deployment{ModelID: 1, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: DeployActive}, yieldpolicy.TimeSlice))
+		dep, err := s.CreateDeployment(withPolicy(&Deployment{TenantID: testTenantID(t, s), ModelID: 1, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: DeployActive}, yieldpolicy.TimeSlice))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -275,7 +275,7 @@ func TestSchedulingActivityReplayCountsSwitches(t *testing.T) {
 	putEvent(t, s, "", b, EventKindAutomation, "YIELDED_FOR_WAKE", now.Add(-30*time.Minute), `{"deployment":"alpha","instances":["b-1"],"level":1}`)
 	// gamma, deleted since, yielded to alpha twice: alpha's yielded-to counts
 	// them though the one that gave way is gone, and gamma keeps its count.
-	gone, err := s.CreateDeployment(withPolicy(&Deployment{ModelID: 1, Name: "gamma", ServedName: "gamma", Engine: "vllm", Sleepable: true, State: DeployActive}, yieldpolicy.Anytime))
+	gone, err := s.CreateDeployment(withPolicy(&Deployment{TenantID: testTenantID(t, s), ModelID: 1, Name: "gamma", ServedName: "gamma", Engine: "vllm", Sleepable: true, State: DeployActive}, yieldpolicy.Anytime))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ import (
 // cards when the policy is idle: the two may share, but neither gives way
 // to the other while busy.
 func (a *apiHandlers) setYieldPolicy(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -42,7 +42,7 @@ func (a *apiHandlers) setYieldPolicy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := a.d.Store.SetDeploymentYieldPolicy(dep.ID, p); err != nil {
+	if err := a.d.Store.SetDeploymentYieldPolicyForTenant(dep.ID, dep.TenantID, p); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -59,7 +59,7 @@ func (a *apiHandlers) setYieldPolicy(w http.ResponseWriter, r *http.Request) {
 // idleNeighbours names the other idle-policy deployments with an instance on
 // one of dep's cards.
 func (a *apiHandlers) idleNeighbours(dep *store.Deployment) ([]string, error) {
-	mine, err := a.d.Store.InstancesForDeployment(dep.ID)
+	mine, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (a *apiHandlers) idleNeighbours(dep *store.Deployment) ([]string, error) {
 	if len(cards) == 0 {
 		return nil, nil
 	}
-	sharing, err := a.d.Store.SharingDeployments()
+	sharing, err := a.d.Store.SharingDeploymentsForTenant(dep.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (a *apiHandlers) idleNeighbours(dep *store.Deployment) ([]string, error) {
 		if other.ID == dep.ID || !yieldpolicy.IdleNeighbours(yieldpolicy.Idle, other.YieldPolicy) {
 			continue
 		}
-		insts, err := a.d.Store.InstancesForDeployment(other.ID)
+		insts, err := a.d.Store.InstancesForDeploymentForTenant(other.ID, dep.TenantID)
 		if err != nil {
 			return nil, err
 		}

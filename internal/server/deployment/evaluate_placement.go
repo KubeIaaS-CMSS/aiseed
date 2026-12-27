@@ -85,7 +85,7 @@ func (s *Service) evaluateAutomaticPlacement(ctx context.Context, req *dto.Deplo
 			MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
 			VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: backend,
 			APIContract: previewSelection.APIContract,
-			ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, node)},
+			ModelRules:  store.SourceRules{TenantID: model.TenantID, Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, node)},
 		})
 		if refusal, ok := planning.ImageSourceRefusal(planErr, node, image); ok {
 			entry.Reason = dto.ScheduleReason{Code: refusal.Code, Params: refusal.Params}
@@ -202,7 +202,7 @@ func (s *Service) revalidateAutomaticPlacement(ctx context.Context, req *dto.Dep
 		MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
 		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		APIContract: previewSelection.APIContract,
-		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: weightStorageID},
+		ModelRules:  store.SourceRules{TenantID: model.TenantID, Pinned: store.StoragePins(req.NodeRequirements), SaveTo: weightStorageID},
 	})
 	detail := "the evaluated placement no longer holds"
 	if planErr != nil {

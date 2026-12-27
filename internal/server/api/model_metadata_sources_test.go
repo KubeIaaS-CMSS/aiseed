@@ -48,7 +48,7 @@ func (r *metadataReads) hook(meta *modelmeta.Meta) func(context.Context, string,
 func registerModelWire(t *testing.T, h *apiHandlers, body string) dto.Model {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
+	h.createModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestRegistrationWithoutMetadataSaysWhy(t *testing.T) {
 
 	// The notice is the registration's answer, not a property of the model.
 	rec := httptest.NewRecorder()
-	h.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models", nil))
+	h.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models", nil))
 	if strings.Contains(rec.Body.String(), "metadata_notice") {
 		t.Fatalf("model list carries a notice: %s", rec.Body.String())
 	}
@@ -130,7 +130,7 @@ func TestRefreshThatReadsNothingSaysWhy(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st, FetchModelMeta: (&metadataReads{}).hook(&modelmeta.Meta{})}}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(model.ID))
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.refreshModelMetadata(rec, req)
@@ -199,7 +199,7 @@ func TestRefreshAnswersWithWhatTheSourceSaid(t *testing.T) {
 		h := &apiHandlers{d: Deps{Store: st, FetchModelMeta: (&metadataReads{}).hook(&modelmeta.Meta{Answer: tc.answer})}}
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("id", fmt.Sprint(model.ID))
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 		rec := httptest.NewRecorder()
 		h.refreshModelMetadata(rec, req)
@@ -219,7 +219,7 @@ func TestRegistrationOfARepositoryTheSourceLacksIsRefusedUnlessForced(t *testing
 	register := func(answer modelmeta.Answer, body string) *httptest.ResponseRecorder {
 		h := &apiHandlers{d: Deps{Store: st, FetchModelMeta: (&metadataReads{}).hook(&modelmeta.Meta{Answer: answer})}}
 		rec := httptest.NewRecorder()
-		h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
+		h.createModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
 		return rec
 	}
 	stored := func() int {

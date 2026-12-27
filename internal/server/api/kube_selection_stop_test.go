@@ -42,7 +42,7 @@ func newStoppingRig(t *testing.T) *stoppingRig {
 		"gpu-a1": {"aiseed.ai/pool": "a"}, "gpu-a2": {"aiseed.ai/pool": "a"}, "gpu-b1": {"aiseed.ai/pool": "b"},
 	}, down: map[string]bool{}}
 	rig := newSelectionRig(t, agents)
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`)))
 	uuid := created["uuid"].(string)
 	c := entryOf(t, rig, uuid)
 	r := &stoppingRig{tokenRig: rig, agents: agents, uuid: uuid, base: "/api/v1/kube/clusters/" + uuid}

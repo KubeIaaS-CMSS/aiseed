@@ -17,6 +17,13 @@ import (
 
 // CreateProvider persists a provider with pre-encrypted credentials.
 func (s *Store) CreateProvider(p *Provider) (*Provider, error) {
+	if p.TenantID == 0 {
+		if tenant, err := ensureDefaultTenant(s.db); err == nil {
+			p.TenantID = tenant.ID
+		} else {
+			return nil, err
+		}
+	}
 	if p.State == "" {
 		p.State = "valid"
 	}
@@ -25,6 +32,31 @@ func (s *Store) CreateProvider(p *Provider) (*Provider, error) {
 	}
 	s.Bus.PublishChange("provider", uintKey(p.ID), "created")
 	return p, nil
+}
+
+// GetProviderForTenant loads a provider only when it belongs to tenantID.
+// Callers handling a normal tenant request must use this method instead of
+// GetProvider so a known provider ID cannot enumerate another tenant.
+func (s *Store) GetProviderForTenant(id, tenantID uint) (*Provider, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var p Provider
+	err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &p, err
+}
+
+// ListProvidersForTenant lists only provider accounts owned by tenantID.
+func (s *Store) ListProvidersForTenant(tenantID uint) ([]Provider, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var ps []Provider
+	err := s.db.Where("tenant_id = ?", tenantID).Order("id desc").Find(&ps).Error
+	return ps, err
 }
 
 // UpdateProvider updates a provider's display name, encrypted credentials, and
@@ -41,6 +73,24 @@ func (s *Store) UpdateProvider(id uint, name, credsCipher, state string) (*Provi
 		return nil, err
 	}
 	return s.GetProvider(id)
+}
+
+func (s *Store) UpdateProviderForTenant(id, tenantID uint, name, credsCipher, state string) (*Provider, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	updates := map[string]any{"name": name, "creds_cipher": credsCipher}
+	if state != "" {
+		updates["state"] = state
+	}
+	result := s.db.Model(&Provider{}).Where("id = ? AND tenant_id = ?", id, tenantID).Updates(updates)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetProviderForTenant(id, tenantID)
 }
 
 // GetProvider loads a provider by id.
@@ -82,6 +132,19 @@ func (s *Store) DeleteProvider(id uint) error {
 		}
 		return tx.Delete(&Provider{}, id).Error
 	})
+}
+
+func (s *Store) DeleteProviderForTenant(id, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	var p Provider
+	if err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&p).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	return s.DeleteProvider(id)
 }
 
 // SetProviderState updates validity.
@@ -254,11 +317,41 @@ func (s *Store) ProviderInstances(providerID uint) ([]ProviderInstance, error) {
 	return pis, err
 }
 
+func (s *Store) ProviderInstancesForTenant(providerID, tenantID uint) ([]ProviderInstance, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var pis []ProviderInstance
+	err := s.db.Table("provider_instances").
+		Joins("JOIN providers ON providers.id = provider_instances.provider_id").
+		Where("provider_instances.provider_id = ? AND providers.tenant_id = ?", providerID, tenantID).
+		Order("provider_instances.id asc").Find(&pis).Error
+	return pis, err
+}
+
 // ProviderInstanceByExternalID is one stored instance of a provider, or nil
 // when the last sync did not list it.
 func (s *Store) ProviderInstanceByExternalID(providerID uint, externalID string) (*ProviderInstance, error) {
 	var pi ProviderInstance
 	err := s.db.Where("provider_id = ? AND external_id = ?", providerID, externalID).First(&pi).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &pi, nil
+}
+
+func (s *Store) ProviderInstanceByExternalIDForTenant(providerID, tenantID uint, externalID string) (*ProviderInstance, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var pi ProviderInstance
+	err := s.db.Table("provider_instances").
+		Joins("JOIN providers ON providers.id = provider_instances.provider_id").
+		Where("provider_instances.provider_id = ? AND provider_instances.external_id = ? AND providers.tenant_id = ?", providerID, externalID, tenantID).
+		First(&pi).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -433,6 +526,18 @@ func (s *Store) AccountInstances(providerID uint) ([]ProviderInstance, error) {
 	return pis, err
 }
 
+func (s *Store) AccountInstancesForTenant(providerID, tenantID uint) ([]ProviderInstance, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var pis []ProviderInstance
+	query := accountInstances(s.reader().Table("provider_instances").
+		Joins("JOIN providers ON providers.id = provider_instances.provider_id").
+		Where("provider_instances.provider_id = ? AND providers.tenant_id = ?", providerID, tenantID))
+	err := query.Order("provider_instances.id asc").Find(&pis).Error
+	return pis, err
+}
+
 // AccountInstanceCounts counts every account's own instances in one grouped
 // query, keyed by provider id; an account without any is absent.
 func (s *Store) AccountInstanceCounts() (map[uint]int, error) {
@@ -448,6 +553,29 @@ func (s *Store) AccountInstanceCounts() (map[uint]int, error) {
 	out := make(map[uint]int, len(rows))
 	for _, r := range rows {
 		out[r.ProviderID] = r.Instances
+	}
+	return out, nil
+}
+
+func (s *Store) AccountInstanceCountsForTenant(tenantID uint) (map[uint]int, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var rows []struct {
+		ProviderID uint
+		Instances  int
+	}
+	err := accountInstances(s.reader().Model(&ProviderInstance{}).
+		Joins("JOIN providers ON providers.id = provider_instances.provider_id").
+		Where("providers.tenant_id = ?", tenantID)).
+		Select("provider_instances.provider_id AS provider_id, COUNT(*) AS instances").
+		Group("provider_instances.provider_id").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint]int, len(rows))
+	for _, row := range rows {
+		out[row.ProviderID] = row.Instances
 	}
 	return out, nil
 }

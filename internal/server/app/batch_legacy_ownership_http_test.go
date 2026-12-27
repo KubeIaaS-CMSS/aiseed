@@ -51,15 +51,19 @@ func checkHistoricalBatchKeyIsolation(t *testing.T, env *testenv.Env, admin *tes
 		}
 	}
 	for _, token := range []string{other, ""} {
+		want, wantList, wantCreate, wantCode := 404, 200, 400, "file_not_found"
+		if token == "" {
+			want, wantList, wantCreate, wantCode = 401, 401, 401, "invalid_api_key"
+		}
 		stranger := &testenv.APIClient{Client: admin.Client, BaseURL: admin.BaseURL, Token: token}
 		for _, path := range []string{"/v1/batches/" + b.ID, "/v1/files/" + file.ID, "/v1/files/" + file.ID + "/content"} {
-			if code, raw := ownershipGet(t, stranger, path); code != 404 {
+			if code, raw := ownershipGet(t, stranger, path); code != want {
 				t.Errorf("legacy stranger GET=%d %s", code, raw)
 			}
 		}
 		for _, path := range []string{"/v1/batches", "/v1/files"} {
 			code, raw := ownershipGet(t, stranger, path)
-			if code != 200 || bytes.Contains(raw, []byte(b.ID)) || bytes.Contains(raw, []byte(file.ID)) {
+			if code != wantList || bytes.Contains(raw, []byte(b.ID)) || bytes.Contains(raw, []byte(file.ID)) {
 				t.Errorf("legacy stranger listing=%d %s", code, raw)
 			}
 		}
@@ -69,7 +73,7 @@ func checkHistoricalBatchKeyIsolation(t *testing.T, env *testenv.Env, admin *tes
 		}
 		raw, _ = io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != 404 {
+		if resp.StatusCode != want {
 			t.Errorf("legacy stranger cancel=%d %s", resp.StatusCode, raw)
 		}
 		resp, err = stranger.Delete("/v1/files/" + file.ID)
@@ -78,7 +82,7 @@ func checkHistoricalBatchKeyIsolation(t *testing.T, env *testenv.Env, admin *tes
 		}
 		raw, _ = io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != 404 {
+		if resp.StatusCode != want {
 			t.Errorf("legacy stranger delete=%d %s", resp.StatusCode, raw)
 		}
 		resp, err = stranger.PostJSON("/v1/batches", []byte(fmt.Sprintf(`{"input_file_id":%q,"endpoint":"/v1/chat/completions","completion_window":"24h"}`, file.ID)))
@@ -87,7 +91,7 @@ func checkHistoricalBatchKeyIsolation(t *testing.T, env *testenv.Env, admin *tes
 		}
 		raw, _ = io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != 400 || !bytes.Contains(raw, []byte("file_not_found")) {
+		if resp.StatusCode != wantCreate || !bytes.Contains(raw, []byte(wantCode)) {
 			t.Errorf("legacy stranger reuses input=%d %s", resp.StatusCode, raw)
 		}
 	}

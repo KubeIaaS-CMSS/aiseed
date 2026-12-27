@@ -153,7 +153,7 @@ func TestQueryHostResourcesRequiresExplicitUniqueTargets(t *testing.T) {
 
 func TestCloudReservationQueriesOnlySelectedResources(t *testing.T) {
 	st, svc, fixture := newCloudRuntimeFixture(t)
-	req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+	req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 	if err := svc.BeforeCreate(t.Context(), req); err != nil {
 		t.Fatal(err)
 	}

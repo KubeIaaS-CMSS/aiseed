@@ -163,8 +163,8 @@ def test_mcp_toggle_runtime(page, context, server, artifacts, report, locale):
         # located control and the loop waits for that specific tab to report itself selected before
         # reading anything. Without that, the reading can land on the transition and attribute the
         # previous tab's selection to this one.
-        target = page.locator(".settings-tabs > .ant-tabs-nav").get_by_role("tab", name=name, exact=True)
-        expect(target).to_have_count(1, timeout=10000)
+        target = page.locator('.settings-tabs > [role="tablist"] [role="tab"]').filter(has_text=name).first
+        expect(target).to_be_visible(timeout=10000)
         target.click()
         for _ in range(100):
             if target.get_attribute("aria-selected") == "true":
@@ -174,8 +174,8 @@ def test_mcp_toggle_runtime(page, context, server, artifacts, report, locale):
         # The page's own tab strip is .settings-tabs; several cards render their own nested Tabs, so
         # the selection has to be read from the top-level strip or a card's inner tab would be
         # counted as a second selected page tab.
-        selected_names = [node.inner_text() for node in
-                          page.locator(".settings-tabs > .ant-tabs-nav").get_by_role("tab", selected=True).all()]
+        selected_names = [node.inner_text() for node in page.locator('.settings-tabs > [role="tablist"] [role="tab"]').all()
+                          if node.get_attribute("aria-selected") == "true"]
         check(len(selected_names) == 1,
               f"after clicking {name!r} more than one tab claimed selection: {selected_names}")
         selected_name = selected_names[0]
@@ -183,7 +183,7 @@ def test_mcp_toggle_runtime(page, context, server, artifacts, report, locale):
               f"clicking {name!r} selected {selected_name!r} instead")
         check(re.search(r"/settings#[^/]+$", page.url) is not None,
               f"clicking {name!r} did not address the tab in the fragment: {page.url}")
-        second = [t for t in page.locator(".settings-tabs > .ant-tabs-nav").get_by_role("tab").all()
+        second = [t for t in page.locator('.settings-tabs > [role="tablist"] [role="tab"]').all()
                   if t.get_attribute("aria-selected") == "true"]
         check(len(second) == 1, f"{name!r} left {len(second)} top-level tabs selected")
         visited.append(name)
@@ -319,7 +319,9 @@ def test_mcp_toggle_runtime(page, context, server, artifacts, report, locale):
     check(recovered.get("isError") is False and recovered["content"][0]["text"] == "true", "same token cannot resume real tool calls")
     toggle(False)
     deleted = page.request.delete(server.base + TOKENS + f"/{token_id}")
-    check(deleted.status == 204 and collection(page.request.get(server.base + TOKENS)) == [], "fixture token cleanup failed")
+    remaining = page.request.get(server.base + TOKENS)
+    check(deleted.status == 204 and remaining.status == 200 and remaining.json().get("items") == [],
+          "fixture token cleanup failed")
     del report["owned_resources"]["platform_token_id"]
     check(mutations == [{"method": "PUT", "path": SETTINGS, "body": {"enabled": state}} for state in [True, False, True, False]], "unexpected browser settings mutations")
     check(not errors and not console_errors and not bad_http, f"browser errors: {errors}, {console_errors}, {bad_http}")
@@ -342,10 +344,11 @@ def main():
     manifest_path = ROOT / "test/e2e/coverage/mcp-settings-lifecycle.json"
     manifest = json.loads(manifest_path.read_text())
     check(manifest["contract_id"] == CONTRACT and manifest["test_function"] == test_mcp_toggle_runtime.__name__, "manifest binding drift")
+    target_ref = os.environ.get("E2E_TARGET_REF", "HEAD")
     report = {"contract": CONTRACT, "case": manifest["name"], "status": "NOT_RUN", "run_id": run_id,
         "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "working_tree": "dirty" if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT) else "clean",
-        "target_branch": "wei/master", "target_sha": subprocess.check_output(["git", "rev-parse", "wei/master"], cwd=ROOT, text=True).strip(),
+        "target_branch": target_ref, "target_sha": subprocess.check_output(["git", "rev-parse", target_ref], cwd=ROOT, text=True).strip(),
         "lane": "local-real-server-sqlite", "identity": "admin browser / read bearer MCP client", "locale": args.locale,
         "viewport": {"width": 1440, "height": 900}, "timezone": "UTC", "selection": [CONTRACT], "retries": 0, "evidence": [],
         "test_sha256": digest(Path(__file__)), "fixture_sha256": digest(ROOT / "test/e2e/local_browser_fixture.py"),

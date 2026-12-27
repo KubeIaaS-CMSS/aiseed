@@ -4,10 +4,31 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+func grantTestNode(t *testing.T, st *store.Store, nodeID uint) {
+	grantTestNodeForTenant(t, st, nodeID, 1)
+}
+
+func grantTestNodeForTenant(t *testing.T, st *store.Store, nodeID, tenantID uint) {
+	t.Helper()
+	if nodeID == 0 || tenantID == 0 {
+		return
+	}
+	if _, err := st.GrantTenantResource(tenantID, nodeID, 0, store.ResourceTypeNode, []string{
+		store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal,
+	}, time.Time{}, nil); err != nil {
+		t.Fatalf("grant test node %d: %v", nodeID, err)
+	}
+	ok, err := st.TenantHasResourceAction(tenantID, store.ResourceTypeNode, nodeID, store.GrantActionUse, time.Now().UTC())
+	if err != nil || !ok {
+		t.Fatalf("grant test node %d tenant %d not usable: ok=%t err=%v", nodeID, tenantID, ok, err)
+	}
+}
 
 // createTestDeployment stores a fixture deployment in the shape the server
 // guarantees a deployment row has: one complete launch configuration, the user
@@ -25,6 +46,17 @@ import (
 // createTestDeploymentWithRequirements instead.
 func createTestDeployment(t *testing.T, st *store.Store, dep *store.Deployment) (*store.Deployment, error) {
 	t.Helper()
+	if dep.TenantID == 0 {
+		dep.TenantID = 1
+	}
+	grantTestNodeForTenant(t, st, dep.NodeID, dep.TenantID)
+	if ids, err := dep.StoredNodeIDs(); err != nil {
+		t.Fatalf("fixture deployment node ids: %v", err)
+	} else {
+		for _, nodeID := range ids {
+			grantTestNodeForTenant(t, st, nodeID, dep.TenantID)
+		}
+	}
 	var reqs map[string][]string
 	if dep.NNodes <= 1 && dep.NodeID != 0 && !strings.Contains(dep.Placement, `"pd"`) {
 		if node, err := st.NodeByID(dep.NodeID); err == nil {
@@ -38,6 +70,24 @@ func createTestDeployment(t *testing.T, st *store.Store, dep *store.Deployment) 
 // deployment that bounds where it may run.
 func createTestDeploymentWithRequirements(t *testing.T, st *store.Store, dep *store.Deployment, reqs map[string][]string) (*store.Deployment, error) {
 	t.Helper()
+	if dep.TenantID == 0 {
+		dep.TenantID = 1
+	}
+	grantTestNodeForTenant(t, st, dep.NodeID, dep.TenantID)
+	if ids, err := dep.StoredNodeIDs(); err != nil {
+		t.Fatalf("fixture deployment node ids: %v", err)
+	} else {
+		for _, nodeID := range ids {
+			grantTestNodeForTenant(t, st, nodeID, dep.TenantID)
+		}
+	}
+	for _, uuids := range reqs {
+		for _, uuid := range uuids {
+			if node, err := st.NodeByUUID(uuid); err == nil {
+				grantTestNodeForTenant(t, st, node.ID, dep.TenantID)
+			}
+		}
+	}
 	return st.CreateDeploymentWithRequirements(normalizeFixtureLaunchConfig(t, dep), reqs)
 }
 

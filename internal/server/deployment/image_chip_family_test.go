@@ -41,7 +41,7 @@ func TestAutomaticImageFollowsTheNodesChipFamily(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	s := New(Deps{Store: st})
+	s := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 
 	if got := s.rankImage("vllm", templateSelection{}, "", ascendNodeOf("910B4", 2)).Image; got != chipFamilyImage910B {
 		t.Fatalf("910B4 node picked %q, want %q", got, chipFamilyImage910B)

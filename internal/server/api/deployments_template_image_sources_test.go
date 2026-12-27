@@ -80,7 +80,7 @@ func (r imageSourcesRig) body(extra string) string {
 func (r imageSourcesRig) evaluate(t *testing.T, extra string) dto.EvaluateResponse {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	r.h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(r.body(extra))))
+	r.h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(r.body(extra))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("evaluate = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -94,7 +94,7 @@ func (r imageSourcesRig) evaluate(t *testing.T, extra string) dto.EvaluateRespon
 func (r imageSourcesRig) create(t *testing.T, extra string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	r.h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(r.body(extra))))
+	r.h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(r.body(extra))))
 	return rec.Code, rec.Body.String()
 }
 

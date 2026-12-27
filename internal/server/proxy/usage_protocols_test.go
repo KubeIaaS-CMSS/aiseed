@@ -237,7 +237,7 @@ func TestGatewayRecordsAgentProtocolUsage(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = io.WriteString(w, reply)
 			})
-			p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: tc.engine})
+			p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: tc.engine})
 			defer closeUpstream()
 			var records []uxrecord.Request
 			var mu sync.Mutex

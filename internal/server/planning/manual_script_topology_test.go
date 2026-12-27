@@ -30,7 +30,7 @@ func TestStoredManualScriptLaunchesWhileAWrittenOneIsRefused(t *testing.T) {
 			AsStored: asStored, Preview: preview, APIPort: 31000, Engine: "sglang", Model: &store.Model{ID: 1, WeightBytes: 4 << 30}, Quick: launchConfig(t, deploy.EngineSGLang),
 			Node:      &store.Node{ID: 1, UUID: "two-card", OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "nvidia", GPUs: []store.GPU{card(0), card(1)}},
 			Placement: Placement{GPUIndexes: []int{0, 1}, TP: 2},
-			Source: LaunchSourceFromDeployment(&store.Deployment{Image: "example/sglang:test",
+			Source: LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "example/sglang:test",
 				ContainerOverrides: `{"command_mode":"manual","cmd_display":"` + script + `"}`}),
 			Topology: DistTopology{NNodes: 1}, ModelMount: "/model",
 		}

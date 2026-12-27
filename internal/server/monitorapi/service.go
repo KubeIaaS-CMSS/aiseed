@@ -49,6 +49,14 @@ type EventRef struct {
 type Deps struct {
 	TSDB tsdb.Store
 
+	// TenantID extracts the authoritative tenant from the request context.
+	// A nil function keeps package-level tests and internal callers operating
+	// in the historical unscoped mode; the app adapter always wires it.
+	TenantID func(context.Context) uint
+	// GrantRevision is read before looking in the cache. A revoked or expired
+	// grant must not receive even a stale answer from an earlier scope.
+	GrantRevision func(tenantID uint) (string, error)
+
 	// Inventory returns the current deployments/instances/nodes/GPUs.
 	Inventory func(ctx context.Context) (monitor.Inventory, error)
 
@@ -94,6 +102,26 @@ func (d Deps) now() time.Time {
 		return d.Now()
 	}
 	return time.Now()
+}
+
+func (d Deps) tenantID(ctx context.Context) uint {
+	if d.TenantID == nil {
+		return 0
+	}
+	return d.TenantID(ctx)
+}
+
+func (d Deps) cacheScope(ctx context.Context) (string, error) {
+	id := d.tenantID(ctx)
+	scope := strconv.FormatUint(uint64(id), 10)
+	if d.GrantRevision != nil {
+		revision, err := d.GrantRevision(id)
+		if err != nil {
+			return "", err
+		}
+		scope += "/" + revision
+	}
+	return scope, nil
 }
 
 // Service implements api.MonitorService (structurally - this package never
@@ -161,7 +189,11 @@ func detachedContext(ctx context.Context) (context.Context, context.CancelFunc) 
 // stale one while it refreshes), so Stale is judged again at serve time from
 // the as_of it carries. as_of itself stays what the snapshot was built from.
 func (s *Service) Overview(ctx context.Context, rng time.Duration) (dto.MonitorOverview, error) {
-	out, err := s.overview.Get(ctx, "cluster", "", rng.String(), func(computeCtx context.Context) (dto.MonitorOverview, error) {
+	tenantKey, err := s.deps.cacheScope(ctx)
+	if err != nil {
+		return dto.MonitorOverview{}, err
+	}
+	out, err := s.overview.Get(ctx, "cluster", tenantKey, rng.String(), func(computeCtx context.Context) (dto.MonitorOverview, error) {
 		detached, cancel := detachedContext(computeCtx)
 		defer cancel()
 		return s.buildOverview(detached, rng)
@@ -186,7 +218,11 @@ func staleAtServe(asOfMS int64, now time.Time) bool {
 // doc comment for why compute runs under a detached, timeout-bounded
 // context.
 func (s *Service) Deployment(ctx context.Context, id uint, rng time.Duration) (dto.MonitorDeployment, error) {
-	out, err := s.deployment.Get(ctx, "service", strconv.FormatUint(uint64(id), 10), rng.String(), func(computeCtx context.Context) (dto.MonitorDeployment, error) {
+	tenantKey, err := s.deps.cacheScope(ctx)
+	if err != nil {
+		return dto.MonitorDeployment{}, err
+	}
+	out, err := s.deployment.Get(ctx, "service", tenantKey+"/"+strconv.FormatUint(uint64(id), 10), rng.String(), func(computeCtx context.Context) (dto.MonitorDeployment, error) {
 		detached, cancel := detachedContext(computeCtx)
 		defer cancel()
 		return s.buildDeployment(detached, id, rng)
@@ -200,7 +236,11 @@ func (s *Service) Deployment(ctx context.Context, id uint, rng time.Duration) (d
 // Series serves the /monitor/series metric browser. See Overview's doc
 // comment for why compute runs under a detached, timeout-bounded context.
 func (s *Service) Series(ctx context.Context, metric, by, fn string, rng, step time.Duration) ([]dto.MonitorSeries, error) {
-	key := metric + "|" + by + "|" + fn
+	tenantKey, err := s.deps.cacheScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	key := tenantKey + "/" + metric + "|" + by + "|" + fn
 	return s.series.Get(ctx, "series", key, rng.String()+"|"+step.String(), func(computeCtx context.Context) ([]dto.MonitorSeries, error) {
 		detached, cancel := detachedContext(computeCtx)
 		defer cancel()
@@ -232,9 +272,9 @@ func (s *Service) At(end time.Time) *Service {
 	return &view
 }
 
-func (s *Service) depsFor(inv monitor.Inventory, now time.Time) monitor.Deps {
+func (s *Service) depsFor(inv monitor.Inventory, now time.Time, scoped tsdb.Store) monitor.Deps {
 	return monitor.Deps{
-		TSDB:      s.deps.TSDB,
+		TSDB:      scoped,
 		Inventory: func(context.Context) (monitor.Inventory, error) { return inv, nil },
 		Now:       func() time.Time { return now },
 	}

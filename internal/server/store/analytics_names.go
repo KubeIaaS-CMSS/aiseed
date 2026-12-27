@@ -41,6 +41,34 @@ func (s *Store) DeploymentNames(ids []uint) (map[uint]DeploymentName, error) {
 	return out, nil
 }
 
+// DeploymentNamesForTenant is DeploymentNames scoped to one tenant. Deleted
+// deployments retain their tenant in the tombstone so historical reads can
+// remain visible to the owner without exposing another tenant's names.
+func (s *Store) DeploymentNamesForTenant(ids []uint, tenantID uint) (map[uint]DeploymentName, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	out := make(map[uint]DeploymentName, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var live []Deployment
+	if err := s.reader().Select("ID", "Name", "ServedName").Where("id IN ? AND tenant_id = ?", ids, tenantID).Find(&live).Error; err != nil {
+		return nil, err
+	}
+	for _, d := range live {
+		out[d.ID] = DeploymentName{Name: d.Name, ServedName: d.ServedName}
+	}
+	var gone []DeletedDeployment
+	if err := s.reader().Where("id IN ? AND tenant_id = ?", ids, tenantID).Find(&gone).Error; err != nil {
+		return nil, err
+	}
+	for _, d := range gone {
+		out[d.ID] = DeploymentName{Name: d.Name, ServedName: d.ServedName, Deleted: true}
+	}
+	return out, nil
+}
+
 // NodeName is what a statistic shows for a node.
 type NodeName struct {
 	Name    string

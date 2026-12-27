@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"slices"
 	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
@@ -33,20 +34,20 @@ func (p *Proxy) selectDeploymentInstanceWithKey(modelName, affinity string) (*st
 // MODEL_BUSY, when a deployment that would have served it has no free run
 // slot for it and no other deployment of the name takes it.
 func (p *Proxy) selectScopedDeploymentInstance(scope *store.APIKeyIdentity, modelName, affinity string, adm admission) (*store.Deployment, target, *refusal, bool) {
-	allowed := func(id uint) bool { return scope == nil || scope.Allows(id) }
+	allowed := func(dep *store.Deployment) bool { return scope == nil || scope.AllowsDeployment(dep) }
 	if p.routes != nil {
 		deployments, ok := p.routes.snapshot(modelName)
 		if ok {
 			snapshotAdmission := adm
 			for _, rd := range deployments {
-				if allowed(rd.id) && !rd.rejectsBusy() {
+				if allowed(rd.dep) && !rd.rejectsBusy() {
 					snapshotAdmission = snapshotAdmission.waiting()
 					break
 				}
 			}
 			var full *store.Deployment
 			for _, rd := range deployments {
-				if !allowed(rd.dep.ID) {
+				if !allowed(rd.dep) {
 					continue
 				}
 				tgt, ok, busy := p.pickRouted(rd, modelName, affinity, p.hold.drainingOf(rd.dep.ID), snapshotAdmission)
@@ -69,13 +70,19 @@ func (p *Proxy) selectScopedDeploymentInstance(scope *store.APIKeyIdentity, mode
 		}
 		p.routes.requestRebuild()
 	}
-	served, err := p.store.DeploymentsByServedName(modelName)
+	var served []store.Deployment
+	var err error
+	if scope != nil && scope.TenantID != 0 {
+		served, err = p.store.DeploymentsByServedNameForTenant(modelName, scope.TenantID)
+	} else {
+		served, err = p.store.DeploymentsByServedName(modelName)
+	}
 	if err != nil || len(served) == 0 {
 		return nil, target{}, refuse(ErrorModelNotFound, map[string]any{"model": modelName}), false
 	}
 	deployments := served[:0:0]
 	for _, dep := range served {
-		if allowed(dep.ID) {
+		if allowed(&dep) {
 			deployments = append(deployments, dep)
 		}
 	}
@@ -90,7 +97,7 @@ func (p *Proxy) selectScopedDeploymentInstance(scope *store.APIKeyIdentity, mode
 		instanceSets = make([][]store.Instance, len(deployments))
 		for i := range deployments {
 			var readErr error
-			instanceSets[i], readErr = p.store.InstancesForDeployment(deployments[i].ID)
+			instanceSets[i], readErr = p.instancesForDeployment(&deployments[i])
 			if readErr != nil || !deploymentCapacityKnown(&deployments[i], instanceSets[i]) {
 				adm = adm.waiting()
 			}
@@ -146,7 +153,7 @@ func (p *Proxy) pickRouted(rd *routeDeployment, modelName, affinity string, drai
 		// all ranks must belong to the same current attempt. The route
 		// snapshot still supplies the node UUID map, avoiding one NodeByID
 		// query for every rank.
-		insts, _ := p.store.InstancesForDeployment(rd.id)
+		insts, _ := p.instancesForDeployment(rd.dep)
 		tgt, rejection, _ := p.selectDistributedInstanceWithNodes(rd.dep, insts, modelName, affinity, rd.nodes, rd.drivers, adm)
 		return tgt, rejection == nil, false
 	}
@@ -176,7 +183,7 @@ func (p *Proxy) pickRouted(rd *routeDeployment, modelName, affinity string, drai
 }
 
 func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affinity string, adm admission) (target, *refusal, bool) {
-	insts, _ := p.store.InstancesForDeployment(dep.ID)
+	insts, _ := p.instancesForDeployment(dep)
 	return p.selectDeploymentInstanceRows(dep, insts, modelName, affinity, adm)
 }
 
@@ -432,4 +439,28 @@ func (p *Proxy) refuseAsleep(dep *store.Deployment, wakes bool) (target, *refusa
 // the console or the API, or wait for its schedule or a waiting wake.
 func asleepRefusal(dep *store.Deployment) *refusal {
 	return refuse(ErrorModelAsleep, map[string]any{"deployment_id": dep.ID})
+}
+
+func (r *routeTable) servedNamesForIdentity(identity store.APIKeyIdentity) []string {
+	if r == nil {
+		return nil
+	}
+	s := r.current.Load()
+	if s == nil {
+		return nil
+	}
+	names := make([]string, 0, len(s.byName))
+	for name, deps := range s.byName {
+		if name == "" {
+			continue
+		}
+		for _, dep := range deps {
+			if identity.AllowsDeployment(dep.dep) {
+				names = append(names, name)
+				break
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
 }

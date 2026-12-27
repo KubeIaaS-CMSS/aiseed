@@ -22,13 +22,14 @@ func TestSchedulingOverviewOfAReplicaSpanningCardsBesideASleeper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, n)
 	for i := 0; i < 2; i++ {
 		if err := rig.st.DB().Create(&store.GPU{NodeID: n.ID, Index: i, Ident: fmt.Sprintf("gpu-d-%d", i), Name: "L20", MemoryTotal: 48 * gib}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	mk := func(name, policy string) *store.Deployment {
-		dep, err := rig.st.CreateDeployment(presetDeployment(&store.Deployment{ModelID: 1, NodeID: n.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, policy))
+		dep, err := rig.st.CreateDeployment(presetDeployment(&store.Deployment{TenantID: 1, ModelID: 1, NodeID: n.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, policy))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -5,67 +5,22 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-// historyNodeKeys is what one entry's params say about its nodes.
-type historyNodeKeys struct {
-	// uuids are node UUIDs (store.EventParamNodeUUIDs).
-	uuids []string
-	// node is the single "node" param: a node's UUID, or on older rows its
-	// display name.
-	node string
-	// names are display names only (an older row's "nodes").
-	names []string
-}
-
-func (k historyNodeKeys) any() bool { return len(k.uuids) > 0 || k.node != "" || len(k.names) > 0 }
-
-// historyNodeKeysOf reads an entry's node params; the UUID list wins over the
-// older keys.
-func historyNodeKeysOf(params map[string]any) historyNodeKeys {
-	var keys historyNodeKeys
-	if keys.uuids = store.EventNodeUUIDs(params); len(keys.uuids) > 0 {
-		return keys
-	}
-	if node, ok := params["node"].(string); ok && node != "" {
-		keys.node = node
-		return keys
-	}
-	if list, ok := params["nodes"].([]any); ok {
-		for _, item := range list {
-			if name, ok := item.(string); ok && name != "" {
-				keys.names = append(keys.names, name)
-			}
-		}
-	}
-	return keys
-}
-
-// historyNodes names the node or nodes each entry of a history page
-// concerns, in one read for the whole page (store.EventNodeRefs). For each
-// entry, the first of these that names any:
-//
-//   - the nodes its params name: store.EventParamNodeUUIDs, "node" (a UUID,
-//     or the display name older rows kept) and, on older rows, "nodes"
-//     (display names);
-//   - the nodes the instances it names are on now, while they still exist;
-//   - none.
-//
-// A node the server knows is named by its UUID and display name. One it no
-// longer knows, or that an older row named only by name, has a name and no
-// UUID: there is nothing to open.
-func (a *apiHandlers) historyNodes(events []store.InstanceEvent, params []map[string]any) ([][]dto.SchedulingHistoryNode, error) {
-	keys := make([]historyNodeKeys, len(events))
+// A historical display name cannot prove current access. Resolve UUIDs
+// and instance placement for the page, then project both the references
+// and the raw event parameters through the same grant check.
+func (a *apiHandlers) historyNodes(tenantID uint, events []store.InstanceEvent, params []map[string]any) ([][]dto.SchedulingHistoryNode, error) {
 	var nodeUUIDs, instanceUUIDs []string
 	for i, ev := range events {
-		keys[i] = historyNodeKeysOf(params[i])
-		nodeUUIDs = append(nodeUUIDs, keys[i].uuids...)
-		if keys[i].node != "" {
-			nodeUUIDs = append(nodeUUIDs, keys[i].node)
-		}
-		if !keys[i].any() {
-			instanceUUIDs = append(instanceUUIDs, store.EventInstances(ev.InstanceUUID, params[i])...)
+		p := params[i]
+		if ids := store.EventNodeUUIDs(p); len(ids) > 0 {
+			nodeUUIDs = append(nodeUUIDs, ids...)
+		} else if node, _ := p["node"].(string); node != "" {
+			nodeUUIDs = append(nodeUUIDs, node)
+		} else if p["nodes"] == nil {
+			instanceUUIDs = append(instanceUUIDs, store.EventInstances(ev.InstanceUUID, p)...)
 		}
 	}
-	byUUID, byInstance, err := a.d.Store.EventNodeRefs(nodeUUIDs, instanceUUIDs)
+	byUUID, byInstance, err := a.d.Store.EventNodeRefsForTenant(tenantID, nodeUUIDs, instanceUUIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -87,21 +42,29 @@ func (a *apiHandlers) historyNodes(events []store.InstanceEvent, params []map[st
 			}
 			return ok
 		}
-		k := keys[i]
-		for _, uuid := range k.uuids {
-			if !known(uuid) {
-				// A node that is gone: its short UUID, as a display name
-				// falls back to.
-				add(dto.SchedulingHistoryNode{Name: store.Node{UUID: uuid}.DisplayName()})
+		p := params[i]
+		ids := store.EventNodeUUIDs(p)
+		node, _ := p["node"].(string)
+		legacy := p["nodes"] != nil
+		delete(p, "nodes")
+		delete(p, "node")
+		delete(p, store.EventParamNodeUUIDs)
+		switch {
+		case len(ids) > 0:
+			var visible []string
+			for _, uuid := range ids {
+				if known(uuid) {
+					visible = append(visible, uuid)
+				}
 			}
-		}
-		if k.node != "" && !known(k.node) {
-			add(dto.SchedulingHistoryNode{Name: k.node})
-		}
-		for _, name := range k.names {
-			add(dto.SchedulingHistoryNode{Name: name})
-		}
-		if !k.any() {
+			if len(visible) > 0 {
+				p[store.EventParamNodeUUIDs] = visible
+			}
+		case node != "":
+			if known(node) {
+				p["node"] = node
+			}
+		case !legacy:
 			for _, instance := range store.EventInstances(ev.InstanceUUID, params[i]) {
 				if ref, ok := byInstance[instance]; ok {
 					add(dto.SchedulingHistoryNode{UUID: ref.UUID, Name: ref.Name})

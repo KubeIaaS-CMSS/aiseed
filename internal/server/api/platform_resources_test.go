@@ -56,6 +56,7 @@ func newPlatformWorld(t *testing.T) platformWorld {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node)
 		if err := st.LinkProviderInstanceNode(providerID, externalID, node.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -74,6 +75,7 @@ func newPlatformWorld(t *testing.T) platformWorld {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node)
 		return node.UUID
 	}
 	w.ackNodes = []string{enroll(w.ack, "uid-ack", "worker-1"), enroll(w.ack, "uid-ack", "worker-2")}
@@ -82,6 +84,7 @@ func newPlatformWorld(t *testing.T) platformWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, manual)
 	w.manual = manual.UUID
 	return w
 }

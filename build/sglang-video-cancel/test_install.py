@@ -6,10 +6,31 @@ import shutil
 import tarfile
 import tempfile
 import unittest
+import sys
 from unittest.mock import patch
 
 import apply_video_cancel as installer
 import build
+
+
+def extract_data(archive, destination):
+    """Extract a test bundle with tarfile's safe mode on every supported Python.
+
+    Python 3.12 added ``filter='data'`` to ``TarFile.extractall``.  The
+    project's macOS test environment still includes Python 3.9, so perform the
+    equivalent path/link checks before using the older API there.
+    """
+    if sys.version_info >= (3, 12):
+        archive.extractall(destination, filter='data')
+        return
+    destination = Path(destination).resolve()
+    for member in archive.getmembers():
+        target = (destination / member.name).resolve()
+        if target != destination and destination not in target.parents:
+            raise ValueError(f'unsafe tar path: {member.name}')
+        if member.issym() or member.islnk():
+            raise ValueError(f'unsafe tar link: {member.name}')
+    archive.extractall(destination)
 
 
 class InstallTests(unittest.TestCase):
@@ -24,7 +45,7 @@ class InstallTests(unittest.TestCase):
             target.write_bytes(data)
         self.asset.mkdir()
         with tarfile.open(fileobj=io.BytesIO(build.bundle())) as archive:
-            archive.extractall(self.asset, filter='data')
+            extract_data(archive, self.asset)
         self.manifest = json.loads((self.asset / 'manifest.json').read_bytes())
         self.existing = [name for name, item in self.manifest.items() if item['before']]
         self.added = [name for name, item in self.manifest.items() if item['before'] is None]

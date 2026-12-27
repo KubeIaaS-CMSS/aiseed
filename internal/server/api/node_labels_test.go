@@ -20,9 +20,11 @@ func TestNodeLabelsAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("labels", store.HashToken("labels"), "worker"); err != nil {
+	grantedNode445, err := st.RegisterNode("labels", store.HashToken("labels"), "worker")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode445)
 	h := apiHandlers{d: Deps{Store: st}}
 	for _, tc := range []struct {
 		name, uuid, body string
@@ -67,7 +69,7 @@ func TestNodeLabelsAPIContract(t *testing.T) {
 	// A node inside the requirements is accepted: evaluate reports no
 	// requirements error for it.
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", bytes.NewBufferString(`{"node_uuid":"labels","placement_mode":"manual","node_requirements":{"pool":["inference"]}}`)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", bytes.NewBufferString(`{"node_uuid":"labels","placement_mode":"manual","node_requirements":{"pool":["inference"]}}`)))
 	var accepted struct {
 		Errors []dto.FieldError `json:"errors"`
 	}
@@ -83,7 +85,7 @@ func TestNodeLabelsAPIContract(t *testing.T) {
 	// reports the same judgement as a field error with ok=false, so the form
 	// keeps the draft while it shows what is wrong.
 	rec = httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", bytes.NewBufferString(`{"node_uuid":"labels","node_requirements":{"pool":["wrong"]}}`)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", bytes.NewBufferString(`{"node_uuid":"labels","node_requirements":{"pool":["wrong"]}}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/api/v1/evaluate bypassed the requirements: %d %s", rec.Code, rec.Body)
 	}
@@ -98,7 +100,7 @@ func TestNodeLabelsAPIContract(t *testing.T) {
 		t.Fatalf("evaluate requirement mismatch = %+v", evaluated)
 	}
 	rec = httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewBufferString(`{"node_uuid":"labels","node_requirements":{"pool":["wrong"]}}`)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", bytes.NewBufferString(`{"node_uuid":"labels","node_requirements":{"pool":["wrong"]}}`)))
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), ErrorNodeRequirementsUnmet) {
 		t.Fatalf("/api/v1/deployments bypassed the requirements: %d %s", rec.Code, rec.Body)
 	}

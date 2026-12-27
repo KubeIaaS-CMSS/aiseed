@@ -119,6 +119,17 @@ func launchMemoryLimit(spec string) int64 { return (&Instance{DesiredStateJSON: 
 // launched with, from the spec of just those rows. An instance launched
 // without one, or no longer on record, is absent.
 func (s *Store) InstanceMemoryLimits(uuids []string) (map[string]int64, error) {
+	return instanceMemoryLimits(s.reader(), uuids)
+}
+
+func (s *Store) InstanceMemoryLimitsForTenant(uuids []string, tenantID uint) (map[string]int64, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return instanceMemoryLimits(s.reader().Where("deployment_id IN (SELECT id FROM deployments WHERE tenant_id = ?)", tenantID), uuids)
+}
+
+func instanceMemoryLimits(db *gorm.DB, uuids []string) (map[string]int64, error) {
 	out := map[string]int64{}
 	if len(uuids) == 0 {
 		return out, nil
@@ -128,7 +139,7 @@ func (s *Store) InstanceMemoryLimits(uuids []string) (map[string]int64, error) {
 		Spec               string
 		RuntimeObservation string
 	}
-	if err := s.reader().Model(&Instance{}).Select("uuid, spec, runtime_observation").Where("uuid IN ?", uuids).Scan(&rows).Error; err != nil {
+	if err := db.Model(&Instance{}).Select("uuid, spec, runtime_observation").Where("uuid IN ?", uuids).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {

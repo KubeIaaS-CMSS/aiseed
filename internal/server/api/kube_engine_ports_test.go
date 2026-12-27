@@ -26,7 +26,7 @@ func mustJSONString(t *testing.T, v any) string { return string(mustJSON(t, v)) 
 // range, and they keep their ports and state.
 func TestEnginePortsEditWarnsAboutInstancesOutsideTheNewRange(t *testing.T) {
 	rig := newSelectionRig(t, &selectionAgents{})
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","engine_ports":"40000-40099"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","engine_ports":"40000-40099"}`)))
 	uuid := created["uuid"].(string)
 	base := "/api/v1/kube/clusters/" + uuid
 	c := entryOf(t, rig, uuid)
@@ -80,7 +80,7 @@ func TestEnginePortsEditWarnsAboutInstancesOutsideTheNewRange(t *testing.T) {
 // when the entry runs nothing.
 func TestEnginePortsEditWithoutInstancesOutsideTheRangeDoesNotWarn(t *testing.T) {
 	rig := newSelectionRig(t, &selectionAgents{})
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","engine_ports":"40000-40099"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","engine_ports":"40000-40099"}`)))
 	uuid := created["uuid"].(string)
 	base := "/api/v1/kube/clusters/" + uuid
 	c := entryOf(t, rig, uuid)

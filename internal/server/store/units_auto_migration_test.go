@@ -81,7 +81,11 @@ func TestDeploymentUnitsAutoMigration(t *testing.T) {
 
 func TestSetDeploymentUnitsAuto(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", State: DeployActive, NNodes: 2, Placement: `{"tp":1,"pp":2}`})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "d", ServedName: "d", State: DeployActive, NNodes: 2, Placement: `{"tp":1,"pp":2}`})
 	if err != nil {
 		t.Fatal(err)
 	}

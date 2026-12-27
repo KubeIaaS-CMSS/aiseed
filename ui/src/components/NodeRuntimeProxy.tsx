@@ -9,6 +9,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { message } from "../ui-kit/feedback";
 import { Notice } from "../ui-kit/Notice";
+import { PlatformReasonField } from "./PlatformReasonField";
 
 const DIALOG_STYLE = { width: "min(520px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" };
 
@@ -74,6 +75,7 @@ export default function NodeRuntimeProxy({ nodeUUID, effective, runtime, onRunti
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [restartError, setRestartError] = useState("");
+  const [restartReason, setRestartReason] = useState("");
   const statusRef = useRef<HTMLDivElement>(null);
 
   const driver = runtime?.driver || "";
@@ -89,10 +91,11 @@ export default function NodeRuntimeProxy({ nodeUUID, effective, runtime, onRunti
   }, [manualSteps, statusPollMs, onRefresh]);
 
   const restart = useCallback(async () => {
+    if (!restartReason.trim()) return;
     setRestarting(true);
     setRestartError("");
     try {
-      const next = await api.restartNodeRuntime(nodeUUID);
+      const next = await api.restartNodeRuntime(nodeUUID, restartReason.trim());
       onRuntime(next);
       setConfirmOpen(false);
       message.success(t("runtimeProxy.restarted"));
@@ -104,7 +107,7 @@ export default function NodeRuntimeProxy({ nodeUUID, effective, runtime, onRunti
     } finally {
       setRestarting(false);
     }
-  }, [nodeUUID, onRuntime, onRefresh, t, tCommon]);
+  }, [nodeUUID, onRuntime, onRefresh, restartReason, t, tCommon]);
 
   const driverLine = <span>{t("runtimeProxy.driver", { driver: driver || t("runtimeProxy.unknownDriver") })}</span>;
 
@@ -158,7 +161,7 @@ export default function NodeRuntimeProxy({ nodeUUID, effective, runtime, onRunti
     {restartError ? <Notice tone="danger" role="alert" title={t("runtimeProxy.restartFailed")}>{restartError}</Notice> : null}
 
     {canRestart ? <div>
-      <Button variant="tertiary" onClick={() => { setRestartError(""); setConfirmOpen(true); }}>{t("runtimeProxy.restart")}</Button>
+      <Button variant="tertiary" onClick={() => { setRestartError(""); setRestartReason(""); setConfirmOpen(true); }}>{t("runtimeProxy.restart")}</Button>
     </div> : null}
 
     {!proxy.applied && !proxy.daemon_json_proxy && !proxy.systemd ? <Notice tone="info" title={t("runtimeProxy.noSystemdNote")} /> : null}
@@ -182,9 +185,10 @@ export default function NodeRuntimeProxy({ nodeUUID, effective, runtime, onRunti
           <DialogTitle>{t("runtimeProxy.confirmTitle")}</DialogTitle>
           <DialogDescription>{proxy.live_restore ? t("runtimeProxy.confirmLive") : t("runtimeProxy.confirmNoLive")}</DialogDescription>
         </DialogHeader>
+        <PlatformReasonField value={restartReason} onChange={setRestartReason} disabled={restarting} />
         <DialogFooter>
           <Button variant="ghost" autoFocus disabled={restarting} onClick={() => setConfirmOpen(false)}>{t("action.cancel")}</Button>
-          <Button variant={proxy.live_restore ? "primary" : "destructive"} loading={restarting} onClick={() => void restart()}>{t("runtimeProxy.confirmOk")}</Button>
+          <Button variant={proxy.live_restore ? "primary" : "destructive"} disabled={!restartReason.trim()} loading={restarting} onClick={() => void restart()}>{t("runtimeProxy.confirmOk")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

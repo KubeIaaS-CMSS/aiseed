@@ -392,6 +392,9 @@ func TestPlatformTokenRenewalOwnerAndWireContract(t *testing.T) {
 	if err := rig.st.DB().Create(&owner).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := rig.st.EnsureDefaultMembership(&owner); err != nil {
+		t.Fatal(err)
+	}
 	login := rig.do("", "POST", "/api/v1/auth/login", `{"username":"platform-owner","password":"aiseed-test-password-2026"}`)
 	var session struct{ Token string }
 	if login.Code != 200 || json.Unmarshal(login.Body.Bytes(), &session) != nil || session.Token == "" {

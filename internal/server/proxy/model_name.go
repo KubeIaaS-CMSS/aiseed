@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"path"
 	"strings"
+	"sync"
+	"time"
 
 	"aiseed.ai/aiseed/internal/engines"
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/deploy"
+	"aiseed.ai/aiseed/internal/server/proxy/plane"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -146,4 +149,85 @@ func hasUnfixedFlag(args []string, flag string) bool {
 		}
 	}
 	return false
+}
+
+// modalityMaxAge bounds how long a model's declared input modalities are
+// served without reading them again, should a write ever change them
+// without announcing a model change.
+const modalityMaxAge = 30 * time.Second
+
+// modelModalities caches each model's declared input modalities for the
+// chat input check, so a chat request reads neither its deployment nor its
+// model. The cache holds while the model topic's bus generation stands (an
+// edit of a model's declarations announces one); any model change empties it.
+type modelModalities struct {
+	store plane.Source
+	now   func() time.Time
+	mu    sync.Mutex
+	gen   uint64
+	byID  map[modalityKey]modalityEntry
+}
+
+type modalityKey struct {
+	modelID  uint
+	tenantID uint
+}
+
+type modalityEntry struct {
+	supported []string
+	at        time.Time
+}
+
+func (m *modelModalities) clock() time.Time {
+	if m.now == nil {
+		return time.Now()
+	}
+	return m.now()
+}
+
+// forModel is the input modalities model declares; none (nil) when it
+// declares none or they cannot be read as a list.
+func (m *modelModalities) forModel(modelID, tenantID uint) ([]string, error) {
+	gen := uint64(0)
+	cacheable := m.store != nil && m.store.Announces()
+	if cacheable {
+		gen = m.store.Generation(plane.TopicModel)
+	}
+	now := m.clock()
+	if cacheable {
+		m.mu.Lock()
+		if m.gen != gen {
+			m.gen, m.byID = gen, nil
+		}
+		if e, ok := m.byID[modalityKey{modelID: modelID, tenantID: tenantID}]; ok && now.Sub(e.at) < modalityMaxAge {
+			m.mu.Unlock()
+			return e.supported, nil
+		}
+		m.mu.Unlock()
+	}
+	var model *store.Model
+	var err error
+	if tenantID != 0 {
+		model, err = m.store.GetModelForTenant(modelID, tenantID)
+	} else {
+		model, err = m.store.GetModel(modelID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var supported []string
+	if json.Unmarshal([]byte(model.InputModalities), &supported) != nil || len(supported) == 0 {
+		supported = nil
+	}
+	if cacheable {
+		m.mu.Lock()
+		if m.gen == gen {
+			if m.byID == nil {
+				m.byID = map[modalityKey]modalityEntry{}
+			}
+			m.byID[modalityKey{modelID: modelID, tenantID: tenantID}] = modalityEntry{supported: supported, at: now}
+		}
+		m.mu.Unlock()
+	}
+	return supported, nil
 }

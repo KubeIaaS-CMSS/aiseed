@@ -70,6 +70,20 @@ func (s *Store) EnabledLifecycleSchedules() ([]LifecycleSchedule, error) {
 	return out, err
 }
 
+// EnabledLifecycleSchedulesForTenant is the dashboard's tenant-scoped view of
+// enabled schedules on active deployments.
+func (s *Store) EnabledLifecycleSchedulesForTenant(tenantID uint) ([]LifecycleSchedule, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var out []LifecycleSchedule
+	err := s.reader().
+		Joins("JOIN deployments ON deployments.id = lifecycle_schedules.deployment_id").
+		Where("lifecycle_schedules.enabled = ? AND deployments.desired_state = ? AND deployments.tenant_id = ?", true, DeployActive, tenantID).
+		Order("lifecycle_schedules.id").Find(&out).Error
+	return out, err
+}
+
 // CreateLifecycleSchedule adds one order to a deployment's schedule. A new
 // order has not fired: its first occurrence is the next one after now.
 func (s *Store) CreateLifecycleSchedule(sc *LifecycleSchedule) error {

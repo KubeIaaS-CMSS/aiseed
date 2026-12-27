@@ -48,7 +48,7 @@ func newCompatTemplateRig(t *testing.T, runtime string, mutate func(*store.Infer
 		t.Fatal(err)
 	}
 	return compatTemplateRig{
-		h: New(Deps{Store: st}), st: st, nodeID: "tpl-node",
+		h: New(Deps{Store: st, TenantID: testTenantIDContext(st)}), st: st, nodeID: "tpl-node",
 		body: func(extra map[string]any) string {
 			body := map[string]any{"template_id": template.ID, "template_spec_name": fixture.Specs[0].Name}
 			for key, value := range extra {

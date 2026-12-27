@@ -26,6 +26,7 @@ func sparseGPUNode(t *testing.T, st *store.Store, name string) *store.Node {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node.ID)
 	cards := []struct {
 		index             int
 		name              string
@@ -93,7 +94,7 @@ func TestReconcileDeploymentReadsGPUFactsByHardwareIndex(t *testing.T) {
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/sparse-gpu"}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: "sparse-gpu", ModelID: model.ID, NodeID: node.ID, ServedName: "sparse-gpu", Engine: "vllm", State: "active",
 				Placement: fmt.Sprintf(`{"tp":1,"gpus":[%d]}`, tc.pinned), QuickParams: `{"max_model_len":512}`,
 			})
@@ -154,7 +155,7 @@ func TestReconcileDeploymentAmpereCardKeepsDefaultDtype(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/sparse-gpu-ampere"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "sparse-gpu-ampere", ModelID: model.ID, NodeID: node.ID, ServedName: "sparse-gpu-ampere", Engine: "vllm", State: "active",
 		Placement: `{"tp":1,"gpus":[6]}`, QuickParams: `{"max_model_len":512}`,
 	})

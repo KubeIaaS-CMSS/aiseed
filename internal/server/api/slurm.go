@@ -117,7 +117,7 @@ func (a *apiHandlers) slurmViews(ctx context.Context, rows []store.SlurmCluster)
 	if err != nil {
 		return nil, err
 	}
-	accounts := a.slurmSourceAccounts(rows)
+	accounts := a.slurmSourceAccounts(ctx, rows)
 	accountTargets := map[uint]*slurmAccountTargets{}
 	defer func() {
 		for _, at := range accountTargets {
@@ -183,7 +183,7 @@ func (a *apiHandlers) slurmClusterView(ctx context.Context, c store.SlurmCluster
 }
 
 func (a *apiHandlers) listSlurmClusters(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.d.Store.SlurmClusters()
+	rows, err := a.d.Store.SlurmClustersForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -197,9 +197,18 @@ func (a *apiHandlers) listSlurmClusters(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	ids := make([]uint, 0, len(rows))
+	for _, c := range rows {
+		ids = append(ids, c.ID)
+	}
+	manageable, err := a.d.Store.TenantManageableResourceIDs(requestTenantID(r.Context()), store.ResourceTypeSlurmCluster, ids...)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	items := make([]dto.SlurmCluster, 0, len(rows))
 	for _, c := range rows {
-		items = append(items, slurmClusterDTO(c, views[c.ID], admin))
+		items = append(items, slurmClusterDTO(c, views[c.ID], admin && manageable[c.ID]))
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(items))
 }
@@ -234,7 +243,7 @@ func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request)
 	}
 	if req.ProviderID != nil {
 		c.ProviderID, c.ProviderClusterID = req.ProviderID, strings.TrimSpace(req.ProviderClusterID)
-		if _, err := a.d.Store.GetProvider(*c.ProviderID); err != nil {
+		if _, err := a.d.Store.GetProviderForTenant(*c.ProviderID, requestTenantID(r.Context())); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				slurmInvalid(w, "provider_id", "no such cloud account")
 				return
@@ -271,7 +280,7 @@ func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request)
 
 func (a *apiHandlers) revokeSlurmCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	if err := a.d.Store.RevokeSlurmCluster(uuid); err != nil {
+	if err := a.d.Store.RevokeSlurmClusterForTenant(uuid, requestTenantID(r.Context())); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return
@@ -279,7 +288,7 @@ func (a *apiHandlers) revokeSlurmCluster(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	c, err := a.d.Store.SlurmClusterByUUID(uuid)
+	c, err := a.d.Store.SlurmClusterByUUIDForTenant(uuid, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -295,7 +304,7 @@ func (a *apiHandlers) revokeSlurmCluster(w http.ResponseWriter, r *http.Request)
 // slurmClusterSetup answers the commands an administrator runs on the
 // cluster for an entry, and where the scripts they fetch are.
 func (a *apiHandlers) slurmClusterSetup(w http.ResponseWriter, r *http.Request) {
-	c, err := a.d.Store.SlurmClusterByUUID(chi.URLParam(r, "uuid"))
+	c, err := a.d.Store.SlurmClusterByUUIDForTenantAction(chi.URLParam(r, "uuid"), requestTenantID(r.Context()), store.GrantActionManage)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

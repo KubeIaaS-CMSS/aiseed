@@ -54,6 +54,7 @@ export function isGenericAPIErrorCode(code: string): boolean {
 
 export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (!(error instanceof APIError)) return error instanceof Error ? error.message : String(error ?? "");
+  const params = { ...error.params };
   if (isGenericAPIErrorCode(error.code)) {
     // The category in the reader's language, then the server's own detail:
     // the category alone would hide what actually went wrong.
@@ -62,7 +63,9 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     if (!detail) return category;
     return t("apiErrorDetail", { category, detail, defaultValue: `${category}: ${detail}` });
   }
-  const params = { ...error.params };
+  if (error.code.startsWith("TENANT_") || error.code === "QUOTA_EXCEEDED") {
+    return t(`tenant:${error.code}`, { ...params, defaultValue: error.fallback || error.code });
+  }
   if (error.code === "IMAGE_ARCHIVE_LOAD_FAILED") {
     const reason = String(params.reason ?? "load_failed");
     const fallback = t("apiError.IMAGE_ARCHIVE_LOAD_FAILED", {});

@@ -35,9 +35,11 @@ func TestNodeAPICarriesContainerLimitEnforcementAsWireJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, uuid := range []string{"docker", "runveil", "old", "offline"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode1245, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode1245)
 	}
 	// The runtime the node reported in its status, as the agent sends it.
 	if err := st.UpdateNodeStatus("runveil", proto.NodeStatus{Sys: proto.SysInfo{RuntimeDriver: "runveil"}}); err != nil {

@@ -39,6 +39,7 @@ func (h *stopHub) CallNode(ctx context.Context, uuid, method string, params any)
 
 func TestRetryCacheCopyNeedsConfirmedExitThenPushesANewIntent(t *testing.T) {
 	f := newStorageControllerFixture(t)
+	f.grantStorage(t, f.cached.ID)
 	hub := &stopHub{storageHub: storageHub{distributedTestHub: f.hub.distributedTestHub}}
 	f.c = New(f.st, hub, nil)
 	f.ready(t, f.node, proto.StorageStatus{ID: f.cached.ID, State: proto.StorageStateReady, Path: "/archive", CachePath: "/cache", Writable: true})
@@ -51,7 +52,7 @@ func TestRetryCacheCopyNeedsConfirmedExitThenPushesANewIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var blocked *planning.CacheRetryBlocked
-	if err := f.c.RetryCacheCopy(context.Background(), ref); !errors.As(err, &blocked) || len(hub.stops) != 0 {
+	if err := f.c.RetryCacheCopy(context.Background(), f.model.TenantID, ref); !errors.As(err, &blocked) || len(hub.stops) != 0 {
 		t.Fatalf("a copy that has not failed was retried: %v", err)
 	}
 	if err := f.st.SetModelFileState(file.ID, proto.MFFailed, "read failed"); err != nil {
@@ -59,7 +60,7 @@ func TestRetryCacheCopyNeedsConfirmedExitThenPushesANewIntent(t *testing.T) {
 	}
 	for _, rpcErr := range []error{nil, errors.New("blocked I/O")} {
 		hub.rpcErr = rpcErr
-		if err := f.c.RetryCacheCopy(context.Background(), ref); !errors.As(err, &blocked) {
+		if err := f.c.RetryCacheCopy(context.Background(), f.model.TenantID, ref); !errors.As(err, &blocked) {
 			t.Fatalf("unconfirmed exit (rpc err %v) accepted: %v", rpcErr, err)
 		}
 		current, _ := f.st.ModelFileByID(file.ID)
@@ -71,13 +72,13 @@ func TestRetryCacheCopyNeedsConfirmedExitThenPushesANewIntent(t *testing.T) {
 		t.Fatalf("stop requests = %+v", hub.stops)
 	}
 	hub.online[f.node.UUID] = false
-	if err := f.c.RetryCacheCopy(context.Background(), ref); !errors.As(err, &blocked) || len(hub.stops) != 2 {
+	if err := f.c.RetryCacheCopy(context.Background(), f.model.TenantID, ref); !errors.As(err, &blocked) || len(hub.stops) != 2 {
 		t.Fatalf("offline node: %v, stops %d", err, len(hub.stops))
 	}
 	hub.online[f.node.UUID] = true
 	hub.rpcErr, hub.confirmed = nil, true
 	before := len(hub.updates[f.node.UUID])
-	if err := f.c.RetryCacheCopy(context.Background(), ref); err != nil {
+	if err := f.c.RetryCacheCopy(context.Background(), f.model.TenantID, ref); err != nil {
 		t.Fatal(err)
 	}
 	current, _ := f.st.ModelFileByID(file.ID)
@@ -94,8 +95,44 @@ func TestRetryCacheCopyNeedsConfirmedExitThenPushesANewIntent(t *testing.T) {
 	if !found {
 		t.Fatalf("the new intent was not pushed: %+v", pushed)
 	}
-	if err := f.c.RetryCacheCopy(context.Background(), ref); !errors.As(err, &blocked) {
+	if err := f.c.RetryCacheCopy(context.Background(), f.model.TenantID, ref); !errors.As(err, &blocked) {
 		t.Fatalf("duplicate retry accepted: %v", err)
+	}
+}
+
+func TestRetryCacheCopyHonorsTenantResourceScope(t *testing.T) {
+	f := newStorageControllerFixture(t)
+	hub := &stopHub{storageHub: storageHub{distributedTestHub: f.hub.distributedTestHub}, confirmed: true}
+	f.c = New(f.st, hub, nil)
+	f.ready(t, f.node, proto.StorageStatus{ID: f.cached.ID, State: proto.StorageStateReady, Path: "/archive", CachePath: "/cache", Writable: true})
+	if _, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: f.model.ID, StorageID: f.cached.ID, Path: "Qwen/Qwen3-8B", State: proto.MFPresent, SizeBytes: 15 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	ref := store.FileRef{ModelID: f.model.ID, NodeID: f.node.ID, StorageID: f.cached.ID}
+	file, err := f.st.PrepareModelCopy(ref, "Qwen/Qwen3-8B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetModelFileState(file.ID, proto.MFFailed, "read failed"); err != nil {
+		t.Fatal(err)
+	}
+	actions := []string{store.GrantActionRead, store.GrantActionUse}
+	if _, err := f.st.GrantTenantResource(1, f.node.ID, 0, store.ResourceTypeNode, actions, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GrantTenantResource(1, f.cached.ID, 0, store.ResourceTypeStorage, actions, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.c.RetryCacheCopy(context.Background(), 1, ref); err != nil {
+		t.Fatalf("granted tenant retry: %v", err)
+	}
+
+	other, err := f.st.CreateTenant("other-cache-tenant", "Other cache tenant", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.c.RetryCacheCopy(context.Background(), other.ID, ref); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("foreign tenant retry error = %v, want not found", err)
 	}
 }
 

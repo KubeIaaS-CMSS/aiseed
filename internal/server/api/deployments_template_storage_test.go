@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -29,17 +30,21 @@ func newTemplateStorageFixture(t *testing.T, storageType string, scoped, mounted
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.hf, err = st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Acme/Deploy-FP8", Revision: "hf-rev"})
+	grantTestNode(t, st, f.node)
+	f.hf, err = st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Acme/Deploy-FP8", Revision: "hf-rev"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.shared, err = st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Acme/Deploy-FP8", Revision: "ms-rev"})
+	f.shared, err = st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "Acme/Deploy-FP8", Revision: "ms-rev"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.nfs, err = st.CreateStorage(&store.Storage{Name: "team-models", Type: storageType, Enabled: true, AllNodes: scoped,
 		Path: "/mnt/models", Export: "nfs.example.internal:/models", CachePath: "/cache/models"}, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(1, f.nfs.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	state := proto.MFMissing
@@ -88,7 +93,7 @@ func TestEvaluateTemplateUsesNFSInsteadOfPublicDownload(t *testing.T) {
 	f.h.d.Online = func(uuid string) bool { return uuid == f.node.UUID }
 	body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","node_uuid":%q,"model_id":%d,"quick_params":{},"placement":{}}`, f.template.ID, f.node.UUID, uint(0))
 	rec := httptest.NewRecorder()
-	f.h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	f.h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

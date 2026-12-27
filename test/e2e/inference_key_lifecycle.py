@@ -51,7 +51,7 @@ MODELS = {"object": "list", "data": []}
 BROWSER_TIMEZONE = "Asia/Shanghai"
 
 def inference_keys(page, server):
-    return collection(page.request.get(server.base + KEY_PATH), extra_fields=("expiry_policy",))
+    return collection(page.request.get(server.base + KEY_PATH), extra_fields=("expiry_policy", "create_admission"))
 
 
 def renew_from_console(page, server, k, row, item, selected_date, restore, mutations, report):
@@ -396,7 +396,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     # resolved deployments list (apikeys/KeyScope.tsx). The secret must still not
     # appear - the prefix is the only part of the credential in the record.
     check(set(item) == {"id", "user_id", "name", "prefix", "created_at", "all_deployments", "deployments",
-                        "priority", "expires_at", "status", "actions", "remaining_seconds"}
+                        "priority", "max_concurrent", "max_rpm", "expires_at", "status", "actions", "remaining_seconds"}
           and item["prefix"] == secret[:12]
           and item["all_deployments"] is True and item["deployments"] == [],
           "list fields/prefix/scope drift or secret leak")
@@ -453,7 +453,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     delete = button(row, k["actions"]["revoke"])
     delete.click()
     confirmation = k["revoke"]["confirm"].replace("{{name}}", name)
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    popup = page.get_by_role("dialog", name=confirmation, exact=True)
     expect(popup).to_be_visible()
     expect(popup).to_be_in_viewport(ratio=1)
     button(popup, k["actions"]["cancel"]).click()

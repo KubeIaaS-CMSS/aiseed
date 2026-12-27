@@ -27,14 +27,14 @@ func TestDeleteDeploymentMarksDeploymentForAsyncCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "delete-me", NodeID: 1, State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "delete-me", NodeID: 1, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", strconv.FormatUint(uint64(dep.ID), 10))
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/deployments/"+strconv.FormatUint(uint64(dep.ID), 10), nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/api/v1/deployments/"+strconv.FormatUint(uint64(dep.ID), 10), nil)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.deleteDeployment(rec, req)
@@ -55,13 +55,15 @@ func TestEvaluateKeepsScheduleFailureOutOfWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/too-large", Revision: "main", Name: "Too Large", WeightBytes: 200 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/too-large", Revision: "main", Name: "Too Large", WeightBytes: 200 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("warning-node", store.HashToken("token"), "warning-node"); err != nil {
+	warningNode, err := st.RegisterNode("warning-node", store.HashToken("token"), "warning-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, warningNode)
 	if err := st.UpdateNodeStatus("warning-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "warning-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA GPU", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 16 << 30, Healthy: true}},
@@ -70,7 +72,7 @@ func TestEvaluateKeepsScheduleFailureOutOfWarnings(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"warning-node","engine":"vllm"}`, model.ID)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -100,13 +102,15 @@ func TestEvaluatePerformanceWarningsUseActualNodeCPUAndPlannedGPUs(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/resource-warning", Revision: "main", Name: "Resource Warning", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/resource-warning", Revision: "main", Name: "Resource Warning", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("resource-warning-node", store.HashToken("token"), "resource-warning-node"); err != nil {
+	resourceNode, err := st.RegisterNode("resource-warning-node", store.HashToken("token"), "resource-warning-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, resourceNode)
 	if err := st.UpdateNodeStatus("resource-warning-node", proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: "resource-warning-node", CPUCores: 2, Arch: "amd64", GPUVendor: "nvidia"},
 		GPUs: []proto.GPUInfo{
@@ -128,7 +132,7 @@ func TestEvaluatePerformanceWarningsUseActualNodeCPUAndPlannedGPUs(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"resource-warning-node","engine":"vllm","placement":%s,"quick_params":{"api_server_count":1}}`, model.ID, tt.placement)
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 			}
@@ -157,7 +161,7 @@ func TestCloneDeploymentPreservesConfigurationWithNewIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "org/clone", Revision: "main", Name: "Clone"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "org/clone", Revision: "main", Name: "Clone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +185,7 @@ func TestCloneDeploymentPreservesConfigurationWithNewIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	requirements := map[string][]string{"aiseed.ai/vendor": {"nvidia"}, "rack": {"r1", "r2"}}
-	original, err := st.CreateDeploymentWithRequirements(&store.Deployment{
+	original, err := st.CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1,
 		Name:                     "source",
 		ServedName:               "source-api",
 		ModelID:                  model.ID,
@@ -228,7 +232,7 @@ func TestCloneDeploymentPreservesConfigurationWithNewIdentity(t *testing.T) {
 	}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", strconv.FormatUint(uint64(original.ID), 10))
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments/1/clone", strings.NewReader(`{"name":"copy"}`)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/deployments/1/clone", strings.NewReader(`{"name":"copy"}`)).WithContext(context.WithValue(tenantTestContext(t.Context()), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	(&apiHandlers{d: Deps{Store: st}}).cloneDeployment(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -295,7 +299,7 @@ func TestForceDeleteDeploymentRemovesItImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "force-delete-me", NodeID: 1, State: "deleting"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "force-delete-me", NodeID: 1, State: "deleting"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +309,7 @@ func TestForceDeleteDeploymentRemovesItImmediately(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st}}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", strconv.FormatUint(uint64(dep.ID), 10))
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/deployments/"+strconv.FormatUint(uint64(dep.ID), 10)+"?force=true", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/api/v1/deployments/"+strconv.FormatUint(uint64(dep.ID), 10)+"?force=true", nil)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.deleteDeployment(rec, req)
@@ -339,7 +343,7 @@ func TestListModelsIncludesPerNodeDownloadState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/models", nil)
 	rec := httptest.NewRecorder()
 	(&apiHandlers{d: Deps{Store: st}}).listModels(rec, req)
 	if rec.Code != http.StatusOK {
@@ -363,17 +367,17 @@ func TestDeleteModelRejectsReferencedModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/api-delete", Revision: "main"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/api-delete", Revision: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, State: "stopped"}); err != nil {
+	if _, err := st.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: model.ID, State: "stopped"}); err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", strconv.FormatUint(uint64(model.ID), 10))
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/models/1", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	req := tenantHTTPRequest(http.MethodDelete, "/api/v1/models/1", nil).WithContext(context.WithValue(tenantTestContext(t.Context()), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.deleteModel(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"`+ErrorModelInUse+`"`) {
@@ -394,9 +398,11 @@ func TestEvaluateReturnsEngineSpecificCommandsForEveryRank(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rank, uuid := range []string{"node-1", "node-2"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken("t"), uuid); err != nil {
+		grantedNode16338, err := st.RegisterNode(uuid, store.HashToken("t"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode16338)
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 			Sys: proto.SysInfo{Hostname: uuid, GPUVendor: "nvidia"}, Network: testManagement(fmt.Sprintf("10.0.0.%d", rank+1)),
 			GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", MemoryTotalBytes: 80 << 30, Healthy: true}},
@@ -407,7 +413,7 @@ func TestEvaluateReturnsEngineSpecificCommandsForEveryRank(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st}}
 	for _, engine := range []string{"vllm", "sglang"} {
 		body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-1","node_uuids":["node-1","node-2"],"engine":%q,"nnodes":2,"placement":{"tp":2}}`, model.ID, engine)
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body))
 		rec := httptest.NewRecorder()
 		h.evaluate(rec, req)
 		if rec.Code != http.StatusOK {
@@ -447,22 +453,24 @@ func TestEvaluateReturnsExplicitRuntimePreviewLayersAndMounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/preview", Revision: "main", Name: "Preview", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/preview", Revision: "main", Name: "Preview", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.UpsertImage(&store.Image{ImageRef: "community/preview:v1", Source: "community", Engine: "vllm", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("preview-node", store.HashToken("token"), "preview-node"); err != nil {
+	grantedNode19274, err := st.RegisterNode("preview-node", store.HashToken("token"), "preview-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode19274)
 	if err := st.UpdateNodeStatus("preview-node", proto.NodeStatus{Sys: proto.SysInfo{Hostname: "preview", GPUVendor: "nvidia", Framework: "cuda"}, GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", MemoryTotalBytes: 80 << 30, Healthy: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	reqBody := fmt.Sprintf(`{"model_id":%d,"node_uuid":"preview-node","engine":"vllm","image":"community/preview:v1","container_overrides":{"env":{"USER_ENV":"yes"},"model_mount_path":"/model-alt","extra_mounts":[{"container_path":"/data","host_path":"/data"}]}}`, model.ID)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(reqBody)))
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(reqBody)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -494,7 +502,7 @@ func TestEvaluateReturnsExplicitRuntimePreviewLayersAndMounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(manualBody))))
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(manualBody))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("manual status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -523,7 +531,7 @@ func TestEvaluateFlatSpecWithoutNodeUsesSymbolicTP(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","engine":"vllm","node_uuid":"","quick_params":{},"placement":{}}`, template.ID)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -543,7 +551,7 @@ func TestEvaluateUsesTargetVendorBeforeNodeSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	model, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "org/qwen", Revision: "master", Name: "Qwen", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "org/qwen", Revision: "master", Name: "Qwen", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +565,7 @@ func TestEvaluateUsesTargetVendorBeforeNodeSelection(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"model_id":%d,"target_vendor":"ascend","engine":"vllm"}`, model.ID)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -589,7 +597,7 @@ func TestEvaluatePreviewCarriesTheSleepPlatformInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	model, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "org/qwen", Revision: "master", Name: "Qwen", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "org/qwen", Revision: "master", Name: "Qwen", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +611,7 @@ func TestEvaluatePreviewCarriesTheSleepPlatformInjection(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(tc.body, model.ID))))
+			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(tc.body, model.ID))))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 			}
@@ -630,7 +638,7 @@ func TestEvaluateUsesCompatibleCatalogImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/qwen", Revision: "main", Name: "Qwen", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/qwen", Revision: "main", Name: "Qwen", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -643,16 +651,18 @@ func TestEvaluateUsesCompatibleCatalogImage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-catalog", store.HashToken("t"), "catalog"); err != nil {
+	catalogNode, err := st.RegisterNode("node-catalog", store.HashToken("t"), "catalog")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, catalogNode)
 	if err := st.UpdateNodeStatus("node-catalog", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "catalog", Arch: "amd64", GPUVendor: "nvidia", GPUDriver: "595.99.02", Framework: "cuda", FrameworkVersion: "13.2"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", MemoryTotalBytes: 80 << 30, Healthy: true}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-catalog","engine":"vllm"}`, model.ID)))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-catalog","engine":"vllm"}`, model.ID)))
 	rec := httptest.NewRecorder()
 	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, req)
 	if rec.Code != http.StatusOK {
@@ -673,7 +683,7 @@ func TestDeployAcceptsOlderCUDARuntimeOnNewerDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	model, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Qwen/Qwen2-0.5B-Instruct", Revision: "master", Name: "Qwen2", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "Qwen/Qwen2-0.5B-Instruct", Revision: "master", Name: "Qwen2", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -684,9 +694,11 @@ func TestDeployAcceptsOlderCUDARuntimeOnNewerDriver(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-cuda13", store.HashToken("t"), "cuda13"); err != nil {
+	grantedNode29901, err := st.RegisterNode("node-cuda13", store.HashToken("t"), "cuda13")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode29901)
 	if err := st.UpdateNodeStatus("node-cuda13", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "cuda13", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA RTX 2000 Ada Generation", Vendor: "nvidia", ArchID: "sm_89", MemoryTotalBytes: 16 << 30, Healthy: true}},
@@ -695,7 +707,7 @@ func TestDeployAcceptsOlderCUDARuntimeOnNewerDriver(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-cuda13","engine":"vllm","image":%q,"quick_params":{"max_model_len":1024}}`, model.ID, image)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -706,13 +718,15 @@ func TestDeployAllowsExplicitEngineDefaultCUDAImageOnAscendNodeAfterWarning(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/qwen", Revision: "main", Name: "Qwen", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/qwen", Revision: "main", Name: "Qwen", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-ascend", store.HashToken("t"), "ascend"); err != nil {
+	grantedNode31239, err := st.RegisterNode("node-ascend", store.HashToken("t"), "ascend")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode31239)
 	if err := st.UpdateNodeStatus("node-ascend", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "ascend", Arch: "arm64", GPUVendor: "ascend", Framework: "cann", FrameworkVersion: "8.0"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "Ascend 910B4", Vendor: "ascend", ArchID: "910B4", MemoryTotalBytes: 32 << 30, Healthy: true}},
@@ -723,7 +737,7 @@ func TestDeployAllowsExplicitEngineDefaultCUDAImageOnAscendNodeAfterWarning(t *t
 	h := &apiHandlers{d: Deps{Store: st}}
 
 	evaluateRec := httptest.NewRecorder()
-	h.evaluate(evaluateRec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(evaluateRec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if evaluateRec.Code != http.StatusOK {
 		t.Fatalf("evaluate status/body = %d %s", evaluateRec.Code, evaluateRec.Body.String())
 	}
@@ -736,7 +750,7 @@ func TestDeployAllowsExplicitEngineDefaultCUDAImageOnAscendNodeAfterWarning(t *t
 	}
 
 	createRec := httptest.NewRecorder()
-	h.createDeployment(createRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(createRec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if createRec.Code != http.StatusCreated {
 		t.Fatalf("create status/body = %d %s", createRec.Code, createRec.Body.String())
 	}
@@ -756,17 +770,19 @@ func TestOmniQuickParamsRejectInvalidInputBeforePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/omni", Revision: "main", Name: "omni"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/omni", Revision: "main", Name: "omni"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-1", store.HashToken("t"), "node-1"); err != nil {
+	grantedNode33316, err := st.RegisterNode("node-1", store.HashToken("t"), "node-1")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode33316)
 	h := apiHandlers{d: Deps{Store: st}}
 
 	createBody := fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-1","engine":"vllm","quick_params":{"limit_mm_per_prompt":"{bad"}}`, model.ID)
-	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(createBody))
+	createReq := tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(createBody))
 	createRec := httptest.NewRecorder()
 	h.createDeployment(createRec, createReq)
 	if createRec.Code != http.StatusBadRequest || !strings.Contains(createRec.Body.String(), "limit_mm_per_prompt must be valid JSON") {
@@ -781,7 +797,7 @@ func TestOmniQuickParamsRejectInvalidInputBeforePersistence(t *testing.T) {
 	}
 
 	evalBody := fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-1","engine":"vllm","quick_params":{"allowed_local_media_path":"relative/media"}}`, model.ID)
-	evalReq := httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(evalBody))
+	evalReq := tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(evalBody))
 	evalRec := httptest.NewRecorder()
 	h.evaluate(evalRec, evalReq)
 	// Evaluation keeps the draft: the same judgement create answers with 400
@@ -840,7 +856,7 @@ func TestNodeFSListEndpoint(t *testing.T) {
 					return json.RawMessage(tc.rpc), nil
 				},
 			}}
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/node-1/fs?path=/models", nil)
+			req := tenantHTTPRequest(http.MethodGet, "/api/v1/nodes/node-1/fs?path=/models", nil)
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-1"}))
 			rec := httptest.NewRecorder()
 
@@ -860,7 +876,7 @@ func TestRegisterModelPathEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -868,6 +884,8 @@ func TestRegisterModelPathEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	h := apiHandlers{d: Deps{
 		Store: st,
 		CallNode: func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
@@ -877,7 +895,7 @@ func TestRegisterModelPathEndpoint(t *testing.T) {
 			return json.RawMessage(`{"path":"/models/Qwen3","size_bytes":30,"metadata":{"entries":[{"path":".","format":"transformers"}]}}`), nil
 		},
 	}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/register-path", strings.NewReader(`{"node_uuid":"node-1","path":"/models/Qwen3"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/register-path", strings.NewReader(`{"node_uuid":"node-1","path":"/models/Qwen3"}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": "1"}))
 	rec := httptest.NewRecorder()
 
@@ -899,19 +917,22 @@ func TestRegisterModelPathEndpointRejectsInvalidDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"}); err != nil {
+	if _, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-1", store.HashToken("t"), "node"); err != nil {
+	node, err := st.RegisterNode("node-1", store.HashToken("t"), "node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	h := apiHandlers{d: Deps{
 		Store: st,
 		CallNode: func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
 			return nil, staticErr("model directory must contain config.json and weight files")
 		},
 	}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/register-path", strings.NewReader(`{"node_uuid":"node-1","path":"/tmp"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/register-path", strings.NewReader(`{"node_uuid":"node-1","path":"/tmp"}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": "1"}))
 	rec := httptest.NewRecorder()
 
@@ -926,9 +947,11 @@ func TestPreviewLocalModelParsesMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-local", store.HashToken("t"), "local"); err != nil {
+	grantedNode40243, err := st.RegisterNode("node-local", store.HashToken("t"), "local")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode40243)
 	config := `{"model_type":"qwen2","architectures":["Qwen2ForCausalLM"],"torch_dtype":"bfloat16","max_position_embeddings":32768}`
 	h := apiHandlers{d: Deps{
 		Store: st,
@@ -951,7 +974,7 @@ func TestPreviewLocalModelParsesMetadata(t *testing.T) {
 			}
 		},
 	}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/local/preview", strings.NewReader(`{"node_uuid":"node-local","path":"/models/Qwen2"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/local/preview", strings.NewReader(`{"node_uuid":"node-local","path":"/models/Qwen2"}`))
 	rec := httptest.NewRecorder()
 	h.previewLocalModel(rec, req)
 	if rec.Code != http.StatusOK {
@@ -988,9 +1011,11 @@ func TestPreviewLocalModelRejectsInvalidConfigAndMissingWeights(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.RegisterNode("node-local", store.HashToken("t"), "local"); err != nil {
+			grantedNode43038, err := st.RegisterNode("node-local", store.HashToken("t"), "local")
+			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, grantedNode43038)
 			h := apiHandlers{d: Deps{
 				Store: st,
 				CallNode: func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
@@ -1003,7 +1028,7 @@ func TestPreviewLocalModelRejectsInvalidConfigAndMissingWeights(t *testing.T) {
 					return json.RawMessage(`{"path":"/models/Qwen2/config.json","content":` + strconv.Quote(tt.readConfig) + `,"size_bytes":10,"truncated":false}`), nil
 				},
 			}}
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/models/local/preview", strings.NewReader(`{"node_uuid":"node-local","path":"/models/Qwen2"}`))
+			req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/local/preview", strings.NewReader(`{"node_uuid":"node-local","path":"/models/Qwen2"}`))
 			rec := httptest.NewRecorder()
 			h.previewLocalModel(rec, req)
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tt.want) {

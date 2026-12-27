@@ -47,7 +47,7 @@ func TestSchedulingHistoryWire(t *testing.T) {
 	}
 	// The wire form of each entry, exactly: id and time vary, the rest is fixed.
 	want := []string{
-		`{"category":"failure","code":"REPLICA_REBUILT","deployment":"multi","deployment_id":%d,"kind":"lifecycle","nodes":[{"name":"gpu-1"}],"params":{"attempt":2,"node":"gpu-1","reason":"oom","replica":1}}`,
+		`{"category":"failure","code":"REPLICA_REBUILT","deployment":"multi","deployment_id":%d,"kind":"lifecycle","params":{"attempt":2,"reason":"oom","replica":1}}`,
 		`{"actor":"alice","category":"manual","code":"REPLICAS_CHANGED","deployment":"plain","deployment_id":%d,"kind":"lifecycle","params":{"actor":"alice","from":1,"to":3}}`,
 		`{"category":"auto","code":"AUTO_SLEEP","deployment":"sleepy","deployment_id":%d,"kind":"automation","params":{"idle_sec":900,"level":2,"trigger":"idle"}}`,
 	}
@@ -150,7 +150,7 @@ func TestSchedulingHistoryOfADeletedDeployment(t *testing.T) {
 }
 
 // An entry that gave GPUs to another deployment names it (target), as it
-// names its own: live by name, gone with deleted set, unknown by id alone.
+// names its own: live by name, gone with deleted set, unknown omitted.
 func TestSchedulingHistoryNamesTheDeploymentAYieldWasFor(t *testing.T) {
 	rig := newScheduleRig(t)
 	rig.st.AddDeploymentEventCode(rig.sleepable.ID, store.EventKindAutomation, "AUTO_SLEEP", map[string]any{"trigger": "preempt", "reason": "rank", "for_deployment": rig.plain.ID, "level": 1})
@@ -174,7 +174,7 @@ func TestSchedulingHistoryNamesTheDeploymentAYieldWasFor(t *testing.T) {
 	if got := target(items[2]); got != fmt.Sprintf(`{"deleted":true,"id":%d,"name":"multi"}`, rig.multi.ID) {
 		t.Errorf("yield for a deleted deployment: target = %s", got)
 	}
-	if got := target(items[1]); got != `{"id":9999}` {
+	if got := target(items[1]); got != "null" || items[1]["params"].(map[string]any)["for_deployment"] != nil {
 		t.Errorf("yield for an unknown deployment: target = %s", got)
 	}
 	if _, has := items[0]["target"]; has {
@@ -228,7 +228,7 @@ func TestInstanceSleepAndWakeOrdersAreInTheTimeline(t *testing.T) {
 	if rec := instanceRequest(f.h.wakeInstance, "plain-0", ""); rec.Code != http.StatusOK {
 		t.Fatalf("wake = %d %s", rec.Code, rec.Body)
 	}
-	events, err := f.st.SchedulingHistory(store.SchedulingHistoryFilter{DeploymentID: dep.ID})
+	events, err := f.st.SchedulingHistory(store.SchedulingHistoryFilter{TenantID: dep.TenantID, DeploymentID: dep.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestInstanceSleepAndWakeOrdersAreInTheTimeline(t *testing.T) {
 
 // Each entry names the nodes it concerns: those its params name (by UUID,
 // or by name on older rows), else those the live instances it names are on;
-// a gone node keeps a name and has no UUID to open; an entry with neither
+// gone and unverifiable nodes are omitted; an entry with neither
 // carries no nodes.
 func TestSchedulingHistoryNamesTheNodesOfEachEntry(t *testing.T) {
 	rig := newScheduleRig(t)
@@ -255,6 +255,7 @@ func TestSchedulingHistoryNamesTheNodesOfEachEntry(t *testing.T) {
 		if err := rig.st.DB().Create(n).Error; err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, rig.st, n)
 	}
 	if err := rig.st.DB().Create(&store.Instance{UUID: "hist-inst-a", DeploymentID: rig.plain.ID, NodeID: gpuA.ID}).Error; err != nil {
 		t.Fatal(err)
@@ -286,13 +287,13 @@ func TestSchedulingHistoryNamesTheNodesOfEachEntry(t *testing.T) {
 		return string(raw)
 	}
 	for i, want := range []string{
-		`[{"name":"gpu-a","uuid":"node-hist-a"}]`,                     // WAKE_ORDERED: kept at write time
-		`[{"name":"01234567"},{"name":"gpu-a","uuid":"node-hist-a"}]`, // NODE_REPLACED: a gone node by its short UUID
-		`[{"name":"host-b","uuid":"node-hist-b"}]`,                    // DEPLOYMENT_UNSCHEDULABLE: "node" is a UUID
-		`[{"name":"gpu-x"},{"name":"gpu-y"}]`,                         // older NODE_REPLACE_NO_CANDIDATE: names only
-		`[{"name":"gpu-old"}]`,                                        // older REPLICA_REBUILT: a name only
-		`absent`,                                                      // the instance is gone
-		`[{"name":"gpu-a","uuid":"node-hist-a"}]`,                     // older AUTO_WAKE: the live instance's node
+		`[{"name":"gpu-a","uuid":"node-hist-a"}]`,  // WAKE_ORDERED: kept at write time
+		`[{"name":"gpu-a","uuid":"node-hist-a"}]`,  // NODE_REPLACED: no reference to a gone node
+		`[{"name":"host-b","uuid":"node-hist-b"}]`, // DEPLOYMENT_UNSCHEDULABLE: "node" is a UUID
+		`absent`, // older NODE_REPLACE_NO_CANDIDATE: names only
+		`absent`, // older REPLICA_REBUILT: a name only
+		`absent`, // the instance is gone
+		`[{"name":"gpu-a","uuid":"node-hist-a"}]`, // older AUTO_WAKE: the live instance's node
 	} {
 		if got := nodes(items[i]); got != want {
 			t.Errorf("%s (item %d) nodes = %s, want %s", items[i]["code"], i, got, want)

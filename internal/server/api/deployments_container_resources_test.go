@@ -72,7 +72,7 @@ func TestDeploymentContainerResourcesRequestContract(t *testing.T) {
 	create := func(t *testing.T, name, extra string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(name, extra))))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(name, extra))))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)

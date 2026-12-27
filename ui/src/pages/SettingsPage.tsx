@@ -80,7 +80,6 @@ export function settingsTabFor(hash: string, tabs: readonly { key: string; ancho
   const fragment = hash.replace(/^#/, "");
   return tabs.find((tab) => tab.key === fragment || tab.anchors.includes(fragment))?.key ?? tabs[0].key;
 }
-
 function tabLabel(t: (key: string) => string, tab: SettingsTab | ResolvedSettingsTab) {
   return isExtensionTab(tab) ? t(tab.labelKey) : t(`page.tabs.${tab.key}`);
 }

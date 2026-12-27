@@ -97,7 +97,7 @@ func TestRollingRestartStalledOnAGivenUpReplicaSaysSoOnce(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	since := time.Now().UTC().Add(-time.Minute)
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: 1, NodeID: 1, ServedName: "roll", State: "active", Replicas: 2, RestartRequestedAt: &since})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: 1, NodeID: 1, ServedName: "roll", State: "active", Replicas: 2, RestartRequestedAt: &since})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ import (
 func TestEditCannotTurnSleepOffUnderAYieldPolicy(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	dep := editableDeployment(t, h, automaticPlacementModel(t, st))
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("sleepable", true).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("sleepable", true).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetDeploymentYieldPolicy(dep.ID, yieldpolicy.Defaults(yieldpolicy.Idle)); err != nil {

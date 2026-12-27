@@ -15,11 +15,19 @@ import (
 const launchFactsUnknown = "unknown"
 
 func (a *apiHandlers) getInstanceLaunchFacts(w http.ResponseWriter, r *http.Request) {
-	instance, err := a.d.Store.InstanceByUUID(chi.URLParam(r, "uuid"))
+	instance, err := a.instanceForRequest(r.Context(), chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
+	deployment, err := a.deploymentForRequest(r.Context(), instance.DeploymentID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, launchFactsProjection(instance, deployment))
+}
+func launchFactsProjection(instance *launchFactsInstance, deployment *launchFactsDeployment) dto.InstanceLaunchFacts {
 	runtimeObservation, hasRuntimeObservation := launchFactsRuntimeObservation(instance.RuntimeObservation)
 	response := dto.InstanceLaunchFacts{
 		Intent:                       dto.LaunchIntentLayer{Status: launchFactsUnknown},
@@ -28,7 +36,7 @@ func (a *apiHandlers) getInstanceLaunchFacts(w http.ResponseWriter, r *http.Requ
 		RuntimeObservation:           runtimeObservation,
 		RuntimeObservationReceivedAt: instance.RuntimeObservationReceivedAt,
 	}
-	if deployment, err := a.d.Store.GetDeployment(instance.DeploymentID); err == nil {
+	if deployment != nil {
 		env := map[string]string{}
 		if strings.TrimSpace(deployment.Env) != "" {
 			_ = json.Unmarshal([]byte(deployment.Env), &env)
@@ -47,7 +55,7 @@ func (a *apiHandlers) getInstanceLaunchFacts(w http.ResponseWriter, r *http.Requ
 			response.Resolved = dto.LaunchResolvedLayer{Status: "available", Value: &resolved}
 		}
 	}
-	writeJSON(w, http.StatusOK, response)
+	return response
 }
 
 func resolvedLaunchFromDesired(instanceUUID, raw string) (proto.ResolvedLaunch, bool) {

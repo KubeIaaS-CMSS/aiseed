@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -76,6 +77,26 @@ func (n *networkAPI) expectCode(method, path, body string, status int, code stri
 	}
 }
 
+func (n *networkAPI) grantNode(uuid string) {
+	n.t.Helper()
+	node, err := n.store.NodeByUUID(uuid)
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	tenant, err := n.store.DefaultTenant()
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	if _, err := n.store.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+		store.GrantActionRead,
+		store.GrantActionUse,
+		store.GrantActionManage,
+		store.GrantActionTerminal,
+	}, time.Time{}, nil); err != nil {
+		n.t.Fatal(err)
+	}
+}
+
 func keys(m map[string]any) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -148,6 +169,7 @@ func TestNetworksAPILifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	n.grantNode(h1.UUID)
 	if _, err := n.store.RenameNode(h1.UUID, "h20-01"); err != nil {
 		t.Fatal(err)
 	}
@@ -273,9 +295,12 @@ func TestNetworksAPILifecycle(t *testing.T) {
 func TestNetworkChangesResyncOnlineNodes(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, uuid := range []string{"online", "offline"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode15145, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode15145)
+		n.grantNode(uuid)
 	}
 	var synced []string
 	signer, _ := roleTestToken(t, n.store, "admin")
@@ -310,9 +335,12 @@ func TestNetworkChangesResyncOnlineNodes(t *testing.T) {
 func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 	n := newNetworkAPI(t)
 	for i, uuid := range []string{"h1", "h2", "h3"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode16683, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode16683)
+		n.grantNode(uuid)
 		inv := proto.NetInventory{Interfaces: []proto.NetInterface{{Name: "bond0", Addrs: []string{"10.20.1." + string(rune('1'+i)) + "/16"}}}}
 		// No direct address: the compute network alone makes the rank reachable.
 		if err := n.store.UpdateNodeStatus(uuid, proto.NodeStatus{
@@ -326,9 +354,14 @@ func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 	ib, _ := n.store.CreateNetwork(&store.Network{Name: "ib-a", Type: netplan.TypeHostRDMA, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	eth, _ := n.store.CreateNetwork(&store.Network{Name: "eth-b", Type: netplan.TypeHostEthernet, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	h := apiHandlers{d: Deps{Store: n.store}}
+	var tenant store.Tenant
+	if err := n.store.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := auth.WithPrincipal(context.Background(), auth.Principal{TenantID: tenant.ID})
 	prepare := func(uuids ...string) (dto.DeployRequest, error) {
 		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: map[string]any{"tp": float64(len(uuids))}}
-		_, err := h.deployments().PrepareDistributedDeployRequest(&req, 1)
+		_, err := h.deployments().PrepareDistributedDeployRequestContext(ctx, &req, 1)
 		return req, err
 	}
 	code := func(err error) any {
@@ -374,9 +407,12 @@ func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 func TestNetworkTestRequests(t *testing.T) {
 	n := newNetworkAPI(t)
 	for i, uuid := range []string{"a", "b", "c", "d"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode19397, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode19397)
+		n.grantNode(uuid)
 		labels := map[string]string{"rack": "r1"}
 		if i >= 2 {
 			labels["rack"] = "r2"
@@ -451,9 +487,12 @@ func TestNetworkTestRequests(t *testing.T) {
 func TestNetworkTestRunReportsRails(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, uuid := range []string{"a", "b"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode24388, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode24388)
+		n.grantNode(uuid)
 	}
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"f","roles":["compute"],"type":"host_rdma"}`, http.StatusCreated)
 	run, err := n.store.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: 1, Kind: "rdma_tool", Pattern: "ring", Scope: "all", Bandwidth: true, Nodes: `["a","b"]`, NodeCount: 2})
@@ -488,6 +527,7 @@ func TestNodeNetworksReportTheServingForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	n.grantNode(node.UUID)
 	inv := proto.NetInventory{Interfaces: []proto.NetInterface{{Name: "eth1", Addrs: []string{"10.40.0.5/24"}}}}
 	if err := n.store.UpdateNodeStatus(node.UUID, proto.NodeStatus{Network: &inv}); err != nil {
 		t.Fatal(err)
@@ -518,7 +558,9 @@ func TestNodeListCarriesTheComputeNetworkAndInstancesKeepRankZero(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	n.grantNode(node.UUID)
 	other, _ := n.store.RegisterNode("plain", store.HashToken("plain"), "plain")
+	n.grantNode(other.UUID)
 	inv := proto.NetInventory{Interfaces: []proto.NetInterface{{Name: "eth0", Addrs: []string{"10.96.0.56/32"}}}}
 	if err := n.store.UpdateNodeStatus(node.UUID, proto.NodeStatus{Network: &inv}); err != nil {
 		t.Fatal(err)
@@ -551,7 +593,7 @@ func TestNodeListCarriesTheComputeNetworkAndInstancesKeepRankZero(t *testing.T) 
 	}
 
 	model, _ := n.store.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/m", Name: "m"})
-	dep, _ := n.store.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, State: "active", NNodes: 2})
+	dep, _ := n.store.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, State: "active", NNodes: 2})
 	if _, err := n.store.CreateInstance(&store.Instance{UUID: "leader", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, NodeRank: 0}); err != nil {
 		t.Fatal(err)
 	}
@@ -571,6 +613,7 @@ func TestRDMAToolTestRequests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		n.grantNode(node.UUID)
 		inv := proto.NetInventory{
 			Interfaces: []proto.NetInterface{{Name: "eth0", Addrs: []string{"10.96.0." + map[string]string{"a": "1", "b": "2"}[uuid] + "/32"}}},
 			RDMAPorts:  []proto.RDMAPort{{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "InfiniBand", RateGbps: 400}},
@@ -641,6 +684,7 @@ func TestNodeListCarriesTheGeneratedSystemLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	n.grantNode(node.UUID)
 	if err := n.store.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{Arch: "amd64", GPUVendor: "nvidia"},
 		Network: &proto.NetInventory{

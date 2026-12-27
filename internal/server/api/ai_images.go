@@ -7,7 +7,6 @@ import (
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/messages"
-	"aiseed.ai/aiseed/internal/server/store"
 )
 
 // validateAskImages applies the image limits to an ask: each message's images
@@ -73,7 +72,7 @@ func writeAskErr(w http.ResponseWriter, err error, req aihelper.AskRequest) bool
 	switch {
 	case err == nil:
 		return true
-	case errors.Is(err, store.ErrNotFound):
+	case isStoreNotFound(err):
 		writeErr(w, http.StatusNotFound, err)
 	case errors.Is(err, aihelper.ErrInferenceServiceUnavailable):
 		writeProductError(w, http.StatusServiceUnavailable, messages.ErrorAIAssistantDeploymentUnavailable,

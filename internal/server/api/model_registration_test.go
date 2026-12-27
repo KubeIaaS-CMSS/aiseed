@@ -39,7 +39,7 @@ func TestCreateModelPreservesEmptyRevisionWhenUpstreamResolvesNothing(t *testing
 			return &modelmeta.Meta{}, nil
 		},
 	}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model","revision":"   ","name":"model"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model","revision":"   ","name":"model"}`))
 	rec := httptest.NewRecorder()
 	h.createModel(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -74,7 +74,7 @@ func TestCreateModelPinsResolvedDefaultBranchRevisionIdempotently(t *testing.T) 
 		},
 	}}
 	for attempt := 0; attempt < 2; attempt++ {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3.5-0.8B"}`))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3.5-0.8B"}`))
 		rec := httptest.NewRecorder()
 		h.createModel(rec, req)
 		if rec.Code != http.StatusCreated {
@@ -114,7 +114,7 @@ func TestCreateModelKeepsAnExplicitRevisionOverTheResolvedOne(t *testing.T) {
 		}
 		return &modelmeta.Meta{ResolvedRevision: "1111111111111111111111111111111111111111"}, nil
 	}}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"huggingface","source_id":"acme/model","revision":"v1.2"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"huggingface","source_id":"acme/model","revision":"v1.2"}`))
 	rec := httptest.NewRecorder()
 	h.createModel(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -142,7 +142,7 @@ func TestQuickRegisterModelIsImmediateIdempotentAndRefreshesInBackground(t *test
 	}}}
 	body := `{"source":"modelscope","source_id":"Org/Model","revision":"main","quantization":"int8","architecture":"Qwen3","context_length":4096}`
 	rec := httptest.NewRecorder()
-	h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+	h.quickRegisterModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -171,7 +171,7 @@ func TestQuickRegisterModelIsImmediateIdempotentAndRefreshesInBackground(t *test
 		t.Fatalf("refreshed model=%+v err=%v", model, err)
 	}
 	duplicate := httptest.NewRecorder()
-	h.quickRegisterModel(duplicate, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+	h.quickRegisterModel(duplicate, tenantHTTPRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
 	if duplicate.Code != http.StatusOK {
 		t.Fatalf("duplicate status/body = %d %s", duplicate.Code, duplicate.Body.String())
 	}
@@ -190,7 +190,7 @@ func TestQuickRegisterModelValidatesSourceAndSourceID(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st}}
 	for _, body := range []string{`{}`, `{"source":"local","source_id":"org/model"}`} {
 		rec := httptest.NewRecorder()
-		h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+		h.quickRegisterModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("body=%s status=%d response=%s", body, rec.Code, rec.Body.String())
 		}
@@ -208,7 +208,7 @@ func TestCreateModelSucceedsUnpinnedWhenMetadataFetchFails(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st, FetchModelMeta: func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
 		return nil, fmt.Errorf("dial tcp: i/o timeout")
 	}}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model"}`))
 	rec := httptest.NewRecorder()
 	h.createModel(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -232,7 +232,7 @@ func TestCreateModelNormalizesModelScopeMainRevision(t *testing.T) {
 		}
 		return &modelmeta.Meta{}, nil
 	}}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model","revision":"main"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model","revision":"main"}`))
 	rec := httptest.NewRecorder()
 	h.createModel(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -253,6 +253,8 @@ func TestRegisterLocalModelEndpointIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	config := `{"model_type":"qwen2","architectures":["Qwen2ForCausalLM"],"torch_dtype":"float16","max_position_embeddings":4096}`
 	h := apiHandlers{d: Deps{
 		Store: st,
@@ -273,7 +275,7 @@ func TestRegisterLocalModelEndpointIsIdempotent(t *testing.T) {
 	}}
 	body := `{"node_uuid":"node-local","path":"/models/Qwen2","name":"Qwen Two"}`
 	for i := 0; i < 2; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body))
 		rec := httptest.NewRecorder()
 		h.registerLocalModel(rec, req)
 		if rec.Code != http.StatusCreated {
@@ -328,12 +330,14 @@ func TestRegisterLocalModelWithoutConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-gguf", store.HashToken("t"), "gguf"); err != nil {
+	grantedNode13432, err := st.RegisterNode("node-gguf", store.HashToken("t"), "gguf")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode13432)
 	h := apiHandlers{d: Deps{Store: st, CallNode: agentFSReadFile(map[string]string{"/models/gguf/README.md": "# gguf"}, true)}}
 	rec := httptest.NewRecorder()
-	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-gguf","path":"/models/gguf"}`)))
+	h.registerLocalModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-gguf","path":"/models/gguf"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -355,12 +359,14 @@ func TestRegisterLocalModelWithoutConfigOnAnOlderAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-old", store.HashToken("t"), "old"); err != nil {
+	grantedNode14659, err := st.RegisterNode("node-old", store.HashToken("t"), "old")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode14659)
 	h := apiHandlers{d: Deps{Store: st, CallNode: agentFSReadFile(nil, false)}}
 	rec := httptest.NewRecorder()
-	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-old","path":"/models/gguf"}`)))
+	h.registerLocalModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-old","path":"/models/gguf"}`)))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "AGENT_UPGRADE_REQUIRED") {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -385,7 +391,7 @@ func TestCreateModelUsesBrowserMetadataWithoutServerFetch(t *testing.T) {
 		},
 	}}
 	body := `{"source":"huggingface","source_id":"acme/model","revision":"main","readme":"# from browser","config_raw":"{\"model_type\":\"qwen2\",\"architectures\":[\"Qwen2ForCausalLM\"],\"torch_dtype\":\"float16\",\"max_position_embeddings\":4096}","weight_bytes":1234,"logo_data":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","browser_metadata":true}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	h.createModel(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -415,7 +421,7 @@ func TestCreateModelClampsBrowserREADME(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st}}
 	readme := strings.Repeat("x", maxModelREADMEBytes+100)
 	body := fmt.Sprintf(`{"source":"huggingface","source_id":"acme/large-readme","revision":"main","readme":%s,"browser_metadata":true}`, strconv.Quote(readme))
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	h.createModel(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -433,7 +439,7 @@ func TestRefreshHuggingFaceModelUsesBrowserMetadataWithoutServerFetch(t *testing
 		t.Fatal(err)
 	}
 	defer st.Close()
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +452,7 @@ func TestRefreshHuggingFaceModelUsesBrowserMetadataWithoutServerFetch(t *testing
 		},
 	}}
 	body := `{"readme":"# refreshed in browser","config_raw":"{\"model_type\":\"qwen2\",\"architectures\":[\"Qwen2ForCausalLM\"],\"torch_dtype\":\"float16\",\"max_position_embeddings\":8192}","weight_bytes":5678,"browser_metadata":true}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.refreshModelMetadata(rec, req)
@@ -468,12 +474,12 @@ func TestRefreshHuggingFaceModelRejectsEmptyBrowserMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{"browser_metadata":true}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{"browser_metadata":true}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.refreshModelMetadata(rec, req)
@@ -487,8 +493,10 @@ func TestDownloadModelRejectsActivePeerSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})
+	model, _ := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})
 	node, _ := st.RegisterNode("node-1", store.HashToken("t"), "node")
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if _, err := st.UpsertModelFile(&store.ModelFile{
 		ModelID: model.ID, NodeID: node.ID, Path: "Qwen3", State: proto.MFSyncing,
 		Acquisition: proto.ModelAcquirePeer, TransferID: "transfer-1",
@@ -496,7 +504,7 @@ func TestDownloadModelRejectsActivePeerSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-1"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-1"}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": "1"}))
 	rec := httptest.NewRecorder()
 	h.downloadModel(rec, req)
@@ -515,8 +523,10 @@ func TestDownloadModelLeavesARunningDownloadAndRestartsAFailedOne(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer st.Close()
-	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})
+	model, _ := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})
 	node, _ := st.RegisterNode("node-1", store.HashToken("t"), "node")
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	row, err := st.UpsertModelFile(&store.ModelFile{
 		ModelID: model.ID, NodeID: node.ID, Path: "Qwen3", State: proto.MFDownloading,
 		Acquisition: proto.ModelAcquireDownload, TransferID: "download-1",
@@ -527,7 +537,7 @@ func TestDownloadModelLeavesARunningDownloadAndRestartsAFailedOne(t *testing.T) 
 	h := apiHandlers{d: Deps{Store: st}}
 	download := func() {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-1"}`))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-1"}`))
 		req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 		rec := httptest.NewRecorder()
 		h.downloadModel(rec, req)
@@ -561,7 +571,7 @@ func TestDownloadModelRejectsLocalSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	model, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "node/model", Name: "local"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "node/model", Name: "local"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,8 +579,10 @@ func TestDownloadModelRejectsLocalSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	h := apiHandlers{d: Deps{Store: st}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-local-download"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-local-download"}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.downloadModel(rec, req)
@@ -595,12 +607,15 @@ func TestDownloadModelRejectsWhenTheStorageIsDisabled(t *testing.T) {
 	if _, err := st.UpdateStorage(storages[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
-	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})
-	if _, err := st.RegisterNode("node-1", store.HashToken("t"), "node"); err != nil {
+	model, _ := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})
+	node, err := st.RegisterNode("node-1", store.HashToken("t"), "node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, storages[0].ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	h := apiHandlers{d: Deps{Store: st}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-1"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/download", strings.NewReader(`{"node_uuid":"node-1"}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.downloadModel(rec, req)
@@ -633,7 +648,7 @@ func TestModelContractIsSeededAtRegistrationAndNotByRefresh(t *testing.T) {
 		}, nil
 	}}}
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"huggingface","source_id":"acme/offline","revision":"main"}`)))
+	h.createModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"huggingface","source_id":"acme/offline","revision":"main"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -642,14 +657,14 @@ func TestModelContractIsSeededAtRegistrationAndNotByRefresh(t *testing.T) {
 		t.Fatalf("registered without metadata: %+v err=%v", models, err)
 	}
 
-	template, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "acme/template-weights", Revision: "master", Name: "acme/template-weights"})
+	template, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "acme/template-weights", Revision: "master", Name: "acme/template-weights"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	reachable = true
 	for _, model := range []*store.Model{&models[0], template} {
 		refresh := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/metadata/refresh", model.ID), nil)
+		request := tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/metadata/refresh", model.ID), nil)
 		routeContext := chi.NewRouteContext()
 		routeContext.URLParams.Add("id", fmt.Sprint(model.ID))
 		h.refreshModelMetadata(refresh, request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext)))

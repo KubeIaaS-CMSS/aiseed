@@ -10,19 +10,19 @@ import (
 func TestStorageOutageIsOnTheTimelineOfDeploymentsReadingIt(t *testing.T) {
 	f := newStorageFixture(t)
 	st := f.st
-	onNFS, err := st.CreateDeployment(&Deployment{Name: "q06", ServedName: "q06", State: DeployActive, NodeID: f.n1.ID, Replicas: 1, SaveToStorageID: f.nfs.ID})
+	onNFS, err := st.CreateDeployment(&Deployment{TenantID: f.tenant, Name: "q06", ServedName: "q06", State: DeployActive, NodeID: f.n1.ID, Replicas: 1, SaveToStorageID: f.nfs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	onLocal, err := st.CreateDeployment(&Deployment{Name: "local", ServedName: "local", State: DeployActive, NodeID: f.n1.ID, Replicas: 1, SaveToStorageID: f.local.ID})
+	onLocal, err := st.CreateDeployment(&Deployment{TenantID: f.tenant, Name: "local", ServedName: "local", State: DeployActive, NodeID: f.n1.ID, Replicas: 1, SaveToStorageID: f.local.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	elsewhere, err := st.CreateDeployment(&Deployment{Name: "n2", ServedName: "n2", State: DeployActive, NodeID: f.n2.ID, Replicas: 1, SaveToStorageID: f.nfs.ID})
+	elsewhere, err := st.CreateDeployment(&Deployment{TenantID: f.tenant, Name: "n2", ServedName: "n2", State: DeployActive, NodeID: f.n2.ID, Replicas: 1, SaveToStorageID: f.nfs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := st.CreateDeployment(&Deployment{Name: "old", ServedName: "old", State: DeployActive, NodeID: f.n1.ID, Replicas: 1, SaveToStorageID: f.nfs.ID})
+	stopped, err := st.CreateDeployment(&Deployment{TenantID: f.tenant, Name: "old", ServedName: "old", State: DeployActive, NodeID: f.n1.ID, Replicas: 1, SaveToStorageID: f.nfs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

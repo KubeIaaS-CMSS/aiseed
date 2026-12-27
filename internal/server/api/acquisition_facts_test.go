@@ -71,7 +71,7 @@ func TestDeploymentAndPresenceCarryNodeNames(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := st.CreateDeployment(&store.Deployment{
+	deployment, err := st.CreateDeployment(&store.Deployment{TenantID: 1,
 		Name: "d", ModelID: model.ID, NodeID: target.ID, Engine: "vllm", ServedName: "m", State: "active",
 	})
 	if err != nil {

@@ -47,7 +47,7 @@ func newPreemptibleProxy(t *testing.T, level string, replies ...string) (*Proxy,
 // presetDeployment is a sleepable deployment of the yield policy, with its
 // defaults.
 func presetDeployment(yield string) *store.Deployment {
-	dep := &store.Deployment{Engine: "vllm", Sleepable: true}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", Sleepable: true}
 	p, _ := yieldpolicy.Parse(yield, yieldpolicy.Overrides{})
 	dep.SetPolicy(p)
 	return dep

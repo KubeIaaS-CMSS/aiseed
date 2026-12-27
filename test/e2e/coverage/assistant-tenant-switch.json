@@ -1,0 +1,23 @@
+{
+  "contract_id": "aiseed/assistant/tenant-switch-conversation-boundary",
+  "name": "切换租户后隔离助手会话、草稿、在途请求和外部凭据",
+  "priority": "P0",
+  "page_id": "console-assistant",
+  "test_file": "test/e2e/assistant_tenant_switch_browser.py",
+  "test_function": "test_assistant_tenant_switch",
+  "command": "python3 -B test/e2e/tenant_switch_boundary.py --case assistant --locale en",
+  "lane": "local-real-server-sqlite-external-openai-fixture",
+  "identity": "同一账号在两个租户各有独立会话和已保存的外部助手配置，从第二个标签切换租户",
+  "product_contracts": [
+    "docs/adr/0103-tenant-identity-and-resource-governance.md",
+    "docs/adr/0106-ai-assistant-model-sources.md",
+    "ui/src/assistant/AssistantContext.tsx",
+    "ui/src/assistant/AssistantPanel.tsx",
+    "ui/src/assistant/threads.ts"
+  ],
+  "required_evidence": ["configuration", "ui", "request", "upstream", "cleanup"],
+  "missing": [
+    "MISSING: 独立成员撤权、确认卡拒绝和 MCP 重新鉴权",
+    "N/A: 此用例使用两个严格的本地 OpenAI 兼容 upstream，不验证内部部署、容器或第三方服务"
+  ]
+}

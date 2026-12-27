@@ -92,6 +92,7 @@ func TestAPIKeySuspensionPausesOnlyNewAuthentication(t *testing.T) {
 	now := start
 	st.apiKeys.now = func() time.Time { return now }
 	dep := scopeTestDeployment(t, st, "suspension-grant")
+	createCredentialOwner(t, st, 7)
 	full, err := st.CreateScopedAPIKey("limited", 7, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}})
 	if err != nil {
 		t.Fatal(err)

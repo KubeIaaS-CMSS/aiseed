@@ -25,7 +25,7 @@ const (
 // free, led from a node that leads no other replica, each rank trial-planned
 // with the deployment's stored configuration. Nothing is written.
 func (a *apiHandlers) suggestUnit(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -67,7 +67,7 @@ func (a *apiHandlers) suggestUnit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	groups, counts := planning.SuggestUnitGroups(facts)
-	model, err := a.d.Store.GetModel(dep.ModelID)
+	model, err := a.modelForRequest(r.Context(), dep.ModelID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -119,6 +119,9 @@ func (a *apiHandlers) unitSuggestFacts(dep *store.Deployment, listed []dto.UnitI
 		for i, uuid := range append([]string{unit.NodeUUID}, followerUUIDs(unit)...) {
 			ranks = append(ranks, planning.ListedRank{NodeUUID: uuid, GPUs: perRank, Leader: i == 0})
 		}
+	}
+	if dep.TenantID != 0 {
+		return planning.LoadUnitSuggestFactsForTenant(a.d.Store, a.networks().Resolve, dep, dep.TenantID, reqs, ranks, a.d.Online, a.ucxNetlinkHangOf(), dep.NNodes, perRank)
 	}
 	return planning.LoadUnitSuggestFacts(a.d.Store, a.networks().Resolve, dep, reqs, ranks, a.d.Online, a.ucxNetlinkHangOf(), dep.NNodes, perRank)
 }

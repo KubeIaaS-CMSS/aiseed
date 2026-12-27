@@ -152,7 +152,7 @@ func setupModelSyncController(t *testing.T) (*store.Store, *store.Model, *store.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +164,8 @@ func setupModelSyncController(t *testing.T) (*store.Store, *store.Model, *store.
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNodeForTenant(t, st, src.ID, model.TenantID)
+	grantTestNodeForTenant(t, st, dst.ID, model.TenantID)
 	reportManagementAddress(t, st, "src", "10.0.0.1")
 	reportManagementAddress(t, st, "dst", "10.0.0.2")
 	if _, err := st.UpsertModelFile(&store.ModelFile{
@@ -240,7 +242,7 @@ func TestSyncModelToNodeDoesNotReuseAbsolutePathFromPreviousDownload(t *testing.
 	}
 	hub := &modelSyncHub{online: map[string]bool{"src": true, "dst": true}, called: make(chan struct{}), release: make(chan struct{})}
 	c := New(st, hub, nil)
-	if _, err := c.Transfers().Sync(context.Background(), model.ID, dst.UUID, src.UUID, -1); err != nil {
+	if _, err := c.Transfers().SyncForTenant(context.Background(), model.TenantID, model.ID, dst.UUID, src.UUID, -1); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -269,7 +271,7 @@ func TestAnOperatorsSyncRateReachesTheTransfer(t *testing.T) {
 	}
 	hub := &modelSyncHub{online: map[string]bool{"src": true, "dst": true}, called: make(chan struct{}), release: make(chan struct{})}
 	c := New(st, hub, nil)
-	if _, err := c.Transfers().Sync(context.Background(), model.ID, dst.UUID, src.UUID, 4096); err != nil {
+	if _, err := c.Transfers().SyncForTenant(context.Background(), model.TenantID, model.ID, dst.UUID, src.UUID, 4096); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -507,7 +509,7 @@ func TestCancelModelSyncStopsCoordinatorAndTarget(t *testing.T) {
 	pushedBefore := len(hub.updates)
 	hub.onStop = func() { waitForModelSyncIdle(t, c, testModelFileKey(t, st, model.ID, dst.ID)) }
 	hub.mu.Unlock()
-	canceled, err := c.Transfers().Cancel(context.Background(), model.ID, dst.UUID)
+	canceled, err := c.Transfers().CancelForTenant(context.Background(), model.TenantID, model.ID, dst.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +671,7 @@ func TestPeerSyncSkipsAHolderWithoutAStoragePath(t *testing.T) {
 	}
 
 	// Asked to probe a copy between them, the controller explains why not.
-	err = c.Transfers().Probe(context.Background(), model.ID, "dst", "src")
+	err = c.Transfers().ProbeForTenant(context.Background(), model.TenantID, model.ID, "dst", "src")
 	var product interface{ Code() string }
 	if !errors.As(err, &product) || product.Code() != messages.ErrorNoStoragePath {
 		t.Fatalf("probe err = %v", err)
@@ -709,10 +711,32 @@ func TestProbeModelSyncAsksForTheCopysTargetPath(t *testing.T) {
 	}
 	hub := &probingHub{modelSyncHub: &modelSyncHub{online: map[string]bool{"src": true, "dst": true}}}
 	c := New(st, hub, nil)
-	if err := c.Transfers().Probe(context.Background(), model.ID, dst.UUID, "src"); err != nil {
+	if err := c.Transfers().ProbeForTenant(context.Background(), model.TenantID, model.ID, dst.UUID, "src"); err != nil {
 		t.Fatal(err)
 	}
 	if len(hub.probed) != 1 || hub.probed[0].TargetPath != relModelPath(model) || !hub.probed[0].AllowRelay {
 		t.Fatalf("probe = %+v, want target path %q", hub.probed, relModelPath(model))
+	}
+}
+
+func TestTenantScopedModelSyncRejectsForeignTenant(t *testing.T) {
+	st, model, src, dst, _ := setupModelSyncController(t)
+	actions := []string{store.GrantActionRead, store.GrantActionUse}
+	for _, node := range []*store.Node{src, dst} {
+		if _, err := st.GrantTenantResource(1, node.ID, 0, store.ResourceTypeNode, actions, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hub := &probingHub{modelSyncHub: &modelSyncHub{online: map[string]bool{"src": true, "dst": true}}}
+	c := New(st, hub, nil)
+	if err := c.Transfers().ProbeForTenant(context.Background(), 1, model.ID, dst.UUID, src.UUID); err != nil {
+		t.Fatalf("granted tenant probe: %v", err)
+	}
+	other, err := st.CreateTenant("foreign-model-sync", "Foreign model sync", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Transfers().ProbeForTenant(context.Background(), other.ID, model.ID, dst.UUID, src.UUID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("foreign tenant probe error = %v, want not found", err)
 	}
 }

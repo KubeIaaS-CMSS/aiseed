@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -16,6 +17,10 @@ func TestModelCopyRejectsSameLocationAsBadRequest(t *testing.T) {
 	env := testenv.New(t)
 	st := env.Store()
 	client := env.API(t)
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	source, err := st.RegisterNode("copy-source", store.HashToken("source"), "copy-source")
 	if err != nil {
 		t.Fatal(err)
@@ -24,7 +29,13 @@ func TestModelCopyRejectsSameLocationAsBadRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "copy-model", Name: "copy-model"})
+	for _, node := range []*store.Node{source, target} {
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode,
+			[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model, err := st.UpsertModel(&store.Model{TenantID: tenant.ID, Source: "local", SourceID: "copy-model", Name: "copy-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,6 +43,12 @@ func TestModelCopyRejectsSameLocationAsBadRequest(t *testing.T) {
 	shared, err := st.CreateStorage(&store.Storage{Name: "copy-shared", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/mnt/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, storageID := range []uint{localID, shared.ID} {
+		if _, err := st.GrantTenantResource(tenant.ID, storageID, 0, store.ResourceTypeStorage,
+			[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, file := range []*store.ModelFile{
 		{ModelID: model.ID, StorageID: localID, NodeID: source.ID, Path: "/models/copy-model", State: proto.MFPresent},

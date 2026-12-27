@@ -43,16 +43,20 @@ func TestSharedDirectoryDeletionResumesOnlyUnacknowledgedCachesAfterDatabaseReop
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "adopted", Name: "adopted"})
+	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/model", Name: "downloaded"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, Path: "org/model", State: proto.MFPresent, Acquisition: proto.ModelAcquireImported})
+	source, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, Path: "org/model", State: proto.MFPresent, Acquisition: proto.ModelAcquireDownload})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, node := range nodes {
-		if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, NodeID: node.ID, Path: filepath.Join(root, fmt.Sprintf("cache-%d", i), "model"), State: proto.MFPresent, Acquisition: proto.ModelAcquireCopy}); err != nil {
+		path := filepath.Join(root, "cache-0", "model")
+		if i == 1 {
+			path = "org/model" // not yet replaced with the agent's absolute path
+		}
+		if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, NodeID: node.ID, Path: path, State: proto.MFPresent, Acquisition: proto.ModelAcquireCopy}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,7 +68,13 @@ func TestSharedDirectoryDeletionResumesOnlyUnacknowledgedCachesAfterDatabaseReop
 	if err != nil || len(caches) != 2 {
 		t.Fatalf("withdrawn caches=%+v err=%v", caches, err)
 	}
+	for _, pending := range append(caches, *intent) {
+		if task, ok := st.ModelFileTask(&pending, model); ok {
+			t.Fatalf("receipt-aware removal also emitted a model task: %+v", task)
+		}
+	}
 	sourcePath := filepath.Join(storage.Path, source.Path)
+	cachePaths := []string{caches[0].Path, filepath.Join(storage.CachePath, "org/model")}
 	writeDirectory := func(path, contents string) {
 		t.Helper()
 		if err := os.MkdirAll(path, 0o700); err != nil {
@@ -81,7 +91,7 @@ func TestSharedDirectoryDeletionResumesOnlyUnacknowledgedCachesAfterDatabaseReop
 			t.Fatalf("directory %s contents=%q err=%v, want %q", path, got, err, want)
 		}
 	}
-	for _, path := range []string{sourcePath, caches[0].Path, caches[1].Path} {
+	for _, path := range []string{sourcePath, cachePaths[0], cachePaths[1]} {
 		writeDirectory(path, "original")
 	}
 	assertPending := func(expected store.ModelFile) {
@@ -115,7 +125,8 @@ func TestSharedDirectoryDeletionResumesOnlyUnacknowledgedCachesAfterDatabaseReop
 				t.Fatalf("unexpected cache executor %s", node)
 			}
 			cache := caches[index]
-			if p["path"] != cache.Path || p["eviction_id"] != cache.TransferID {
+			cachePath := cachePaths[index]
+			if p["path"] != cachePath || p["eviction_id"] != cache.TransferID {
 				t.Fatalf("cache identity changed: %+v want=%+v", p, cache)
 			}
 			assertPending(cache)
@@ -125,18 +136,18 @@ func TestSharedDirectoryDeletionResumesOnlyUnacknowledgedCachesAfterDatabaseReop
 			cacheCalls[index]++
 			raw, replay := receipts[cache.TransferID]
 			if !replay {
-				if err := os.RemoveAll(cache.Path); err != nil {
+				if err := os.RemoveAll(cachePath); err != nil {
 					t.Fatal(err)
 				}
-				raw, _ = json.Marshal(map[string]any{"removed": true, "path": cache.Path, "eviction_id": cache.TransferID})
+				raw, _ = json.Marshal(map[string]any{"removed": true, "path": cachePath, "eviction_id": cache.TransferID})
 				receipts[cache.TransferID] = raw
-				writeDirectory(cache.Path, "replacement")
+				writeDirectory(cachePath, "replacement")
 			}
 			if index == 1 && cacheCalls[index] == 1 {
 				return nil, context.DeadlineExceeded
 			}
 			if index == 1 && cacheCalls[index] == 2 {
-				return json.Marshal(map[string]any{"removed": true, "path": cache.Path, "eviction_id": "different-operation"})
+				return json.Marshal(map[string]any{"removed": true, "path": cachePath, "eviction_id": "different-operation"})
 			}
 			return raw, nil
 		}
@@ -226,7 +237,7 @@ func TestSharedDirectoryDeletionResumesOnlyUnacknowledgedCachesAfterDatabaseReop
 	if current, err := st.ModelFileByID(replacement.ID); err != nil || !current.Ready() {
 		t.Fatalf("late completion consumed same-path replacement: %+v %v", current, err)
 	}
-	for _, path := range []string{sourcePath, caches[0].Path, caches[1].Path} {
+	for _, path := range []string{sourcePath, cachePaths[0], cachePaths[1]} {
 		assertDirectory(path, "replacement")
 	}
 	if cacheCalls != [2]int{1, 3} || sourceCalls != 2 {

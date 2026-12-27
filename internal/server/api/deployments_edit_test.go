@@ -27,7 +27,7 @@ func withID(req *http.Request, id uint) *http.Request {
 func getDraft(t *testing.T, h *apiHandlers, id uint) (dto.DeploymentDraft, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.getDeploymentDraft(rec, withID(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d/draft", id), nil), id))
+	h.getDeploymentDraft(rec, withID(tenantHTTPRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d/draft", id), nil), id))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("draft = %d %s", rec.Code, rec.Body)
 	}
@@ -53,7 +53,7 @@ func putEdit(t *testing.T, h *apiHandlers, id uint, body any, dryRun bool) (int,
 		path += "?dry_run=1"
 	}
 	rec := httptest.NewRecorder()
-	h.editDeployment(rec, withID(httptest.NewRequest(http.MethodPut, path, strings.NewReader(raw)), id))
+	h.editDeployment(rec, withID(tenantHTTPRequest(http.MethodPut, path, strings.NewReader(raw)), id))
 	return rec.Code, rec.Body.String()
 }
 
@@ -384,7 +384,7 @@ func TestEvaluateForAnEditExcludesTheDeploymentsOwnUsage(t *testing.T) {
 	evaluate := func(extra string) string {
 		rec := httptest.NewRecorder()
 		body := fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","placement_mode":"manual","target_vendor":"nvidia"%s}`, modelID, extra)
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("evaluate = %d %s", rec.Code, rec.Body)
 		}
@@ -494,7 +494,7 @@ func TestMultiNodeDraftLocksItsRanks(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	big, labelled := nodeIDOf(t, st, "auto-big"), nodeIDOf(t, st, "auto-labelled")
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1,
 		Name: "multi", ServedName: "multi", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", State: store.DeployActive,
 		NodeID: big, NodeIDs: fmt.Sprintf("[%d,%d]", big, labelled), NNodes: 2, Replicas: 1,
 		Placement: `{"tp":1,"pp":2}`, QuickParams: `{"max_model_len":8192}`, MasterAddr: "10.0.0.1", MasterPort: 29500,
@@ -527,7 +527,7 @@ func TestEditDGPUReshapeCannotRoll(t *testing.T) {
 	st := h.d.Store
 	rec := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"name":"reshaped","model_id":%d,"engine":"vllm","node_uuid":"reshape-node","replicas":2,"quick_params":{},"vram_limit_gib":8}`, modelID)
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}

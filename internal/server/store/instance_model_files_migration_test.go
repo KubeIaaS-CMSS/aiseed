@@ -37,7 +37,7 @@ func beforeReads(t *testing.T) (*storageFixture, map[string]uint) {
 		}
 		ids[name] = created.ID
 	}
-	dep, err := st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

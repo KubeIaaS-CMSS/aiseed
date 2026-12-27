@@ -16,7 +16,7 @@ func TestOrderDeploymentSleepUpdatesLevelAndModeTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, Name: "sleep-order", ServedName: "sleep-order", Engine: "vllm", Sleepable: true, State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, Name: "sleep-order", ServedName: "sleep-order", Engine: "vllm", Sleepable: true, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestOrderDeploymentSleepRollsBackWhenAnInstanceSpecIsInvalid(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, Name: "sleep-rollback", ServedName: "sleep-rollback", Engine: "vllm", Sleepable: true, State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, Name: "sleep-rollback", ServedName: "sleep-rollback", Engine: "vllm", Sleepable: true, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestSleepFailureRollsBackOnlyTheMatchingIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, Name: "sleep-failure", ServedName: "sleep-failure", Engine: "vllm", Sleepable: true, DesiredSleep: 1, State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, Name: "sleep-failure", ServedName: "sleep-failure", Engine: "vllm", Sleepable: true, DesiredSleep: 1, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestOrderInstancesSleepWritesOnlyTheNamedInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, Name: "replica-sleep", ServedName: "replica-sleep", Engine: "vllm", Sleepable: true, Replicas: 2, State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, Name: "replica-sleep", ServedName: "replica-sleep", Engine: "vllm", Sleepable: true, Replicas: 2, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestSleepFailureOnOneReplicaKeepsTheOthersAsleep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, Name: "replica-fail", ServedName: "replica-fail", Engine: "vllm", Sleepable: true, Replicas: 2, State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, Name: "replica-fail", ServedName: "replica-fail", Engine: "vllm", Sleepable: true, Replicas: 2, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestCreateInstanceStartsUnderTheDeploymentsStandingSleepOrder(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, Name: "stamp", ServedName: "stamp", Engine: "vllm", Sleepable: true, Replicas: 2, State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, Name: "stamp", ServedName: "stamp", Engine: "vllm", Sleepable: true, Replicas: 2, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

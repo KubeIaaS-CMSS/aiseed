@@ -14,6 +14,16 @@ import (
 type databaseFileUse struct {
 	info    os.FileInfo
 	closing bool
+	db      *gorm.DB // published under databaseFiles, never read from an initializing Store
+}
+
+func (s *Store) publishDatabaseConnection(db *gorm.DB) {
+	databaseFiles.Lock()
+	defer databaseFiles.Unlock()
+	if use, ok := databaseFiles.uses[s]; ok {
+		use.db = db
+		databaseFiles.uses[s] = use
+	}
 }
 
 // Permission repair opens and closes ordinary file descriptors, which would
@@ -53,8 +63,13 @@ func (s *Store) prepareDatabase(dsn string, policies ...securefile.Policy) error
 		if err := verifyDatabase(dsn, policy); err != nil {
 			return fmt.Errorf("verify database %s already open in this process: %w; close existing database connections before repairing permissions", path, err)
 		}
-	} else if err := protectDatabase(dsn, true, policy); err != nil {
-		return err
+	} else {
+		if err := checkTenantDatabaseFile(path); err != nil {
+			return err
+		}
+		if err := protectDatabase(dsn, true, policy); err != nil {
+			return err
+		}
 	}
 	info, err = os.Lstat(path)
 	if err != nil {

@@ -26,7 +26,7 @@ func TestStoredRankBlindManualCommandStillLaunches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := &store.Deployment{ID: 7, Image: "vllm/vllm-openai:v0.25.1", ContainerOverrides: string(overrides)}
+	dep := &store.Deployment{TenantID: 1, ID: 7, Image: "vllm/vllm-openai:v0.25.1", ContainerOverrides: string(overrides)}
 	for rank := range 2 {
 		req := LaunchRequest{
 			Engine: "vllm", Model: &store.Model{ID: 1, WeightBytes: 1 << 30}, Quick: launchConfig(t, deploy.EngineVLLM),

@@ -35,7 +35,7 @@ func newSleepableRoute(t *testing.T, name string) (*Proxy, *store.Store, uint, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active", Sleepable: true})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active", Sleepable: true}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -165,7 +165,7 @@ func (r *evaluateState) loadEligible(requests func(*store.Node) map[int]planning
 	if r.eligibleLoaded {
 		return
 	}
-	r.resp.EligibleNodes, r.resp.PoolPartitionCapability, r.fleet = r.s.evaluateEligibleNodes(r.selection, r.pool, r.poolErr, IsAutomaticPlacement(r.req) && r.req.NNodes <= 1, requests)
+	r.resp.EligibleNodes, r.resp.PoolPartitionCapability, r.fleet = r.s.evaluateEligibleNodes(r.ctx, r.selection, r.pool, r.poolErr, IsAutomaticPlacement(r.req) && r.req.NNodes <= 1, requests)
 	r.eligibleLoaded = true
 }
 

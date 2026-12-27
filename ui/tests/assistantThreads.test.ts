@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { IDBFactory } from "fake-indexeddb";
 import { MAX_THREADS, memoryThreadDB, newestFirst, openThreadDB, overflow, titleFrom, type Thread } from "../src/assistant/threads.ts";
 
-const thread = (id: string, userID: number, updatedAt: number): Thread => ({
-  id, userID, title: id, createdAt: updatedAt, updatedAt,
+const thread = (id: string, userID: number, updatedAt: number, tenantID = 1): Thread => ({
+  id, userID, tenantID,
+  title: id, createdAt: updatedAt, updatedAt,
   turns: [{ task: "ask", question: id, images: ["data:image/png;base64,AAAA"], status: "done", text: "answer", reasoning: "", steps: [] }],
 });
 
@@ -14,15 +15,24 @@ for (const [name, open] of [["IndexedDB", () => openThreadDB(new IDBFactory())],
     await db.put(thread("a", 1, 10));
     await db.put(thread("b", 1, 20));
     await db.put(thread("c", 2, 30));
-    const mine = (await db.list(1)).sort(newestFirst);
+    const mine = (await db.list(1, 1)).sort(newestFirst);
     assert.deepEqual(mine.map((x) => x.id), ["b", "a"]);
     assert.deepEqual(mine[1].turns[0].images, ["data:image/png;base64,AAAA"]);
-    assert.deepEqual((await db.list(2)).map((x) => x.id), ["c"]);
+    assert.deepEqual((await db.list(2, 1)).map((x) => x.id), ["c"]);
     await db.put({ ...thread("a", 1, 40), title: "renamed" });
-    assert.equal((await db.list(1)).find((x) => x.id === "a")?.title, "renamed");
+    assert.equal((await db.list(1, 1)).find((x) => x.id === "a")?.title, "renamed");
     await db.remove(["a", "missing"]);
     await db.remove([]);
-    assert.deepEqual((await db.list(1)).map((x) => x.id), ["b"]);
+    assert.deepEqual((await db.list(1, 1)).map((x) => x.id), ["b"]);
+  });
+
+  test(`${name}: threads are isolated between tenants for one account`, async () => {
+    const db = await open();
+    await db.put(thread("tenant-a", 1, 10, 101));
+    await db.put(thread("tenant-b", 1, 20, 202));
+    const listForTenant = db.list as unknown as (userID: number, tenantID: number) => Promise<Thread[]>;
+    assert.deepEqual((await listForTenant(1, 101)).map((x) => x.id), ["tenant-a"]);
+    assert.deepEqual((await listForTenant(1, 202)).map((x) => x.id), ["tenant-b"]);
   });
 }
 

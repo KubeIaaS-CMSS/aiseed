@@ -351,7 +351,7 @@ func TestRenameNodeEndpointDoesNotExposeToken(t *testing.T) {
 	}
 }
 
-func TestGetNodeOnlyReturnsTokenToAdmin(t *testing.T) {
+func TestGetNodeNeverReturnsToken(t *testing.T) {
 	st, err := store.Open("file:api_node_token_acl_test?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -360,6 +360,7 @@ func TestGetNodeOnlyReturnsTokenToAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, n)
 	signer, err := auth.NewTokenSigner("node-token-acl-test", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -370,7 +371,7 @@ func TestGetNodeOnlyReturnsTokenToAdmin(t *testing.T) {
 		if signErr != nil {
 			t.Fatal(signErr)
 		}
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+n.UUID, nil)
+		req := tenantHTTPRequest(http.MethodGet, "/api/v1/nodes/"+n.UUID, nil)
 		req.Header.Set("Authorization", "Bearer "+jwt)
 		req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": n.UUID}))
 		rec := httptest.NewRecorder()
@@ -388,9 +389,10 @@ func TestGetNodeOnlyReturnsTokenToAdmin(t *testing.T) {
 	if _, ok := call("user")["token"]; ok {
 		t.Fatal("ordinary management user received node token")
 	}
-	if got, ok := call("admin")["token"].(string); !ok || got != token {
-		t.Fatalf("admin token = %q, want %q", got, token)
+	if _, ok := call("admin")["token"]; ok {
+		t.Fatal("admin node detail leaked the node token")
 	}
+	_ = token
 }
 
 func TestNodeDTOKeepsResourceGroupAsPlainLabel(t *testing.T) {
@@ -727,9 +729,11 @@ func TestDeleteNodeEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("node-delete", store.HashToken("t"), "node-delete"); err != nil {
+	grantedNode31355, err := st.RegisterNode("node-delete", store.HashToken("t"), "node-delete")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode31355)
 	h := apiHandlers{d: Deps{Store: st}}
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/node-delete?force=true", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-delete"}))

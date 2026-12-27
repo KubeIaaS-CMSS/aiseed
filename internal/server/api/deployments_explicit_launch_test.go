@@ -25,9 +25,11 @@ func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("eager-node", store.HashToken("token"), "eager-node"); err != nil {
+	grantedNode706, err := st.RegisterNode("eager-node", store.HashToken("token"), "eager-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode706)
 	if err := st.UpdateNodeStatus("eager-node", proto.NodeStatus{Sys: proto.SysInfo{Hostname: "eager-node", GPUVendor: "nvidia", Framework: "cuda"}, GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +54,7 @@ func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"eager-node","engine":%q,"image":%q,"served_name":%q,"quick_params":{"enforce_eager":true}}`, model.ID, tc.engine, tc.image, tc.engine)
 			preview := httptest.NewRecorder()
-			h.evaluate(preview, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(preview, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if preview.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d %s", preview.Code, preview.Body.String())
 			}
@@ -64,7 +66,7 @@ func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
 				t.Fatalf("quick eager did not reach %s launch: params=%v command=%v", tc.engine, resolved.EffectiveParams, resolved.Command)
 			}
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d %s", created.Code, created.Body.String())
 			}
@@ -91,16 +93,18 @@ func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("custom-node", store.HashToken("token"), "custom-node"); err != nil {
+	grantedNode3624, err := st.RegisterNode("custom-node", store.HashToken("token"), "custom-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode3624)
 	if err := st.UpdateNodeStatus("custom-node", proto.NodeStatus{Sys: proto.SysInfo{Hostname: "custom-node", GPUVendor: "nvidia", Framework: "cuda"}, GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"custom-node","engine":"sglang","image":"private.example/sglang:custom","replicas":3,"extra_args":"--log-level error","container_overrides":{"env":{"USER_FLAG":"yes"},"extra_mounts":[{"container_path":"/work","host_path":"/work"}]}}`, model.ID)
 	h := &apiHandlers{d: Deps{Store: st}}
 	preview := httptest.NewRecorder()
-	h.evaluate(preview, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(preview, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if preview.Code != http.StatusOK {
 		t.Fatalf("evaluate=%d %s", preview.Code, preview.Body.String())
 	}
@@ -112,7 +116,7 @@ func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
 		t.Fatalf("preview lost explicit launch inputs: %+v", evaluated)
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d %s", created.Code, created.Body.String())
 	}
@@ -148,7 +152,7 @@ func TestEvaluateAndCreateShareReplicaValidation(t *testing.T) {
 			t.Run(tc.name+endpoint, func(t *testing.T) {
 				body := `{` + tc.shape + `}`
 				rec := httptest.NewRecorder()
-				request := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader(body))
+				request := tenantHTTPRequest(http.MethodPost, endpoint, strings.NewReader(body))
 				if endpoint == "/api/v1/evaluate" {
 					// Evaluation is the interactive endpoint: the same code
 					// create answers 400 with arrives as a field error on a
@@ -209,9 +213,11 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.RegisterNode("invalid-create-node", store.HashToken("token"), "invalid-create-node"); err != nil {
+			grantedNode9408, err := st.RegisterNode("invalid-create-node", store.HashToken("token"), "invalid-create-node")
+			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, grantedNode9408)
 			if err := st.UpdateNodeStatus("invalid-create-node", proto.NodeStatus{Sys: proto.SysInfo{Hostname: "invalid-create-node", GPUVendor: "nvidia", Framework: "cuda"}, GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true}}}); err != nil {
 				t.Fatal(err)
 			}
@@ -221,7 +227,7 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"template_id":%d,"template_spec_name":"fp8-balanced","node_uuid":"invalid-create-node"%s,"container_overrides":%s}`, template.ID, quick, tc.overrides)
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("create status/body=%d %s", rec.Code, rec.Body.String())
 			}

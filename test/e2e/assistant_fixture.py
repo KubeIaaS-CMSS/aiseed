@@ -105,10 +105,13 @@ def tool_structure_error(messages: list[dict]) -> str:
 
 class AssistantEndpoint:
     def __init__(self, model: str = "fixture-assistant", api_key: str = "fixture-key",
-                 slow_seconds: float = 2.5):
+                 slow_seconds: float = 2.5, *, direct_question: str | None = None,
+                 held_question: str | None = None):
         self.model = model
         self.api_key = api_key
         self.slow_seconds = slow_seconds
+        self.direct_question = direct_question
+        self.held_question = held_question
         self.requests: list[dict] = []
         self.lock = threading.Lock()
         self.server: ThreadingHTTPServer | None = None
@@ -190,7 +193,13 @@ class AssistantEndpoint:
                         errors.append("tool_calls: " + structure)
                 user_text = " ".join(str(m.get("content", "")) for m in messages
                                      if m.get("role") == "user")
-                if "hostile" in user_text:
+                if fixture.held_question is not None and user_text == fixture.held_question and not tool_messages:
+                    kind = "slow"
+                elif fixture.direct_question is not None:
+                    kind = "direct"
+                    if user_text != fixture.direct_question or tool_messages:
+                        errors.append("direct question")
+                elif "hostile" in user_text:
                     kind = "hostile"
                 elif "slow" in user_text:
                     kind = "slow"
@@ -217,9 +226,8 @@ class AssistantEndpoint:
                 self.send_header("Connection", "close")
                 self.end_headers()
                 if kind == "slow":
-                    # The test waits for slow_started, clicks Stop, then
-                    # releases the barrier; a failed write proves the upstream
-                    # request was cancelled.
+                    # The test waits for slow_started, invalidates the stream,
+                    # then releases the barrier to observe upstream cancellation.
                     fixture.slow_started.set()
                     fixture.slow_release.wait(timeout=fixture.slow_seconds + 10)
                     if not self._send({"choices": [{"delta": {"content": "late "}}]}):
@@ -246,6 +254,9 @@ class AssistantEndpoint:
                         "index": 0, "id": call_id, "type": "function",
                         "function": {"name": call_name, "arguments": arguments}}]}}]})
                     self._send({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
+                elif kind == "direct":
+                    self._send({"choices": [{"delta": {"content": "External model answered: " + user_text}}]})
+                    self._send({"choices": [{"delta": {}, "finish_reason": "stop"}]})
                 elif kind == "hostile":
                     answer = HOSTILE_ANSWER
                     self._send({"choices": [{"delta": {"content": answer}}]})

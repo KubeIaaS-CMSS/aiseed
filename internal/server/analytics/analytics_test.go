@@ -45,7 +45,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{st: st, stats: stats, loc: loc, now: time.Date(2026, 10, 22, 22, 0, 0, 0, loc)}
 	f.svc = &Service{Store: st, Stats: stats, Retention: func() store.DataRetention { return retention },
 		LiveSinceMS: time.Date(2026, 10, 21, 0, 0, 0, 0, loc).UnixMilli(), Now: func() time.Time { return f.now }}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "glm", ServedName: "nvidia/GLM", State: store.DeployActive})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "glm", ServedName: "nvidia/GLM", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestUsageAcrossRolledAndUnrolledDays(t *testing.T) {
 	if len(again.Rows) != 1 || !again.Rows[0].APIKeyRevoked || again.Rows[0].APIKeyName != "customer" {
 		t.Fatalf("revoked = %+v", again.Rows)
 	}
-	keyUsage, err := f.svc.KeyUsage(ctx)
+	keyUsage, err := f.svc.KeyUsageForTenant(ctx, 1)
 	if err != nil || len(keyUsage.Items) != 1 || keyUsage.Items[0].Today.Requests != 1 || keyUsage.Items[0].Last7Days.Requests != 3 {
 		t.Fatalf("key usage = %+v %v", keyUsage, err)
 	}
@@ -179,7 +179,7 @@ func TestQualityGPUAndCardTime(t *testing.T) {
 	if err := f.stats.RollupDay(ctx, 20261021, f.loc); err != nil {
 		t.Fatal(err)
 	}
-	quality, err := f.svc.Quality(ctx, Query{FromMS: f.at(21, 0), ToMS: f.at(23, 0), Granularity: Day}, 0)
+	quality, err := f.svc.Quality(ctx, Query{FromMS: f.at(21, 0), ToMS: f.at(23, 0), Granularity: Day, TenantID: 1}, 0)
 	if err != nil || len(quality.Series) != 2 || quality.Series[0].Requests != 10 || quality.Series[1].Requests != 10 {
 		t.Fatalf("quality = %+v %v", quality.Series, err)
 	}
@@ -202,17 +202,20 @@ func TestQualityGPUAndCardTime(t *testing.T) {
 	if err := f.stats.AddQuality(ctx, map[rollup.QualityKey]rollup.Quality{{HourMS: f.at(22, 10), DeploymentID: f.dep, PriorityClass: "low"}: low}); err != nil {
 		t.Fatal(err)
 	}
-	split, err := f.svc.Quality(ctx, Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0)}, 0)
+	split, err := f.svc.Quality(ctx, Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0), TenantID: 1}, 0)
 	if err != nil || len(split.Classes) != 2 || split.Classes[0].PriorityClass != "low" || split.Classes[0].Requests != 30 ||
 		split.Classes[1].PriorityClass != "" || split.Classes[1].Requests != 10 || len(split.Rows) != 1 || split.Rows[0].Requests != 40 {
 		t.Fatalf("split = %+v rows %+v %v", split.Classes, split.Rows, err)
 	}
-	empty, _ := f.svc.Quality(ctx, Query{FromMS: f.at(10, 0), ToMS: f.at(11, 0)}, 0)
+	empty, _ := f.svc.Quality(ctx, Query{FromMS: f.at(10, 0), ToMS: f.at(11, 0), TenantID: 1}, 0)
 	if empty.Totals.TTFTP50MS != nil || empty.Totals.OutputTokensPerSec != nil || len(empty.Rows) != 0 {
 		t.Fatalf("empty = %+v", empty)
 	}
 
 	node, _ := f.st.RegisterNode("node-uuid", store.HashToken("n"), "host-a")
+	if _, err := f.st.GrantTenantResource(1, node.ID, 1, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 	cardA := rollup.GPUKey{NodeUUID: node.UUID, GPUIndex: 0, GPUUUID: "GPU-a"}
 	cardB := rollup.GPUKey{NodeUUID: node.UUID, GPUIndex: 1, GPUUUID: "GPU-b"}
 	hour := func(k rollup.GPUKey, ms int64) rollup.GPUKey { k.HourMS = ms; return k }
@@ -223,7 +226,7 @@ func TestQualityGPUAndCardTime(t *testing.T) {
 	}, map[rollup.GPUKey]string{cardA: "RTX 6000D", cardB: "RTX 6000D"}); err != nil {
 		t.Fatal(err)
 	}
-	gq := GPUQuery{Query: Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0), Granularity: Hour}, GroupBy: "gpu", Metric: MetricPower}
+	gq := GPUQuery{Query: Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0), Granularity: Hour, TenantID: 1}, GroupBy: "gpu", Metric: MetricPower}
 	gpus, err := f.svc.GPUs(ctx, gq)
 	if err != nil || len(gpus.Cards) != 2 || len(gpus.Heat) != 2 {
 		t.Fatalf("gpus = %+v %v", gpus, err)
@@ -248,7 +251,7 @@ func TestQualityGPUAndCardTime(t *testing.T) {
 	if err := f.st.AddUsage(ctx, map[rollup.UsageKey]rollup.Usage{{HourMS: f.at(22, 9), APIKeyID: f.key, UserID: 1, DeploymentID: f.dep}: {Requests: 1, PromptTokens: 3e6, CompletionTokens: 1e6}}); err != nil {
 		t.Fatal(err)
 	}
-	gt, err := f.svc.GPUTime(ctx, Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0), Granularity: Hour}, 0)
+	gt, err := f.svc.GPUTime(ctx, Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0), Granularity: Hour, TenantID: 1}, 0)
 	if err != nil || len(gt.Rows) != 1 || len(gt.Series) != 1 || len(gt.Capacity) != 1 {
 		t.Fatalf("gpu time = %+v %v", gt, err)
 	}
@@ -265,13 +268,30 @@ func TestQualityGPUAndCardTime(t *testing.T) {
 	}
 }
 
+func TestTenantAnalyticsRejectsMissingTenantContext(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.svc.KeyUsage(ctx); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("unscoped key usage error = %v", err)
+	}
+	if _, err := f.svc.KeyUsageForTenant(ctx, 0); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("zero-tenant key usage error = %v", err)
+	}
+	if _, err := f.svc.KeyQuality(ctx); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("unscoped key quality error = %v", err)
+	}
+	if _, err := f.svc.KeyQualityForTenant(ctx, 0); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("zero-tenant key quality error = %v", err)
+	}
+}
+
 // The card time's tokens per deployment are what the usage's groups add up
 // to, over hours and over days rolled up or not, with or without a
 // deployment filter.
 func TestUsageByDeploymentMatchesTheUsageGroups(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	other, err := f.st.CreateDeployment(&store.Deployment{Name: "qwen", ServedName: "Qwen/Qwen3", State: store.DeployActive})
+	other, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "qwen", ServedName: "Qwen/Qwen3", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +389,7 @@ func TestKeyQualityAcrossRolledAndUnrolledDays(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.svc.KeyQuality(ctx)
+	out, err := f.svc.KeyQualityForTenant(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

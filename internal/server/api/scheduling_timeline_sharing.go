@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,20 +37,29 @@ type sharingEntry struct {
 }
 
 func (a *apiHandlers) cachedSharingTimeline(now time.Time, win timelineWindow) (dto.SchedulingTimeline, error) {
+	return a.cachedSharingTimelineForTenant(context.Background(), now, win)
+}
+
+func (a *apiHandlers) cachedSharingTimelineForTenant(ctx context.Context, now time.Time, win timelineWindow) (dto.SchedulingTimeline, error) {
+	tenantID := requestTenantID(ctx)
 	c := &a.overview.sharing
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if entry, ok := c.byKey[win.key]; ok && time.Since(entry.at) < sharingTTL {
+	key := win.key
+	if tenantID != 0 {
+		key = fmt.Sprintf("%d/%s", tenantID, key)
+	}
+	if entry, ok := c.byKey[key]; ok && time.Since(entry.at) < sharingTTL {
 		return entry.out, nil
 	}
-	out, err := a.sharingTimeline(now, win)
+	out, err := a.sharingTimelineForTenant(ctx, now, win)
 	if err != nil {
 		return out, err
 	}
 	if c.byKey == nil {
 		c.byKey = map[string]sharingEntry{}
 	}
-	c.byKey[win.key] = sharingEntry{out: out, at: time.Now().UTC()}
+	c.byKey[key] = sharingEntry{out: out, at: time.Now().UTC()}
 	c.reads.Add(1)
 	return out, nil
 }
@@ -60,6 +71,10 @@ func (a *apiHandlers) cachedSharingTimeline(now time.Time, win timelineWindow) (
 // window, deleted ones included; their figures come from the scheduling
 // activity, so nothing reads the event log.
 func (a *apiHandlers) sharingTimeline(now time.Time, win timelineWindow) (dto.SchedulingTimeline, error) {
+	return a.sharingTimelineForTenant(context.Background(), now, win)
+}
+
+func (a *apiHandlers) sharingTimelineForTenant(ctx context.Context, now time.Time, win timelineWindow) (dto.SchedulingTimeline, error) {
 	out := dto.SchedulingTimeline{
 		Scope: dto.TimelineScopeFleet, Window: win.wire(now), Windows: timelineOptions(sharingWindows),
 		Nodes: []dto.TimelineNode{}, Deployments: []dto.TimelineDeployment{},
@@ -80,6 +95,15 @@ func (a *apiHandlers) sharingTimeline(now time.Time, win timelineWindow) (dto.Sc
 		if !seen[id] && act.TookPartInYields() {
 			ids = append(ids, id)
 		}
+	}
+	if tenantID := requestTenantID(ctx); tenantID != 0 {
+		visible := ids[:0]
+		for _, id := range ids {
+			if a.deploymentVisibleForRequest(ctx, id) {
+				visible = append(visible, id)
+			}
+		}
+		ids = visible
 	}
 	out.Deployments, err = a.sharingRows(ids, fleetFigures(acts, from, now), from, now)
 	return out, err

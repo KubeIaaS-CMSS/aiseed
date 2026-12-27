@@ -7,7 +7,7 @@ import (
 )
 
 func TestStoredDeploymentPoolNeedIncludesDataParallel(t *testing.T) {
-	dep := &store.Deployment{Engine: "vllm", QuickParams: `{"data_parallel_size":2}`, Placement: `{"tp":1}`}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", QuickParams: `{"data_parallel_size":2}`, Placement: `{"tp":1}`}
 	if got := ReplicaGPUNeed(dep); got != 2 {
 		t.Fatalf("pool need = %d, want 2", got)
 	}

@@ -46,7 +46,11 @@ func (e *benchmarkTargetError) write(w http.ResponseWriter) {
 // instance, directly, from its own node — the only place its port is reachable
 // without the gateway.
 func (a *apiHandlers) resolveManagedBenchmarkTarget(r *http.Request, deploymentID uint, instanceUUID, origin string) (managedBenchmarkTarget, *benchmarkTargetError) {
-	dep, err := a.d.Store.GetDeployment(deploymentID)
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		return managedBenchmarkTarget{}, &benchmarkTargetError{http.StatusConflict, ErrorTenantContextRequired, "tenant context required"}
+	}
+	dep, err := a.d.Store.GetDeploymentForTenant(deploymentID, tenantID)
 	if err != nil || dep.State != store.DeployActive {
 		return managedBenchmarkTarget{}, &benchmarkTargetError{http.StatusBadRequest, ErrorBenchmarkTargetInactive, "target deployment is not active"}
 	}
@@ -57,7 +61,7 @@ func (a *apiHandlers) resolveManagedBenchmarkTarget(r *http.Request, deploymentI
 	if !inferenceapi.AllowsContractRequest(contract, http.MethodPost, "/v1/chat/completions") {
 		return managedBenchmarkTarget{}, &benchmarkTargetError{http.StatusBadRequest, ErrorBenchmarkChatRequired, "benchmark target must declare the Chat Completions operation"}
 	}
-	insts, _ := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, _ := a.d.Store.InstancesForDeploymentForTenant(dep.ID, tenantID)
 	target := managedBenchmarkTarget{deployment: dep, instances: insts, model: dep.ServedName}
 	// Serving is judged by planning.InstanceAsleep, not the reported level: an
 	// instance under a sleep order its engine has not carried out is already
@@ -82,9 +86,14 @@ func (a *apiHandlers) resolveManagedBenchmarkTarget(r *http.Request, deploymentI
 		if target.instance == nil {
 			return target, &benchmarkTargetError{http.StatusConflict, ErrorBenchmarkLeaderNotRunning, "the named instance is not awake and running"}
 		}
-		target.node, _ = a.d.Store.NodeByID(target.instance.NodeID)
+		target.node, _ = a.nodeForTenantIDByID(target.instance.NodeID, tenantID)
 		if target.node == nil || (origin != "" && origin != "auto" && origin != target.node.UUID) {
 			return target, &benchmarkTargetError{http.StatusBadRequest, ErrorBenchmarkInstanceOrigin, "a single instance is measured from its own node"}
+		}
+		if tenantID != 0 {
+			if _, grantErr := a.nodeForTenantID(target.node.UUID, tenantID, store.GrantActionUse); grantErr != nil {
+				return target, &benchmarkTargetError{http.StatusNotFound, ErrorBenchmarkLeaderNotRunning, "the benchmark node is outside the tenant's authorized node scope"}
+			}
 		}
 		target.origin, target.entry, target.instanceUUID = target.node.UUID, benchexec.EntryInstance, instanceUUID
 		target.baseURL = fmt.Sprintf("http://127.0.0.1:%d", target.instance.APIPort)
@@ -98,13 +107,18 @@ func (a *apiHandlers) resolveManagedBenchmarkTarget(r *http.Request, deploymentI
 			if !serving(&insts[i]) || insts[i].NodeRank != 0 || (insts[i].Role != "" && insts[i].Role != pdmode.RoleDecode) {
 				continue
 			}
-			if node, err := a.d.Store.NodeByID(insts[i].NodeID); err == nil && node.UUID == origin {
+			if node, err := a.nodeForTenantIDByID(insts[i].NodeID, tenantID); err == nil && node.UUID == origin {
 				target.instance, target.node = &insts[i], node
 				break
 			}
 		}
 		if target.instance == nil {
 			return target, &benchmarkTargetError{http.StatusConflict, ErrorBenchmarkLeaderNotRunning, "no instance of the target deployment is awake and running on the load origin node"}
+		}
+		if tenantID != 0 {
+			if _, grantErr := a.nodeForTenantID(target.node.UUID, tenantID, store.GrantActionUse); grantErr != nil {
+				return target, &benchmarkTargetError{http.StatusNotFound, ErrorBenchmarkLeaderNotRunning, "the benchmark node is outside the tenant's authorized node scope"}
+			}
 		}
 		target.origin, target.entry, target.instanceUUID = origin, benchexec.EntryInstance, target.instance.UUID
 		target.baseURL = fmt.Sprintf("http://127.0.0.1:%d", target.instance.APIPort)
@@ -119,7 +133,7 @@ func (a *apiHandlers) resolveManagedBenchmarkTarget(r *http.Request, deploymentI
 	if target.instance == nil {
 		return target, &benchmarkTargetError{http.StatusConflict, ErrorBenchmarkLeaderNotRunning, "target deployment leader is not awake and running"}
 	}
-	target.node, _ = a.d.Store.NodeByID(target.instance.NodeID)
+	target.node, _ = a.nodeForTenantIDByID(target.instance.NodeID, tenantID)
 	claims, ok := a.claimsFromRequest(r)
 	if !ok {
 		return target, &benchmarkTargetError{http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required"}

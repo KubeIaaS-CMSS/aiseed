@@ -41,6 +41,10 @@ func placementPD(req *dto.DeployRequest) *planning.PDPlacement {
 // states its instances per role, so a multi-node group, a node list or a
 // replica count beside it is a conflict rather than something to merge.
 func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) (*pdRequest, error) {
+	return s.preparePDDeployRequestContext(context.Background(), req, engine)
+}
+
+func (s *Service) preparePDDeployRequestContext(ctx context.Context, req *dto.DeployRequest, engine string) (*pdRequest, error) {
 	pd := placementPD(req)
 	if pd == nil {
 		return nil, nil
@@ -59,7 +63,7 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 	byUUID := map[string]*store.Node{}
 	var nodes []*store.Node
 	for _, uuid := range pd.NodeUUIDs(mode) {
-		node, err := s.d.Store.NodeWithGPUs(uuid)
+		node, err := s.nodeWithGPUsForTenant(ctx, uuid)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				continue // ValidatePDNodes names the missing node
@@ -165,7 +169,7 @@ type evaluatePDEnv struct {
 // command fields describe the first decode instance.
 func (s *Service) evaluatePD(env evaluatePDEnv) {
 	out, req, resp := env.out, env.request, env.response
-	prepared, err := s.preparePDDeployRequest(req, env.engine.Name())
+	prepared, err := s.preparePDDeployRequestContext(env.ctx, req, env.engine.Name())
 	if err == nil {
 		err = planning.CheckPDArgs(env.engine.Name(), env.launch.TemplateResidual, env.launch.UserResidual)
 	}
@@ -187,7 +191,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 		out.fieldErrors(resp, env.errs)
 		return
 	}
-	resp.Diagnostics, err = s.inspectDeploymentModel(env.ctx, env.model, store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, env.profileNode)}, prepared.nodes, false)
+	resp.Diagnostics, err = s.inspectDeploymentModel(env.ctx, env.model, store.SourceRules{TenantID: env.model.TenantID, Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, env.profileNode)}, prepared.nodes, false)
 	if err != nil {
 		env.errs.add("model_id", err)
 		out.fieldErrors(resp, env.errs)
@@ -203,7 +207,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 		for i, node := range prepared.nodes {
 			uuids[i] = node.UUID
 		}
-		resp.Acquisition.Nodes = s.evaluateNodeAcquisition(env.ctx, uuids, resp.Image, templateImageSources(env.selection, resp.Image), env.model, store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, prepared.nodes[0])}, nil)
+		resp.Acquisition.Nodes = s.evaluateNodeAcquisition(env.ctx, uuids, resp.Image, templateImageSources(env.selection, resp.Image), env.model, store.SourceRules{TenantID: env.model.TenantID, Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, prepared.nodes[0])}, nil)
 	}
 	resp.Warnings = append(resp.Warnings, planning.PDFeatureWarnings(deploy.KVOffloadPDRoles(env.engine.Name(), env.launch.Quick), req.VRAMLimitGiB > 0)...)
 	if mode.Unverified {
@@ -287,7 +291,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 // address on the default collective port.
 func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mode pdmode.Mode, role string, unit planning.PDUnit, rankIndex int, topology planning.DistTopology, leaderAddress string) (dto.EvaluatePDUnit, planning.LaunchPlan, error) {
 	req := env.request
-	target, err := s.d.Store.NodeWithGPUs(unit.Ranks()[rankIndex].NodeUUID)
+	target, err := s.nodeWithGPUsForTenant(env.ctx, unit.Ranks()[rankIndex].NodeUUID)
 	if err != nil {
 		return dto.EvaluatePDUnit{}, planning.LaunchPlan{}, err
 	}
@@ -307,7 +311,7 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
 		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		APIContract: rankSelection.APIContract,
-		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, target)},
+		ModelRules:  store.SourceRules{TenantID: env.model.TenantID, Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, target)},
 	}
 	pd.RankLaunch(mode, role, unit, rankIndex, topology, ports).Apply(&launch)
 	plan, err := s.planLaunch(env.ctx, launch)

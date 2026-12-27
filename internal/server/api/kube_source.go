@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -25,6 +26,10 @@ func (a *apiHandlers) providerClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
+	if _, err := a.d.Store.GetProviderForTenant(id, requestTenantID(r.Context())); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	clusters, err := a.d.Providers.Clusters(r.Context(), id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -59,7 +64,7 @@ func (a *apiHandlers) providerClusters(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var kind string
-	if p, err := a.d.Store.GetProvider(id); err == nil {
+	if p, err := a.d.Store.GetProviderForTenant(id, requestTenantID(r.Context())); err == nil {
 		kind = p.Kind
 	}
 	out := make([]dto.ProviderCluster, 0, len(clusters))
@@ -83,7 +88,7 @@ func (a *apiHandlers) providerClusters(w http.ResponseWriter, r *http.Request) {
 
 // kubeClusterSource checks a create request's source and fills it in.
 // It answers the request itself and returns false when the source is wrong.
-func (a *apiHandlers) kubeClusterSource(w http.ResponseWriter, req dto.KubeClusterRequest, c *store.KubeCluster) bool {
+func (a *apiHandlers) kubeClusterSource(w http.ResponseWriter, r *http.Request, req dto.KubeClusterRequest, c *store.KubeCluster) bool {
 	clusterID := strings.TrimSpace(req.ProviderClusterID)
 	if req.ProviderID == nil && clusterID == "" {
 		return true
@@ -92,7 +97,7 @@ func (a *apiHandlers) kubeClusterSource(w http.ResponseWriter, req dto.KubeClust
 		kubeInvalid(w, "provider_cluster_id", "provider_id and provider_cluster_id go together")
 		return false
 	}
-	if _, err := a.d.Store.GetProvider(*req.ProviderID); err != nil {
+	if _, err := a.d.Store.GetProviderForTenant(*req.ProviderID, requestTenantID(r.Context())); err != nil {
 		kubeInvalid(w, "provider_id", "no such cloud account")
 		return false
 	}
@@ -102,7 +107,7 @@ func (a *apiHandlers) kubeClusterSource(w http.ResponseWriter, req dto.KubeClust
 }
 
 // kubeClusterSources describes each entry's source for the list.
-func (a *apiHandlers) kubeClusterSources(rows []store.KubeCluster) map[uint]*dto.KubeClusterSource {
+func (a *apiHandlers) kubeClusterSources(ctx context.Context, rows []store.KubeCluster) map[uint]*dto.KubeClusterSource {
 	out := map[uint]*dto.KubeClusterSource{}
 	var providers map[uint]store.Provider
 	for _, c := range rows {
@@ -111,7 +116,7 @@ func (a *apiHandlers) kubeClusterSources(rows []store.KubeCluster) map[uint]*dto
 		}
 		if providers == nil {
 			providers = map[uint]store.Provider{}
-			if list, err := a.d.Store.ListProviders(); err == nil {
+			if list, err := a.d.Store.ListProvidersForTenant(requestTenantID(ctx)); err == nil {
 				for _, p := range list {
 					providers[p.ID] = p
 				}
@@ -143,17 +148,17 @@ func (a *apiHandlers) kubeClusterOperation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	dryRun := *req.DryRun
-	if a.d.Providers == nil {
-		writeErr(w, http.StatusServiceUnavailable, errNoProviders)
-		return
-	}
-	c, err := a.d.Store.KubeClusterByUUID(chi.URLParam(r, "uuid"))
+	c, err := a.d.Store.KubeClusterByUUIDForTenantAction(chi.URLParam(r, "uuid"), requestTenantID(r.Context()), store.GrantActionManage)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return
 		}
 		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if a.d.Providers == nil {
+		writeErr(w, http.StatusServiceUnavailable, errNoProviders)
 		return
 	}
 	if c.ProviderID == nil {

@@ -35,7 +35,7 @@ func TestEnsureDeploymentModelsPresentStopsRepushingAfterModelFileFailed(t *test
 	}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "blocked", Engine: "vllm", State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "blocked", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestEnsureDeploymentModelsPresentPushesPendingModelFile(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "pending", Engine: "vllm", State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "pending", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -153,7 +153,7 @@ func adminSession(t *testing.T, st *store.Store) (*auth.TokenSigner, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, SessionID: session.TokenHash})
+	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: session.TokenHash})
 	if err != nil {
 		t.Fatal(err)
 	}

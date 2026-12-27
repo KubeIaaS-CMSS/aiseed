@@ -60,8 +60,9 @@ func newKeyScopeRigWithHub(t *testing.T, hub Tunneler) *keyScopeRig {
 		t.Fatal(err)
 	}
 	rig := &keyScopeRig{st: st}
+	proxyEnsureUserMembership(t, st, 7)
 	for i, name := range []string{"alpha", "beta"} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
+		dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,27 +259,27 @@ func TestScopedSelectionAmongDeploymentsSharingAName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active"})
+	serving, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "serving", DeploymentID: serving.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30001}); err != nil {
 		t.Fatal(err)
 	}
-	pending := legacySharedNameDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active"})
+	pending := legacySharedNameDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active"})
 	p := New(storeplane.New(st), storeNetworks(st), readinessTestHub{online: map[string]bool{"shared-node": true}}, nil, 0)
 	t.Cleanup(p.Close)
 
-	onlyPending := &store.APIKeyIdentity{Restricted: true, Deployments: map[uint]struct{}{pending.ID: {}}}
+	onlyPending := &store.APIKeyIdentity{TenantID: proxyTestTenant(t, st), Restricted: true, Deployments: map[uint]struct{}{pending.ID: {}}}
 	dep, _, status, _, _ := p.selectScopedStatus(onlyPending, "shared", "")
 	if status != http.StatusServiceUnavailable || dep == nil || dep.ID != pending.ID {
 		t.Fatalf("only pending: status=%d dep=%+v, want 503 from the pending deployment", status, dep)
 	}
-	onlyServing := &store.APIKeyIdentity{Restricted: true, Deployments: map[uint]struct{}{serving.ID: {}}}
+	onlyServing := &store.APIKeyIdentity{TenantID: proxyTestTenant(t, st), Restricted: true, Deployments: map[uint]struct{}{serving.ID: {}}}
 	if dep, tgt, status, _, _ := p.selectScopedStatus(onlyServing, "shared", ""); status != 0 || dep.ID != serving.ID || tgt.port != 30001 {
 		t.Fatalf("only serving: status=%d dep=%+v", status, dep)
 	}
-	none := &store.APIKeyIdentity{Restricted: true}
+	none := &store.APIKeyIdentity{TenantID: proxyTestTenant(t, st), Restricted: true}
 	if dep, _, status, msg, _ := p.selectScopedStatus(none, "shared", ""); status != http.StatusForbidden || dep != nil || !strings.Contains(msg, "shared") {
 		t.Fatalf("no grant: status=%d dep=%+v msg=%q", status, dep, msg)
 	}

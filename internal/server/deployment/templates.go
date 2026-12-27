@@ -20,6 +20,7 @@ import (
 type weightSource = inferencecatalog.WeightSource
 
 type templateSelection struct {
+	TenantID         uint
 	previewWeights   bool
 	NodeID           uint
 	StoragePins      []uint
@@ -69,22 +70,22 @@ type templateSelection struct {
 // without registering a missing artifact while the operator is editing.
 func (s *Service) selectionWeightModel(selection *templateSelection, source weightSource, original *store.InferenceModel, engine, quant string, bytes int64, nodeID uint, pins []uint, exactRevision, explicit bool) (*store.Model, error) {
 	if selection.previewWeights {
-		return s.templateWeightForPlanning(source, original, engine, quant, bytes, nodeID, pins, exactRevision, explicit)
+		return s.templateWeightForPlanningForTenant(selection.TenantID, source, original, engine, quant, bytes, nodeID, pins, exactRevision, explicit)
 	}
-	return s.resolveWeightArtifact(source, original, engine, quant, bytes, nodeID, pins, exactRevision, explicit)
+	return s.resolveWeightArtifactForTenant(selection.TenantID, source, original, engine, quant, bytes, nodeID, pins, exactRevision, explicit)
 }
 
 func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelID uint, selection *templateSelection, templateID uint) (*store.Model, error) {
 	var err error
-	_ = ctx
 	if selection == nil {
 		return nil, store.ErrNotFound
 	}
+	selection.TenantID = s.tenantID(ctx)
 	if templateID == 0 {
 		if modelID == 0 {
 			return nil, store.ErrNotFound
 		}
-		model, err := s.d.Store.GetModel(modelID)
+		model, err := s.modelForTenant(modelID, selection.TenantID)
 		if err != nil {
 			return nil, err
 		}
@@ -99,7 +100,7 @@ func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelI
 	}
 	var model *store.Model
 	if modelID != 0 {
-		requested, err := s.d.Store.GetModel(modelID)
+		requested, err := s.modelForTenant(modelID, selection.TenantID)
 		if err != nil {
 			return nil, err
 		}
@@ -188,8 +189,11 @@ func (s *Service) resolveTemplateComponentModels(selection *templateSelection, f
 	return nil
 }
 
-func (s *Service) applyTemplateDefaults(req *dto.DeployRequest, hardware templateHardware) (templateSelection, error) {
-	selection := templateSelection{NodeID: hardware.NodeID, StoragePins: store.StoragePins(req.NodeRequirements), WeightRanks: max(req.NNodes, 1)}
+func (s *Service) applyTemplateDefaultsForTenant(tenantID uint, req *dto.DeployRequest, hardware templateHardware) (templateSelection, error) {
+	if tenantID == 0 {
+		return templateSelection{}, store.ErrTenantContextRequired
+	}
+	selection := templateSelection{TenantID: tenantID, NodeID: hardware.NodeID, StoragePins: store.StoragePins(req.NodeRequirements), WeightRanks: max(req.NNodes, 1)}
 	if req.TemplateID == 0 {
 		return selection, nil
 	}
@@ -277,7 +281,7 @@ func (s *Service) applyTemplateDefaults(req *dto.DeployRequest, hardware templat
 			PackageDigest: spec.PackageDigest, ModelID: model.ModelID,
 		})
 	}
-	selection.Weight, err = s.selectWeightSource(*spec, hardware.NodeID, selection.StoragePins)
+	selection.Weight, err = s.selectWeightSourceForTenant(selection.TenantID, *spec, hardware.NodeID, selection.StoragePins)
 	if err != nil {
 		return selection, err
 	}
@@ -325,7 +329,7 @@ func (s *Service) selectTemplateComponents(selection *templateSelection, spec st
 		if err != nil {
 			return fmt.Errorf("inference spec %s component %s sources: %w", spec.Name, component.Name, err)
 		}
-		source, err := s.selectWeightSource(store.InferenceSpecRow{Name: spec.Name + "/" + component.Name, WeightSources: string(sources)}, nodeID, selection.StoragePins)
+		source, err := s.selectWeightSourceForTenant(selection.TenantID, store.InferenceSpecRow{Name: spec.Name + "/" + component.Name, WeightSources: string(sources)}, nodeID, selection.StoragePins)
 		if err != nil {
 			return err
 		}
@@ -345,7 +349,7 @@ func (s *Service) selectTemplateComponents(selection *templateSelection, spec st
 	return nil
 }
 
-func (s *Service) selectWeightSource(spec store.InferenceSpecRow, nodeID uint, pinned []uint) (weightSource, error) {
+func (s *Service) selectWeightSourceForTenant(tenantID uint, spec store.InferenceSpecRow, nodeID uint, pinned []uint) (weightSource, error) {
 	sources, err := inferencecatalog.DecodeWeightSources(spec.WeightSources)
 	if err != nil {
 		return weightSource{}, fmt.Errorf("inference spec %s weight sources: %w", spec.Name, err)
@@ -354,7 +358,7 @@ func (s *Service) selectWeightSource(spec store.InferenceSpecRow, nodeID uint, p
 		return weightSource{}, fmt.Errorf("inference spec %s has no weight source", spec.Name)
 	}
 	if nodeID != 0 {
-		models, err := s.d.Store.ModelArtifactsBySourceIDs(WeightSourceRepoIDs(sources)...)
+		models, err := s.d.Store.ModelArtifactsBySourceIDsForTenant(tenantID, WeightSourceRepoIDs(sources)...)
 		if err != nil {
 			return weightSource{}, err
 		}
@@ -376,7 +380,7 @@ func (s *Service) selectWeightSource(spec store.InferenceSpecRow, nodeID uint, p
 		var mirrored *weightSource
 		for _, source := range sources {
 			for _, candidate := range weightSourceVariants(source) {
-				candidate, err := s.resolveWeightRevision(candidate, nodeID)
+				candidate, err := s.resolveWeightRevisionForTenant(tenantID, candidate, nodeID)
 				if err != nil {
 					return weightSource{}, err
 				}
@@ -397,7 +401,7 @@ func (s *Service) selectWeightSource(spec store.InferenceSpecRow, nodeID uint, p
 			return *mirrored, nil
 		}
 	}
-	return s.resolveWeightRevision(sources[0], nodeID)
+	return s.resolveWeightRevisionForTenant(tenantID, sources[0], nodeID)
 }
 
 // weightSourceVariants enumerates a declared source and, for a subfolder

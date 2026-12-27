@@ -122,6 +122,10 @@ func (s *Store) SetKubeClusterPools(uuid string, pools []KubeClusterPool) (*Kube
 // a change that fails stops and cordons nothing; events are published after
 // the commit. It returns the instances asked to stop.
 func (s *Store) SetKubeClusterPoolsLeaving(uuid string, pools []KubeClusterPool, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
+	return s.setKubeClusterPoolsLeaving(uuid, pools, leave, nil)
+}
+
+func (s *Store) setKubeClusterPoolsLeaving(uuid string, pools []KubeClusterPool, leave KubeLeave, tenantID *uint) (*KubeCluster, []StoppedInstance, error) {
 	if err := checkPoolLabels(pools); err != nil {
 		return nil, nil, err
 	}
@@ -134,6 +138,11 @@ func (s *Store) SetKubeClusterPoolsLeaving(uuid string, pools []KubeClusterPool,
 				return ErrNotFound
 			}
 			return err
+		}
+		if tenantID != nil {
+			if err := requireClusterManageTx(tx, *tenantID, ResourceTypeKubeCluster, c.ID); err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("kube_cluster_id = ?", c.ID).Delete(&KubeClusterPool{}).Error; err != nil {
 			return err

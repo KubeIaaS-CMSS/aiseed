@@ -15,10 +15,10 @@ export function useRecoveryProbe(node: Pick<Node, "uuid">, onUpdated: (node: Nod
   const { t } = useTranslation("nodes");
   const [loading, setLoading] = useState(false);
 
-  const probe = async () => {
+  const probe = async (reason: string) => {
     setLoading(true);
     try {
-      const outcome = await api.probeNodeRecovery(node.uuid);
+      const outcome = await api.probeNodeRecovery(node.uuid, reason);
       onUpdated(await api.node(node.uuid));
       if (outcome.recovered) message.success(t("recovery.message.recovered"));
       else if (outcome.skipped_code || outcome.skipped_reason) message.info(recoverySkippedText(t, outcome.skipped_code, outcome.skipped_reason));

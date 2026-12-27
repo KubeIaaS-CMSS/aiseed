@@ -40,9 +40,11 @@ func evaluateFixtureWorld(t *testing.T) (*apiHandlers, uint) {
 	t.Cleanup(func() { _ = st.Close() })
 	register := func(uuid string, status proto.NodeStatus) {
 		t.Helper()
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		grantedNode1285, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode1285)
 		if err := st.UpdateNodeStatus(uuid, status); err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +143,7 @@ func TestEvaluateResponsesMatchUIFixtures(t *testing.T) {
 func checkEvaluateFixture(t *testing.T, h *apiHandlers, name, body string, update bool) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}

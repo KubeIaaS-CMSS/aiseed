@@ -37,6 +37,7 @@ func TestGPUListUsesNodeDisplayNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node)
 		if _, err := st.RenameNode(node.UUID, tc.name); err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +47,7 @@ func TestGPUListUsesNodeDisplayNames(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		dep, err := st.CreateDeployment(&store.Deployment{Name: "deployment-" + tc.uuid, NodeID: node.ID, State: "active"})
+		dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "deployment-" + tc.uuid, NodeID: node.ID, State: "active"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +101,7 @@ func TestGPUListUsesNodeDisplayNames(t *testing.T) {
 	}
 	t.Run("dgpu_names", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		h.listDGPUs(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dgpus", nil))
+		h.listDGPUs(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/dgpus", nil))
 		var response dto.DGPUListResponse
 		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || rec.Code != http.StatusOK || len(response.Items) != len(cases) {
 			t.Fatalf("dGPU response=%s status=%d err=%v", rec.Body.String(), rec.Code, err)

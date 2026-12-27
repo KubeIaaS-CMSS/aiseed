@@ -21,6 +21,7 @@ func TestFailedDownloadCanBeRetriedThroughAuthenticatedRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, r.st, node)
 	model, err := r.st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Qwen/Qwen2.5-1.5B", Revision: "8f8c715740f4d6e253f43b41939da5c5bb28e4c0"})
 	if err != nil {
 		t.Fatal(err)

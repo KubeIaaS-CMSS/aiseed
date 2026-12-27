@@ -33,7 +33,7 @@ type replicasRequest struct {
 }
 
 func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -100,7 +100,7 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.Remove) > 0 {
-		insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+		insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -148,7 +148,7 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		a.orders().HintPlacement(dep.ID, req.PlaceOn)
 	}
 	a.recordReplicasChanged(r, dep.ID, current, replicas)
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := a.deploymentForRequest(r.Context(), dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -163,7 +163,7 @@ func (a *apiHandlers) setReplicaUnits(w http.ResponseWriter, r *http.Request, de
 		writeScaleErr(w, err)
 		return
 	}
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := a.deploymentForRequest(r.Context(), dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -225,7 +225,7 @@ func (a *apiHandlers) checkPlaceOn(w http.ResponseWriter, r *http.Request, dep *
 		}
 		seen[uuid] = true
 		if model == nil {
-			if model, err = a.d.Store.GetModel(dep.ModelID); err != nil {
+			if model, err = a.modelForRequest(r.Context(), dep.ModelID); err != nil {
 				writeErr(w, http.StatusInternalServerError, err)
 				return false
 			}

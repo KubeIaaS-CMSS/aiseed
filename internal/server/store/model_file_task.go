@@ -55,9 +55,14 @@ func (s *Store) modelFileTask(mf *ModelFile, model *Model, ctx *taskContext) (pr
 	if mf == nil || model == nil {
 		return proto.ModelFileTask{}, false
 	}
-	// Adopted deletions require receipt-aware RPC; legacy absent tasks cannot acknowledge them.
-	if mf.State == proto.MFDeleting && mf.AdoptedDirectory() {
-		return proto.ModelFileTask{}, false
+	if mf.State == proto.MFDeleting {
+		// The directory runner owns this intent and its caches. Leave the
+		// independent cache eviction task contract alone. The parent lookup
+		// runs only for withdrawing a cache, never on the ordinary task path.
+		if mf.HasDirectoryDeletionIntent() || mf.AdoptedDirectory() ||
+			checkSharedDirectoryDeletion(s.db, FileRef{ModelID: mf.ModelID, StorageID: mf.StorageID, NodeID: mf.NodeID}) != nil {
+			return proto.ModelFileTask{}, false
+		}
 	}
 	task := proto.ModelFileTask{
 		Key:          ModelFileKey(mf.ID),

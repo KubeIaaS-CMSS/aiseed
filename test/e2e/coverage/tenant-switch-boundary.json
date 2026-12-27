@@ -1,0 +1,38 @@
+{
+  "contract_id": "aiseed/tenant/switch-resource-boundary",
+  "name": "两租户切换、并行标签刷新、旧会话失效和资源隔离",
+  "priority": "P0",
+  "page_id": "console-tenant-switcher",
+  "test_file": "test/e2e/tenant_switch_boundary.py",
+  "test_function": "test_tenant_switch_boundary",
+  "command": "python3 -B test/e2e/tenant_switch_boundary.py",
+  "lane": "local-real-server-sqlite",
+  "identity": "平台管理员在两个租户分别管理；两个同名本地账号各自登录，分别持有 viewer 和 operator 角色",
+  "product_contracts": [
+    "docs/adr/0103-tenant-identity-and-resource-governance.md",
+    "docs/adr/0106-ai-assistant-model-sources.md",
+    "ui/src/components/TenantSwitcher.tsx",
+    "ui/src/components/tenantContext.tsx",
+    "internal/server/api/auth_tenant.go",
+    "internal/server/api/auth_tenant_invitations.go"
+  ],
+  "required_evidence": ["ui", "request", "persistence", "authorization", "local-accounts", "identity-invitation", "quota-management", "resource-grant-management", "cleanup"],
+  "fields": [{
+    "field_id": "active_tenant_id",
+    "component": "共享控制台 Radio Menu",
+    "request": "POST /api/v1/auth/tenant/switch，严格核对 tenant_id",
+    "persistence": "新 Cookie 绑定请求租户，旧 Cookie 失效，独立读取 membership 与资源视图",
+    "covered": ["活动与非活动租户的 Radio 选中态", "A→B→A", "其他标签跟随切换并清除旧数据"],
+    "missing": ["MISSING: 5.6 键盘打开、移动、选择和焦点恢复", "MISSING: 5.7 租户列表网络错误与重试", "MISSING: 单成员、撤权和非成员的选择器行为"]
+  }],
+  "checklist_items": {
+    "5.1": "选择器触发器显示当前租户，两个选项的可访问名称与 checked 状态取自准备阶段确认的真实 membership。",
+    "5.2": "两次选择分别捕获真实切换 POST 和三个标签刷新请求；独立读取新会话和资源清单。"
+  },
+  "missing": [
+    "MISSING: 硬配额的运行时准入、其他共享资源授权及其执行效果；本用例只检查限额设置和共享存储授权及其审计隔离",
+    "MISSING: 部署与实例、日志、统计、导出",
+    "MISSING: 助手会话、内部推理来源、运行状态变化及实际推理",
+    "N/A: 此用例只检查注册的模型元数据、令牌管理和外部助手配置，未分配 agent、GPU 或推理运行时"
+  ]
+}

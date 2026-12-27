@@ -22,6 +22,7 @@ func TestSchedulingBoardCardsCarryTheOverviewState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, d)
 	faulty := store.GPU{NodeID: d.ID, Ident: "gpu-d-0", Index: 0, Name: "L20", MemoryTotal: 48 * gib, HealthStatus: accelerator.HealthError}
 	if err := rig.st.DB().Create(&faulty).Error; err != nil {
 		t.Fatal(err)

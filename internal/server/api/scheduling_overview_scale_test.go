@@ -59,7 +59,7 @@ func seedScaleFleet(t *testing.T) *scaleFleet {
 	now := time.Now().UTC()
 	models := make([]store.Model, 20)
 	for i := range models {
-		models[i] = store.Model{Name: fmt.Sprintf("m%d", i), Source: "huggingface", SourceID: fmt.Sprintf("org/m%d", i), WeightBytes: int64(8+i) << 30, Dtype: "bfloat16"}
+		models[i] = store.Model{TenantID: 1, Name: fmt.Sprintf("m%d", i), Source: "huggingface", SourceID: fmt.Sprintf("org/m%d", i), WeightBytes: int64(8+i) << 30, Dtype: "bfloat16"}
 	}
 	if err := db.CreateInBatches(&models, 50).Error; err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func seedScaleFleet(t *testing.T) *scaleFleet {
 	deployments := make([]store.Deployment, scaleDeploys)
 	for i := range deployments {
 		deployments[i] = store.Deployment{
-			Name: fmt.Sprintf("dep-%03d", i), ServedName: fmt.Sprintf("dep-%03d", i), ModelID: models[i%len(models)].ID, Engine: "vllm", Sleepable: true,
+			TenantID: 1, Name: fmt.Sprintf("dep-%03d", i), ServedName: fmt.Sprintf("dep-%03d", i), ModelID: models[i%len(models)].ID, Engine: "vllm", Sleepable: true,
 			State: store.DeployActive, Replicas: 1,
 		}
 		presetDeployment(&deployments[i], levels[i%len(levels)])
@@ -87,6 +87,17 @@ func seedScaleFleet(t *testing.T) *scaleFleet {
 		}
 	}
 	if err := db.CreateInBatches(&nodes, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := rig.st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	grants := make([]store.TenantResourceGrant, len(nodes))
+	for i := range nodes {
+		grants[i] = store.TenantResourceGrant{TenantID: tenant.ID, ResourceType: store.ResourceTypeNode, ResourceID: nodes[i].ID, Actions: store.ResourceGrantActions{Read: true, Use: true, Manage: true, Terminal: true}, Status: store.GrantStatusActive, ValidFrom: now, Version: 1}
+	}
+	if err := db.CreateInBatches(&grants, 200).Error; err != nil {
 		t.Fatal(err)
 	}
 	cards := make([]store.GPU, 0, scaleNodes*scaleCards)

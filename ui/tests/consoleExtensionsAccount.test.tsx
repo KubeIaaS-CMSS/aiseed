@@ -77,6 +77,7 @@ type Route = () => Response | Promise<Response>;
 function serve(me: Route, profileAccess = "full") {
   const routes: Record<string, Route> = {
     "/api/v1/auth/me": me,
+    "/api/v1/auth/tenants": () => Response.json({ active_tenant_id: 1, memberships: [] }),
     "/api/v1/branding": () => Response.json({ product_name: "", console_title: "", login_description: "", logo: "" }),
     "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
     "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
@@ -140,7 +141,7 @@ test("an administrator gets the account entries between the built-in ones and si
   const separator = within(menu).getByRole("separator");
   assert.ok(within(menu).getByRole("menuitem", { name: "Profile" }).compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING, "the entries come before the separator");
   assert.equal(within(sideMenu()).queryByRole("link", { name: "Manage keys" }), null, "account entries are not in the side menu");
-  assert.deepEqual(adminLinks(), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Key audit"]);
+  assert.deepEqual(adminLinks(), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Tenant management", "Key audit"]);
   assert.ok(within(topBar()).getByRole("button", { name: "Key alerts" }));
 
   await user.click(within(menu).getByRole("menuitem", { name: "Manage keys" }));
@@ -159,7 +160,7 @@ test("a member sees no admin-only entry and the admin-only page is not found", a
   assert.equal(screen.queryByRole("heading", { name: "Keys" }), null);
   const menu = await openAccountMenu(user);
   await waitFor(() => assert.deepEqual(entryNames(menu), [common.header.changePassword, "Profile", common.header.logout]));
-  assert.deepEqual(adminLinks(), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings]);
+  assert.deepEqual(adminLinks(), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Tenant management"]);
   assert.equal(within(topBar()).queryByRole("button", { name: "Key alerts" }), null);
   cleanup();
   await mountApp("/settings#keys");

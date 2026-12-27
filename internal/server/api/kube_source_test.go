@@ -211,7 +211,7 @@ func TestAClusterOfACloudAccountBecomesAnEntryOnce(t *testing.T) {
 	}
 
 	body := fmt.Sprintf(`{"name":"ack-gpu","server_url":"https://gw.example","provider_pool_ids":["np-2","np-1"],"provider_id":%d,"provider_cluster_id":"c-gpu"}`, rig.provider)
-	rec = rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", body)
+	rec = withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", body))
 	created := decodeKube[map[string]any](t, rec)
 	src, _ := created["source"].(map[string]any)
 	if rec.Code != http.StatusCreated || src["provider_id"] != float64(rig.provider) || src["provider_name"] != "ali" || src["provider_kind"] != "api-cluster-provider" || src["cluster_id"] != "c-gpu" {
@@ -248,7 +248,7 @@ func TestAClusterOfACloudAccountBecomesAnEntryOnce(t *testing.T) {
 		}
 	}
 	again := strings.Replace(body, `"name":"ack-gpu"`, `"name":"ack-gpu-2"`, 1)
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", again); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorKubeClusterSourceTaken) || !strings.Contains(rec.Body.String(), `"cluster":"c-gpu"`) {
+	if rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", again)); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorKubeClusterSourceTaken) || !strings.Contains(rec.Body.String(), `"cluster":"c-gpu"`) {
 		t.Fatalf("second entry from the cluster = %d %s", rec.Code, rec.Body)
 	}
 	for name, bad := range map[string]string{
@@ -263,7 +263,7 @@ func TestAClusterOfACloudAccountBecomesAnEntryOnce(t *testing.T) {
 		"pools without a source":            `{"name":"x","server_url":"https://gw","provider_pool_ids":["np-1"]}`,
 		"a free-form selector beside pools": fmt.Sprintf(`{"name":"x","server_url":"https://gw","node_selector":"a=b","provider_id":%d,"provider_cluster_id":"c-other","provider_pool_ids":["np-o"]}`, rig.provider),
 	} {
-		if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", bad); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrorKubeClusterInvalid) {
+		if rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", bad)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrorKubeClusterInvalid) {
 			t.Fatalf("%s = %d %s", name, rec.Code, rec.Body)
 		}
 	}
@@ -288,7 +288,7 @@ func TestAClusterOfACloudAccountBecomesAnEntryOnce(t *testing.T) {
 
 func TestApplyAndRemoveAnEntryOnItsCluster(t *testing.T) {
 	rig := newKubeSourceRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider))
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider)))
 	uuid := decodeKube[map[string]any](t, rec)["uuid"].(string)
 	base := "/api/v1/kube/clusters/" + uuid
 
@@ -336,7 +336,7 @@ func TestApplyAndRemoveAnEntryOnItsCluster(t *testing.T) {
 	if rec := rig.do("", http.MethodPost, base+"/apply", `{"dry_run":true}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous apply = %d", rec.Code)
 	}
-	byHand := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"hand","server_url":"https://gw.example"}`)
+	byHand := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"hand","server_url":"https://gw.example"}`))
 	hand := decodeKube[map[string]any](t, byHand)["uuid"].(string)
 	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters/"+hand+"/remove", `{"dry_run":true}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorKubeClusterNoSource) {
 		t.Fatalf("remove for an entry made by hand = %d %s", rec.Code, rec.Body)
@@ -367,13 +367,13 @@ func TestACloudEntryTakesTheSuggestedAgentImageSource(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"external_id":"c-gpu"`) || !strings.Contains(rec.Body.String(), `"agent_image_source":"dockerhub"`) {
 		t.Fatalf("clusters lack the suggested registry: %s", rec.Body)
 	}
-	suggested := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		fmt.Sprintf(`{"name":"ack-gpu","server_url":"https://gw.example","provider_pool_ids":["np-1"],"provider_id":%d,"provider_cluster_id":"c-gpu"}`, rig.provider)))
+	suggested := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		fmt.Sprintf(`{"name":"ack-gpu","server_url":"https://gw.example","provider_pool_ids":["np-1"],"provider_id":%d,"provider_cluster_id":"c-gpu"}`, rig.provider))))
 	if suggested["agent_image_source"] != "dockerhub" || suggested["effective_agent_image"] != "aiseed/aiseed-agent:r1" {
 		t.Fatalf("entry without a registry = %v", suggested)
 	}
-	chosen := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		fmt.Sprintf(`{"name":"ack-other","server_url":"https://gw.example","provider_pool_ids":["np-o"],"provider_id":%d,"provider_cluster_id":"c-other","agent_image_source":"quay"}`, rig.provider)))
+	chosen := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		fmt.Sprintf(`{"name":"ack-other","server_url":"https://gw.example","provider_pool_ids":["np-o"],"provider_id":%d,"provider_cluster_id":"c-other","agent_image_source":"quay"}`, rig.provider))))
 	if chosen["agent_image_source"] != "quay" || chosen["effective_agent_image"] != "quay.io/aiseed/aiseed-agent:r1" {
 		t.Fatalf("entry naming a registry = %v", chosen)
 	}

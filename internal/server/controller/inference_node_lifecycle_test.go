@@ -42,13 +42,13 @@ func TestInferenceNodeHandlerReceivesAssignedGPUs(t *testing.T) {
 	manager := &recordingInferenceNodeHandler{cloud: true}
 	c := &Controller{inferenceNodeHandler: manager}
 	node := &store.Node{UUID: "cloud-node"}
-	if err := c.inferenceNodeHandlerBeforeCreate(context.Background(), node, []int{0}, "instance-1"); err != nil {
+	if err := c.inferenceNodeHandlerBeforeCreate(context.Background(), node, []int{0}, "instance-1", 42); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.inferenceNodeHandlerCreateFailed(context.Background(), node, []int{0}, "instance-1"); err != nil {
+	if err := c.inferenceNodeHandlerCreateFailed(context.Background(), node, []int{0}, "instance-1", 42); err != nil {
 		t.Fatal(err)
 	}
-	want := []provider.InferenceNodeCreateRequest{{NodeUUID: node.UUID, InstanceUUID: "instance-1", GPUIndexes: []int{0}}}
+	want := []provider.InferenceNodeCreateRequest{{DeploymentID: 42, NodeUUID: node.UUID, InstanceUUID: "instance-1", GPUIndexes: []int{0}}}
 	if !reflect.DeepEqual(manager.creates, want) || !reflect.DeepEqual(manager.failed, want) {
 		t.Fatalf("assigned GPUs lost: creates=%+v failed=%+v", manager.creates, manager.failed)
 	}

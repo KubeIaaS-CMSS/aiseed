@@ -22,9 +22,11 @@ func TestKunlunMultiNodeEvaluateAndCreatePreserveGlobalTP(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	for rank, uuid := range []string{"p800-a", "p800-b"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		grantedNode603, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode603)
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 			Sys:     proto.SysInfo{Hostname: uuid, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"},
 			Network: testManagement(fmt.Sprintf("192.0.2.%d", rank+10)),
@@ -46,7 +48,7 @@ func TestKunlunMultiNodeEvaluateAndCreatePreserveGlobalTP(t *testing.T) {
 	evaluate := func(body string) dto.EvaluateResponse {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		var result dto.EvaluateResponse
 		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("evaluate: %d %s, %v", rec.Code, rec.Body.String(), err)
@@ -64,7 +66,7 @@ func TestKunlunMultiNodeEvaluateAndCreatePreserveGlobalTP(t *testing.T) {
 		}
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
@@ -92,7 +94,7 @@ func TestKunlunMultiNodeEvaluateAndCreatePreserveGlobalTP(t *testing.T) {
 			t.Fatalf("invalid topology accepted: %s", bad)
 		}
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad)))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("invalid create: %d %s", rec.Code, rec.Body.String())
 		}
@@ -114,9 +116,11 @@ func TestKunlunFollowerRankReportsItsOwnSleepRefusal(t *testing.T) {
 		{uuid: "nvidia-a", vendor: "nvidia", name: "H100", archID: "sm_90"},
 		{uuid: "p800-b", vendor: "kunlunxin", name: "P800 PCIe", archID: "kl3"},
 	} {
-		if _, err := st.RegisterNode(tc.uuid, store.HashToken("token"), tc.uuid); err != nil {
+		grantedNode4785, err := st.RegisterNode(tc.uuid, store.HashToken("token"), tc.uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode4785)
 		if err := st.UpdateNodeStatus(tc.uuid, proto.NodeStatus{
 			Sys:     proto.SysInfo{Hostname: tc.uuid, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: tc.vendor},
 			Network: testManagement(fmt.Sprintf("192.0.2.%d", rank+20)),
@@ -136,7 +140,7 @@ func TestKunlunFollowerRankReportsItsOwnSleepRefusal(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st}}
 	body := fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"example/generic:test","nnodes":2,"node_uuids":["nvidia-a","p800-b"],"placement":{"tp":2,"pp":1},"sleepable":true}`, model.ID)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var result dto.EvaluateResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)

@@ -55,7 +55,7 @@ func TestInstanceStartTimeoutAtScheduling(t *testing.T) {
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/start-timeout"}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: "start-timeout", ModelID: model.ID, NodeID: node.ID, ServedName: "start-timeout", Engine: "vllm",
 				Image: "vllm/vllm-openai:v0.11.0", State: "active", StartTimeoutSec: tc.deployment,
 			})

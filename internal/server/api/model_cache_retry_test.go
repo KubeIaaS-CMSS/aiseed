@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/auth"
@@ -25,6 +26,17 @@ func TestCacheRetryRouteContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	allActions := []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, allActions, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, storage.ID, 0, store.ResourceTypeStorage, allActions, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	ref := store.FileRef{ModelID: model.ID, NodeID: node.ID, StorageID: storage.ID}
 	if _, err := st.PrepareModelCopy(ref, "model"); err != nil {
 		t.Fatal(err)
@@ -37,7 +49,10 @@ func TestCacheRetryRouteContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	prep := newTestPreparation()
-	prep.retry = func(ctx context.Context, got store.FileRef) error {
+	prep.retry = func(ctx context.Context, tenantID uint, got store.FileRef) error {
+		if tenantID != 1 {
+			t.Fatalf("tenant id = %d, want 1", tenantID)
+		}
 		asked = append(asked, got)
 		return verdict
 	}

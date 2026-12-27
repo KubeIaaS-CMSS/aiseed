@@ -85,9 +85,11 @@ func TestNodeAPICarriesTheGPUIsolationNoticeAsWireJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, uuid := range []string{"soft", "strict"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode3749, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode3749)
 	}
 	runtime := &fakeNodeRuntime{isolation: map[string]*proto.NVIDIAIsolation{
 		"soft": {Level: "soft", Reason: "cdi_names_missing", Toolkit: "host", Cards: 2},

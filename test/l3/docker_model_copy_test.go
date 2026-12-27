@@ -18,6 +18,7 @@ import (
 	dockerdrv "aiseed.ai/aiseed/internal/agent/runtime/docker"
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
 )
 
@@ -66,6 +67,16 @@ func TestDockerModelCopyReadinessAndMount(t *testing.T) {
 		return row.ID
 	}
 	sourceID, targetID := storage("copy-source", sourceRoot), storage("copy-target", targetRoot)
+	tenant, err := env.Store().DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uint{sourceID, targetID} {
+		if _, err := env.Store().GrantTenantResource(tenant.ID, id, 0, store.ResourceTypeStorage,
+			[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	source := filepath.Join(sourceRoot, "tiny")
 	if err := os.MkdirAll(source, 0755); err != nil {
 		t.Fatal(err)

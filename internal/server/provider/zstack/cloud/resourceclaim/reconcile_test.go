@@ -93,7 +93,7 @@ func TestReconcileCloudResourceLeaseConfirmsInterruptedGPUWrite(t *testing.T) {
 		t.Fatalf("hosts = %+v err=%v", hosts, err)
 	}
 	lease, err := cloudstore.New(st.DB()).CreateCloudResourceLease(&cloudstore.CloudResourceLease{
-		OperationID: "gpu-unknown", ProviderID: p.ID, CloudHostID: hosts[0].ID,
+		OperationID: "gpu-unknown", TenantID: 1, ProviderID: p.ID, CloudHostID: hosts[0].ID,
 		ResourceType: "gpu", ResourceID: "gpu-1", Amount: 1, Unit: "device", State: cloudstore.CloudLeaseReservePending,
 	})
 	if err != nil {
@@ -109,5 +109,68 @@ func TestReconcileCloudResourceLeaseConfirmsInterruptedGPUWrite(t *testing.T) {
 	}
 	if updated.State != cloudstore.CloudLeaseReserved || updated.ErrorCode != "confirmed_reserved" {
 		t.Fatalf("lease after reconciliation = %+v", updated)
+	}
+	var reservation store.TenantQuotaReservation
+	if err := st.DB().Where("resource_type = ? AND resource_id = ?", "cloud_lease", lease.ID).First(&reservation).Error; err != nil {
+		t.Fatalf("reservation after reconciliation: %v", err)
+	}
+}
+
+func TestReconcileCloudResourceLeaseReleasesTenantReservationAfterInterruptedRelease(t *testing.T) {
+	driver := &leaseInspectorTestDriver{state: "Enabled"}
+	provider.Register(driver)
+	st, err := store.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name()), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	box, err := auth.NewSecretbox("cloud-lease-release-reconcile-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds, _ := json.Marshal(provider.Credentials{Endpoint: "http://cloud.example", PublicKey: "test-access-key", PrivateKey: "test-access-secret"})
+	cipher, err := box.Encrypt(creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.CreateProvider(&store.Provider{Name: "cloud", Kind: driver.Name(), CredsCipher: cipher})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := cloudstore.CloudHost{ProviderID: p.ID, ExternalID: "host-1"}
+	if err := cloudstore.New(st.DB()).SaveCloudHostSnapshot(host); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := cloudstore.New(st.DB()).CloudHosts(p.ID)
+	if err != nil || len(hosts) != 1 {
+		t.Fatalf("hosts = %+v err=%v", hosts, err)
+	}
+	lease, err := cloudstore.New(st.DB()).CreateCloudResourceLease(&cloudstore.CloudResourceLease{
+		OperationID: "gpu-release-unknown", TenantID: 1, ProviderID: p.ID, CloudHostID: hosts[0].ID,
+		ResourceType: "gpu", ResourceID: "gpu-1", Amount: 1, Unit: "device", State: cloudstore.CloudLeaseReleasePending,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReserveTenantResources(1, "cloud_lease", lease.ID, map[string]int64{store.QuotaGPUCards: 1}); err != nil {
+		t.Fatal(err)
+	}
+	service := New(st, provider.NewService(st, box))
+	if err := service.ReconcileCloudResourceLeases(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := cloudstore.New(st.DB()).CloudResourceLeaseByID(lease.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.State != cloudstore.CloudLeaseReleased || updated.ErrorCode != "confirmed_released" {
+		t.Fatalf("lease after reconciliation = %+v", updated)
+	}
+	var reservation store.TenantQuotaReservation
+	if err := st.DB().Where("resource_type = ? AND resource_id = ?", "cloud_lease", lease.ID).First(&reservation).Error; err != nil {
+		t.Fatal(err)
+	}
+	if reservation.State != store.QuotaReservationReleased {
+		t.Fatalf("reservation after reconciliation = %+v", reservation)
 	}
 }

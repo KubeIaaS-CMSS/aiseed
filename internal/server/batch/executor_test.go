@@ -747,8 +747,8 @@ func TestCancelOfAFinalizingBatchIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.repo.Start(b.ID, r.clock.Now())
-	r.repo.BeginFinalize(b.ID, r.clock.Now())
+	r.repo.StartForTenant(b.TenantID, b.ID, r.clock.Now())
+	r.repo.BeginFinalizeForTenant(b.TenantID, b.ID, r.clock.Now())
 	_, err = r.svc.Cancel(testOwner, b.ID)
 	if e, ok := err.(*Error); !ok || e.Status != 409 || e.Code != "batch_not_cancellable" || !strings.Contains(e.Message, "finalizing") {
 		t.Fatalf("cancel = %v", err)

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,9 +13,7 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
-	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
-	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -32,6 +29,7 @@ type fakeAI struct {
 	available  bool
 	req        aihelper.AskRequest
 	target     aihelper.Target
+	tenantID   uint
 	result     aihelper.Result
 	err        error
 	findings   []aihelper.Finding
@@ -45,7 +43,7 @@ type fakeAI struct {
 
 func waitClosed(f *fakeAI) <-chan struct{} { return f.stopped }
 
-func (f *fakeAI) Available() bool { return f.available }
+func (f *fakeAI) AvailableForTenant(uint) bool { return f.available }
 func (f *fakeAI) Ask(ctx context.Context, req aihelper.AskRequest) (aihelper.Result, error) {
 	f.req, f.target = req, req.Target
 	if f.readPath != "" && req.API != nil {
@@ -79,7 +77,8 @@ func (f *fakeAI) AskStream(ctx context.Context, req aihelper.AskRequest) (<-chan
 	}()
 	return ch, nil
 }
-func (f *fakeAI) InstanceFindings(uuid string) ([]aihelper.Finding, error) {
+func (f *fakeAI) InstanceFindings(tenantID uint, uuid string) ([]aihelper.Finding, error) {
+	f.tenantID = tenantID
 	f.target.InstanceUUID = uuid
 	return f.findings, f.err
 }
@@ -94,7 +93,8 @@ func (e fakeToolEnv) CompareWithHealthyReplica(string) (any, error) {
 }
 func (e fakeToolEnv) GPUTopology(string) (any, error) { return map[string]any{"gpus": []any{}}, nil }
 
-func (f *fakeAI) ModelFit(id uint) (aihelper.Fit, error) {
+func (f *fakeAI) ModelFit(tenantID uint, id uint) (aihelper.Fit, error) {
+	f.tenantID = tenantID
 	f.target.ModelID = id
 	return f.fit, f.err
 }
@@ -157,7 +157,7 @@ func TestAIAskForwardsReferenceAndReturnsAnswerWire(t *testing.T) {
 		t.Fatalf("read as the asker = %d %s %v", status, body, err)
 	}
 	ai.req.API = nil
-	wantReq := aihelper.AskRequest{UserID: 1, Task: "instance.diagnose", Target: aihelper.Target{InstanceUUID: "i1"}, Question: "why?", Locale: "zh",
+	wantReq := aihelper.AskRequest{TenantID: 1, UserID: 1, Task: "instance.diagnose", Target: aihelper.Target{InstanceUUID: "i1"}, Question: "why?", Locale: "zh",
 		History: []aihelper.Message{{Role: "user", Content: "diagnose"}, {Role: "assistant", Content: "OOM"}}}
 	if !reflect.DeepEqual(ai.req, wantReq) {
 		t.Fatalf("forwarded %+v", ai.req)
@@ -223,7 +223,7 @@ func TestAIInstanceFindingsWire(t *testing.T) {
 	h, token := aiRouter(t, ai)
 	rec := aiDo(t, h, token, "GET", "/api/v1/ai/instances/i-42/findings", "")
 	want := `{"items":[{"code":"CUDA_OOM","evidence":[{"line":"CUDA out of memory"}]}],"total":1}`
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want || ai.target.InstanceUUID != "i-42" {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want || ai.target.InstanceUUID != "i-42" || ai.tenantID != 1 {
 		t.Fatalf("%d %s (uuid %q)", rec.Code, rec.Body, ai.target.InstanceUUID)
 	}
 	// Findings need no LLM: they are served whether or not one is configured.
@@ -255,7 +255,7 @@ func TestAIModelFitWire(t *testing.T) {
 	want := `{"model_id":7,"weight_bytes":100,"dtype":"bfloat16","gpu_memory_utilization":0.9,"rows":[` +
 		`{"vendor":"nvidia","name":"H100","memory_bytes":80,"nodes":1,"cards":7,"unusable":1,"max_cards_per_node":7,"dtype_supported":true,"fast_link_cards":4,"fits":true,"tp":1,"per_gpu_bytes":60,"usable_bytes":72,"headroom_bytes":12},` +
 		`{"vendor":"nvidia","name":"Quadro RTX 8000","memory_bytes":48,"nodes":1,"cards":1,"unusable":0,"max_cards_per_node":1,"dtype_supported":false,"dtype_note":"turing does not support bfloat16 (use float16)","fast_link_cards":1,"fits":true,"tp":1,"per_gpu_bytes":30,"usable_bytes":43,"headroom_bytes":13}]}`
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want || ai.target.ModelID != 7 {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want || ai.target.ModelID != 7 || ai.tenantID != 1 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	h, token = aiRouter(t, &fakeAI{fit: aihelper.Fit{ModelID: 8}})
@@ -353,7 +353,7 @@ func TestAIAskStreamPingsWhileIdleAndStopsWhenClientLeaves(t *testing.T) {
 	defer func() { aiStreamPing = old }()
 	ai := &fakeAI{available: true, hold: make(chan struct{}), stopped: make(chan struct{})}
 	h, token := aiRouter(t, ai)
-	srv := httptest.NewServer(h)
+	srv := newIPv4TestServer(t, h)
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/api/v1/ai/ask", strings.NewReader(`{"task":"instance.diagnose","instance_uuid":"i1"}`))
@@ -388,7 +388,7 @@ func TestAIReadsRouteOnTheirOwnFromInsideTheAsk(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("ask = %d %s", rec.Code, rec.Body)
 	}
-	if ai.readErr != nil || ai.readStatus != http.StatusOK || strings.TrimSpace(ai.readBody) != `{"permission_modes":["read_only","confirm","auto_reversible","auto_all"],"default_permission_mode":"confirm","available":true,"image_input":false}` {
+	if ai.readErr != nil || ai.readStatus != http.StatusOK || strings.TrimSpace(ai.readBody) != `{"permission_modes":["read_only","confirm","auto_reversible","auto_all"],"default_permission_mode":"confirm","available":false,"image_input":false}` {
 		t.Fatalf("read inside the ask = %d %q %v", ai.readStatus, ai.readBody, ai.readErr)
 	}
 }
@@ -398,7 +398,7 @@ func TestAIReadsRouteOnTheirOwnFromInsideTheAsk(t *testing.T) {
 func TestAIAskLimitsQuestionsInFlightPerUser(t *testing.T) {
 	ai := &fakeAI{available: true, hold: make(chan struct{})}
 	h, token := aiRouter(t, ai)
-	srv := httptest.NewServer(h)
+	srv := newIPv4TestServer(t, h)
 	defer srv.Close()
 	open := func() *http.Response {
 		req, _ := http.NewRequest("POST", srv.URL+"/api/v1/ai/ask", strings.NewReader(`{"task":"instance.diagnose","instance_uuid":"i1"}`))
@@ -433,6 +433,88 @@ func TestAIAskLimitsQuestionsInFlightPerUser(t *testing.T) {
 	}
 }
 
+type tenantAdmissionAI struct {
+	fakeAI
+	heldTenant uint
+	entered    chan struct{}
+	resume     chan struct{}
+}
+
+func (a *tenantAdmissionAI) Ask(ctx context.Context, req aihelper.AskRequest) (aihelper.Result, error) {
+	if req.TenantID == a.heldTenant {
+		select {
+		case a.entered <- struct{}{}:
+		case <-a.resume:
+		case <-ctx.Done():
+			return aihelper.Result{}, ctx.Err()
+		}
+		select {
+		case <-a.resume:
+		case <-ctx.Done():
+			return aihelper.Result{}, ctx.Err()
+		}
+	}
+	return aihelper.Result{Answer: "ok"}, nil
+}
+
+func TestAIAskAdmissionIsIndependentAcrossTenantSessions(t *testing.T) {
+	ai := &tenantAdmissionAI{
+		fakeAI: fakeAI{available: true}, entered: make(chan struct{}, aiAsksPerUser), resume: make(chan struct{}),
+	}
+	rig := newTokenRig(t, func(d *Deps) { d.AI = ai })
+	t.Cleanup(func() { _ = rig.st.Close() })
+	admin, err := rig.st.AuthenticateUser("admin", testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ai.heldTenant = requestTestTenantID(t, rig.st)
+	peer, err := rig.st.CreateTenant("ask-private-peer", "Peer", admin.ID, admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := rig.do("", http.MethodPost, "/api/v1/auth/login", `{"username":"admin","password":"`+testPassword+`"}`)
+	other := rig.do(localAccountLoginToken(t, fresh), http.MethodPost, "/api/v1/auth/tenant/switch", `{"tenant_id":`+stringID(peer.ID)+`}`)
+	otherSession := localAccountLoginToken(t, other)
+	const path = "/api/v1/ai/ask"
+	const body = `{"task":"ask","question":"how is the cluster?"}`
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ask := func(session string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+session)
+		rec := httptest.NewRecorder()
+		rig.h.ServeHTTP(rec, req)
+		return rec
+	}
+	blocked := make(chan int, aiAsksPerUser)
+	for i := 0; i < aiAsksPerUser; i++ {
+		go func() { blocked <- ask(rig.session).Code }()
+		select {
+		case <-ai.entered:
+		case code := <-blocked:
+			t.Fatalf("request finished before occupying its slot: %d", code)
+		case <-ctx.Done():
+			t.Fatal("request did not enter the assistant")
+		}
+	}
+	if rec := ask(rig.session); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("same tenant should be at its ceiling: %d %s", rec.Code, rec.Body)
+	}
+	if rec := ask(otherSession); rec.Code != http.StatusOK {
+		t.Errorf("active requests in the first tenant blocked the same account in the second: %d %s", rec.Code, rec.Body)
+	}
+	close(ai.resume)
+	for i := 0; i < aiAsksPerUser; i++ {
+		if code := <-blocked; code != http.StatusOK {
+			t.Errorf("held request failed after release: %d", code)
+		}
+	}
+	if rec := ask(rig.session); rec.Code != http.StatusOK {
+		t.Errorf("request did not regain a slot after completion: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // TestAIAskForwardsConfigID verifies the HTTP body's config_id reaches the AI
 // service as a picked service, and that omitting it leaves zero for the default.
 func TestAIAskForwardsConfigID(t *testing.T) {
@@ -451,96 +533,19 @@ func TestAIAskForwardsConfigID(t *testing.T) {
 	}
 }
 
-// aiPlatformRouter is a router over a store that serves one model, so a test
-// can ask with a model of this platform.
-func aiPlatformRouter(t *testing.T, ai AIService, modalities string) (http.Handler, string) {
-	t.Helper()
-	signer, err := auth.NewTokenSigner("ai-router-test-secret", time.Hour)
-	if err != nil {
-		t.Fatal(err)
+func TestAIRejectsUnsavedBackendAndTenantOverrides(t *testing.T) {
+	ai := &fakeAI{available: true}
+	h, token := aiRouter(t, ai)
+	for _, field := range []string{`"platform_model":"served-32b"`, `"platform_model":"x","config_id":1`, `"tenant_id":2`, `"model":"other"`, `"platform_model":null`} {
+		rec := aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"ask","question":"hi",`+field+`}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) || ai.req.Task != "" {
+			t.Errorf("override %s: %d %s", field, rec.Code, rec.Body)
+		}
 	}
-	st, err := store.Open("file:ai_platform_"+t.Name()+"?mode=memory&cache=shared", bus.New())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/served", Name: "served", InputModalities: modalities})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "served-32b", ModelID: model.ID, State: store.DeployActive}); err != nil {
-		t.Fatal(err)
-	}
-	return Router(Deps{AuthSigner: signer, Store: st, AI: ai}), token
-}
-
-// A model this platform serves answers without any stored service: the ask
-// names the served model and carries a platform token for the platform's own
-// entry. A name this platform does not serve is a 404, never a call, and one
-// ask cannot name both a service and a platform model.
-func TestAIAskForwardsPlatformModel(t *testing.T) {
-	ai := &fakeAI{available: false, result: aihelper.Result{Answer: "ok"}}
-	h, token := aiPlatformRouter(t, ai, `["text"]`)
-
-	rec := aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1","platform_model":"served-32b"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("ask with a platform model -> %d %s", rec.Code, rec.Body)
-	}
-	if ai.req.PlatformModel != "served-32b" || ai.req.PlatformToken == "" {
-		t.Fatalf("forwarded model %q token %q", ai.req.PlatformModel, ai.req.PlatformToken)
-	}
-
-	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1","platform_model":"nope"}`)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("ask with a model this platform does not serve -> %d %s", rec.Code, rec.Body)
-	}
-
-	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"ask","question":"hi","platform_model":"served-32b","config_id":1}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("ask naming both a service and a platform model -> %d %s", rec.Code, rec.Body)
-	}
-
-	// With no service stored and no platform model named, there is nothing to
-	// answer with.
-	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1"}`)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("ask without a service or a platform model -> %d %s", rec.Code, rec.Body)
-	}
-
-	// The model in this store declares text only, so an ask that carries an
-	// image is refused the way a service without the switch refuses one.
-	rec = aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"ask","question":"hi","platform_model":"served-32b","images":["`+pngURL(8)+`"]}`)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("ask with an image to a text-only model -> %d %s", rec.Code, rec.Body)
-	}
-}
-
-// Whether a model of this platform takes images is the deployed model's own
-// declaration, so /ai/available answers it without any stored service.
-func TestAIAvailableAnswersForPlatformModel(t *testing.T) {
-	h, token := aiPlatformRouter(t, &fakeAI{available: false}, `["text","image"]`)
-
-	rec := aiDo(t, h, token, "GET", "/api/v1/ai/available?model=served-32b", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("available for a platform model -> %d %s", rec.Code, rec.Body)
-	}
-	var out dto.AIAvailability
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	if !out.Available || !out.ImageInput || out.Images == nil {
-		t.Fatalf("availability = %+v, want available with image input", out)
-	}
-
-	rec = aiDo(t, h, token, "GET", "/api/v1/ai/available?model=nope", "")
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Available || out.ImageInput {
-		t.Fatalf("availability for a model this platform does not serve = %+v", out)
+	for _, query := range []string{"model=served-32b", "config_id=invalid", "config_id=0", "config_id=1&config_id=2", "tenant_id=2"} {
+		rec := aiDo(t, h, token, "GET", "/api/v1/ai/available?"+query, "")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
+			t.Errorf("query %s: %d %s", query, rec.Code, rec.Body)
+		}
 	}
 }

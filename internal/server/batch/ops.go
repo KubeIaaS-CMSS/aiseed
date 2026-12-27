@@ -20,6 +20,9 @@ func (s *Service) Upload(owner Owner, filename string, src io.Reader) (File, err
 
 // upload is Upload that also tells what validating the file found.
 func (s *Service) upload(owner Owner, filename string, src io.Reader) (File, inputStats, error) {
+	if owner.TenantID == 0 {
+		return File{}, inputStats{}, ErrNotFound
+	}
 	if !strings.EqualFold(filepath.Ext(cleanFilename(filename)), ".jsonl") {
 		return File{}, inputStats{}, invalid(CodeInvalidFileExtension, "file", "a batch input file must be JSON Lines with the .jsonl extension")
 	}
@@ -39,7 +42,7 @@ func (s *Service) upload(owner Owner, filename string, src io.Reader) (File, inp
 		return File{}, inputStats{}, verr
 	}
 	f := File{
-		ID: randomID("file-"), UserID: owner.UserID, APIKeyID: owner.APIKeyID, Purpose: PurposeBatch,
+		ID: randomID("file-"), TenantID: owner.TenantID, UserID: owner.UserID, APIKeyID: owner.APIKeyID, Purpose: PurposeBatch,
 		Filename: cleanFilename(filename), Bytes: stats.Bytes, Lines: stats.Lines, Endpoint: stats.Endpoint,
 		CreatedAt: s.cfg.Clock.Now().UTC(),
 	}
@@ -69,8 +72,8 @@ func cleanFilename(name string) string {
 
 // File reads a file's metadata; a file of another user is not found.
 func (s *Service) File(owner Owner, id string) (File, error) {
-	f, err := s.repo.GetFile(id)
-	if errors.Is(err, ErrNotFound) || (err == nil && !owner.Sees(f.UserID, f.APIKeyID)) {
+	f, err := s.repo.GetFileForTenant(owner.TenantID, id)
+	if errors.Is(err, ErrNotFound) || (err == nil && !owner.SeesTenant(f.TenantID, f.UserID, f.APIKeyID)) {
 		return File{}, notFound(CodeFileNotFound, "No such File object: "+id)
 	}
 	return f, err
@@ -100,6 +103,9 @@ func (s *Service) OpenFile(owner Owner, id string) (File, *os.File, error) {
 // ListFiles lists the owner's files newest first; more is true when further
 // files follow the returned ones.
 func (s *Service) ListFiles(owner Owner, purpose, after string, limit int) (files []File, more bool, err error) {
+	if owner.TenantID == 0 {
+		return nil, false, ErrNotFound
+	}
 	files, err = s.repo.ListFiles(owner, purpose, after, limit+1)
 	if err != nil {
 		return nil, false, err
@@ -117,7 +123,7 @@ func (s *Service) DeleteFile(owner Owner, id string) error {
 	if err != nil {
 		return err
 	}
-	switch err := s.repo.DeleteFile(f.ID); {
+	switch err := s.repo.DeleteFileForTenant(owner.TenantID, f.ID); {
 	case errors.Is(err, ErrFileInUse):
 		return &Error{Status: 409, Type: "invalid_request_error", Code: "file_in_use", Message: "A batch that has not finished uses this file: " + id}
 	case errors.Is(err, ErrNotFound):
@@ -167,8 +173,8 @@ func (s *Service) CreateBatch(owner Owner, req CreateRequest) (Batch, error) {
 	if err != nil {
 		return Batch{}, err
 	}
-	in, err := s.repo.GetFile(req.InputFileID)
-	if errors.Is(err, ErrNotFound) || (err == nil && !owner.Sees(in.UserID, in.APIKeyID)) {
+	in, err := s.repo.GetFileForTenant(owner.TenantID, req.InputFileID)
+	if errors.Is(err, ErrNotFound) || (err == nil && !owner.SeesTenant(in.TenantID, in.UserID, in.APIKeyID)) {
 		return Batch{}, invalid(CodeFileNotFound, ParamInputFileID, "No such File object: "+req.InputFileID)
 	}
 	if err != nil {
@@ -188,16 +194,16 @@ func (s *Service) CreateBatch(owner Owner, req CreateRequest) (Batch, error) {
 	// matter only without one.
 	var warnings []Warning
 	if req.Model != "" {
-		warnings, err = s.checkModel(req.Model, req.Endpoint)
+		warnings, err = s.checkModelForOwner(owner, req.Model, req.Endpoint)
 	} else {
-		warnings, err = s.checkFileModels(in, req.Endpoint)
+		warnings, err = s.checkFileModels(owner, in, req.Endpoint)
 	}
 	if err != nil {
 		return Batch{}, err
 	}
 	now := s.cfg.Clock.Now().UTC()
 	b := Batch{
-		ID: randomID("batch_"), UserID: owner.UserID, APIKeyID: owner.APIKeyID, Endpoint: req.Endpoint,
+		ID: randomID("batch_"), TenantID: owner.TenantID, UserID: owner.UserID, APIKeyID: owner.APIKeyID, Endpoint: req.Endpoint,
 		InputFileID: in.ID, CompletionWindow: req.CompletionWindow, Status: StatusValidating, Total: in.Lines,
 		Metadata: req.Metadata, Model: req.Model, PriorityClass: class, CreatedAt: now, ExpiresAt: now.Add(window),
 	}
@@ -232,11 +238,11 @@ func (s *Service) checkPriorityClass(name string) (string, error) {
 // checkModel refuses a model no deployment serves, or one whose deployments
 // do not expose endpoint, and warns about one whose requests wait for someone
 // to act. No model is always fine.
-func (s *Service) checkModel(model, endpoint string) ([]Warning, error) {
+func (s *Service) checkModelForOwner(owner Owner, model, endpoint string) ([]Warning, error) {
 	if model == "" || s.cfg.Models == nil {
 		return nil, nil
 	}
-	c, err := s.classify([]string{model}, endpoint)
+	c, err := s.classify(owner.TenantID, []string{model}, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -270,8 +276,8 @@ func checkMetadata(m map[string]string) error {
 
 // Batch reads a batch; a batch of another user is not found.
 func (s *Service) Batch(owner Owner, id string) (Batch, error) {
-	b, err := s.repo.GetBatch(id)
-	if errors.Is(err, ErrNotFound) || (err == nil && !owner.Sees(b.UserID, b.APIKeyID)) {
+	b, err := s.repo.GetBatchForTenant(owner.TenantID, id)
+	if errors.Is(err, ErrNotFound) || (err == nil && !owner.SeesTenant(b.TenantID, b.UserID, b.APIKeyID)) {
 		return Batch{}, notFound(CodeBatchNotFound, "No such Batch object: "+id)
 	}
 	return b, err
@@ -280,6 +286,9 @@ func (s *Service) Batch(owner Owner, id string) (Batch, error) {
 // ListBatches lists the owner's batches newest first after the batch named by
 // after; more is true when further batches follow.
 func (s *Service) ListBatches(owner Owner, after string, limit int) (batches []Batch, more bool, err error) {
+	if owner.TenantID == 0 {
+		return nil, false, ErrNotFound
+	}
 	batches, err = s.repo.ListBatchesAfter(owner, after, limit+1)
 	if err != nil {
 		return nil, false, err
@@ -293,12 +302,18 @@ func (s *Service) ListBatches(owner Owner, after string, limit int) (batches []B
 // ListBatchesPage lists one page of the owner's batches, those in one of
 // statuses when any is given, with the number of batches that match.
 func (s *Service) ListBatchesPage(owner Owner, statuses []string, offset, limit int) ([]Batch, int, error) {
+	if owner.TenantID == 0 {
+		return nil, 0, ErrNotFound
+	}
 	return s.repo.ListBatchesPage(owner, statuses, offset, limit)
 }
 
 // CountByStatus counts the owner's batches in each of the statuses without
 // reading them.
 func (s *Service) CountByStatus(owner Owner, statuses []string) (map[string]int, error) {
+	if owner.TenantID == 0 {
+		return nil, ErrNotFound
+	}
 	return s.repo.CountByStatus(owner, statuses)
 }
 
@@ -306,10 +321,11 @@ func (s *Service) CountByStatus(owner Owner, statuses []string) (map[string]int,
 // requests in flight finish for a while and ends as cancelled with the results
 // so far. A batch already cancelling is returned as it is.
 func (s *Service) Cancel(owner Owner, id string) (Batch, error) {
-	if _, err := s.Batch(owner, id); err != nil {
+	target, err := s.Batch(owner, id)
+	if err != nil {
 		return Batch{}, err
 	}
-	b, err := s.repo.RequestCancel(id, s.cfg.Clock.Now())
+	b, err := s.repo.RequestCancelForTenant(target.TenantID, target.ID, s.cfg.Clock.Now())
 	if err != nil && !errors.Is(err, ErrTerminal) {
 		return Batch{}, err
 	}

@@ -19,9 +19,11 @@ import (
 func TestNetworkTestRunCarriesItsLabelOnly(t *testing.T) {
 	n := newNetworkAPI(t)
 	for uuid, pool := range map[string]string{"a": "a=b", "b": "a=b", "c": "other"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode603, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode603)
 		if _, err := n.store.SetNodeLabels(uuid, map[string]string{"site": "x", "pool": pool}); err != nil {
 			t.Fatal(err)
 		}

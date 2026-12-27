@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -74,6 +75,10 @@ func requirementsOf(req *dto.DeployRequest, pinManual bool) (map[string][]string
 // automatic create whose evaluated node no longer satisfies the requirements
 // is the same conflict as any other stale evaluation, not a wrong request.
 func (s *Service) RequestPlacement(req *dto.DeployRequest) (map[string][]string, store.PlacementStrategy, error) {
+	return s.RequestPlacementContext(context.Background(), req)
+}
+
+func (s *Service) RequestPlacementContext(ctx context.Context, req *dto.DeployRequest) (map[string][]string, store.PlacementStrategy, error) {
 	strategy, err := planning.PlacementStrategyOf(req.PlacementStrategy)
 	if err != nil {
 		return nil, "", invalid(err)
@@ -82,7 +87,7 @@ func (s *Service) RequestPlacement(req *dto.DeployRequest) (map[string][]string,
 	if err != nil {
 		return nil, "", invalid(err)
 	}
-	if err := s.validateRequestNodes(req, reqs); err != nil {
+	if err := s.validateRequestNodesContext(ctx, req, reqs); err != nil {
 		if IsAutomaticPlacement(req) && req.NodeUUID != "" {
 			return nil, "", conflict(wrapProductError(messages.ErrorAutomaticPlacementStale, "the evaluated node no longer satisfies the node requirements", map[string]any{"node": req.NodeUUID, "detail": err.Error()}, err))
 		}
@@ -96,6 +101,10 @@ func (s *Service) RequestPlacement(req *dto.DeployRequest) (map[string][]string,
 // check: its candidates are judged by evaluateEligibleNodes. A PD request's
 // nodes are checked where they are read (preparePDDeployRequest).
 func (s *Service) validateRequestNodes(req *dto.DeployRequest, reqs map[string][]string) error {
+	return s.validateRequestNodesContext(context.Background(), req, reqs)
+}
+
+func (s *Service) validateRequestNodesContext(ctx context.Context, req *dto.DeployRequest, reqs map[string][]string) error {
 	if placementPD(req) != nil {
 		return nil
 	}
@@ -105,7 +114,7 @@ func (s *Service) validateRequestNodes(req *dto.DeployRequest, reqs map[string][
 	}
 	nodes := make([]*store.Node, 0, len(uuids))
 	for _, uuid := range uuids {
-		node, err := s.d.Store.NodeWithGPUs(uuid)
+		node, err := s.nodeWithGPUsForTenant(ctx, uuid)
 		if errors.Is(err, store.ErrNotFound) {
 			continue // the node lookup that follows names the missing node
 		}
@@ -175,7 +184,11 @@ func StoredPlacement(placement map[string]any, automatic bool) map[string]any {
 // one either way; naming none, or a node that does not exist, is a field
 // error rather than the store's bare "not found".
 func (s *Service) RequestNode(uuid string) (*store.Node, error) {
-	node, err := s.d.Store.NodeWithGPUs(uuid)
+	return s.RequestNodeContext(context.Background(), uuid)
+}
+
+func (s *Service) RequestNodeContext(ctx context.Context, uuid string) (*store.Node, error) {
+	node, err := s.nodeWithGPUsForTenant(ctx, uuid)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, wrapProductError(messages.ErrorFieldInvalid, "node_uuid must name an existing node", map[string]any{"field": "node_uuid", "detail": uuid}, err)
 	}

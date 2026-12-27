@@ -32,6 +32,13 @@ func testAIAskConnectionEvidence(t *testing.T, task string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var tenant store.Tenant
+	if err := f.st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 10, 23, 10, 17, 24, 0, time.UTC)
 	if err := f.st.DB().Model(&store.Node{}).Where("id = ?", node.ID).Updates(map[string]any{
 		"server_url": "https://old.example/control", "recovery_phase": "probing", "recovery_attempts": 10,

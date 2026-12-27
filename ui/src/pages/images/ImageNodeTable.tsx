@@ -162,7 +162,7 @@ export default function ImageNodeTable({
             <dd>{displayMessage ? <Text type="warning">{displayMessage}</Text> : "—"}</dd>
           </div>
         </dl>
-        {row.transfer_id && <PeerTransferDetails transferId={row.transfer_id} transferErrorCode={row.transfer_error_code} />}
+        {row.transfer_id && <PeerTransferDetails transferId={row.transfer_id} transferErrorCode={row.transfer_error_code} isAdmin={isAdmin} />}
         <Space size={8} wrap className="detail-extra-actions">
           <Tooltip title={t("nodeTable.inspectHelp")}>
           <Button

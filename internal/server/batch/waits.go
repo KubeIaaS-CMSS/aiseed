@@ -2,6 +2,7 @@ package batch
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -131,7 +132,7 @@ type stoppedLookup struct {
 // modelStopped says model is served only by stopped deployments: the gateway
 // refuses its requests with 404 as if no deployment served it, but someone
 // may start it, so a batch waits for that rather than failing them.
-func (s *Service) modelStopped(model string) bool {
+func (s *Service) modelStopped(tenantID uint, model string) bool {
 	if s.cfg.Models == nil || model == "" {
 		return false
 	}
@@ -140,10 +141,11 @@ func (s *Service) modelStopped(model string) bool {
 	// refusal miss an empty cache and pay for its own lookup.
 	s.stoppedMu.Lock()
 	defer s.stoppedMu.Unlock()
-	if l, ok := s.stopped[model]; ok && now.Sub(l.at) < stoppedModelTTL {
+	cacheKey := fmt.Sprintf("%d:%s", tenantID, model)
+	if l, ok := s.stopped[cacheKey]; ok && now.Sub(l.at) < stoppedModelTTL {
 		return l.stopped
 	}
-	entry, err := s.cfg.Models.Lookup(model)
+	entry, err := s.LookupModel(tenantID, model)
 	stopped := err == nil && entry.State == ModelStopped
 	if s.stopped == nil {
 		s.stopped = map[string]stoppedLookup{}
@@ -153,15 +155,18 @@ func (s *Service) modelStopped(model string) bool {
 			delete(s.stopped, name)
 		}
 	}
-	s.stopped[model] = stoppedLookup{stopped: stopped, at: now}
+	s.stopped[cacheKey] = stoppedLookup{stopped: stopped, at: now}
 	return stopped
 }
 
-// LookupModel is what a served name is to a batch now (Models.Lookup);
+// LookupModel is what a served name is to a batch now (Models.LookupForTenant);
 // unknown without a Models.
-func (s *Service) LookupModel(name string) (ModelEntry, error) {
+func (s *Service) LookupModel(tenantID uint, name string) (ModelEntry, error) {
+	if tenantID == 0 {
+		return ModelEntry{}, ErrNotFound
+	}
 	if s.cfg.Models == nil {
 		return ModelEntry{Name: name}, nil
 	}
-	return s.cfg.Models.Lookup(name)
+	return s.cfg.Models.LookupForTenant(tenantID, name)
 }

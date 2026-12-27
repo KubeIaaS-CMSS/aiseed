@@ -7,3 +7,18 @@ export interface AuthUser {
   /** The effective local administrator floor; /auth/me only, display only. */
   local_admin?: boolean;
 }
+
+export interface TenantMembership {
+  tenant_id: number;
+  slug: string;
+  name: string;
+  tenant_state: string;
+  role: string;
+  status: string;
+  version: number;
+}
+
+export interface TenantMembershipList {
+  memberships: TenantMembership[];
+  active_tenant_id: number;
+}

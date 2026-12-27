@@ -2,104 +2,87 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
-	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
-	"aiseed.ai/aiseed/internal/server/auth"
+
+	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-// AIService is the AI helper as the API sees it (implemented by the app).
-type AIService interface {
-	Available() bool
-	Ask(ctx context.Context, req aihelper.AskRequest) (aihelper.Result, error)
-	AskStream(ctx context.Context, req aihelper.AskRequest) (<-chan aihelper.Event, error)
-	InstanceFindings(instanceUUID string) ([]aihelper.Finding, error)
-	ModelFit(modelID uint) (aihelper.Fit, error)
-	// ToolEnv is what the assistant's tools read for a caller other than an
-	// ask - the MCP endpoint - reading the platform API through api.
-	ToolEnv(api aihelper.APIReader) aihelper.ToolEnv
-}
-
 func (a *apiHandlers) aiAvailable(w http.ResponseWriter, r *http.Request) {
+	tenantID := requestTenantID(r.Context())
 	out := dto.AIAvailability{PermissionModes: []string{string(aihelper.ChangeReadOnly), string(aihelper.ChangeConfirm), string(aihelper.ChangeAutoReversible), string(aihelper.ChangeAutoAll)}, DefaultPermissionMode: string(aihelper.ChangeConfirm)}
-	if model := strings.TrimSpace(r.URL.Query().Get("model")); model != "" {
-		image, served := a.platformModelImageInput(model)
-		out.Available, out.ImageInput = served, image
-		if image {
-			out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest, MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
+	query := r.URL.Query()
+	for _, field := range []string{"model", "tenant_id", "platform_model"} {
+		if query.Has(field) {
+			writeFieldInvalid(w, field, "use a saved AI configuration")
+			return
 		}
-		writeJSON(w, http.StatusOK, out)
+	}
+	id, err := strconv.ParseUint(query.Get("config_id"), 10, strconv.IntSize)
+	if query.Has("config_id") && (len(query["config_id"]) != 1 || err != nil || id == 0) {
+		writeFieldInvalid(w, "config_id", "must be a single positive integer")
 		return
 	}
-	out.Available = a.d.AI != nil && a.d.AI.Available()
-	if out.Available {
-		cfg, err := a.d.Store.DefaultAIConfig()
-		if id := parseUint(r.URL.Query().Get("config_id")); id != 0 {
-			if picked, pickErr := a.d.Store.AIConfigByID(id); pickErr == nil {
-				cfg, err = picked, nil
-			}
+	var cfg *store.AIConfig
+	if id != 0 {
+		cfg, err = a.d.Store.AIConfigByIDForTenant(uint(id), tenantID)
+		if err != nil {
+			writeStoreErr(w, err)
+			return
 		}
-		if err == nil {
-			out.Source = cfg.Source
-			if out.Source == "" {
-				out.Source = store.AIConfigSourceExternal
-			}
-			out.BackendName = cfg.Model
-			if out.Source == store.AIConfigSourceInferenceService && cfg.DeploymentID != nil {
-				if dep, depErr := a.d.Store.GetDeployment(*cfg.DeploymentID); depErr == nil {
-					out.BackendName = dep.Name
-					if model, modelErr := a.d.Store.GetModel(dep.ModelID); modelErr == nil {
-						cfg.ImageInput = aiModelImageInput(model.InputModalities)
+	} else {
+		cfg, err = a.d.Store.DefaultAIConfigForTenant(tenantID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			writeStoreErr(w, err)
+			return
+		}
+	}
+	if cfg != nil && a.d.AI != nil {
+		out.Available = true
+		out.Source = cfg.Source
+		if out.Source == "" {
+			out.Source = store.AIConfigSourceExternal
+		}
+		out.BackendName = cfg.Model
+		imageInput := cfg.ImageInput
+		if out.Source == store.AIConfigSourceInferenceService {
+			out.Available, imageInput = false, false
+			if cfg.DeploymentID != nil {
+				dep, depErr := a.d.Store.GetDeploymentForTenant(*cfg.DeploymentID, tenantID)
+				if depErr != nil && !errors.Is(depErr, store.ErrNotFound) {
+					writeStoreErr(w, depErr)
+					return
+				}
+				if depErr == nil {
+					backend, ok, err := planning.ResolveAssistantBackend(a.d.Store, dep, tenantID)
+					if err != nil {
+						writeStoreErr(w, err)
+						return
 					}
+					out.BackendName = dep.Name
+					out.Available, imageInput = ok, backend.ImageInput()
 				}
 			}
-			if cfg.ImageInput {
-				out.ImageInput = true
-				out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest,
-					MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
-			}
+		}
+		if out.Available && imageInput {
+			out.ImageInput = true
+			out.Images = &dto.AIImageLimit{PerMessage: aihelper.ImagesPerMessage, PerRequest: aihelper.ImagesPerRequest,
+				MaxBytes: aihelper.ImageMaxBytes, MaxSide: aihelper.ImageMaxSide}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// platformModelImageInput reports whether the named served model exists and
-// declares image input. Unknown modalities are treated as text-only.
-func (a *apiHandlers) platformModelImageInput(served string) (image, ok bool) {
-	dep, err := a.d.Store.DeploymentByServedName(served)
-	if err != nil {
-		return false, false
-	}
-	model, err := a.d.Store.GetModel(dep.ModelID)
-	if err != nil {
-		return false, true
-	}
-	return aiModelImageInput(model.InputModalities), true
-}
-
-func aiModelImageInput(raw string) bool {
-	var modalities []string
-	if err := json.Unmarshal([]byte(raw), &modalities); err != nil {
-		return false
-	}
-	for _, modality := range modalities {
-		if modality == "image" || modality == "image_url" {
-			return true
-		}
-	}
-	return false
 }
 
 // aiAskMaxBytes bounds an ask's body: every image the request may carry,
@@ -107,7 +90,7 @@ func aiModelImageInput(raw string) bool {
 const aiAskMaxBytes = aihelper.ImagesPerRequest*aihelper.ImageMaxBytes*4/3 + 1<<20
 
 func (a *apiHandlers) listAIConfigs(w http.ResponseWriter, r *http.Request) {
-	cs, err := a.d.Store.ListAIConfigs()
+	cs, err := a.d.Store.ListAIConfigsForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -115,14 +98,14 @@ func (a *apiHandlers) listAIConfigs(w http.ResponseWriter, r *http.Request) {
 	// Never return the API key: dto.AIConfigView has no field for it.
 	out := make([]dto.AIConfigView, 0, len(cs))
 	for i := range cs {
-		out = append(out, a.aiConfigView(&cs[i]))
+		out = append(out, a.aiConfigView(r.Context(), &cs[i]))
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
 }
 
 func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 	var req dto.AIConfigRequest
-	if !decodeJSONBody(w, r, &req) {
+	if !decodeStrictJSONBody(w, r, &req) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -158,7 +141,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if source == store.AIConfigSourceInferenceService {
-		if !a.validateAIInferenceDeployment(w, *req.DeploymentID) {
+		if !a.validateAIInferenceDeployment(w, requestTenantID(r.Context()), *req.DeploymentID) {
 			return
 		}
 	}
@@ -200,7 +183,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	c, err := a.d.Store.CreateAIConfig(&store.AIConfig{
+	c, err := a.d.Store.CreateAIConfigForTenant(requestTenantID(r.Context()), &store.AIConfig{
 		Name: name, Preset: req.Preset, Source: source, DeploymentID: req.DeploymentID, BaseURL: req.BaseURL, APIKey: encryptedKey,
 		Model: req.Model, IsDefault: req.IsDefault,
 		ProxyMode: proxy.mode, ProxyURL: sealedProxy, ImageInput: imageInput,
@@ -217,7 +200,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 // same transaction, and the answer names it: the console says which service the
 // assistant moved to, instead of the egress notice silently changing host.
 func (a *apiHandlers) deleteAIConfig(w http.ResponseWriter, r *http.Request) {
-	promoted, err := a.d.Store.DeleteAIConfig(parseUint(chi.URLParam(r, "id")))
+	promoted, err := a.d.Store.DeleteAIConfigForTenant(parseUint(chi.URLParam(r, "id")), requestTenantID(r.Context()))
 	if err != nil {
 		writeAIStoreErr(w, err)
 		return
@@ -232,58 +215,33 @@ func (a *apiHandlers) deleteAIConfig(w http.ResponseWriter, r *http.Request) {
 // aiAsk runs a task (dto.AIAskRequest). Each task names its subject by
 // reference and the server seeds the answer with that subject's context.
 func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
+	principal, ok := requestPrincipal(r)
+	if !ok || principal.UserID == 0 || principal.TenantID == 0 {
+		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+		return
+	}
 	if a.d.AI == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAIEndpointNotConfigured, "no AI endpoint configured", nil)
 		return
 	}
 	var body dto.AIAskRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, aiAskMaxBytes)).Decode(&body); err != nil {
-		writeJSONBodyError(w, err)
+	if !decodeBoundedJSON(w, r, &body, true, aiAskMaxBytes) {
 		return
 	}
 	if !aihelper.ValidChangeMode(aihelper.ChangeMode(body.PermissionMode)) {
 		writeProductError(w, http.StatusBadRequest, messages.ErrorAIChangeModeInvalid, "unknown assistant permission mode", nil)
 		return
 	}
-	platformModel := strings.TrimSpace(body.PlatformModel)
-	if platformModel == "" && !a.d.AI.Available() {
+	if !a.d.AI.AvailableForTenant(principal.TenantID) {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAIEndpointNotConfigured, "no AI endpoint configured", nil)
-		return
-	}
-	if platformModel != "" && body.ConfigID != 0 {
-		writeFieldInvalid(w, "platform_model", "cannot be combined with config_id")
 		return
 	}
 	req := aihelper.AskRequest{
 		Task: body.Task, Question: strings.TrimSpace(body.Question), Locale: body.Locale,
-		ConfigID: body.ConfigID, PlatformModel: platformModel,
+		TenantID: principal.TenantID, UserID: principal.UserID, ConfigID: body.ConfigID,
 		Target: aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
 		// The tools read the platform API as this user, with their permissions.
 		API: a.changeReaderFor(r, aihelper.ChangeMode(body.PermissionMode)),
-	}
-	if platformModel != "" {
-		if _, err := a.d.Store.DeploymentByServedName(platformModel); err != nil {
-			writeErr(w, http.StatusNotFound, err)
-			return
-		}
-		claims, ok := a.claimsFromRequest(r)
-		if !ok {
-			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
-			return
-		}
-		token := auth.BearerToken(r.Header.Get("Authorization"))
-		if !auth.IsPlatformToken(token) {
-			signed, err := a.d.AuthSigner.Sign(claims)
-			if err != nil {
-				writeErr(w, http.StatusInternalServerError, err)
-				return
-			}
-			token = signed
-		}
-		req.PlatformToken = token
-	}
-	if claims, ok := a.claimsFromRequest(r); ok {
-		req.UserID = claims.UserID
 	}
 	for _, m := range body.History {
 		req.History = append(req.History, aihelper.Message{Role: m.Role, Content: m.Content, Images: m.Images})
@@ -291,12 +249,6 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 	req.Images = body.Images
 	if !validateAskImages(w, body) {
 		return
-	}
-	if platformModel != "" && (len(req.Images) > 0 || historyImages(req.History) > 0) {
-		if image, _ := a.platformModelImageInput(platformModel); !image {
-			writeProductError(w, http.StatusConflict, ErrorAIImageInputOff, "the model in use does not declare image input", nil)
-			return
-		}
 	}
 	if !aihelper.KnownTask(req.Task) {
 		writeProductError(w, http.StatusBadRequest, ErrorAITaskInvalid, "unknown assistant task", map[string]any{"task": req.Task})
@@ -310,10 +262,7 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorAITargetRequired, "name at most one subject", map[string]any{"task": req.Task})
 		return
 	}
-	asker := ""
-	if claims, ok := a.claimsFromRequest(r); ok {
-		asker = claims.Username
-	}
+	asker := tenantUserInFlightKey(principal.TenantID, principal.UserID)
 	if !a.aiAsks.acquire(asker) {
 		writeProductError(w, http.StatusTooManyRequests, ErrorAIAskBusy, "too many questions in flight", map[string]any{"limit": aiAsksPerUser})
 		return
@@ -323,7 +272,17 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		a.aiAskStream(w, r, req)
 		return
 	}
-	res, err := a.d.AI.Ask(r.Context(), req)
+	ctx, stop, allowed := a.watchManagementCall(r.Context(), r, nil)
+	defer stop()
+	if ctx.Err() != nil {
+		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+		return
+	}
+	res, err := a.d.AI.Ask(ctx, req)
+	if !allowed() {
+		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+		return
+	}
 	if !writeAskErr(w, err, req) {
 		return
 	}
@@ -347,7 +306,19 @@ func (a *apiHandlers) aiAskStream(w http.ResponseWriter, r *http.Request, req ai
 		writeErr(w, http.StatusInternalServerError, errStreamingUnsupported)
 		return
 	}
-	events, err := a.d.AI.AskStream(r.Context(), req)
+	var changes <-chan bus.Event
+	if a.d.Bus != nil {
+		sub := a.d.Bus.Subscribe(8, "management-session")
+		defer sub.Close()
+		changes = sub.C()
+	}
+	if !a.managementStreamAllowed(r, false) {
+		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+		return
+	}
+	streamCtx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	events, err := a.d.AI.AskStream(streamCtx, req)
 	if !writeAskErr(w, err, req) {
 		return
 	}
@@ -358,16 +329,34 @@ func (a *apiHandlers) aiAskStream(w http.ResponseWriter, r *http.Request, req ai
 	fl.Flush()
 	ping := time.NewTicker(aiStreamPing)
 	defer ping.Stop()
+	authTicker := time.NewTicker(streamAuthRecheck)
+	defer authTicker.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-streamCtx.Done():
 			return
+		case <-changes:
+			if !a.managementStreamAllowed(r, false) {
+				return
+			}
+		case <-authTicker.C:
+			if !a.managementStreamAllowed(r, false) {
+				return
+			}
 		case <-ping.C:
 			_, _ = w.Write([]byte(": ping\n\n"))
 			fl.Flush()
 		case ev, open := <-events:
 			if !open {
 				return
+			}
+			// A queued model delta and revocation may become ready together.
+			select {
+			case <-changes:
+				if !a.managementStreamAllowed(r, false) {
+					return
+				}
+			default:
 			}
 			if ev.Kind == aihelper.EventDone || ev.Kind == aihelper.EventError || (ev.Kind == aihelper.EventStep && !ev.Running && ev.Step.Tool == "change_api") {
 				if cards := changeCards(req.API); len(cards) > 0 {
@@ -411,6 +400,9 @@ func writeAIEvent(w http.ResponseWriter, ev aihelper.Event, withImages bool) {
 	case aihelper.EventError:
 		out := dto.AIStreamError{Error: ev.Err.Error()}
 		switch {
+		case errors.Is(ev.Err, aihelper.ErrInferenceServiceUnavailable):
+			out.Code = messages.ErrorAIAssistantDeploymentUnavailable
+			out.Error = aihelper.ErrInferenceServiceUnavailable.Error()
 		case errors.Is(ev.Err, aihelper.ErrStreamStalled):
 			out.Code = ErrorAIUpstreamStalled
 		case withImages && aihelper.ImageRefused(ev.Err):
@@ -427,7 +419,7 @@ func (a *apiHandlers) aiInstanceFindings(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusOK, dto.NewList[dto.AIFinding](nil))
 		return
 	}
-	fs, err := a.d.AI.InstanceFindings(chi.URLParam(r, "uuid"))
+	fs, err := a.d.AI.InstanceFindings(requestTenantID(r.Context()), chi.URLParam(r, "uuid"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -455,7 +447,7 @@ func (a *apiHandlers) aiModelFit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, store.ErrNotFound)
 		return
 	}
-	fit, err := a.d.AI.ModelFit(id)
+	fit, err := a.d.AI.ModelFit(requestTenantID(r.Context()), id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -471,7 +463,7 @@ func (a *apiHandlers) aiModelFit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// aiAsksPerUser is how many questions one user may have in flight: each
+// aiAsksPerUser is how many questions one user may have in flight in a tenant: each
 // runs up to a dozen model turns and tens of API reads, and a stuck tab or
 // a script must not multiply that.
 const aiAsksPerUser = 2
@@ -481,14 +473,14 @@ const aiAsksPerUser = 2
 // deployment list: a candidate must be routeable for chat right now, or be a
 // sleeper the gateway is allowed to wake on request.
 func (a *apiHandlers) listAIDeployments(w http.ResponseWriter, r *http.Request) {
-	deps, err := a.d.Store.ListAIDeploymentSources()
+	deps, err := a.d.Store.ListAIDeploymentSourcesForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	out := make([]dto.AIDeploymentCandidate, 0, len(deps))
 	for i := range deps {
-		candidate, ok, err := a.aiDeploymentCandidate(&deps[i])
+		candidate, ok, err := a.aiDeploymentCandidate(&deps[i], requestTenantID(r.Context()))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -503,53 +495,19 @@ func (a *apiHandlers) listAIDeployments(w http.ResponseWriter, r *http.Request) 
 // aiDeploymentCandidate applies the one availability rule shared by the
 // picker and save-time validation. It intentionally uses the same instance
 // sleep semantics as Playground and the public gateway.
-func (a *apiHandlers) aiDeploymentCandidate(dep *store.Deployment) (dto.AIDeploymentCandidate, bool, error) {
-	if dep == nil || dep.State != store.DeployActive || strings.TrimSpace(dep.ServedName) == "" {
-		return dto.AIDeploymentCandidate{}, false, nil
-	}
-	contract := inferenceapi.ResolveDeploymentContract(a.d.Store, dep)
-	hasChat := false
-	for _, operation := range contract.Operations {
-		if operation.Type == inferenceapi.OperationChat {
-			hasChat = true
-			break
-		}
-	}
-	if !hasChat {
-		return dto.AIDeploymentCandidate{}, false, nil
-	}
-	instances, err := a.d.Store.InstancesForDeployment(dep.ID)
-	if err != nil {
+func (a *apiHandlers) aiDeploymentCandidate(dep *store.Deployment, tenantID uint) (dto.AIDeploymentCandidate, bool, error) {
+	backend, ok, err := planning.ResolveAssistantBackend(a.d.Store, dep, tenantID)
+	if !ok || err != nil {
 		return dto.AIDeploymentCandidate{}, false, err
-	}
-	awake, sleeping := false, false
-	for i := range instances {
-		in := &instances[i]
-		if in.State != proto.InstRunning || in.Headless || in.APIPort <= 0 {
-			continue
-		}
-		if planning.InstanceAsleep(in) {
-			sleeping = true
-			continue
-		}
-		awake = true
-	}
-	if !awake && !sleeping || (!awake && !planning.RequestWakes(dep, instances)) {
-		return dto.AIDeploymentCandidate{}, false, nil
-	}
-
-	inputModalities := []string{}
-	if model, err := a.d.Store.GetModel(dep.ModelID); err == nil && model.InputModalities != "" {
-		_ = json.Unmarshal([]byte(model.InputModalities), &inputModalities)
 	}
 	return dto.AIDeploymentCandidate{
 		DeploymentID:    dep.ID,
 		Name:            dep.Name,
 		ServedName:      dep.ServedName,
 		State:           dep.State.String(),
-		Sleeping:        !awake,
-		WakesOnRequest:  !awake && planning.RequestWakes(dep, instances),
-		InputModalities: inputModalities,
+		Sleeping:        backend.Sleeping,
+		WakesOnRequest:  backend.Sleeping,
+		InputModalities: backend.InputModalities,
 		Operations:      []string{inferenceapi.OperationChat},
 	}, true, nil
 }
@@ -558,17 +516,17 @@ func (a *apiHandlers) aiDeploymentCandidate(dep *store.Deployment) (dto.AIDeploy
 // configs. It intentionally reuses the candidate filter instead of trusting
 // the picker response, because a deployment may stop or lose a contract
 // between listing and saving.
-func (a *apiHandlers) validateAIInferenceDeployment(w http.ResponseWriter, deploymentID uint) bool {
+func (a *apiHandlers) validateAIInferenceDeployment(w http.ResponseWriter, tenantID, deploymentID uint) bool {
 	if deploymentID == 0 {
 		writeFieldInvalid(w, "deployment_id", "is required for inference_service")
 		return false
 	}
-	dep, err := a.d.Store.GetDeployment(deploymentID)
+	dep, err := a.d.Store.GetDeploymentForTenant(deploymentID, tenantID)
 	if err != nil {
-		writeFieldInvalid(w, "deployment_id", "must identify an available chat deployment")
+		writeStoreErr(w, err)
 		return false
 	}
-	if _, ok, err := a.aiDeploymentCandidate(dep); err != nil {
+	if _, ok, err := a.aiDeploymentCandidate(dep, tenantID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return false
 	} else if !ok {

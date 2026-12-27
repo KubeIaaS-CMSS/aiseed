@@ -14,6 +14,8 @@ import (
 	"aiseed.ai/aiseed/internal/server/deployment"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/server/usagereport"
+
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 const managementCookie = "aiseed_session"
@@ -29,6 +31,7 @@ func (a *apiHandlers) sessionCookie() string {
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Tenant   string `json:"tenant,omitempty"`
 }
 
 func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
@@ -41,15 +44,28 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req loginRequest
-	if !decodeJSONBody(w, r, &req) || !validateTextField(w, "username", req.Username, deployment.MaxNameRunes) {
+	if !decodeJSONBody(w, r, &req) || !validateTextField(w, "username", req.Username, deployment.MaxNameRunes) ||
+		!validateTextField(w, "tenant", req.Tenant, deployment.MaxNameRunes) {
 		return
 	}
-	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), req.Username)
+	username := strings.TrimSpace(req.Username)
+	tenantSlug := strings.ToLower(strings.TrimSpace(req.Tenant))
+	throttleIdentity := username
+	if tenantSlug != "" {
+		throttleIdentity = tenantSlug + "\x00" + username
+	}
+	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), throttleIdentity)
 	if wait > 0 {
 		loginThrottled(w, wait)
 		return
 	}
-	u, err := a.d.Store.AuthenticateUser(strings.TrimSpace(req.Username), req.Password)
+	var u *store.User
+	var err error
+	if tenantSlug == "" {
+		u, err = a.d.Store.AuthenticateUser(username, req.Password)
+	} else {
+		u, err = a.d.Store.AuthenticateTenantLocalUser(tenantSlug, username, req.Password)
+	}
 	finish(err == nil, time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
@@ -68,7 +84,13 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	}
 	// Preserve the Bearer response for non-browser clients, bound to the same
 	// revocable session. The browser receives only an opaque cookie.
-	token, err := a.d.AuthSigner.Sign(auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: session.TokenHash})
+	claims := auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: session.TokenHash}
+	if session.ActiveTenantID != 0 {
+		if membership, membershipErr := a.d.Store.TenantMembershipForUser(u.ID, session.ActiveTenantID); membershipErr == nil {
+			claims.TenantRole = membership.Role
+		}
+	}
+	token, err := a.d.AuthSigner.Sign(claims)
 	if err != nil {
 		_ = a.d.Store.DeleteManagementSession(session.TokenHash)
 		writeErr(w, http.StatusInternalServerError, err)
@@ -77,6 +99,8 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	a.setManagementCookie(w, r, credential, session.AbsoluteExpiresAt)
 	a.usageCounters().Inc(usagereport.KindLogin, "ok")
 	w.Header().Set("Cache-Control", "no-store")
+	// Keep the established login wire contract stable. Clients that understand
+	// tenant context call /auth/tenants and /auth/tenant/switch explicitly.
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": map[string]any{
 		"id": u.ID, "username": u.Username, "role": u.Role,
 	}})
@@ -173,8 +197,22 @@ func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *sto
 		if claims.UserID != u.ID {
 			return auth.Claims{}, nil, auth.ErrInvalidToken
 		}
+		if claims.TenantID != session.ActiveTenantID || claims.MembershipVersion != session.MembershipVersion {
+			return auth.Claims{}, nil, auth.ErrInvalidToken
+		}
 	}
-	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.LocalAdmin && u.Role == "admin"}, session, nil
+	claims := auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: hash, LocalAdmin: u.LocalAdmin && u.Role == "admin"}
+	if session.ActiveTenantID != 0 {
+		membership, err := a.d.Store.TenantMembershipForUser(u.ID, session.ActiveTenantID)
+		if err != nil {
+			return auth.Claims{}, nil, err
+		}
+		if membership.Version != session.MembershipVersion {
+			return auth.Claims{}, nil, store.ErrTenantMembershipInactive
+		}
+		claims.TenantRole = membership.Role
+	}
+	return claims, session, nil
 }
 
 func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
@@ -187,10 +225,32 @@ func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
 
 func (a *apiHandlers) managementStreamAllowed(r *http.Request, admin bool) bool {
 	id, err := a.authenticateIdentity(r)
-	return err == nil && (!admin || id.claims.Role == "admin")
+	if err != nil || id.claims.TenantID == 0 || (admin && id.claims.Role != "admin") {
+		return false
+	}
+	// A platform token can remain valid across a role change. Its old stream
+	// must not continue with the permissions captured at connection time.
+	p, ok := auth.PrincipalFromContext(r.Context())
+	return ok && p.TenantID == id.claims.TenantID && p.UserID == id.claims.UserID && p.MembershipVersion == id.claims.MembershipVersion
 }
 
 func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrTenantMembershipRequired) {
+		writeProductError(w, http.StatusForbidden, ErrorTenantMembershipRequired, "tenant membership required", nil)
+		return
+	}
+	if errors.Is(err, store.ErrTenantContextRequired) {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before using this resource", nil)
+		return
+	}
+	if errors.Is(err, store.ErrTenantMembershipInactive) {
+		writeProductError(w, http.StatusForbidden, ErrorTenantMembershipInactive, "tenant membership is inactive", nil)
+		return
+	}
+	if errors.Is(err, store.ErrTenantSuspended) {
+		writeProductError(w, http.StatusForbidden, ErrorTenantSuspended, "tenant is suspended", nil)
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken) {
 		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 		return
@@ -198,11 +258,28 @@ func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error)
 	writeErr(w, http.StatusServiceUnavailable, err)
 }
 
+// tenantContext rejects business routes for a multi-tenant session that has
+// not selected an active tenant. Authentication and tenant-switch routes stay
+// outside this middleware so the user can recover by choosing one.
+func (a *apiHandlers) tenantContext(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := auth.PrincipalFromContext(r.Context())
+		if !ok || principal.TenantID == 0 {
+			writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before using this resource", nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, err := a.authenticateIdentity(r)
 		if err != nil {
 			a.writeManagementAuthError(w, err)
+			return
+		}
+		if !managementTenantSelected(w, r, id) {
 			return
 		}
 		if id.token == nil && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
@@ -222,7 +299,15 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 				}
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+		principal := auth.Principal{UserID: id.claims.UserID, Username: id.claims.Username, TenantID: id.claims.TenantID, MembershipVersion: id.claims.MembershipVersion, Role: id.claims.Role, TenantRole: id.claims.TenantRole, RequestID: middleware.GetReqID(r.Context())}
+		if id.token != nil {
+			principal.CredentialKind = "platform_token"
+		} else {
+			principal.CredentialKind = "management_session"
+		}
+		ctx := context.WithValue(r.Context(), identityKey{}, id)
+		ctx = auth.WithPrincipal(ctx, principal)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -257,10 +342,57 @@ func (a *apiHandlers) managementAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// tenantRole requires a role in the active tenant. Platform account roles do
+// not bypass this check: platform-wide operations must use their explicit
+// platform route, while tenant operations require the membership role.
+func (a *apiHandlers) tenantRole(required string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			principal, ok := auth.PrincipalFromContext(r.Context())
+			if !ok || principal.TenantID == 0 {
+				writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before using this resource", nil)
+				return
+			}
+			if !tokenAllowsImpact(requestToken(r), r.Method, resolveRequestPattern(r)) {
+				writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "token scope does not permit this operation", nil)
+				return
+			}
+			if !auth.TenantRoleAllows(principal.TenantRole, required) {
+				writeProductError(w, http.StatusForbidden, ErrorTenantRoleRequired, "tenant role does not permit this operation", map[string]any{"required_role": required})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// requireTenantAdmin guards tenant-owned credentials and other tenant
+// administration actions. Platform account roles do not bypass this check;
+// cross-tenant/platform operations use their explicit platform routes.
+func (a *apiHandlers) requireTenantAdmin(w http.ResponseWriter, r *http.Request) bool {
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok || principal.TenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before using this resource", nil)
+		return false
+	}
+	if !tokenAllowsImpact(requestToken(r), r.Method, resolveRequestPattern(r)) {
+		writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "token scope does not permit this operation", nil)
+		return false
+	}
+	if !auth.TenantRoleAllows(principal.TenantRole, auth.TenantRoleAdmin) {
+		writeProductError(w, http.StatusForbidden, ErrorTenantRoleRequired, "tenant administrator role required", map[string]any{"required_role": auth.TenantRoleAdmin})
+		return false
+	}
+	return true
+}
+
 func (a *apiHandlers) requireManagementAdmin(w http.ResponseWriter, r *http.Request) bool {
 	id, err := a.authenticateIdentity(r)
 	if err != nil {
 		a.writeManagementAuthError(w, err)
+		return false
+	}
+	if !managementTenantSelected(w, r, id) {
 		return false
 	}
 	if !tokenAllowsImpact(id.token, r.Method, resolveRequestPattern(r)) {
@@ -336,7 +468,16 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 		if err != nil {
 			return identity{}, err
 		}
-		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role}, token: token}, nil
+		claims := auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: token.TenantID}
+		if token.TenantID != 0 {
+			membership, membershipErr := a.d.Store.TenantMembershipForUser(user.ID, token.TenantID)
+			if membershipErr != nil {
+				return identity{}, membershipErr
+			}
+			claims.TenantRole = membership.Role
+			claims.MembershipVersion = membership.Version
+		}
+		return identity{claims: claims, token: token}, nil
 	}
 	claims, session, err := a.authenticateManagement(r)
 	return identity{claims: claims, session: session}, err

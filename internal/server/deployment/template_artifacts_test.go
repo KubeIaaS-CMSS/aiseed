@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -32,11 +33,16 @@ func newUnknownRevisionRig(t *testing.T, importedBytes int64) *unknownRevisionRi
 		t.Fatal(err)
 	}
 	r.imported = imported
+	tenantID := testTenantIDContext(r.st)(context.Background())
+	if _, err := r.st.GrantTenantResource(tenantID, r.nfs.ID, 0, store.ResourceTypeStorage,
+		[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.st.UpsertModelFile(&store.ModelFile{ModelID: imported.ID, StorageID: r.nfs.ID, Path: unknownRevisionRepo, State: proto.MFPresent,
 		Acquisition: proto.ModelAcquireImported, SizeBytes: importedBytes, Downloaded: importedBytes}); err != nil {
 		t.Fatal(err)
 	}
-	r.selection = templateSelection{NodeID: r.node.ID, Model: &store.InferenceModel{ModelID: "qwen/qwen3.8-27b"}, Spec: &store.InferenceSpecRow{
+	r.selection = templateSelection{TenantID: tenantID, NodeID: r.node.ID, Model: &store.InferenceModel{ModelID: "qwen/qwen3.8-27b"}, Spec: &store.InferenceSpecRow{
 		Engine: "vllm", Quantization: "fp8", WeightBytes: unknownRevisionSpecBytes,
 		WeightSources: `[{"provider":"huggingface","repo_id":"` + unknownRevisionRepo + `","revision":"017b9c7af6b5689d5dd426a76e0bc077eb5ca20a"},` +
 			`{"provider":"modelscope","repo_id":"` + unknownRevisionRepo + `","revision":"` + unknownRevisionPin + `"}]`}}

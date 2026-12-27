@@ -28,7 +28,7 @@ func benchmarkTestTokenizer(t *testing.T) string {
 }
 
 func TestServerBenchmarkPersistsTokenizerFailureWithoutMeasurements(t *testing.T) {
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {
 			http.NotFound(w, r)
 			return
@@ -67,7 +67,7 @@ func TestServerBenchmarkPersistsTokenizerFailureWithoutMeasurements(t *testing.T
 }
 
 func TestTokenizerTransportFailurePersistsOnlySafeDiagnostic(t *testing.T) {
-	endpoint := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	endpoint := newIPv4TestServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	endpoint.Close()
 	ref := strings.Replace(endpoint.URL, "http://", "http://tokenizer-user:tokenizer-password@", 1) + "/tokenizer.json?access_token=tokenizer-query-secret"
 	st, err := store.Open("file:benchmark_tokenizer_safe_error?mode=memory&cache=shared", bus.New())

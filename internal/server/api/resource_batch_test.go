@@ -15,7 +15,7 @@ func TestBulkModelDeletePartialStableIDsAndFilesUntouched(t *testing.T) {
 	defer rig.st.Close()
 	one, _ := rig.st.UpsertModel(&store.Model{Source: "local", SourceID: "/models/one", Name: "one"})
 	two, _ := rig.st.UpsertModel(&store.Model{Source: "local", SourceID: "/models/two", Name: "two"})
-	_, err := rig.st.CreateDeployment(&store.Deployment{Name: "using-two", ModelID: two.ID, State: store.DeployStopped})
+	_, err := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "using-two", ModelID: two.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,8 +84,8 @@ func TestBulkSelectionValidationZeroWritesAndPreview(t *testing.T) {
 func TestBulkDeploymentActionsUseLifecycleAndFilter(t *testing.T) {
 	rig := newTokenRig(t)
 	defer rig.st.Close()
-	a, _ := rig.st.CreateDeployment(&store.Deployment{Name: "batch-a", State: store.DeployStopped, Replicas: 1})
-	b, _ := rig.st.CreateDeployment(&store.Deployment{Name: "batch-b", State: store.DeployStopped, Replicas: 1})
+	a, _ := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "batch-a", State: store.DeployStopped, Replicas: 1})
+	b, _ := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "batch-b", State: store.DeployStopped, Replicas: 1})
 	for _, tc := range []struct {
 		action, body string
 		state        store.DeploymentState
@@ -116,6 +116,85 @@ func TestBulkDeploymentActionsUseLifecycleAndFilter(t *testing.T) {
 		rec = rig.do(rig.session, "POST", "/api/v1/deployments/batch/restart", body)
 		if rec.Code != 400 {
 			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestBulkDeploymentExplicitIDsCannotReadOrMutateAnotherTenant(t *testing.T) {
+	rig := newTokenRig(t)
+	defer rig.st.Close()
+	other := store.Tenant{Slug: "batch-foreign", Name: "Foreign Batch Tenant", Status: store.TenantStatusActive}
+	if err := rig.st.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := rig.st.CreateDeployment(&store.Deployment{TenantID: other.ID, Name: "secret-foreign-deployment", State: store.DeployStopped, Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, action := range []string{"start", "stop", "restart", "delete"} {
+		for _, preview := range []bool{true, false} {
+			path := "/api/v1/deployments/batch/" + action
+			if preview {
+				path += "/preview"
+			}
+			body := fmt.Sprintf(`{"ids":[%d]}`, foreign.ID)
+			rec := rig.do(rig.session, http.MethodPost, path, body)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s preview=%t status=%d body=%s", action, preview, rec.Code, rec.Body)
+			}
+			if strings.Contains(rec.Body.String(), foreign.Name) {
+				t.Fatalf("%s preview=%t leaked foreign deployment name: %s", action, preview, rec.Body)
+			}
+			if preview && !strings.Contains(rec.Body.String(), `"status":"ineligible"`) {
+				t.Fatalf("%s preview did not reject foreign ID: %s", action, rec.Body)
+			}
+			if !preview && !strings.Contains(rec.Body.String(), `"status":"failed"`) {
+				t.Fatalf("%s execution did not reject foreign ID: %s", action, rec.Body)
+			}
+			current, err := rig.st.GetDeployment(foreign.ID)
+			if err != nil {
+				t.Fatalf("foreign deployment disappeared: %v", err)
+			}
+			if current.State != store.DeployStopped {
+				t.Fatalf("%s preview=%t mutated foreign deployment: state=%s", action, preview, current.State)
+			}
+		}
+	}
+}
+
+func TestBulkModelExplicitIDsCannotReadOrMutateAnotherTenant(t *testing.T) {
+	rig := newTokenRig(t)
+	defer rig.st.Close()
+	other := store.Tenant{Slug: "model-batch-foreign", Name: "Foreign Model Tenant", Status: store.TenantStatusActive}
+	if err := rig.st.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := rig.st.UpsertModel(&store.Model{TenantID: other.ID, Source: "local", SourceID: "/secret/foreign", Name: "secret-foreign-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, preview := range []bool{true, false} {
+		path := "/api/v1/models/batch/delete"
+		if preview {
+			path += "/preview"
+		}
+		rec := rig.do(rig.session, http.MethodPost, path, fmt.Sprintf(`{"ids":[%d]}`, foreign.ID))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preview=%t status=%d body=%s", preview, rec.Code, rec.Body)
+		}
+		if strings.Contains(rec.Body.String(), foreign.Name) {
+			t.Fatalf("preview=%t leaked foreign model name: %s", preview, rec.Body)
+		}
+		if preview && !strings.Contains(rec.Body.String(), `"status":"ineligible"`) {
+			t.Fatalf("preview did not reject foreign model ID: %s", rec.Body)
+		}
+		if !preview && !strings.Contains(rec.Body.String(), `"status":"failed"`) {
+			t.Fatalf("execution did not reject foreign model ID: %s", rec.Body)
+		}
+		if _, err := rig.st.GetModelForTenant(foreign.ID, other.ID); err != nil {
+			t.Fatalf("foreign model disappeared: %v", err)
 		}
 	}
 }
@@ -152,7 +231,7 @@ func TestBulkFilteredBoundsRejectBeforeAnyMutation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = rig.st.CreateDeployment(&store.Deployment{Name: fmt.Sprintf("bounded-%03d", i), State: store.DeployStopped})
+		_, err = rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: fmt.Sprintf("bounded-%03d", i), State: store.DeployStopped})
 		if err != nil {
 			t.Fatal(err)
 		}

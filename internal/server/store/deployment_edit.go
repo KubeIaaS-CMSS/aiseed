@@ -82,6 +82,10 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		if !sameRequirements(currentReqs, readReqs) {
 			return ErrStateChanged
 		}
+		edit.Next.TenantID = current.TenantID
+		if err := reserveDeploymentQuotaTx(tx, edit.Next); err != nil {
+			return err
+		}
 		updates := editColumnValues(edit.Next)
 		if edit.Start && current.State == DeployStopped {
 			updates["desired_state"] = string(DeployActive)

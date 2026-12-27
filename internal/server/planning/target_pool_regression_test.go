@@ -29,7 +29,7 @@ func TestTargetPoolRefusalIsLocalAndIndependentOfNodeOrder(t *testing.T) {
 				return &proto.RequestedFeatures{CommandKnown: true}, nil
 			}
 			// A failure on one runtime shape cannot abort the remaining pool.
-			refusal, err := targetRefusalFor(&store.Deployment{Engine: "vllm"}, nil, &store.Model{Name: "model"}, func(string) bool { return true }, resolve)
+			refusal, err := targetRefusalFor(&store.Deployment{TenantID: 1, Engine: "vllm"}, nil, &store.Model{Name: "model"}, func(string) bool { return true }, resolve)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -50,7 +50,7 @@ func TestTargetPoolResolvesOnlyDistinctHardwareShapes(t *testing.T) {
 		calls++
 		return &proto.RequestedFeatures{CommandKnown: true}, nil
 	}
-	refusal, err := targetRefusalFor(&store.Deployment{Engine: "vllm"}, nil, &store.Model{Name: "model"}, func(string) bool { return true }, resolve)
+	refusal, err := targetRefusalFor(&store.Deployment{TenantID: 1, Engine: "vllm"}, nil, &store.Model{Name: "model"}, func(string) bool { return true }, resolve)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestTargetPoolDoesNotCacheComponentPathFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := &store.Deployment{Engine: "vllm", CatalogSelectionSnapshot: string(raw)}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", CatalogSelectionSnapshot: string(raw)}
 	model := &store.Model{Name: "model"}
 	node := &store.Node{UUID: "node", GPUVendor: "nvidia", OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUs: []store.GPU{{Index: 0, Vendor: "nvidia", Name: "H100"}}}
 	calls := 0
@@ -110,7 +110,7 @@ func TestTargetPoolDoesNotCacheComponentPathFailure(t *testing.T) {
 
 func TestTargetPoolUsesTemplateCardRatherThanInventoryOrder(t *testing.T) {
 	raw := `{"gpus":{"vendor":"amd"}}`
-	dep := &store.Deployment{Engine: "vllm", CatalogSelectionSnapshot: raw}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", CatalogSelectionSnapshot: raw}
 	calls := 0
 	resolve := func(req LaunchRequest) (*proto.RequestedFeatures, error) {
 		calls++
@@ -168,7 +168,7 @@ func TestTargetPoolMemoizesMalformedTemplateByEffectiveShape(t *testing.T) {
 	}
 	// A valid stored override object with an invalid executable argv cannot
 	// depend on node-local model paths or any external IO in this preview.
-	dep := &store.Deployment{Engine: "vllm", ContainerOverrides: `{"entrypoint_display":"["}`}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", ContainerOverrides: `{"entrypoint_display":"["}`}
 	refusal, err := targetRefusalFor(dep, nil, &store.Model{Name: "model"}, func(string) bool { return true }, resolve)
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func TestTargetPoolMemoizesMalformedTemplateByEffectiveShape(t *testing.T) {
 // The per-scan verdict cache is keyed by the whole hardware shape: nodes that
 // differ only in runtime driver or card architecture are judged separately.
 func TestTargetPoolVerdictCacheSeparatesShapes(t *testing.T) {
-	dep := &store.Deployment{Engine: "vllm", CatalogSelectionSnapshot: `{"gpus":{"vendor":"amd","arch_id":"gfx942","name":"MI3\\d\\dX"}}`}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", CatalogSelectionSnapshot: `{"gpus":{"vendor":"amd","arch_id":"gfx942","name":"MI3\\d\\dX"}}`}
 	refusal, err := targetRefusalFor(dep, nil, &store.Model{Name: "model"}, func(string) bool { return true }, func(LaunchRequest) (*proto.RequestedFeatures, error) {
 		return &proto.RequestedFeatures{CommandKnown: true}, nil
 	})
@@ -221,7 +221,7 @@ func TestTargetPoolVerdictCacheSeparatesShapes(t *testing.T) {
 
 // go test ./internal/server/planning -run '^$' -bench TargetPoolRefusal -benchmem
 func BenchmarkTargetPoolRefusal1000Nodes(b *testing.B) {
-	dep := &store.Deployment{Engine: "vllm", CatalogSelectionSnapshot: `{"gpus":{"vendor":"amd","arch_id":"gfx942","name":"MI3\\d\\dX"}}`}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", CatalogSelectionSnapshot: `{"gpus":{"vendor":"amd","arch_id":"gfx942","name":"MI3\\d\\dX"}}`}
 	nodes := make([]store.Node, 1000)
 	for n := range nodes {
 		gpus := make([]store.GPU, 8)

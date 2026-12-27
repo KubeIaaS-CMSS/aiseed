@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"unicode/utf8"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -17,18 +18,33 @@ type peerTransferSnapshotFor interface {
 }
 
 func (a *apiHandlers) peerTransferSnapshot(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := a.requirePlatformAuditContext(w, r, 0)
+	if !ok {
+		return
+	}
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(query) > 1 || (len(query) == 1 && !query.Has("transfer_id")) {
+	if err != nil {
 		writeProductError(w, http.StatusBadRequest, ErrorPeerTransferQueryInvalid, "use one non-empty transfer_id of at most 128 characters", nil)
 		return
 	}
 	id := ""
-	if values, present := query["transfer_id"]; present {
-		if len(values) != 1 || values[0] == "" || utf8.RuneCountInString(values[0]) > 128 {
+	for key, values := range query {
+		switch key {
+		case "transfer_id":
+			if len(values) != 1 || values[0] == "" || utf8.RuneCountInString(values[0]) > 128 {
+				writeProductError(w, http.StatusBadRequest, ErrorPeerTransferQueryInvalid, "use one non-empty transfer_id of at most 128 characters", nil)
+				return
+			}
+			id = values[0]
+		case "reason":
+			if len(values) != 1 || strings.TrimSpace(values[0]) == "" || len(values[0]) > 512 || strings.TrimSpace(values[0]) != ctx.Reason {
+				writeProductError(w, http.StatusBadRequest, ErrorPeerTransferQueryInvalid, "provide one access reason of at most 512 characters", nil)
+				return
+			}
+		default:
 			writeProductError(w, http.StatusBadRequest, ErrorPeerTransferQueryInvalid, "use one non-empty transfer_id of at most 128 characters", nil)
 			return
 		}
-		id = values[0]
 	}
 	source, ok := a.d.NodeStreams.(peerTransferSnapshots)
 	if !ok {
@@ -49,6 +65,18 @@ func (a *apiHandlers) peerTransferSnapshot(w http.ResponseWriter, r *http.Reques
 			}
 		}
 		snapshot.Active = selected
+	}
+	resourceID := "*"
+	if id != "" {
+		resourceID = id
+	}
+	if err := a.appendPlatformAudit(r, ctx, "platform.peer_transfer.read", "peer_transfer", resourceID, "OK", map[string]any{
+		"active_count":  snapshot.ActiveRelayCount,
+		"waiting_count": snapshot.RateWaitingCount,
+		"selected":      id != "",
+	}); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, snapshot)
 }

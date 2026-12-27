@@ -41,7 +41,7 @@ func newRefusalFixture(t *testing.T, name string, backoff time.Duration, maxAtte
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/" + name}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active", QuickParams: `{"max_model_len":512}`})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active", QuickParams: `{"max_model_len":512}`})
 	if err != nil {
 		t.Fatal(err)
 	}

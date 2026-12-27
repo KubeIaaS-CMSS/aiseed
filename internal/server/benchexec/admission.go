@@ -97,13 +97,13 @@ func (e *Executor) recheck(run *store.BenchmarkRun) (store.BenchmarkAdmission, *
 	createdKnown := run.TargetSnapshot != "" && json.Unmarshal([]byte(run.TargetSnapshot), &created) == nil
 	in := SnapshotInput{TargetKind: run.TargetKind, Entry: entryOf(run, created), BaseURL: run.BaseURL, Model: run.Model, LoadOrigin: run.LoadOrigin, NumGPUs: run.NumGPUs}
 	if run.TargetKind == "instance" && run.DeploymentID != 0 {
-		dep, err := e.d.Store.GetDeployment(run.DeploymentID)
+		dep, err := e.d.Store.GetDeploymentForTenant(run.DeploymentID, run.TenantID)
 		if errors.Is(err, store.ErrNotFound) {
 			return admission, &store.BenchmarkTargetGone{RunID: run.ID, What: "deployment", ID: fmt.Sprint(run.DeploymentID)}, nil
 		} else if err != nil {
 			return admission, nil, err
 		}
-		instances, err := e.d.Store.InstancesForDeployment(dep.ID)
+		instances, err := e.d.Store.InstancesForDeploymentForTenant(dep.ID, run.TenantID)
 		if err != nil {
 			return admission, nil, err
 		}

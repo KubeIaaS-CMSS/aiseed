@@ -42,11 +42,11 @@ func (e *Executor) managedGateway(run *store.BenchmarkRun) bool {
 	if err != nil || parsed.User != nil || parsed.Scheme != "http" || !net.ParseIP(parsed.Hostname()).IsLoopback() || run.BaseURL != loopback+"/api/v1/playground" {
 		return false
 	}
-	instance, err := e.d.Store.InstanceByUUID(run.InstanceUUID)
+	instance, err := e.d.Store.InstanceByUUIDForTenant(run.InstanceUUID, run.TenantID)
 	if err != nil || instance.DeploymentID != run.DeploymentID {
 		return false
 	}
-	deployment, err := e.d.Store.GetDeployment(run.DeploymentID)
+	deployment, err := e.d.Store.GetDeploymentForTenant(run.DeploymentID, run.TenantID)
 	return err == nil && deployment.ServedName == run.Model
 }
 

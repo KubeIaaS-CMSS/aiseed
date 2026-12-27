@@ -44,7 +44,7 @@ func TestDowngradedHostAgentRetriesAFlaggedReplicaWithoutTheName(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/Users/a/models/q"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "served-name-downgrade", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active",
 		Placement: `{"tp":1,"gpus":[6]}`, QuickParams: `{"served_model_name":"","max_model_len":512}`,
 	})

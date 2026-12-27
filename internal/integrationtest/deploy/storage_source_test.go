@@ -71,6 +71,19 @@ func TestReplicasReadWhicheverCopyTheirNodeHas(t *testing.T) {
 	if created.StatusCode != http.StatusCreated || json.Unmarshal(createdBody, &team) != nil || team.ID == 0 {
 		t.Fatalf("create storage = %d %s", created.StatusCode, createdBody)
 	}
+	// Storage is a platform resource. Creating it does not implicitly expose
+	// it to a tenant; the deployment below must carry an explicit use grant,
+	// just as it would in a multi-tenant installation.
+	tenant, err := env.Store().DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, storageID := range []uint{team.ID, env.Store().DefaultLocalStorageID()} {
+		if _, err := env.Store().GrantTenantResource(tenant.ID, storageID, 0, store.ResourceTypeStorage,
+			[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := env.Store().UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: team.ID, NodeID: teamNode.ID, Path: teamCopy, State: proto.MFPresent, SizeBytes: 1 << 30}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +96,7 @@ func TestReplicasReadWhicheverCopyTheirNodeHas(t *testing.T) {
 		return err == nil && state.State == proto.StorageStateReady
 	})
 
-	dep, err := env.Store().CreateDeploymentWithRequirements(&store.Deployment{
+	dep, err := env.Store().CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1,
 		Name: "q05", ModelID: model.ID, NodeID: teamNode.ID, ServedName: "q05", Engine: "vllm", Image: "example/vllm:test", Replicas: 2, State: store.DeployActive,
 		PlacementStrategy: store.PlacementSpread, SaveToStorageID: team.ID,
 	}, nodelabel.Requirements{nodelabel.KeyVendor: {"nvidia"}})

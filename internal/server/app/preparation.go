@@ -26,6 +26,6 @@ func (p modelPreparation) PreparationNodes(dep *store.Deployment) []uint {
 }
 func (p modelPreparation) PreparationGeneration() uint64 { return p.ctrl.Placements().Generation() }
 
-func (p modelPreparation) RetryCacheCopy(ctx context.Context, ref store.FileRef) error {
-	return p.ctrl.RetryCacheCopy(ctx, ref)
+func (p modelPreparation) RetryCacheCopy(ctx context.Context, tenantID uint, ref store.FileRef) error {
+	return p.ctrl.RetryCacheCopy(ctx, tenantID, ref)
 }

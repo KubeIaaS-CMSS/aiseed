@@ -19,7 +19,7 @@ func TestAdmitDeploymentModelRequiresReachableSourceBeforeCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	node, err := st.RegisterNode("admission-node", store.HashToken("token"), "admission-node")
+	node, err := registerNodeForTest(t, st, "admission-node", store.HashToken("token"), "admission-node")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestAdmitDeploymentModelRequiresReachableSourceBeforeCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st, FetchModelMeta: func(ctx context.Context, _, _, _, _ string, _ []string) (*modelmeta.Meta, error) {
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st), FetchModelMeta: func(ctx context.Context, _, _, _, _ string, _ []string) (*modelmeta.Meta, error) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -47,7 +47,7 @@ func TestAdmitDeploymentModelAcceptsCompleteLocalArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	node, err := st.RegisterNode("admission-present", store.HashToken("token"), "admission-present")
+	node, err := registerNodeForTest(t, st, "admission-present", store.HashToken("token"), "admission-present")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestAdmitDeploymentModelAcceptsCompleteLocalArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	h := New(Deps{Store: st, FetchModelMeta: func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st), FetchModelMeta: func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
 		called = true
 		return nil, errors.New("must not call")
 	}})
@@ -81,7 +81,7 @@ func TestAdmitDeploymentModelWaitsForAcceptedLocalCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st, FetchModelMeta: func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st), FetchModelMeta: func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
 		t.Fatal("copy admission fetched a public source")
 		return nil, nil
 	}})

@@ -68,6 +68,48 @@ func TestDirectoryDeletionSurvivesDatabaseReopen(t *testing.T) {
 	}
 }
 
+func TestDirectoryDeletionFencesAliasRegistrationsUntilReceipt(t *testing.T) {
+	f := newStorageFixture(t)
+	alias, err := f.st.CreateStorage(&Storage{Name: "deletion-alias", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+		Path: "/mnt/deletion-alias", Export: strings.TrimRight(f.nfs.Export, "/") + "/org"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := FileRef{ModelID: f.model.ID, StorageID: f.nfs.ID}
+	row, err := f.st.RegisterModelFile(ref, "org/model", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err := f.st.BeginDirectoryDeletion(*row, deletionTestTarget(t, f.st, f.nfs.ID, f.n1.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := f.st.UpsertModel(&Model{Source: "local", SourceID: "alias-challenger", Name: "alias challenger"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliasRef := FileRef{ModelID: other.ID, StorageID: alias.ID}
+	if _, _, err := f.st.RegisterLocalModel(other, aliasRef, "model/weights", 20); !errors.Is(err, ErrCacheDeletionPending) {
+		t.Fatalf("registration crossed an unfinished physical deletion: %v", err)
+	}
+	if _, err := f.st.PrepareSharedModelDownload(aliasRef, "model/weights", f.n1.ID, 0, nil); !errors.Is(err, ErrCacheDeletionPending) {
+		t.Fatalf("download crossed an unfinished physical deletion: %v", err)
+	}
+	if _, err := f.st.RegisterModelFile(FileRef{ModelID: other.ID, StorageID: f.nfs.ID}, "org/model/weights", 20); !errors.Is(err, ErrCacheDeletionPending) {
+		t.Fatalf("same-storage registration crossed an unfinished deletion: %v", err)
+	}
+	if _, err := f.st.RegisterModelFile(aliasRef, "independent/weights", 20); err != nil {
+		t.Fatalf("an independent directory was blocked: %v", err)
+	}
+	if err := f.st.CompleteDirectoryDeletion(*intent); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.st.RegisterLocalModel(other, aliasRef, "model/weights", 20); err != nil {
+		t.Fatalf("completed deletion still blocks the path: %v", err)
+	}
+}
+
 func TestDirectoryDeletionSharedFenceIncludesNewCaches(t *testing.T) {
 	f := newStorageFixture(t)
 	row, err := f.st.UpsertModelFile(&ModelFile{ModelID: f.model.ID, StorageID: f.cache.ID, Path: "org/model", State: proto.MFPresent, Acquisition: proto.ModelAcquireImported})

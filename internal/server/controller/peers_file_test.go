@@ -74,7 +74,7 @@ func TestMultiNodeRanksLaunchWithTheGroupsPeersFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodeIDs, _ := json.Marshal(ids)
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(nodeIDs), ServedName: "peers", Engine: "vllm", State: "active", NNodes: 3, MasterPort: 29500, Placement: `{"tp":3}`})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(nodeIDs), ServedName: "peers", Engine: "vllm", State: "active", NNodes: 3, MasterPort: 29500, Placement: `{"tp":3}`})
 	if err != nil {
 		t.Fatal(err)
 	}

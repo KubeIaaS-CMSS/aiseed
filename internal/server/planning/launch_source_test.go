@@ -13,7 +13,7 @@ import (
 // the same thing. This is the seam the launch equality test builds on: a
 // difference here would make the two paths assemble different launches.
 func TestLaunchSourceConstructorsAgreeOnOneDeployment(t *testing.T) {
-	dep := &store.Deployment{
+	dep := &store.Deployment{TenantID: 1,
 		ID: 7, Image: "registry.example/app:v1", TemplateID: 3, TemplateSpecName: "balanced",
 		ContainerOverrides: `{"env":{"USER":"1"},"extra_mounts":[{"host_path":"/data","container_path":"/data"}]}`,
 		CPULimitMillis:     -1, MemoryLimitBytes: 8 << 30,
@@ -42,7 +42,7 @@ func TestLaunchSourceConstructorsAgreeOnOneDeployment(t *testing.T) {
 
 	// A deployment without a template or overrides is the empty shape, not a
 	// zero-valued row with stray fields.
-	bare := LaunchSourceFromDeployment(&store.Deployment{ID: 8, Image: " app:v2 "})
+	bare := LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 8, Image: " app:v2 "})
 	if !reflect.DeepEqual(bare, LaunchSource{DeploymentID: 8, Image: "app:v2"}) {
 		t.Fatalf("bare source = %+v", bare)
 	}

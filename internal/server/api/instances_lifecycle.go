@@ -27,12 +27,12 @@ func (a *apiHandlers) restartInstance(w http.ResponseWriter, r *http.Request) {
 		}
 		drain = parsed
 	}
-	inst, err := a.d.Store.InstanceByUUID(uuid)
+	inst, err := a.instanceForRequest(r.Context(), uuid)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	dep, err := a.d.Store.GetDeployment(inst.DeploymentID)
+	dep, err := a.deploymentForRequest(r.Context(), inst.DeploymentID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -45,7 +45,7 @@ func (a *apiHandlers) restartInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -76,7 +76,7 @@ func (a *apiHandlers) restartInstance(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, store.ErrStateChanged) {
 		// The state that refused the write, not the one read before it.
 		state := inst.State
-		if current, readErr := a.d.Store.InstanceByUUID(inst.UUID); readErr == nil {
+		if current, readErr := a.instanceForRequest(r.Context(), inst.UUID); readErr == nil {
 			state = current.State
 		}
 		writeProductError(w, http.StatusConflict, ErrorInstanceNotServing, "the instance fills no replica: it failed, is draining or is being removed", map[string]any{"state": state})
@@ -87,7 +87,7 @@ func (a *apiHandlers) restartInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.operatorEvent(r, dep.ID, store.EventReplicaRestarted, map[string]any{"instance": leader.UUID, "drain": drain})
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := a.deploymentForRequest(r.Context(), dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

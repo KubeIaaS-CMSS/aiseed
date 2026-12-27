@@ -27,7 +27,7 @@ import (
 // by the rules a create is judged by and written in one change with the way
 // it reaches the instances. ?dry_run=1 answers the plan and writes nothing.
 func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -48,7 +48,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	draft, err := a.deploymentDraft(dep, reqs)
+	draft, err := a.deploymentDraft(r.Context(), dep, reqs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -122,13 +122,13 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
 		"fields": strings.Join(fields, ", "), "count": len(fields), "apply": string(edit.Apply),
 	})
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := a.deploymentForRequest(r.Context(), dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	if updatedReqs, err := a.d.Store.DeploymentRequirements(dep.ID); err == nil {
-		if fresh, err := a.deploymentDraft(updated, updatedReqs); err == nil {
+		if fresh, err := a.deploymentDraft(r.Context(), updated, updatedReqs); err == nil {
 			plan.Revision = fresh.Revision
 		}
 	}
@@ -230,7 +230,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err := a.deployments().ValidateMountModels(req); err != nil {
 		return bad(err)
 	}
-	model, err := a.d.Store.GetModel(dep.ModelID)
+	model, err := a.modelForRequest(ctx, dep.ModelID)
 	if err != nil {
 		return internal(err)
 	}
@@ -247,13 +247,13 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 			req.NodeUUID = ""
 		}
 		var strategy store.PlacementStrategy
-		nextReqs, strategy, err = a.deployments().RequestPlacement(req)
+		nextReqs, strategy, err = a.deployments().RequestPlacementContext(ctx, req)
 		if err != nil {
 			return nil, nil, useCaseStatus(err), err
 		}
 		next.PlacementStrategy = strategy
 		if pinned, ok := planning.PinnedNode(nextReqs); ok {
-			if node, err = a.deployments().RequestNode(pinned); err != nil {
+			if node, err = a.deployments().RequestNodeContext(ctx, pinned); err != nil {
 				return bad(err)
 			}
 			next.NodeID = node.ID
@@ -327,7 +327,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if err != nil {
 			return bad(err)
 		}
-		if _, err := a.deployments().PrepareDistributedDeployRequest(req, dp); err != nil {
+		if _, err := a.deployments().PrepareDistributedDeployRequestContext(ctx, req, dp); err != nil {
 			return bad(err)
 		}
 		next.Placement = keepEquivalentJSON(dep.Placement, jsonStr(deployment.StoredPlacement(req.Placement, false)))

@@ -81,18 +81,18 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	// Without an explicit source, a shared storage mounted on the target
 	// node is the cheapest source of all: a copy on the node itself.
 	if dstMF.TransferSourceNodeID == 0 {
-		if storageID, ok := c.mountedSharedSource(model.ID, dstNode, pinned); ok {
+		if storageID, ok := c.mountedSharedSourceForTenant(model.ID, dstNode, pinned, model.TenantID); ok {
 			mf, err := c.store.PrepareModelCopy(refOf(dstMF), peerSyncTargetPath(dstMF.Path, relModelPath(model)))
 			if err == nil {
 				if err := c.store.SetModelCopySource(mf.ID, storageID, dstNode.ID); err == nil {
-					mf, _ = c.store.ModelFileByID(mf.ID)
+					mf, _ = c.modelFileByIDForCopy(mf.ID, model.TenantID)
 					_ = c.pushModelFile(dstNode, mf, model)
 					return true, nil
 				}
 			}
 		}
 	}
-	sources, err := c.peerSources(model.ID, dstNode.ID, dstMF.TransferSourceNodeID)
+	sources, err := c.peerSourcesForTenant(model.ID, dstNode.ID, dstMF.TransferSourceNodeID, model.TenantID)
 	if err != nil {
 		return true, nil //nolint:nilerr // An unavailable peer lookup leaves this acquisition pending for subsequent reconciliation.
 	}
@@ -120,7 +120,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 			transferID = auth.NewUUID()
 		}
 		copyCtx, cancel := context.WithCancel(ctx)
-		run := &modelSyncRun{transferID: transferID, cancel: cancel, automatic: automatic}
+		run := &modelSyncRun{transferID: transferID, tenantID: model.TenantID, cancel: cancel, automatic: automatic}
 		c.syncs.put(key, run)
 		var beginErr error
 		if dstMF.State == proto.MFSyncing && dstMF.TransferErrorCode == messages.ErrorPeerRelayBusy {
@@ -197,12 +197,21 @@ func copyRateLimit(recorded int, group int64) int {
 
 // mountedSharedSource finds a shared storage that holds a complete copy of
 // the model and is ready on the node, among pinned when any are named.
-func (c *Controller) mountedSharedSource(modelID uint, node *store.Node, pinned []uint) (uint, bool) {
+func (c *Controller) mountedSharedSourceForTenant(modelID uint, node *store.Node, pinned []uint, tenantID uint) (uint, bool) {
+	if _, err := c.modelForCopy(modelID, tenantID); err != nil {
+		return 0, false
+	}
+	if _, err := c.nodeByIDForTransfer(node.ID, tenantID); err != nil {
+		return 0, false
+	}
 	locations, err := c.store.ModelLocations(modelID, node.ID)
 	if err != nil {
 		return 0, false
 	}
 	for _, loc := range locations {
+		if _, err := c.storageForCopy(loc.Storage.ID, tenantID); err != nil {
+			continue
+		}
 		if len(pinned) > 0 && !slices.Contains(pinned, loc.Storage.ID) {
 			continue
 		}
@@ -218,8 +227,16 @@ func (c *Controller) mountedSharedSource(modelID uint, node *store.Node, pinned 
 // explicitly chosen source is the only candidate: silently falling back to a
 // different node would contradict the user's recorded choice, and the
 // caller's public-download fallback is the honest failure path instead.
-func (c *Controller) peerSources(modelID, dstNodeID, explicitSourceNodeID uint) ([]peerSource, error) {
-	files, err := c.store.ModelFilesForModel(modelID)
+func (c *Controller) peerSources(modelID, dstNodeID, explicitSourceNodeID, tenantID uint) ([]peerSource, error) {
+	model, err := c.store.GetModelForTenant(modelID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return c.peerSourcesForTenant(modelID, dstNodeID, explicitSourceNodeID, model.TenantID)
+}
+
+func (c *Controller) peerSourcesForTenant(modelID, dstNodeID, explicitSourceNodeID, tenantID uint) ([]peerSource, error) {
+	files, err := c.store.ModelFilesForModelForTenant(modelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +249,7 @@ func (c *Controller) peerSources(modelID, dstNodeID, explicitSourceNodeID uint) 
 		if explicitSourceNodeID != 0 && nodeID != explicitSourceNodeID {
 			return
 		}
-		node, err := c.store.NodeByID(nodeID)
+		node, err := c.nodeByIDForTransfer(nodeID, tenantID)
 		if err != nil || !c.hub.Online(node.UUID) {
 			return
 		}
@@ -243,9 +260,12 @@ func (c *Controller) peerSources(modelID, dstNodeID, explicitSourceNodeID uint) 
 		if file.State != proto.MFPresent && file.State != proto.MFRegistered {
 			continue
 		}
+		storage, err := c.storageForCopy(file.StorageID, tenantID)
+		if err != nil {
+			continue
+		}
 		if file.NodeID != 0 {
-			storage, err := c.store.StorageByID(file.StorageID)
-			if err != nil || storage.Type != proto.StorageLocal {
+			if storage.Type != proto.StorageLocal {
 				continue // node caches are not offered as peers
 			}
 			add(file.NodeID, file.Path, file.SizeBytes)
@@ -273,12 +293,12 @@ func (c *Controller) peerSources(modelID, dstNodeID, explicitSourceNodeID uint) 
 // hosts whose management addresses do not route to each other). It reports
 // whether it did; a model with no public source, or one the failed transfer
 // no longer owns, is left to the caller's download-required record.
-func (c *Controller) automaticSyncFallback(node *store.Node, dstMF *store.ModelFile, transferID string) bool {
-	model, err := c.store.GetModel(dstMF.ModelID)
+func (c *Controller) automaticSyncFallback(node *store.Node, dstMF *store.ModelFile, transferID string, tenantID uint) bool {
+	model, err := c.modelForCopy(dstMF.ModelID, tenantID)
 	if err != nil || strings.TrimSpace(model.Source) == "" || strings.TrimSpace(model.SourceID) == "" {
 		return false
 	}
-	current, err := c.store.ModelFileByID(dstMF.ID)
+	current, err := c.modelFileByIDForCopy(dstMF.ID, tenantID)
 	if err != nil || current.TransferID != transferID || proto.ModelFileStateReady(current.State) {
 		return false
 	}
@@ -339,24 +359,24 @@ func (c *Controller) fallbackModelDownload(model *store.Model, node *store.Node,
 	return true, nil
 }
 
-func (c *Controller) probeModelSync(ctx context.Context, modelID uint, targetUUID, sourceUUID string) error {
-	model, err := c.store.GetModel(modelID)
+func (c *Controller) probeModelSync(ctx context.Context, tenantID, modelID uint, targetUUID, sourceUUID string) error {
+	model, err := c.modelForCopy(modelID, tenantID)
 	if err != nil {
 		return err
 	}
-	target, err := c.store.NodeByUUID(targetUUID)
+	target, err := c.nodeForTransfer(targetUUID, tenantID)
 	if err != nil {
 		return err
 	}
-	source, err := c.store.NodeByUUID(sourceUUID)
+	source, err := c.nodeForTransfer(sourceUUID, tenantID)
 	if err != nil {
 		return err
 	}
-	sources, err := c.peerSources(model.ID, target.ID, source.ID)
+	sources, err := c.peerSourcesForTenant(model.ID, target.ID, source.ID, model.TenantID)
 	if err != nil || len(sources) == 0 {
 		return errors.New("selected source node no longer holds a complete model")
 	}
-	dst, err := c.store.ModelFileByModelNode(model.ID, target.ID)
+	dst, err := c.modelFileAtForCopy(store.FileRef{ModelID: model.ID, NodeID: target.ID}, tenantID)
 	if err != nil && errors.Is(err, store.ErrNotFound) {
 		dst = &store.ModelFile{Path: relModelPath(model)}
 	} else if err != nil {
@@ -379,19 +399,19 @@ func (c *Controller) probeModelSync(ctx context.Context, modelID uint, targetUUI
 	return prober.ProbeModelPath(ctx, proto.ModelSyncCopyRequest{TransferID: auth.NewUUID(), Key: "probe-" + auth.NewUUID(), SourceNodeUUID: source.UUID, SourcePath: sources[0].path, TargetNodeUUID: target.UUID, TargetPath: dst.Path, TargetStorageID: dst.StorageID, SourceIP: path.SourceIP, TargetIP: path.TargetIP, ExpectedFileBytes: sources[0].sizeBytes, AllowRelay: network.PeerRelayAllowed(source, target)})
 }
 
-func (c *Controller) syncModelToNode(ctx context.Context, modelID uint, nodeUUID, sourceUUID string, rateLimitKiB int) (*store.ModelFile, error) {
-	model, err := c.store.GetModel(modelID)
+func (c *Controller) syncModelToNode(ctx context.Context, tenantID, modelID uint, nodeUUID, sourceUUID string, rateLimitKiB int) (*store.ModelFile, error) {
+	model, err := c.modelForCopy(modelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	node, err := c.store.NodeByUUID(nodeUUID)
+	node, err := c.nodeForTransfer(nodeUUID, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	if !c.hub.Online(node.UUID) {
 		return nil, errors.New("target node is offline")
 	}
-	mf, err := c.store.ModelFileByModelNode(model.ID, node.ID)
+	mf, err := c.modelFileAtForCopy(store.FileRef{ModelID: model.ID, NodeID: node.ID}, tenantID)
 	if err == nil && proto.ModelFileStateReady(mf.State) {
 		return mf, nil
 	}
@@ -404,7 +424,7 @@ func (c *Controller) syncModelToNode(ctx context.Context, modelID uint, nodeUUID
 	// A retry keeps the source recorded on the failed task. Initial syncs still
 	// require an explicit source and are rejected below when no such task exists.
 	if strings.TrimSpace(sourceUUID) == "" && err == nil && mf.TransferSourceNodeID != 0 && (mf.State == proto.MFFailed || mf.State == proto.MFDownloadRequired) {
-		source, sourceErr := c.store.NodeByID(mf.TransferSourceNodeID)
+		source, sourceErr := c.nodeByIDForTransfer(mf.TransferSourceNodeID, tenantID)
 		if sourceErr != nil {
 			return nil, errors.New("failed model sync has no usable source node")
 		}
@@ -425,21 +445,26 @@ func (c *Controller) syncModelToNode(ctx context.Context, modelID uint, nodeUUID
 		ref = refOf(mf)
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return nil, err
-	} else if storage, storageErr := c.store.StorageByID(ref.StorageID); storageErr == nil && !storage.Enabled {
-		return nil, store.ErrStorageDisabled
 	}
-	mf, err = c.store.PrepareModelPeerSync(ref, path)
+	storage, err := c.storageForCopy(ref.StorageID, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	ref = refOf(mf)
-	source, sourceErr := c.store.NodeByUUID(sourceUUID)
+	if err := c.store.StorageAcceptsWrites(storage); err != nil {
+		return nil, err
+	}
+	source, sourceErr := c.nodeForTransfer(sourceUUID, tenantID)
 	if sourceErr != nil {
 		return nil, errors.New("selected source node does not exist")
 	}
 	if source.ID == node.ID {
 		return nil, errors.New("source and target nodes must be different")
 	}
+	mf, err = c.store.PrepareModelPeerSync(ref, path)
+	if err != nil {
+		return nil, err
+	}
+	ref = refOf(mf)
 	if err := c.store.SetModelSyncSource(ref, source.ID); err != nil {
 		return nil, err
 	}
@@ -448,9 +473,9 @@ func (c *Controller) syncModelToNode(ctx context.Context, modelID uint, nodeUUID
 			return nil, err
 		}
 	}
-	mf, _ = c.store.ModelFileAt(ref)
+	mf, _ = c.modelFileAtForCopy(ref, tenantID)
 	c.trySyncModelFromPeer(context.WithoutCancel(ctx), node, model, mf)
-	return c.store.ModelFileAt(ref)
+	return c.modelFileAtForCopy(ref, tenantID)
 }
 
 // peerSyncTargetPath converts persisted agent status back into the relative
@@ -467,13 +492,13 @@ func peerSyncTargetPath(existing, fallback string) string {
 }
 
 // cancelModelSync stops both the local coordinator and the target listener.
-func (c *Controller) cancelModelSync(ctx context.Context, modelID uint, nodeUUID string) (*store.ModelFile, error) {
-	node, err := c.store.NodeByUUID(nodeUUID)
+func (c *Controller) cancelModelSync(ctx context.Context, tenantID, modelID uint, nodeUUID string) (*store.ModelFile, error) {
+	node, err := c.nodeForTransfer(nodeUUID, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	c.syncs.mu.Lock()
-	mf, err := c.store.SyncingModelFile(modelID, node.ID)
+	mf, err := c.syncingModelFileForTenant(modelID, node.ID, tenantID)
 	if err != nil {
 		c.syncs.mu.Unlock()
 		return nil, errors.New("model sync is not active")
@@ -496,7 +521,7 @@ func (c *Controller) cancelModelSync(ctx context.Context, modelID uint, nodeUUID
 			return nil, err
 		}
 	}
-	return c.store.ModelFileByID(mf.ID)
+	return c.modelFileByIDForCopy(mf.ID, tenantID)
 }
 
 func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyncRun, src peerSource, dstNode *store.Node, dstMF *store.ModelFile, path netplan.StoragePath) {
@@ -520,7 +545,7 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		// context.Canceled as a transfer failure would regress a verified model
 		// back to download_required. The target's persisted terminal state is
 		// authoritative, regardless of which peer confirmation wins the race.
-		if current, statusErr := c.store.ModelFileByID(dstMF.ID); statusErr == nil &&
+		if current, statusErr := c.modelFileByIDForCopy(dstMF.ID, run.tenantID); statusErr == nil &&
 			proto.ModelFileStateReady(current.State) {
 			c.log.Info("ignoring peer RPC error after target completion", "model_file", key, "transfer", run.transferID, "err", err)
 			return
@@ -530,7 +555,7 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		if run.automatic {
 			c.peerCool.cool(src.node.ID, dstNode.ID, c.now())
 		}
-		if run.automatic && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
+		if run.automatic && c.automaticSyncFallback(dstNode, dstMF, run.transferID, run.tenantID) {
 			return
 		}
 		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, message, messages.PeerTransferFailureCode(err))
@@ -570,14 +595,4 @@ func boundedModelSyncError(err error) string {
 		}
 	}
 	return message
-}
-
-// storagePath is the network a copy between two nodes uses; see
-// network.Service.StoragePath.
-func (c *Controller) storagePath(source, target *store.Node) (netplan.StoragePath, error) {
-	path, err := c.networks.StoragePath(source.ID, target.ID)
-	if errors.Is(err, netplan.ErrNoStoragePath) {
-		return path, messages.NoStoragePath(source.DisplayName(), target.DisplayName())
-	}
-	return path, err
 }

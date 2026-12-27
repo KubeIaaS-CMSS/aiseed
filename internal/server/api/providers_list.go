@@ -31,7 +31,7 @@ func (a *apiHandlers) listProviders(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	ps, err := a.d.Store.ListProviders()
+	ps, err := a.d.Store.ListProvidersForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -55,7 +55,7 @@ func (a *apiHandlers) listProviders(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt string `json:"updated_at"`
 	}
 	// Every account's counts are read in two grouped queries, however many accounts and instances there are.
-	instances, err := a.d.Store.AccountInstanceCounts()
+	instances, err := a.d.Store.AccountInstanceCountsForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

@@ -27,7 +27,7 @@ func TestRegisterURLModelBoundsExplicitAndDerivedNames(t *testing.T) {
 			h := apiHandlers{d: Deps{Store: st, Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}}}
 			body, _ := json.Marshal(map[string]string{"source_url": endpoint, "name": name})
 			rec := httptest.NewRecorder()
-			h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
+			h.registerURLModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
 				t.Fatalf("invalid name persisted: status=%d response bytes=%d", rec.Code, rec.Body.Len())
 			}
@@ -42,7 +42,7 @@ func TestRegisterURLModelBoundsExplicitAndDerivedNames(t *testing.T) {
 		h := apiHandlers{d: Deps{Store: st, Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}}}
 		body, _ := json.Marshal(map[string]string{"source_url": endpoint})
 		rec := httptest.NewRecorder()
-		h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
+		h.registerURLModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
 			t.Fatalf("invalid derived name: %d %s", rec.Code, rec.Body.String())
 		}
@@ -56,7 +56,7 @@ func TestRegisterURLModelBoundsExplicitAndDerivedNames(t *testing.T) {
 		name := strings.Repeat("模", 256)
 		body, _ := json.Marshal(map[string]string{"source_url": endpoint, "name": name})
 		rec := httptest.NewRecorder()
-		h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
+		h.registerURLModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
 		rows, err := st.ListModels()
 		if rec.Code != http.StatusCreated || err != nil || len(rows) != 1 || rows[0].Name != name {
 			t.Fatalf("valid name rejected: status=%d models=%d err=%v", rec.Code, len(rows), err)
@@ -74,7 +74,7 @@ func TestURLModelWritesRejectTrailingJSONBeforeReadingSource(t *testing.T) {
 			body := `{"url":"http://127.0.0.1:1/model","source_url":"http://127.0.0.1:1/model"}`
 			for _, trailing := range []string{` {}`, ` "` + strings.Repeat("a", 2<<20) + `"`} {
 				rec := httptest.NewRecorder()
-				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body+trailing))
+				req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(body+trailing))
 				if method == "preview" {
 					h.previewURLModel(rec, req)
 				} else {
@@ -101,13 +101,14 @@ func TestCloneDeploymentBoundsDerivedServedName(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := urlModelStore(t, "clone_served_"+t.Name())
-			original, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "original", ServedName: tc.served}, nil)
+			original, err := st.CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1, Name: "original", ServedName: tc.served}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			rctx := chi.NewRouteContext()
 			rctx.URLParams.Add("id", strconv.FormatUint(uint64(original.ID), 10))
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.override)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+			req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(tc.override))
+			req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 			rec := httptest.NewRecorder()
 			(&apiHandlers{d: Deps{Store: st}}).cloneDeployment(rec, req)
 			if rec.Code != tc.status {
@@ -167,7 +168,7 @@ func TestCreateDeploymentBoundsFallbackServedNameBeforeAcquisition(t *testing.T)
 			body, _ := json.Marshal(map[string]any{"name": "valid-deployment", "model_id": model.ID, "node_uuid": node.UUID,
 				"engine": "vllm", "image": "vllm/vllm-openai:latest", "served_name": tc.served, "model_source": map[string]any{"storage_id": storage.ID}})
 			rec := httptest.NewRecorder()
-			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
+			h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
 			if rec.Code != tc.status {
 				t.Fatalf("create status=%d want=%d response bytes=%d; acquisition syncs=%d", rec.Code, tc.status, rec.Body.Len(), syncs)
 			}

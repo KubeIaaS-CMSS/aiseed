@@ -24,7 +24,7 @@ func (s *Service) execute(ctx context.Context, b Batch, h *handle) {
 	case <-ctx.Done():
 		return
 	}
-	fresh, err := s.repo.GetBatch(b.ID)
+	fresh, err := s.repo.GetBatchForTenant(b.TenantID, b.ID)
 	if err != nil || Terminal(fresh.Status) {
 		return
 	}
@@ -48,15 +48,25 @@ func (r *run) execute(ctx context.Context) {
 	s := r.svc
 	now := s.cfg.Clock.Now()
 	if r.b.Status == StatusValidating {
-		if _, err := s.repo.Start(r.b.ID, now); err != nil {
+		if _, err := s.repo.StartForTenant(r.b.TenantID, r.b.ID, now); err != nil {
 			r.log("start", "err", err)
 			return
 		}
-		fresh, err := s.repo.GetBatch(r.b.ID)
+		fresh, err := s.repo.GetBatchForTenant(r.b.TenantID, r.b.ID)
 		if err != nil || Terminal(fresh.Status) {
 			return
 		}
 		r.b = fresh
+	}
+	// Recheck ownership on resume before opening either the input or partial results.
+	input, err := s.repo.GetFileForTenant(r.b.TenantID, r.b.InputFileID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		r.log("read input metadata", "err", err)
+		return
+	}
+	if err != nil || input.TenantID != r.b.TenantID || input.Purpose != PurposeBatch {
+		r.fail(now, "input_file_unreadable", "the input file is unavailable")
+		return
 	}
 	p, err := openPartial(s.partialPath(r.b.ID), r.b.CheckpointOffset)
 	if err != nil {
@@ -164,7 +174,7 @@ func (r *run) checkpoint() {
 	if !changed {
 		return
 	}
-	if err := r.svc.repo.SaveProgress(r.b.ID, prog); err != nil {
+	if err := r.svc.repo.SaveProgressForTenant(r.b.TenantID, r.b.ID, prog); err != nil {
 		r.log("save progress", "err", err)
 	}
 }
@@ -261,7 +271,7 @@ func (r *run) process(dispCtx, sendCtx context.Context, l requestLine) {
 			return // aborted by the expiry, a cancel's grace or a shutdown
 		}
 		v, code, message := classify(reply)
-		if v == verdictFail && reply.Status == http.StatusNotFound && s.modelStopped(model) {
+		if v == verdictFail && reply.Status == http.StatusNotFound && s.modelStopped(r.b.TenantID, model) {
 			v = verdictRetry
 		}
 		switch v {
@@ -312,7 +322,7 @@ func (r *run) record(customID string, line []byte, succeeded bool) {
 func (r *run) finish(status string) {
 	s := r.svc
 	if status != StatusCancelled {
-		if err := s.repo.BeginFinalize(r.b.ID, s.cfg.Clock.Now()); err != nil {
+		if err := s.repo.BeginFinalizeForTenant(r.b.TenantID, r.b.ID, s.cfg.Clock.Now()); err != nil {
 			r.log("begin finalize", "err", err)
 		}
 	}
@@ -327,12 +337,12 @@ func (r *run) finish(status string) {
 	now := s.cfg.Clock.Now()
 	fin := Finish{Status: status, At: now, Completed: res.completed, Failed: res.failed}
 	if res.completed > 0 {
-		fin.Output = &File{ID: outID, UserID: r.b.UserID, APIKeyID: r.b.APIKeyID, Purpose: PurposeOutput, Filename: r.b.ID + "_output.jsonl", Bytes: res.outBytes, CreatedAt: now}
+		fin.Output = &File{ID: outID, TenantID: r.b.TenantID, UserID: r.b.UserID, APIKeyID: r.b.APIKeyID, Purpose: PurposeOutput, Filename: r.b.ID + "_output.jsonl", Bytes: res.outBytes, CreatedAt: now}
 	}
 	if res.failed > 0 {
-		fin.Error = &File{ID: errID, UserID: r.b.UserID, APIKeyID: r.b.APIKeyID, Purpose: PurposeOutput, Filename: r.b.ID + "_error.jsonl", Bytes: res.errBytes, CreatedAt: now}
+		fin.Error = &File{ID: errID, TenantID: r.b.TenantID, UserID: r.b.UserID, APIKeyID: r.b.APIKeyID, Purpose: PurposeOutput, Filename: r.b.ID + "_error.jsonl", Bytes: res.errBytes, CreatedAt: now}
 	}
-	if err := s.repo.Finish(r.b.ID, fin); err != nil && !errors.Is(err, ErrTerminal) {
+	if err := s.repo.FinishForTenant(r.b.TenantID, r.b.ID, fin); err != nil && !errors.Is(err, ErrTerminal) {
 		r.log("finish", "err", err)
 		return
 	}
@@ -378,7 +388,7 @@ func (r *run) fail(at time.Time, code, message string) {
 	if r.p != nil {
 		completed, failed = r.p.counts()
 	}
-	err := r.svc.repo.Finish(r.b.ID, Finish{Status: StatusFailed, At: at, Completed: completed, Failed: failed, ErrorCode: code, ErrorMessage: message})
+	err := r.svc.repo.FinishForTenant(r.b.TenantID, r.b.ID, Finish{Status: StatusFailed, At: at, Completed: completed, Failed: failed, ErrorCode: code, ErrorMessage: message})
 	if err != nil && !errors.Is(err, ErrTerminal) {
 		r.log("finish", "err", err)
 	}

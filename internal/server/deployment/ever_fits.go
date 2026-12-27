@@ -65,7 +65,7 @@ func (s *Service) poolLaunch(req *dto.DeployRequest, engine deploy.Engine, model
 			APIContract: previewSelection.APIContract,
 			// A model larger than the storage's cache cap never fits; the
 			// storage's other refusals only wait (planning.Input.Unloaded).
-			ModelRules: store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, node)},
+			ModelRules: store.SourceRules{TenantID: model.TenantID, Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, node)},
 		}, previewSelection, nil
 	}
 }

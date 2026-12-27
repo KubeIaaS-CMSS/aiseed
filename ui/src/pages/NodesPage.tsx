@@ -344,7 +344,7 @@ export default function NodesPage() {
         initialTab={detail && detail.uuid === incoming?.nodeUUID ? incoming.tab : undefined}
         highlight={detail && detail.uuid === incoming?.nodeUUID ? incoming.highlight : undefined}
         upgradePhase={upgrades.phaseOf(detail?.uuid)}
-        onUpgrade={(node) => void upgrades.start(node)}
+        onUpgrade={(node, reason) => void upgrades.start(node, reason)}
         onClose={() => setDetail(null)}
       />
       <Modal

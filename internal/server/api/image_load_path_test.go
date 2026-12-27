@@ -92,10 +92,10 @@ func TestImageLocalImportRejectsAmbiguousSources(t *testing.T) {
 	}
 }
 
-func TestViewerCanSyncFromRegistryDeclaredURLAndPeer(t *testing.T) {
+func TestOperatorCanSyncFromRegistryDeclaredURLAndPeer(t *testing.T) {
 	const archiveURL = "https://mirror.example/runner.tar"
-	st, image := imageWithSources(t, "file:viewer_image_sync_sources?mode=memory&cache=shared", []string{archiveURL})
-	signer, viewer := roleTestToken(t, st, "viewer")
+	st, image := imageWithSources(t, "file:operator_image_sync_sources?mode=memory&cache=shared", []string{archiveURL})
+	signer, operator := roleTestToken(t, st, "operator")
 	path := fmt.Sprintf("/api/v1/images/%d/nodes/node-1/sync", image.ID)
 	for _, tc := range []struct{ name, body string }{
 		{"registry", "{}"}, {"url", fmt.Sprintf(`{"source":"url","archive_url":%q}`, archiveURL)}, {"peer", `{"source_node":"node-peer"}`},
@@ -105,7 +105,7 @@ func TestViewerCanSyncFromRegistryDeclaredURLAndPeer(t *testing.T) {
 			deps := rec.deps(st)
 			deps.AuthSigner = signer
 			r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.body))
-			r.Header.Set("Authorization", "Bearer "+viewer)
+			r.Header.Set("Authorization", "Bearer "+operator)
 			w := httptest.NewRecorder()
 			Router(deps).ServeHTTP(w, r)
 			if w.Code != http.StatusAccepted || len(rec.pulls)+len(rec.peers) != 1 {

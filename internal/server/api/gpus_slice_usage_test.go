@@ -29,6 +29,7 @@ func TestDGPUListSaysWhichReadingsABackendKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: "usage", GPUVendor: "nvidia"},
 		GPUs: []proto.GPUInfo{
@@ -39,7 +40,7 @@ func TestDGPUListSaysWhichReadingsABackendKeeps(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ = st.NodeWithGPUs(node.UUID)
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "usage", NodeID: node.ID, State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "usage", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestDGPUListSaysWhichReadingsABackendKeeps(t *testing.T) {
 		return nil, nil
 	}}}
 	rec := httptest.NewRecorder()
-	h.listDGPUs(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dgpus", nil))
+	h.listDGPUs(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/dgpus", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}

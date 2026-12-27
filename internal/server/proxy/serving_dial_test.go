@@ -202,7 +202,7 @@ func TestProxyReachesInstancesOverTheServingNetwork(t *testing.T) {
 	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: svc.ID, NodeID: node.ID}); err != nil {
 		t.Fatal(err)
 	}
-	dep, _ := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "m", Engine: "vllm", State: "active"})
+	dep, _ := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "m", Engine: "vllm", State: "active"}))
 	if _, err := st.CreateInstance(&store.Instance{UUID: "inst-1", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, Ports: "[30000]"}); err != nil {
 		t.Fatal(err)
 	}

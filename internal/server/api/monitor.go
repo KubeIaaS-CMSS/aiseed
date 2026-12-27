@@ -197,6 +197,9 @@ func (a *apiHandlers) monitorDeployment(w http.ResponseWriter, r *http.Request) 
 		writeProductError(w, http.StatusBadRequest, ErrorDeploymentIDInvalid, "invalid deployment id", nil)
 		return
 	}
+	if !a.ensureTenantDeployment(w, r, id) {
+		return
+	}
 	svc, rng, ok := a.monitorWindow(w, r)
 	if !ok {
 		return
@@ -226,6 +229,9 @@ func (a *apiHandlers) monitorSignals(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	if id == 0 {
 		writeProductError(w, http.StatusBadRequest, ErrorDeploymentIDInvalid, "invalid deployment id", nil)
+		return
+	}
+	if !a.ensureTenantDeployment(w, r, id) {
 		return
 	}
 	q := r.URL.Query()
@@ -320,7 +326,17 @@ func (a *apiHandlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	if out == nil {
 		out = []dto.MonitorSeries{}
 	}
-	a.nameSeries(out)
+	// The monitor service scopes raw samples before aggregation. Recheck
+	// resource keys that survived grouping before resolving display names.
+	// Whole-fleet aggregates have no labels, and a GPU group retains only
+	// the synthetic card key, not the original node and device labels.
+	if by == "node" || by == "deployment" || by == "instance" {
+		out, err = a.filterMetricSeriesForTenant(out, requestTenantID(r.Context()))
+		if err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
 }
 

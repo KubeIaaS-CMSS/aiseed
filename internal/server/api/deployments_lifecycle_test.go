@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -23,7 +24,7 @@ import (
 func TestRestartAllCoversEveryShape(t *testing.T) {
 	h, st, created := createPDForOps(t)
 	pd := mustDeployment(t, st, created.ID)
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 2})
+	plain, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestRestartAllCoversEveryShape(t *testing.T) {
 // the running instances to the controller, which replaces them one at a time.
 func TestRestartIsRollingByDefault(t *testing.T) {
 	h, st, created := createPDForOps(t)
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: mustDeployment(t, st, created.ID).NodeID, Replicas: 2})
+	plain, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", State: "active", NodeID: mustDeployment(t, st, created.ID).NodeID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,6 +198,9 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.GrantTenantResource(1, nfs.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	report := func(state string) {
 		t.Helper()
 		if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
@@ -206,11 +210,11 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 		}
 	}
 	report(proto.StorageStateUnresponsive)
-	model, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Qwen/Qwen3-0.6B", Name: "q06"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "Qwen/Qwen3-0.6B", Name: "q06"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "q06", ServedName: "q06", ModelID: model.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "q06", ServedName: "q06", ModelID: model.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,11 +225,11 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 	// A second deployment saving into the same storage whose model the node
 	// holds locally: a replacement reads that copy, so the outage does not
 	// stop its restart.
-	nearModel, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Qwen/Qwen3-1.7B", Name: "near"})
+	nearModel, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "Qwen/Qwen3-1.7B", Name: "near"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	nearby, err := st.CreateDeployment(&store.Deployment{Name: "near", ServedName: "near", ModelID: nearModel.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
+	nearby, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "near", ServedName: "near", ModelID: nearModel.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +252,7 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 			t.Fatalf("restart %s = %d %s", strategy, rec.Code, rec.Body.String())
 		}
 	}
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`))
+	req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(`{}`))
 	routeCtx := chi.NewRouteContext()
 	routeCtx.URLParams.Add("uuid", inst.UUID)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))

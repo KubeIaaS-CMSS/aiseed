@@ -41,6 +41,8 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
+			grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 			h := apiHandlers{d: Deps{Store: st, CallNode: func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
 				if uuid != node.UUID {
 					t.Fatalf("node = %q", uuid)
@@ -66,7 +68,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 					return nil, nil
 				}
 			}}}
-			preview, err := h.buildLocalModelPreview(context.Background(), node.UUID, "/models/artifact")
+			preview, err := h.buildLocalModelPreview(tenantTestContext(t.Context()), node.UUID, "/models/artifact")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +80,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 			}
 			assertOperation("local preview", preview.Operations)
 			recorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node","path":"/models/artifact"}`))
+			request := tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node","path":"/models/artifact"}`))
 			h.registerLocalModel(recorder, request)
 			if recorder.Code != http.StatusCreated {
 				t.Fatalf("local registration = %d %s", recorder.Code, recorder.Body.String())
@@ -93,7 +95,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			imported, err := h.modelFromParsedDir(dir, item)
+			imported, err := h.modelFromParsedDir(dir, item, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +108,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 			if err := st.DB().Model(imported).Update("operations", edited).Error; err != nil {
 				t.Fatal(err)
 			}
-			imported, err = h.modelFromParsedDir(dir, item)
+			imported, err = h.modelFromParsedDir(dir, item, 0)
 			if err != nil || imported.Operations != edited {
 				t.Fatalf("reimport overwrote contract: model=%+v err=%v", imported, err)
 			}

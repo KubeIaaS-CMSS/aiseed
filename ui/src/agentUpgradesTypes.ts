@@ -54,6 +54,7 @@ export interface AgentUpgradePreview {
   target_build?: ServerBuildInfo;
   target_version: string;
   manifest_fingerprint: string;
+  capability_snapshot: string;
   node_uuids: string[];
   nodes: AgentUpgradeCandidate[];
   counts: Record<string, number>;

@@ -24,6 +24,9 @@ func (c *Controller) cacheReferencesChanged(ev bus.Event) {
 	if err != nil {
 		return
 	}
+	if dep.TenantID == 0 {
+		return
+	}
 	// Include both configured placement and actual instances: a pool or a
 	// placement edit can leave readers on nodes absent from the new plan.
 	nodeIDs, err := dep.StoredNodeIDs()
@@ -31,7 +34,7 @@ func (c *Controller) cacheReferencesChanged(ev bus.Event) {
 		return
 	}
 	nodeIDs = append(nodeIDs, dep.NodeID)
-	insts, err := c.store.InstancesForDeployment(dep.ID)
+	insts, err := c.store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		return
 	}

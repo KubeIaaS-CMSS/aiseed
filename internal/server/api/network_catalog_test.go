@@ -21,9 +21,11 @@ func TestNetworkChangesWithoutDedicatedNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.RegisterNode("mgmt-only", store.HashToken("t"), "mgmt-only"); err != nil {
+	grantedNode880, err := n.store.RegisterNode("mgmt-only", store.HashToken("t"), "mgmt-only")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode880)
 	list := n.expect(n.member, http.MethodGet, "/api/v1/networks", "", http.StatusOK)
 	if items := list["items"].([]any); len(items) != 1 || items[0].(map[string]any)["builtin"] != true {
 		t.Fatalf("items = %v", items)

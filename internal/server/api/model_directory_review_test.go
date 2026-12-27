@@ -23,7 +23,7 @@ func TestSharedDirectoryForgettingPreservesConcurrentReader(t *testing.T) {
 		case proto.RPCStoragePeers:
 			return json.RawMessage(`{"peers":[]}`), nil
 		case proto.RPCRegisterPath:
-			dep, err := r.st.CreateDeployment(&store.Deployment{Name: "concurrent", ServedName: "concurrent", ModelID: r.model.ID, State: store.DeployActive})
+			dep, err := r.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "concurrent", ServedName: "concurrent", ModelID: r.model.ID, State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -40,7 +40,7 @@ func TestSharedDirectoryForgettingPreservesConcurrentReader(t *testing.T) {
 			return nil, nil
 		}
 	}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID), "storage_id": fmt.Sprint(r.nfs.ID)}))
 	rec := httptest.NewRecorder()
 	r.h.deleteModelInStorage(rec, req)

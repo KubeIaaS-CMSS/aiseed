@@ -33,7 +33,7 @@ func TestPoolingUsesResolvedExistingModelContract(t *testing.T) {
 			}
 			raw, _ := json.Marshal(body)
 			response := httptest.NewRecorder()
-			h.evaluate(response, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(raw))))
+			h.evaluate(response, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(raw))))
 			if response.Code != 200 {
 				t.Fatalf("evaluate=%d %s", response.Code, response.Body.String())
 			}

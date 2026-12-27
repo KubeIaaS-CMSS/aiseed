@@ -30,6 +30,8 @@ func TestStorageCacheRequestAuthValidationAndDurableIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, cache.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	signer, member := roleTestToken(t, st, "member")
 	_, admin := roleTestToken(t, st, "admin")
 	router := Router(Deps{Store: st, AuthSigner: signer})
@@ -78,10 +80,12 @@ func TestStorageCacheWireAndLegacyErrorsKeepFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	cache, err := st.CreateStorage(&store.Storage{Name: "cache-wire", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/cache-wire", CacheMaxBytes: 0}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, cache.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{PathUsage: []proto.PathUsage{{Kind: proto.PathKindStorageCache, StorageID: cache.ID, Path: cache.CachePath, TotalBytes: 1000, AvailableBytes: 800}}}); err != nil {
 		t.Fatal(err)
 	}

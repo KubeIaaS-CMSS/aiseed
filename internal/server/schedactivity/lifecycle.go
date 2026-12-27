@@ -38,22 +38,46 @@ func (s *Service) Replay(now time.Time) (read int, dropped int, err error) {
 // Hour is one hour of the memory as stats.db keeps it, the deployments'
 // presence and names read from the store; now bounds an hour in progress.
 func (s *Service) Hour(hourStart int64, now time.Time) (statsdb.SchedulingHour, error) {
+	return s.hourForTenant(hourStart, now, 0)
+}
+
+// HourForTenant builds the same rollup with only events owned by tenantID.
+// Tenant zero is reserved for the legacy platform aggregate.
+func (s *Service) HourForTenant(hourStart int64, now time.Time, tenantID uint) (statsdb.SchedulingHour, error) {
+	if tenantID == 0 {
+		return statsdb.SchedulingHour{}, statsdb.ErrTenantContextRequired
+	}
+	return s.hourForTenant(hourStart, now, tenantID)
+}
+
+func (s *Service) hourForTenant(hourStart int64, now time.Time, tenantID uint) (statsdb.SchedulingHour, error) {
 	end := min(hourStart+hourMS, now.UnixMilli())
 	out := statsdb.SchedulingHour{HourMS: hourStart, Reasons: map[string]int64{}}
 	counts := [][]int64{make([]int64, reasonCount)}
-	s.Tracker.AddReasons(hourStart, hourStart+hourMS, hourStart, hourMS, counts)
+	if tenantID == 0 {
+		s.Tracker.AddReasons(hourStart, hourStart+hourMS, hourStart, hourMS, counts)
+	} else {
+		s.Tracker.AddReasonsForTenant(tenantID, hourStart, hourStart+hourMS, hourStart, hourMS, counts)
+	}
 	for i, r := range store.ActivityReasons() {
 		if counts[0][i] > 0 {
 			out.Reasons[string(r)] = counts[0][i]
 		}
 	}
 	cards := map[store.EventCard]int64{}
-	s.Tracker.AddCards(hourStart, hourStart+hourMS, cards)
+	if tenantID == 0 {
+		s.Tracker.AddCards(hourStart, hourStart+hourMS, cards)
+	} else {
+		s.Tracker.AddCardsForTenant(tenantID, hourStart, hourStart+hourMS, cards)
+	}
 	for c, n := range cards {
 		out.Cards = append(out.Cards, statsdb.SchedulingCard{NodeUUID: c.NodeUUID, GPU: c.GPU, Switches: n})
 	}
 	from, to := time.UnixMilli(hourStart).UTC(), time.UnixMilli(end).UTC()
 	deps := s.Tracker.Deployments(from, to, nil)
+	if tenantID != 0 {
+		deps = s.Tracker.DeploymentsForTenant(tenantID, from, to, nil)
+	}
 	ids := make([]uint, 0, len(deps))
 	for id := range deps {
 		ids = append(ids, id)
@@ -64,7 +88,7 @@ func (s *Service) Hour(hourStart int64, now time.Time) (statsdb.SchedulingHour, 
 	}
 	for id, d := range deps {
 		info, ok := infos[id]
-		if !ok || !store.ListedInSharing(info, d.ResidencySwitches) {
+		if !ok || (tenantID != 0 && info.TenantID != tenantID) || !store.ListedInSharing(info, d.ResidencySwitches) {
 			continue
 		}
 		start, stop := store.Presence(info, d.HeldFrom, d.HeldTo, from, to)
@@ -102,15 +126,50 @@ func (s *Service) Flush(ctx context.Context, final bool) error {
 		end = current + hourMS
 	}
 	var hours []statsdb.SchedulingHour
+	var tenantIDs []uint
+	if s.Store != nil {
+		tenantIDs, _ = s.Store.ActiveTenantIDs()
+	}
+	var tenantHours []struct {
+		tenant uint
+		hour   statsdb.SchedulingHour
+	}
 	for h := first; h < end; h += hourMS {
-		hour, err := s.Hour(h, now)
-		if err != nil {
-			return err
+		wroteTenant := false
+		for _, tenantID := range tenantIDs {
+			hour, err := s.HourForTenant(h, now, tenantID)
+			if err != nil {
+				return err
+			}
+			if schedulingHourHasData(hour) {
+				tenantHours = append(tenantHours, struct {
+					tenant uint
+					hour   statsdb.SchedulingHour
+				}{tenantID, hour})
+				wroteTenant = true
+			}
 		}
-		hours = append(hours, hour)
+		if wroteTenant {
+			// Replace the legacy tenant-zero slice even when this hour now has
+			// tenant-owned rows.  A previous run may have written the platform
+			// aggregate before tenant attribution was available; leaving it in
+			// place would make the unscoped view count the hour twice.
+			hours = append(hours, statsdb.SchedulingHour{HourMS: h})
+		} else {
+			hour, err := s.Hour(h, now)
+			if err != nil {
+				return err
+			}
+			hours = append(hours, hour)
+		}
 	}
 	if err := s.Stats.ReplaceSchedulingHours(ctx, hours); err != nil {
 		return err
+	}
+	for _, item := range tenantHours {
+		if err := s.Stats.ReplaceSchedulingHoursForTenant(ctx, item.tenant, []statsdb.SchedulingHour{item.hour}); err != nil {
+			return err
+		}
 	}
 	if len(hours) > 0 {
 		// Once an hour: stop following instances deleted without a removal
@@ -125,4 +184,16 @@ func (s *Service) Flush(ctx context.Context, final bool) error {
 	}
 	s.flushedThrough = max(s.flushedThrough, current)
 	return nil
+}
+
+func schedulingHourHasData(hour statsdb.SchedulingHour) bool {
+	if len(hour.Cards) > 0 || len(hour.Deployments) > 0 {
+		return true
+	}
+	for _, n := range hour.Reasons {
+		if n != 0 {
+			return true
+		}
+	}
+	return false
 }

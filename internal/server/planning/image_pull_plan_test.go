@@ -51,7 +51,7 @@ func TestImagePullPlanForRecordsCopiesAndPlansCandidates(t *testing.T) {
 	st := testImagePullStore(t, "planning_image_pull_basic")
 	node := registerLabelled(t, st, "pull-node", nil)
 
-	unknown := &store.Deployment{ID: 1, Image: "private.example/app:v1"}
+	unknown := &store.Deployment{TenantID: 1, ID: 1, Image: "private.example/app:v1"}
 	plan, err := ImagePullPlanFor(st, nil, LaunchSourceFromDeployment(unknown), node, deploy.CatalogSelection{})
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestImagePullPlanForRecordsCopiesAndPlansCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	selection := deploy.CatalogSelection{Image: image.ImageRef, ImageSources: []string{"ghcr.io/team/app:v1"}}
-	plan, err = ImagePullPlanFor(st, nil, LaunchSourceFromDeployment(&store.Deployment{ID: 2, Image: image.ImageRef}), node, selection)
+	plan, err = ImagePullPlanFor(st, nil, LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 2, Image: image.ImageRef}), node, selection)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestImagePullPlanForRecordsCopiesAndPlansCandidates(t *testing.T) {
 		}
 	}
 	// A template's sources belong to its own image only.
-	other, err := ImagePullPlanFor(st, nil, LaunchSourceFromDeployment(&store.Deployment{ID: 3, Image: image.ImageRef}), node, deploy.CatalogSelection{Image: "other/image:v1", ImageSources: []string{"ghcr.io/team/app:v1"}})
+	other, err := ImagePullPlanFor(st, nil, LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 3, Image: image.ImageRef}), node, deploy.CatalogSelection{Image: "other/image:v1", ImageSources: []string{"ghcr.io/team/app:v1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

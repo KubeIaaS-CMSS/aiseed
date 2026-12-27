@@ -58,7 +58,7 @@ func (a *apiHandlers) deploymentUnitMatch(dep *store.Deployment, insts []store.I
 // controller rebuilds the unit on its next pass. It is the operator saying
 // the cause is fixed; other units are not touched.
 func (a *apiHandlers) retryUnit(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -74,7 +74,7 @@ func (a *apiHandlers) retryUnit(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusConflict, ErrorUnitRetryNotActive, "only an active deployment's units are retried", map[string]any{"state": string(dep.State)})
 		return
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -112,7 +112,7 @@ func (a *apiHandlers) retryUnit(w http.ResponseWriter, r *http.Request) {
 		params[store.EventParamNodeUUIDs] = nodes
 	}
 	a.operatorEvent(r, dep.ID, store.EventUnitRetried, params)
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := a.deploymentForRequest(r.Context(), dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

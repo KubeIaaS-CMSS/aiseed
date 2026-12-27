@@ -63,3 +63,16 @@ func (s *Store) InstancesWakeWaiting() ([]Instance, error) {
 	err := s.db.Where("wake_waiting_since IS NOT NULL").Order("wake_waiting_since, id").Find(&out).Error
 	return out, err
 }
+
+// InstancesWakeWaitingForTenant returns only wake waits owned by tenantID.
+func (s *Store) InstancesWakeWaitingForTenant(tenantID uint) ([]Instance, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var out []Instance
+	err := s.reader().Table("instances AS i").Select("i.*").
+		Joins("JOIN deployments d ON d.id = i.deployment_id").
+		Where("i.wake_waiting_since IS NOT NULL AND d.tenant_id = ?", tenantID).
+		Order("i.wake_waiting_since, i.id").Find(&out).Error
+	return out, err
+}

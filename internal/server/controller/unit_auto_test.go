@@ -13,7 +13,7 @@ import (
 // occupy puts another deployment's running instance on node's only card.
 func (f *failoverFixture) occupy(t *testing.T, node *store.Node, name string) *store.Instance {
 	t.Helper()
-	other, err := createTestDeployment(t, f.st, &store.Deployment{Name: name, ModelID: f.model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active", Replicas: 1})
+	other, err := createTestDeployment(t, f.st, &store.Deployment{TenantID: 1, Name: name, ModelID: f.model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestAnAutomaticPDRoleMovesOffATakenNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	decode := f.nodes["n2"]
-	other, err := createTestDeployment(t, f.st, &store.Deployment{Name: "auto-pd-other", ModelID: f.dep.ModelID, NodeID: decode.ID, ServedName: "auto-pd-other", Engine: "vllm", State: "active", Replicas: 1})
+	other, err := createTestDeployment(t, f.st, &store.Deployment{TenantID: 1, Name: "auto-pd-other", ModelID: f.dep.ModelID, NodeID: decode.ID, ServedName: "auto-pd-other", Engine: "vllm", State: "active", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,5 +229,6 @@ func addPDSpareAt(t *testing.T, f *pdFixture, name, ip string) *store.Node {
 		}
 	}
 	f.hub.online[spare.UUID] = true
+	grantTestNodeForTenant(t, f.st, spare.ID, f.dep.TenantID)
 	return spare
 }

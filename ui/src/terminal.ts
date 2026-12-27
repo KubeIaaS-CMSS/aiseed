@@ -6,6 +6,7 @@
 // framing to the agent lives on the server, so nothing here parses headers.
 
 import { apiResponseError } from "./apiError";
+import { sendJSON } from "./api/http";
 
 export interface TerminalPreflight {
   enabled: boolean;
@@ -34,6 +35,12 @@ export interface TerminalInfo {
 
 export type TerminalTarget = "host" | "container";
 
+export function authorizeHostTerminal(nodeUUID: string, reason: string): Promise<{ capability: string; terminal: TerminalPreflight }> {
+  return sendJSON("POST", "/api/v1/platform/capabilities", {
+    action: "node.host_terminal.open", target_node_uuid: nodeUUID, reason,
+  });
+}
+
 // A browser cannot read the HTTP status of a failed WebSocket handshake, so the
 // reason a terminal is unavailable has to be fetched before connecting.
 export async function terminalPreflight(nodeUUID: string): Promise<TerminalPreflight> {
@@ -50,6 +57,7 @@ export interface TerminalSocketOptions {
   nodeUUID: string;
   target?: TerminalTarget;
   ref?: string;
+  hostCapability?: string;
   rows: number;
   cols: number;
   onData: (bytes: Uint8Array) => void;
@@ -74,14 +82,18 @@ function socketURL(o: TerminalSocketOptions): string {
     cols: String(o.cols),
   });
   if (o.ref) params.set("ref", o.ref);
-  return `${scheme}//${window.location.host}/api/v1/nodes/${encodeURIComponent(o.nodeUUID)}/terminal?${params}`;
+  const node = encodeURIComponent(o.nodeUUID);
+  const path = o.target === "host" ? `/platform/nodes/${node}/host-terminal` : `/nodes/${node}/terminal`;
+  return `${scheme}//${window.location.host}/api/v1${path}?${params}`;
 }
 
 // openTerminalSocket connects and wires the callbacks. Authentication rides on
 // the session cookie, which the browser attaches to a same-origin handshake, so
 // no token appears in the URL where it would land in history and proxy logs.
 export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
-  const ws = new WebSocket(socketURL(o));
+  const ws = o.hostCapability
+    ? new WebSocket(socketURL(o), ["aiseed.host-terminal.v1", o.hostCapability])
+    : new WebSocket(socketURL(o));
   ws.binaryType = "arraybuffer";
 
   const encoder = new TextEncoder();

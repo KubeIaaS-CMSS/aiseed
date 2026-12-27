@@ -124,7 +124,7 @@ func TestModelFileEvictionConflictListsDeploymentIDs(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "org/model"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func modelEvictionStore(t *testing.T, suffix string) *store.Store {
 
 func modelEvictionFixture(t *testing.T, st *store.Store) (*store.Model, *store.Node) {
 	t.Helper()
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/model", Revision: "main", Name: "model"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/model", Revision: "main", Name: "model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +177,7 @@ func modelEvictionFixture(t *testing.T, st *store.Store) (*store.Model, *store.N
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	return model, node
 }
 

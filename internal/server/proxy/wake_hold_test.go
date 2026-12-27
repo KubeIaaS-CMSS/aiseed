@@ -18,7 +18,7 @@ import (
 func newSleepingProxy(t *testing.T, held bool) (*Proxy, *store.Store, string, uint, *httptest.Server) {
 	t.Helper()
 	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, `{"ok":true}`) })
-	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "vllm", Sleepable: true})
+	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: "vllm", Sleepable: true})
 	t.Cleanup(closeUpstream)
 	st := storeOf(p.store)
 	if err := updateInstanceRow(st, "omni-instance", map[string]any{"sleep_level": 1}); err != nil {
@@ -215,7 +215,7 @@ func TestAHeldRequestWaitsForTheDeploymentsHoldMaxSec(t *testing.T) {
 		t.Fatalf("holdMax = %v", got)
 	}
 	// A deployment with no hold stated is held for the default.
-	if got := p.hold.holdMax(&store.Deployment{}); got != yieldpolicy.DefaultHoldMax {
+	if got := p.hold.holdMax(&store.Deployment{TenantID: 1}); got != yieldpolicy.DefaultHoldMax {
 		t.Fatalf("default holdMax = %v", got)
 	}
 }

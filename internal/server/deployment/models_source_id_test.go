@@ -20,7 +20,7 @@ func TestRenamedLocalModelServesTheTemplateWeightSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	selection := templateSelection{Spec: &store.InferenceSpecRow{WeightSources: `[{"provider":"modelscope","repo_id":"Qwen/Qwen3-0.6B"}]`}}
 	if options := h.evaluateWeightSourceOptions(selection); len(options) != 1 || options[0].Registered {
 		t.Fatalf("before rename: %+v", options)

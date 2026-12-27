@@ -31,28 +31,20 @@ const (
 // AskRequest is one ask: a task about a subject, an optional question, and
 // the earlier turns of the thread when it is a follow-up.
 type AskRequest struct {
+	// TenantID comes from the authenticated Principal, never from request JSON.
+	TenantID uint
 	Task     string
 	Target   Target
 	Question string
 	// ConfigID names the stored AI service to answer with; zero is the default.
 	ConfigID uint
-	// PlatformModel names a model this platform serves. The ask is then
-	// answered by the platform's own entry over loopback (ADR 0025), not by a
-	// stored service: no address, no key, nothing that depends on how the
-	// console is reached. The API layer has already checked that the name is
-	// served here.
-	PlatformModel string
-	// PlatformToken is the platform token the API layer signed for the asking
-	// user; the platform's own entry authenticates with it, the way a
-	// server-origin evaluation does.
-	PlatformToken string
 	// Images are the data: URLs sent with the question (ValidateImages).
 	Images  []string
 	History []Message
 	Locale  string
 	// UserID is the management identity that initiated the ask. It is carried
 	// into internal gateway accounting when the selected backend is a deployed
-	// inference service; zero keeps compatibility with server-owned callers.
+	// inference service and must be present for internal chat.
 	UserID uint
 	// API is the platform API as the asking user reads it; the tools read
 	// through it. Without it the API tools answer that it is unavailable.

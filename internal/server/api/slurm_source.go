@@ -8,7 +8,6 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/provider"
-	"aiseed.ai/aiseed/internal/server/store"
 )
 
 // providerHPCClusters lists a cloud account's HPC clusters with the Slurm
@@ -26,9 +25,13 @@ func (a *apiHandlers) providerHPCClusters(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
+	if _, err := a.d.Store.GetProviderForTenant(id, requestTenantID(r.Context())); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	list, listedAt, refreshing, err := a.d.Providers.ShownHPCClusters(r.Context(), id, r.URL.Query().Get("fresh") == "1")
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case isStoreNotFound(err):
 		writeErr(w, http.StatusNotFound, err)
 		return
 	case errors.Is(err, provider.ErrUnsupported):

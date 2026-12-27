@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
 )
 
@@ -75,6 +76,14 @@ func TestLocalModelCanBeSavedAndReusedThroughHTTP(t *testing.T) {
 				"name": "local-template-weights", "type": "local", "path": filepath.Dir(dir), "all_nodes": true, "enabled": true,
 			}, http.StatusCreated), &storage); err != nil || storage.ID == 0 {
 				t.Fatalf("storage = %+v: %v", storage, err)
+			}
+			tenant, err := env.Store().DefaultTenant()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := env.Store().GrantTenantResource(tenant.ID, storage.ID, 0, store.ResourceTypeStorage,
+				[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+				t.Fatal(err)
 			}
 			registration := map[string]any{"node_uuid": node.UUID, "storage_id": storage.ID, "path": dir, "name": "company-tuned-model"}
 			if filepath.Base(dir) != sourceID {

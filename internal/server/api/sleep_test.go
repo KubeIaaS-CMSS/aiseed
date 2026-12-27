@@ -80,7 +80,7 @@ func (f sleepFixture) instance(t *testing.T, dep *store.Deployment, uuid string,
 
 func (f sleepFixture) call(t *testing.T, handler http.HandlerFunc, path string, id uint) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, path, nil)
+	req := tenantHTTPRequest(http.MethodPost, path, nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": strconv.FormatUint(uint64(id), 10)}))
 	rec := httptest.NewRecorder()
 	handler(rec, req)
@@ -93,8 +93,8 @@ func (f sleepFixture) call(t *testing.T, handler http.HandlerFunc, path string, 
 
 func TestSleepDeploymentRefusesWhatCannotSleep(t *testing.T) {
 	f := newSleepFixture(t)
-	notEnabled := f.deployment(t, &store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm"})
-	sglang := f.deployment(t, &store.Deployment{Name: "sg", ServedName: "sg", Engine: "sglang", Sleepable: true})
+	notEnabled := f.deployment(t, &store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm"})
+	sglang := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sg", ServedName: "sg", Engine: "sglang", Sleepable: true})
 	for _, tc := range []struct {
 		name string
 		id   uint
@@ -125,7 +125,7 @@ func TestSleepDeploymentRefusesWhatCannotSleep(t *testing.T) {
 
 func TestSleepDeploymentValidatesLevelAndModeAndStampsTheOrder(t *testing.T) {
 	f := newSleepFixture(t)
-	dep := f.deployment(t, &store.Deployment{Name: "s", ServedName: "s", Engine: "vllm", Sleepable: true})
+	dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "s", ServedName: "s", Engine: "vllm", Sleepable: true})
 	f.instance(t, dep, "inst-1", 0)
 	if _, err := f.st.CreateInstance(&store.Instance{UUID: "inst-stopped", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstStopped, DesiredStateJSON: `{"uuid":"inst-stopped"}`}); err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestRestrictedVendorSleepOrdersRefuseButExistingSleepCanWake(t *testing.T) 
 	if err := f.st.DB().Model(&store.GPU{}).Where("id = ?", f.node.GPUs[0].ID).Update("vendor", "apple").Error; err != nil {
 		t.Fatal(err)
 	}
-	dep := f.deployment(t, &store.Deployment{
+	dep := f.deployment(t, &store.Deployment{TenantID: 1,
 		Name: "amd-sleeper", ServedName: "amd-sleeper", Engine: "vllm",
 		Sleepable: true, DesiredSleep: 1,
 	})
@@ -213,7 +213,7 @@ func TestAMDSleepOrderIsAccepted(t *testing.T) {
 	if err := f.st.DB().Model(&store.GPU{}).Where("id = ?", f.node.GPUs[0].ID).Update("vendor", "amd").Error; err != nil {
 		t.Fatal(err)
 	}
-	dep := f.deployment(t, &store.Deployment{Name: "amd-sleeper", ServedName: "amd-sleeper", Engine: "vllm", Sleepable: true})
+	dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "amd-sleeper", ServedName: "amd-sleeper", Engine: "vllm", Sleepable: true})
 	f.instance(t, dep, "amd-sleeper-1", 0)
 	status, body := f.call(t, f.h.sleepDeployment, "/api/v1/deployments/x/sleep", dep.ID)
 	if status != http.StatusOK || body["status"] != "sleeping" {
@@ -226,9 +226,9 @@ func TestAMDSleepOrderIsAccepted(t *testing.T) {
 
 func TestWakeDeploymentRefusesWhileACoTenantHoldsTheCard(t *testing.T) {
 	f := newSleepFixture(t)
-	sleeper := f.deployment(t, &store.Deployment{Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
+	sleeper := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
 	f.instance(t, sleeper, "sleeper-1", 1)
-	newcomer := f.deployment(t, &store.Deployment{Name: "newcomer", ServedName: "newcomer", Engine: "vllm"})
+	newcomer := f.deployment(t, &store.Deployment{TenantID: 1, Name: "newcomer", ServedName: "newcomer", Engine: "vllm"})
 	f.instance(t, newcomer, "newcomer-1", 0)
 
 	status, body := f.call(t, f.h.wakeDeployment, "/api/v1/deployments/x/wake", sleeper.ID)
@@ -264,8 +264,8 @@ func TestWakeDeploymentRefusesWhileACoTenantHoldsTheCard(t *testing.T) {
 
 func TestConcurrentWakesCannotBothBeAdmitted(t *testing.T) {
 	f := newSleepFixture(t)
-	a := f.deployment(t, &store.Deployment{Name: "sleep-a", ServedName: "sleep-a", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
-	b := f.deployment(t, &store.Deployment{Name: "sleep-b", ServedName: "sleep-b", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
+	a := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sleep-a", ServedName: "sleep-a", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
+	b := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sleep-b", ServedName: "sleep-b", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
 	f.instance(t, a, "sleep-a-1", 1)
 	f.instance(t, b, "sleep-b-1", 1)
 	type result struct {

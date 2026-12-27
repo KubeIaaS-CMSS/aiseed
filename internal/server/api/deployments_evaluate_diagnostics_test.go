@@ -30,7 +30,7 @@ func TestEvaluateRequirementDiagnosticsWire(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			body := fmt.Sprintf(`{"template_id":%d,"template_spec_name":"fp8-balanced","placement_mode":"auto","target_vendor":"nvidia","node_requirements":%s}`, id, tc.requirements)
-			h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status=%d: %s", rec.Code, rec.Body.String())
 			}

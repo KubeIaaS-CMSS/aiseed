@@ -9,13 +9,19 @@ const { cleanup, fireEvent, render, screen, waitFor, act } = await import("@test
 const AgentUpgradeButton = (await import("../src/components/AgentUpgradeButton.tsx")).default;
 const originalPreview = api.agentUpgradePreview;
 afterEach(() => { cleanup(); api.agentUpgradePreview = originalPreview; });
-const preview = (eligibility: string): AgentUpgradePreview => ({ target_version: "same-release-other-build", manifest_fingerprint: "artifact-digest", node_uuids: ["node-a"], counts: { [eligibility]: 1 }, nodes: [{ node_uuid: "node-a", name: "host-a", from_version: "same-release", os: "linux", arch: "amd64", transport: "push", eligibility, version_change: "different_build" }] });
+const preview = (eligibility: string): AgentUpgradePreview => ({ target_version: "same-release-other-build", manifest_fingerprint: "artifact-digest", capability_snapshot: "preview-snapshot", node_uuids: ["node-a"], counts: { [eligibility]: 1 }, nodes: [{ node_uuid: "node-a", name: "host-a", from_version: "same-release", os: "linux", arch: "amd64", transport: "push", eligibility, version_change: "different_build" }] });
 async function mount(eligibility?: string) {
-  const { i18n } = await createI18n(["nodes"], "en");
+  const { i18n } = await createI18n(["nodes", "tenant"], "en");
   let starts = 0;
-  const props = { nodeUUID: "node-a", online: true, eligibility, onUpgrade: () => { starts++; } };
+  let sentReason = "";
+  const props = { nodeUUID: "node-a", online: true, eligibility, onUpgrade: (reason: string) => { starts++; sentReason = reason; } };
   const view = render(<I18nextProvider i18n={i18n}><AgentUpgradeButton {...props} /></I18nextProvider>);
-  return { get starts() { return starts; }, rerender: (extra: Partial<typeof props>) => view.rerender(<I18nextProvider i18n={i18n}><AgentUpgradeButton {...props} {...extra} /></I18nextProvider>) };
+  const reason = screen.queryByRole("textbox", { name: "Access reason" });
+  if (reason) {
+    assert.equal((screen.getByRole("button", { name: /Upgrade Agent/ }) as HTMLButtonElement).disabled, true);
+    fireEvent.change(reason, { target: { value: "  maintenance window  " } });
+  }
+  return { get sentReason() { return sentReason; }, get starts() { return starts; }, rerender: (extra: Partial<typeof props>) => view.rerender(<I18nextProvider i18n={i18n}><AgentUpgradeButton {...props} {...extra} /></I18nextProvider>) };
 }
 
 test("an already-current node displays its server eligibility without an upgrade request", async () => {
@@ -33,6 +39,7 @@ test("a different build remains eligible and is checked again before dispatch", 
   const h = await mount("eligible");
   fireEvent.click(screen.getByRole("button", { name: /Upgrade Agent/ }));
   await waitFor(() => assert.equal(h.starts, 1));
+  assert.equal(h.sentReason, "maintenance window");
   assert.deepEqual(requests, [{ node_uuids: ["node-a"] }]);
 });
 

@@ -15,13 +15,16 @@ type Dictionary struct {
 	MaxFileLines                                       int
 	Statuses                                           []string
 	OutputRetention                                    time.Duration
-	// Models are Models.List: the names the create check accepts or warns
+	// Models are Models.ListForTenant: the names the create check accepts or warns
 	// about, with their state. Empty without a Models.
 	Models []ModelEntry
 }
 
 // Dictionary is the service's dictionary, the models read now.
-func (s *Service) Dictionary() (Dictionary, error) {
+func (s *Service) Dictionary(owner Owner) (Dictionary, error) {
+	if owner.TenantID == 0 {
+		return Dictionary{}, ErrNotFound
+	}
 	d := Dictionary{
 		Endpoints:      append([]string(nil), Endpoints...),
 		MinWindowHours: MinWindowHours, MaxWindowHours: MaxWindowHours, DefaultWindowHours: DefaultWindowHours,
@@ -33,7 +36,7 @@ func (s *Service) Dictionary() (Dictionary, error) {
 	if s.cfg.Models == nil {
 		return d, nil
 	}
-	models, err := s.cfg.Models.List()
+	models, err := s.cfg.Models.ListForTenant(owner.TenantID)
 	if err != nil {
 		return Dictionary{}, err
 	}

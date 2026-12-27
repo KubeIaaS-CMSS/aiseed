@@ -30,13 +30,14 @@ const common = load("common");
 const nodes = load("nodes");
 const settings = load("settings");
 const providers = load("providers");
+const tenant = load("tenant");
 
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
   defaultNS: "common",
-  resources: { en: { common, nodes, settings, providers } },
+  resources: { en: { common, nodes, settings, providers, tenant } },
   interpolation: { escapeValue: false },
 });
 
@@ -100,9 +101,11 @@ test("the SSH channel editor shows the stored mode and saves the platform key wi
   await waitFor(() => assert.ok(screen.getByText(key.authorize_command)));
   assert.ok(screen.getByRole("radio", { name: nodes.ssh.auth.platformKey, checked: true }));
   assert.ok(screen.getByText(nodes.ssh.existingAuth.replace("{{method}}", nodes.ssh.auth.platformKey)));
+  fireEvent.change(screen.getByRole("textbox", { name: tenant.management.accessReason }), { target: { value: "update the recovery credential" } });
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.save }));
   await waitFor(() => assert.equal(puts.length, 1));
-  const [uuid, body] = puts[0];
+  const [uuid, body, reason] = puts[0];
+  assert.equal(reason, "update the recovery credential");
   assert.equal(uuid, "n1");
   assert.equal(body.auth_mode, "platform_key");
   assert.equal(body.password, undefined);
@@ -122,6 +125,7 @@ test("saving a password reports that the platform key replaced it", async () => 
   await waitFor(() => assert.ok(screen.getByRole("radio", { name: nodes.ssh.auth.password })));
   fireEvent.click(screen.getByRole("radio", { name: nodes.ssh.auth.password }));
   fireEvent.change(screen.getByLabelText(nodes.ssh.password, required), { target: { value: "pw" } });
+  fireEvent.change(screen.getByRole("textbox", { name: tenant.management.accessReason }), { target: { value: "update the recovery credential" } });
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.save }));
   await waitFor(() => assert.equal(puts.length, 1));
   assert.equal(puts[0][1].auth_mode, "password");
@@ -149,6 +153,7 @@ test("the SSH editor selects keyboard-interactive for a saved password and sends
   const password = screen.getByLabelText(nodes.ssh.password, required) as HTMLInputElement;
   assert.equal(password.value, "", "stored passwords must never be returned to the editor");
   fireEvent.change(password, { target: { value: "new-keyboard-secret" } });
+  fireEvent.change(screen.getByRole("textbox", { name: tenant.management.accessReason }), { target: { value: "update the recovery credential" } });
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.save }));
   await waitFor(() => assert.equal(puts.length, 1));
   assert.equal(puts[0][0], "n1");
@@ -173,6 +178,7 @@ test("saving reports a aiseed-agent service that belongs to another server", asy
   await waitFor(() => assert.ok(screen.getByText(key.authorize_command)));
   // antd toasts from earlier tests stay mounted, so compare counts.
   const savedBefore = screen.queryAllByText(nodes.ssh.message.saved).length;
+  fireEvent.change(screen.getByRole("textbox", { name: tenant.management.accessReason }), { target: { value: "update the recovery credential" } });
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.save }));
   await waitFor(() => assert.equal(puts.length, 1));
   const warning = nodes.ssh.message.savedProbeForeignAgent.replace("{{server}}", "http://192.0.2.156:8800");
@@ -189,6 +195,7 @@ test("the SSH editor stays open while a save is in flight and closes once it lan
   wrap(<NodeSSHAccess node={sshNode} onUpdated={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.edit }));
   await waitFor(() => assert.ok(screen.getByText(key.authorize_command)));
+  fireEvent.change(screen.getByRole("textbox", { name: tenant.management.accessReason }), { target: { value: "update the recovery credential" } });
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.save }));
   await waitFor(() => assert.equal(puts.length, 1));
   const cancel = screen.getByRole("button", { name: nodes.ssh.cancel }) as HTMLButtonElement;
@@ -214,6 +221,7 @@ test("the SSH editor asks for a port and sends nothing without one", async () =>
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.edit }));
   await waitFor(() => assert.ok(screen.getByText(key.authorize_command)));
   fireEvent.change(screen.getByLabelText(nodes.ssh.port, required), { target: { value: "" } });
+  fireEvent.change(screen.getByRole("textbox", { name: tenant.management.accessReason }), { target: { value: "update the recovery credential" } });
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.save }));
   await waitFor(() => assert.ok(screen.getByText(nodes.ssh.portRequired)));
   assert.equal(puts.length, 0);

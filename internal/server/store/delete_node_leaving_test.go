@@ -11,7 +11,14 @@ func TestDeleteNodeTakesRowsOnlyWaitingToBeRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, _ := st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", State: DeployActive})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "d", ServedName: "d", State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.CreateInstance(&Instance{UUID: "moved-away", DeploymentID: dep.ID, NodeID: node.ID, State: "removing"}); err != nil {
 		t.Fatal(err)
 	}

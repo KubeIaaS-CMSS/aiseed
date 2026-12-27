@@ -30,7 +30,7 @@ func TestAPatchedSpecWarnsWhenAnotherImageIsChosen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := New(Deps{Store: st})
+	service := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	hardware := templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}}
 
 	const other = "aiseed/aiseed-runner:cuda13.0-vllm0.34.0-r1"
@@ -76,7 +76,7 @@ func TestAnUnpatchedSpecWarnsNothingForAnotherImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := dto.DeployRequest{TemplateID: model.ID, TemplateSpecName: "fp8-balanced", Image: "aiseed/aiseed-runner:cuda13.0-vllm0.34.0-r1"}
-	selection, err := New(Deps{Store: st}).applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
+	selection, err := New(Deps{Store: st, TenantID: testTenantIDContext(st)}).applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
 	if err != nil {
 		t.Fatalf("an unpatched spec refused another image: %v", err)
 	}

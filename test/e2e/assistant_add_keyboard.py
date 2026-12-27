@@ -43,6 +43,15 @@ def _enter_posts(page, field):
         return False
 
 
+def _tab_to(page, locator, limit=12):
+    """Reach a field through the real tab order, allowing inserted controls."""
+    for _ in range(limit):
+        if locator.evaluate("el => el === document.activeElement"):
+            return
+        page.keyboard.press("Tab")
+    expect(locator).to_be_focused()
+
+
 def exercise_add_keyboard(page, modal, settings, name_value):
     """Tab, Enter, the empty-name error, and the 1440×900 footer."""
     ai = settings["ai"]
@@ -64,12 +73,9 @@ def exercise_add_keyboard(page, modal, settings, name_value):
     expect(name).to_have_value(name_value)
     name.focus()
     expect(name).to_be_focused()
-    name.press("Tab")
-    expect(url).to_be_focused()
-    url.press("Tab")
-    expect(model).to_be_focused()
-    model.press("Tab")
-    expect(key).to_be_focused()
+    _tab_to(page, url)
+    _tab_to(page, model)
+    _tab_to(page, key)
     add.focus()
     expect(add).to_be_focused()
     name.focus()

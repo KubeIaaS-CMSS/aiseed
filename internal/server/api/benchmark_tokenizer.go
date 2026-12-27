@@ -141,7 +141,7 @@ func repositoryTokenizerReference(source, reference string) (string, error) {
 func (a *apiHandlers) autoBenchmarkTokenizer(ctx context.Context, req benchmarkTokenizerRequest) string {
 	repository := ""
 	if req.Deployment != nil {
-		if model, err := a.d.Store.GetModel(req.Deployment.ModelID); err == nil {
+		if model, err := a.modelForRequest(ctx, req.Deployment.ModelID); err == nil {
 			repository = tokenizerRefForModel(model)
 			if declared := a.declaredBenchmarkTokenizer(req.Deployment, model); declared != "" {
 				repository = declared
@@ -166,7 +166,7 @@ func (a *apiHandlers) autoBenchmarkTokenizer(ctx context.Context, req benchmarkT
 	// A node load origin reads its own disk, so the candidate is that node's
 	// copy — a multi-node deployment keeps its own path per node — and the
 	// reference stays a path, so nothing crosses the network at creation time.
-	origin, err := a.d.Store.NodeByUUID(req.LoadOrigin)
+	origin, err := a.nodeForContext(ctx, req.LoadOrigin, store.GrantActionUse)
 	if err != nil {
 		return repository
 	}

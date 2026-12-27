@@ -53,7 +53,7 @@ func TestReconcileStartsAStoredDeploymentWhoseManualScriptStatesFewerCards(t *te
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/" + name}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: tc.engine, State: "active",
 				Image: "example/engine:test", Placement: `{"tp":2,"gpus":[0,1]}`, QuickParams: `{}`,
 				ContainerOverrides: fmt.Sprintf(`{"command_mode":"manual","cmd_display":%q}`, tc.script),

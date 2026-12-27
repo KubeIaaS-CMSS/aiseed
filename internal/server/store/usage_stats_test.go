@@ -124,7 +124,11 @@ func TestUsageRollupStateStartsOnce(t *testing.T) {
 
 func TestDeletingADeploymentKeepsItsNames(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeployment(&Deployment{Name: "glm", ServedName: "nvidia/GLM", State: DeployActive})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "glm", ServedName: "nvidia/GLM", State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,6 +216,10 @@ func TestOperationsUsageMigration(t *testing.T) {
 // node.
 func TestGPUTimeSnapshotReadsTheHeldCards(t *testing.T) {
 	st := newTestStore(t)
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
 	online, err := st.RegisterNode("n-online", HashToken("a"), "online")
 	if err != nil {
 		t.Fatal(err)
@@ -236,11 +244,11 @@ func TestGPUTimeSnapshotReadsTheHeldCards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	whole, err := st.CreateDeployment(&Deployment{Name: "whole", ServedName: "whole", State: DeployActive})
+	whole, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "whole", ServedName: "whole", State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dgpu, err := st.CreateDeployment(&Deployment{Name: "dgpu", ServedName: "dgpu", State: DeployActive, VRAMLimitBytes: 21 << 30})
+	dgpu, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "dgpu", ServedName: "dgpu", State: DeployActive, VRAMLimitBytes: 21 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}

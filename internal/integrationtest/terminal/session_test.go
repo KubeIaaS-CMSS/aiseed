@@ -34,11 +34,14 @@ func terminalSessionTestToken(t *testing.T, st *store.Store, signer *auth.TokenS
 	} else if err != nil {
 		t.Fatal(err)
 	}
+	if err := st.EnsureDefaultMembership(&user); err != nil {
+		t.Fatal(err)
+	}
 	_, session, err := st.CreateManagementSession(&user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, SessionID: session.TokenHash})
+	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: session.TokenHash})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,10 +79,10 @@ func TestTerminalSessionRevocationClosesConnection(t *testing.T) {
 			h, server, nodeQuery := newHarness(t)
 			node := strings.SplitN(nodeQuery, "?token=", 2)[0]
 			cookie, token := terminalBrowserLogin(t, server)
-			url := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v1/nodes/" + node + "/terminal?rows=40&cols=120"
+			url := "ws" + strings.TrimPrefix(server.URL, "http") + hostTerminalPath(node) + "?rows=40&cols=120"
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			c, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookie.Name + "=" + cookie.Value}}})
+			c, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookie.Name + "=" + cookie.Value}}, Subprotocols: hostTerminalProtocols(issueHostTerminal(t, server.URL, node, token))})
 			if err != nil {
 				t.Fatal(err)
 			}

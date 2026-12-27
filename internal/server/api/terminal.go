@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
@@ -69,11 +70,18 @@ var (
 // otherwise have to be reported as a WebSocket close code that browsers surface
 // poorly. Everything that can say "no" says it while this is still plain HTTP.
 func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
-	id, authErr := a.authenticateIdentity(r)
-	if authErr != nil {
-		// The route also carries managementAdmin; this is belt and braces for a
-		// feature that hands out a root shell.
-		a.writeManagementAuthError(w, authErr)
+	target := r.URL.Query().Get("target")
+	if target == "" || target == proto.TermTargetHost {
+		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "host terminal requires the platform endpoint and explicit authorization", nil)
+		return
+	}
+	a.serveNodeTerminal(w, r, target, nil)
+}
+
+func (a *apiHandlers) serveNodeTerminal(w http.ResponseWriter, r *http.Request, target string, audit *platformAuditContext) {
+	id, ok := r.Context().Value(identityKey{}).(identity)
+	if !ok {
+		a.writeManagementAuthError(w, auth.ErrInvalidToken)
 		return
 	}
 	if a.d.OpenTerminal == nil || a.d.Terminal == nil {
@@ -91,11 +99,18 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	uuid := chi.URLParam(r, "uuid")
-	node, err := a.d.Store.NodeByUUID(uuid)
+	var node *store.Node
+	var err error
+	if audit != nil {
+		node, err = a.d.Store.NodeByUUID(uuid)
+	} else {
+		node, err = a.nodeForRequest(r, uuid, store.GrantActionTerminal)
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
+	tenantID := requestTenantID(r.Context())
 	if a.d.Online != nil && !a.d.Online(node.UUID) {
 		writeErr(w, http.StatusServiceUnavailable, errNodeOffline)
 		return
@@ -108,15 +123,23 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := r.URL.Query().Get("target")
-	if target == "" {
-		target = proto.TermTargetHost
-	}
 	ref := r.URL.Query().Get("ref")
 	switch target {
 	case proto.TermTargetHost:
-		ref = "" // a host pty has nothing to reference
+		if audit == nil || !a.requireManagementAdmin(w, r) {
+			return
+		}
+		tenantID = 0 // Host terminal records belong to the platform.
+		ref = ""     // a host pty has nothing to reference
 	case proto.TermTargetContainer:
+		if !canOpenTenantContainerTerminal(r.Context()) {
+			writeProductError(w, http.StatusForbidden, ErrorTenantRoleRequired, "tenant operator role required for container terminal", map[string]any{"required_role": auth.TenantRoleOperator})
+			return
+		}
+		if !tokenAllowsImpact(requestToken(r), r.Method, resolveRequestPattern(r)) {
+			writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token can only read", nil)
+			return
+		}
 		if ref == "" {
 			writeErr(w, http.StatusBadRequest, errTerminalTargetRef)
 			return
@@ -137,6 +160,10 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		if err := a.authorizeContainerTerminal(tenantID, node.ID, ref); err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
 	default:
 		writeProductError(w, http.StatusBadRequest, ErrorTerminalTargetUnsupported, "unsupported terminal target: "+target, map[string]any{"target": target})
 		return
@@ -146,6 +173,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	cols := termDimension(r.URL.Query().Get("cols"), 80)
 
 	sess, err := a.d.Terminal.Begin(webterm.Request{
+		TenantID: tenantID,
 		UserID:   id.claims.UserID,
 		Username: id.claims.Username,
 		NodeUUID: node.UUID,
@@ -157,11 +185,20 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, terminalStatus(err), err)
 		return
 	}
+	accept := &websocket.AcceptOptions{}
+	if audit != nil {
+		if err := a.appendPlatformAudit(r, *audit, "platform.host_terminal.admit", "node", node.UUID, "OK", map[string]any{"terminal_session_id": sess.ID}); err != nil {
+			_ = sess.Close(webterm.ReasonServerError)
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
+		accept.Subprotocols = []string{hostTerminalProtocol}
+	}
 
 	// Origin verification is deliberately left on. The hub skips it because its
 	// peers are agents rather than browsers; here the peer is a browser, and
 	// skipping it would allow cross-site WebSocket hijacking of a root shell.
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
+	c, err := websocket.Accept(w, r, accept)
 	if err != nil {
 		_ = sess.Close(webterm.ReasonServerError)
 		a.d.Log.Warn("terminal ws accept failed", "node", node.UUID, "err", err)
@@ -179,14 +216,33 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 
 	var changes <-chan bus.Event
 	if a.d.Bus != nil {
-		sub := a.d.Bus.Subscribe(8, "management-session")
+		sub := a.d.Bus.Subscribe(8, "management-session", "tenant-grant")
 		defer sub.Close()
 		changes = sub.C()
 	}
-	reason := bridgeTerminal(r.Context(), c, stream, sess, func() bool { return a.managementStreamAllowed(r, true) }, changes)
+	reason := bridgeTerminal(r.Context(), c, stream, sess, func() bool {
+		if !a.managementStreamAllowed(r, target == proto.TermTargetHost) {
+			return false
+		}
+		if target == proto.TermTargetHost {
+			return true // The binding is the platform capability plus the live session.
+		}
+		if _, err := a.d.Store.NodeWithGPUsForTenant(node.UUID, tenantID, store.GrantActionTerminal); err != nil {
+			return false
+		}
+		if target == proto.TermTargetContainer {
+			return a.authorizeContainerTerminal(tenantID, node.ID, ref) == nil
+		}
+		return true
+	}, changes)
 	_ = stream.Close()
 	_ = sess.Close(reason)
 	_ = c.Close(websocket.StatusNormalClosure, "session ended")
+}
+
+func canOpenTenantContainerTerminal(ctx context.Context) bool {
+	principal, ok := auth.PrincipalFromContext(ctx)
+	return ok && principal.TenantID != 0 && auth.TenantRoleAllows(principal.TenantRole, auth.TenantRoleOperator)
 }
 
 // termWriter serializes WebSocket writes. The output pump, the idle notice and
@@ -416,75 +472,12 @@ func intPtr32(v int32) *int32 { return &v }
 // an indistinguishable connection failure.
 func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	cfg := a.d.Store.TerminalSettings()
-	total, node := 0, 0
-	if a.d.Terminal != nil {
-		total, node = a.d.Terminal.Active(uuid)
-	}
-
-	canOpen, reason := true, ""
-	switch {
-	case a.d.OpenTerminal == nil || a.d.Terminal == nil:
-		canOpen, reason = false, errTerminalUnavailable.Error()
-	case !cfg.Enabled:
-		canOpen, reason = false, webterm.ErrDisabled.Error()
-	case a.d.Online != nil && !a.d.Online(uuid):
-		canOpen, reason = false, errNodeOffline.Error()
-	case a.d.NodeCaps != nil && !hasCap(a.d.NodeCaps(uuid), proto.CapWebterm):
-		canOpen, reason = false, errAgentNoTerminal.Error()
-	case total >= cfg.MaxGlobal:
-		canOpen, reason = false, webterm.ErrClusterBusy.Error()
-	case node >= cfg.MaxPerNode:
-		canOpen, reason = false, webterm.ErrNodeBusy.Error()
-	}
-
-	// Container terminals are runtime-specific. Docker has a true exec/attach;
-	// udocker advertises a controlled shell that starts a fresh proot process and
-	// reconstructs the workload context from its persisted spec.
-	containerSupported, containerReason, containerRuntime, containerCapability := a.containerTerminalPreflight(uuid)
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":              cfg.Enabled,
-		"idle_timeout_min":     cfg.IdleTimeoutMin,
-		"max_per_node":         cfg.MaxPerNode,
-		"max_global":           cfg.MaxGlobal,
-		"active_total":         total,
-		"active_node":          node,
-		"can_open":             canOpen,
-		"reason":               reason,
-		"container_supported":  containerSupported,
-		"container_reason":     containerReason,
-		"container_runtime":    containerRuntime,
-		"container_capability": containerCapability,
-	})
-}
-
-// containerTerminalPreflight is deliberately runtime-specific. A generic
-// webterm.container bit is sufficient for runtimes with a true attach/exec
-// primitive (for example Docker). udocker uses its own bit because the shell is
-// simulated through a fresh proot invocation with explicit workload context;
-// the UI can explain that relationship without pretending it is an attach.
-func (a *apiHandlers) containerTerminalPreflight(uuid string) (supported bool, reason, runtimeName, capability string) {
-	n, err := a.d.Store.NodeByUUID(uuid)
+	nodeRow, err := a.nodeForRequest(r, uuid, store.GrantActionTerminal)
 	if err != nil {
-		return false, errNodeOffline.Error(), "", proto.CapWebtermContainer
+		writeErr(w, http.StatusNotFound, err)
+		return
 	}
-	runtimeName = strings.ToLower(strings.TrimSpace(n.RuntimeDriver))
-	if runtimeName == "" {
-		runtimeName = "unknown"
-	}
-	if isUdockerRuntime(runtimeName) {
-		capability = proto.CapWebtermContainerUdocker
-		if a.d.NodeCaps == nil || !hasCap(a.d.NodeCaps(uuid), proto.CapWebtermContainerUdocker) {
-			return false, errUdockerCapability.Error(), runtimeName, capability
-		}
-		return true, "", runtimeName, capability
-	}
-	capability = proto.CapWebtermContainer
-	if a.d.NodeCaps == nil || !hasCap(a.d.NodeCaps(uuid), proto.CapWebtermContainer) {
-		return false, errAgentNoContainerTerm.Error(), runtimeName, capability
-	}
-	return true, "", runtimeName, capability
+	writeJSON(w, http.StatusOK, a.terminalPreflight(nodeRow.UUID, nodeRow.RuntimeDriver))
 }
 
 func isUdockerRuntime(name string) bool {
@@ -495,7 +488,7 @@ func isUdockerRuntime(name string) bool {
 // content is ever stored).
 func (a *apiHandlers) terminalSessionsList(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	rows, err := a.d.Store.TerminalSessions(limit)
+	rows, err := a.d.Store.TerminalSessionsForTenant(requestTenantID(r.Context()), limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -505,6 +498,29 @@ func (a *apiHandlers) terminalSessionsList(w http.ResponseWriter, r *http.Reques
 		out = append(out, terminalSessionDTO(s))
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
+}
+
+// authorizeContainerTerminal binds a browser ref to a live instance owned by
+// the active tenant and running on the node named by the route. Container IDs
+// are runtime facts, so ownership is derived through Instance -> Deployment;
+// no duplicate tenant column is introduced on Instance.
+func (a *apiHandlers) authorizeContainerTerminal(tenantID, nodeID uint, ref string) error {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return store.ErrNotFound
+	}
+	instance, err := a.d.Store.InstanceByContainerRefOnNode(ref, nodeID)
+	if err != nil {
+		return store.ErrNotFound
+	}
+	dep, err := a.d.Store.GetDeploymentForTenant(instance.DeploymentID, tenantID)
+	if err != nil {
+		return store.ErrNotFound
+	}
+	if dep.TenantID != tenantID {
+		return store.ErrNotFound
+	}
+	return nil
 }
 
 func terminalSessionDTO(s store.TerminalSession) dto.TerminalSession {

@@ -91,7 +91,7 @@ func newPriorityRig(t testing.TB) *priorityRig {
 		{"off", "vllm", false, `{"argv":["vllm","serve"]}`},
 		{"unlaunched", "vllm", true, `{"argv":["vllm","serve"]}`},
 	} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active", PriorityScheduling: d.on})
+		dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active", PriorityScheduling: d.on}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -318,13 +318,13 @@ func TestPlaygroundRequestsRunAtTheClassNamed(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(`{"model":"s","messages":[]}`))
-			req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: tc.role}))
+			req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: tc.role, TenantID: proxyTestTenant(t, rig.st), TenantRole: auth.TenantRoleAdmin}))
 			req.Header.Set("Content-Type", "application/json")
 			if tc.asked != "" {
 				req.Header.Set(priorityClassHeader, tc.asked)
 			}
 			rec := httptest.NewRecorder()
-			rig.p.PlaygroundHandler(nil)(rec, req)
+			rig.p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, rig.st, req))
 			rig.mu.Lock()
 			defer rig.mu.Unlock()
 			if rec.Code != tc.status {
@@ -349,10 +349,10 @@ func TestPlaygroundRequestsRunAtTheClassNamed(t *testing.T) {
 	// nobody serves answers the class's 400, not its own 404, so a sleeping
 	// one is not woken for it either.
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(`{"model":"nobody","messages":[]}`))
-	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: "admin"}))
+	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: "admin", TenantID: proxyTestTenant(t, rig.st), TenantRole: auth.TenantRoleAdmin}))
 	req.Header.Set(priorityClassHeader, "platinum")
 	rec := httptest.NewRecorder()
-	rig.p.PlaygroundHandler(nil)(rec, req)
+	rig.p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, rig.st, req))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "unknown priority class") {
 		t.Fatalf("unknown class to an unserved model = %d %s", rec.Code, rec.Body)
 	}
@@ -514,8 +514,9 @@ func TestGatewayOwnsTheBodyFieldsOnEveryPath(t *testing.T) {
 
 // A server-origin evaluation's requests come through the playground entry
 // marked with their run: the record says evaluation, they run at the class
-// they name as the playground's do, and the engine never sees the mark. Only
-// an administrator's mark is believed.
+// they name as the playground's do, and the engine never sees the mark. The
+// marker is accepted only for an active tenant operator (or above), while
+// platform priority-class selection remains a separate administrator gate.
 func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 	rig := newPriorityRig(t)
 	dep, err := rig.st.GetDeployment(rig.deployments["s"])
@@ -528,9 +529,9 @@ func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 	var mu sync.Mutex
 	var sources []uxrecord.Source
 	rig.p.SetRequestSink(func(r uxrecord.Request) { mu.Lock(); sources = append(sources, r.Source); mu.Unlock() })
-	send := func(role, run, class string) *httptest.ResponseRecorder {
+	send := func(role, tenantRole, run, class string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(`{"model":"s","messages":[]}`))
-		req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "u", Role: role}))
+		req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "u", Role: role, TenantID: 1, TenantRole: tenantRole}))
 		req.Header.Set("Content-Type", "application/json")
 		if run != "" {
 			req.Header.Set(loadgen.BenchmarkRunHeader, run)
@@ -539,16 +540,16 @@ func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 			req.Header.Set(priorityClassHeader, class)
 		}
 		rec := httptest.NewRecorder()
-		rig.p.PlaygroundHandler(nil)(rec, req)
+		rig.p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, rig.st, req))
 		return rec
 	}
-	if rec := send("admin", "12", "high"); rec.Code != http.StatusOK || rec.Header().Get(priorityClassHeader) != "high" {
+	if rec := send("admin", auth.TenantRoleOperator, "12", "high"); rec.Code != http.StatusOK || rec.Header().Get(priorityClassHeader) != "high" {
 		t.Fatalf("evaluation = %d %q", rec.Code, rec.Header().Get(priorityClassHeader))
 	}
-	if rec := send("user", "12", ""); rec.Code != http.StatusOK {
+	if rec := send("user", auth.TenantRoleViewer, "12", ""); rec.Code != http.StatusOK {
 		t.Fatalf("user = %d", rec.Code)
 	}
-	if rec := send("admin", "", ""); rec.Code != http.StatusOK {
+	if rec := send("admin", auth.TenantRoleViewer, "", ""); rec.Code != http.StatusOK {
 		t.Fatalf("playground = %d", rec.Code)
 	}
 	mu.Lock()

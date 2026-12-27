@@ -9,12 +9,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"gorm.io/gorm"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/nodelabel"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -30,6 +32,10 @@ func candidatesFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deploym
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/candidates", Revision: "main", Name: "candidates"})
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +52,8 @@ func candidatesFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deploym
 		{"n-ascend", "ascend", map[string]string{"pool": "a"}, true},
 		{"n-plain", "nvidia", nil, true},
 	} {
-		if _, err := st.RegisterNode(n.uuid, store.HashToken(n.uuid), n.uuid); err != nil {
+		node, err := st.RegisterNode(n.uuid, store.HashToken(n.uuid), n.uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus(n.uuid, proto.NodeStatus{
@@ -60,6 +67,14 @@ func candidatesFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deploym
 				t.Fatal(err)
 			}
 		}
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+			store.GrantActionRead,
+			store.GrantActionUse,
+			store.GrantActionManage,
+			store.GrantActionTerminal,
+		}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
 		online[n.uuid] = n.online
 	}
 	busy, _ := st.NodeByUUID("n-busy")
@@ -67,12 +82,12 @@ func candidatesFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deploym
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: room.ID, State: proto.MFPresent, Path: "/m"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "candidates", ModelID: model.ID, NodeID: room.ID, Engine: "vllm", Replicas: 2, Placement: `{"tp":1}`},
+	dep, err := st.CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1, Name: "candidates", ModelID: model.ID, NodeID: room.ID, Engine: "vllm", Replicas: 2, Placement: `{"tp":1}`},
 		map[string][]string{"aiseed.ai/vendor": {"nvidia"}, "pool": {"a"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateDeployment(&store.Deployment{Name: "other", ModelID: model.ID, NodeID: busy.ID, Engine: "vllm"})
+	other, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "other", ModelID: model.ID, NodeID: busy.ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +102,7 @@ func getCandidates(t *testing.T, h *apiHandlers, id uint, query string) (int, []
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(id))
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+fmt.Sprint(id)+"/candidates"+query, nil)
+	req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{TenantID: 1}))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.deploymentCandidates(rec, req)
@@ -203,7 +219,7 @@ func TestDeploymentCandidatesRequiresGlobalModelOnlyForEligibleTargets(t *testin
 	const missingModelID = uint(999999)
 	setMissingModel := func(t *testing.T, st *store.Store, dep *store.Deployment) {
 		t.Helper()
-		if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("model_id", missingModelID).Error; err != nil {
+		if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("model_id", missingModelID).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,7 +260,20 @@ func TestDeploymentCandidatesRequiresGlobalModelOnlyForEligibleTargets(t *testin
 
 	t.Run("offline AMD defers global model preparation", func(t *testing.T) {
 		h, st, dep := candidatesFixture(t)
-		if _, err := st.RegisterNode("n-amd", store.HashToken("n-amd"), "n-amd"); err != nil {
+		node, err := st.RegisterNode("n-amd", store.HashToken("n-amd"), "n-amd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tenant, err := st.DefaultTenant()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+			store.GrantActionRead,
+			store.GrantActionUse,
+			store.GrantActionManage,
+			store.GrantActionTerminal,
+		}, time.Time{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus("n-amd", proto.NodeStatus{
@@ -296,7 +325,20 @@ func countCandidateModelReads(t *testing.T, st *store.Store) *atomic.Int64 {
 // "accelerator" key and carries a structured reason, not a bare code in detail.
 func TestDeploymentCandidatesWireAcceleratorRefusal(t *testing.T) {
 	h, st, dep := candidatesFixture(t)
-	if _, err := st.RegisterNode("n-amd", store.HashToken("n-amd"), "n-amd"); err != nil {
+	node, err := st.RegisterNode("n-amd", store.HashToken("n-amd"), "n-amd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+		store.GrantActionRead,
+		store.GrantActionUse,
+		store.GrantActionManage,
+		store.GrantActionTerminal,
+	}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.UpdateNodeStatus("n-amd", proto.NodeStatus{

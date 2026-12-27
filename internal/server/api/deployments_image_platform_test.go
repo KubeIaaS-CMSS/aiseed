@@ -35,7 +35,7 @@ func TestDeploymentRejectsKnownImagePlatformBeforeRegisteringModel(t *testing.T)
 			requireCreateRefusalWithoutDeployment(t, rig.h, rig.st, body, messages.WarningImageOverrideIncompatible)
 			requireNoRowsWritten(t, rig.st)
 			rec := httptest.NewRecorder()
-			rig.h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			rig.h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			var evaluated dto.EvaluateResponse
 			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &evaluated) != nil {
 				t.Fatalf("evaluate: %d %s", rec.Code, rec.Body.String())

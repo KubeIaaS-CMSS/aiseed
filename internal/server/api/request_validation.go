@@ -57,7 +57,11 @@ func decodeStrictJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool
 }
 
 func decodeManagementJSON(w http.ResponseWriter, r *http.Request, dest any, strict bool) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	return decodeBoundedJSON(w, r, dest, strict, 1<<20)
+}
+
+func decodeBoundedJSON(w http.ResponseWriter, r *http.Request, dest any, strict bool, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	if strict {
 		dec.DisallowUnknownFields()
 	}

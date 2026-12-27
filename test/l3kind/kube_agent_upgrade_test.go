@@ -4,6 +4,7 @@ package l3kind
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -129,7 +130,22 @@ func TestKubeAgentUpgradesInPlaceKind(t *testing.T) {
 		err    error
 	)
 	eventually(t, "the node accepts the in-place upgrade", time.Minute, 2*time.Second, func() (bool, string) {
-		status, body, err = api.do(http.MethodPost, "/api/v1/nodes/"+node1.UUID+"/upgrade", nil)
+		req, requestErr := http.NewRequest(http.MethodPost, api.base+"/api/v1/nodes/"+node1.UUID+"/upgrade", nil)
+		if requestErr != nil {
+			err = requestErr
+			return true, ""
+		}
+		if err = apiwire.AuthorizeNodeOperation(httpClient, api.base, api.token, "node.upgrade", node1.UUID, "verify the DaemonSet agent upgrades in place", req); err != nil {
+			return true, ""
+		}
+		res, requestErr := httpClient.Do(req)
+		if requestErr != nil {
+			err = requestErr
+			return true, ""
+		}
+		defer res.Body.Close()
+		status = res.StatusCode
+		body, err = io.ReadAll(res.Body)
 		if err == nil && status == http.StatusBadRequest && strings.Contains(string(body), "no eligible nodes remain") {
 			return false, string(body)
 		}

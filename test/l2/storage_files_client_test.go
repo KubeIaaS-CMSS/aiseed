@@ -163,12 +163,18 @@ func (sf *storageFilesClient) waitListable() {
 	sf.t.Helper()
 	q := url.Values{"node_uuid": {sf.h.node.UUID}, "path": {""}}
 	var last string
-	waitFor(sf.t, 30*time.Second, "the storage to become browsable", func() bool {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
 		resp, data := sf.do(http.MethodGet, sf.path("/files")+"?"+q.Encode(), nil, -1)
 		last = fmt.Sprintf("%d %s", resp.StatusCode, data)
-		return resp.StatusCode == http.StatusOK
-	})
-	sf.t.Logf("storage browsable: %s", last)
+		if resp.StatusCode == http.StatusOK {
+			sf.t.Logf("storage browsable: %s", last)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	storageResp, storageRaw := sf.do(http.MethodGet, sf.path(""), nil, -1)
+	sf.t.Fatalf("timeout waiting for the storage to become browsable: %s; storage=%d %s", last, storageResp.StatusCode, storageRaw)
 }
 
 func (sf *storageFilesClient) upload(rel string, q url.Values, body io.Reader, size int64) storageUploadResult {

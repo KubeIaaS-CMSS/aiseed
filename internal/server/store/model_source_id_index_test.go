@@ -164,3 +164,40 @@ func TestModelArtifactsBySourceIDsMatchesCaseInsensitivelyAndReadsIdentityOnly(t
 		}
 	}
 }
+
+func TestModelArtifactsBySourceIDsForTenantDoesNotCrossTenant(t *testing.T) {
+	s := newTestStore(t)
+	first, err := ensureDefaultTenant(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := &Tenant{Slug: "model-source-second", Name: "Second", Status: TenantStatusActive}
+	if err := s.DB().Create(second).Error; err != nil {
+		t.Fatal(err)
+	}
+	one, err := s.UpsertModel(&Model{TenantID: first.ID, Source: "huggingface", SourceID: "Acme/Shared", Revision: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := s.UpsertModel(&Model{TenantID: second.ID, Source: "huggingface", SourceID: "Acme/Shared", Revision: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.ModelArtifactsBySourceIDsForTenant(first.ID, "acme/shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != one.ID || rows[0].TenantID != first.ID {
+		t.Fatalf("tenant A rows = %+v, want only model %d", rows, one.ID)
+	}
+	rows, err = s.ModelArtifactsBySourceIDsForTenant(second.ID, "acme/shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != two.ID || rows[0].TenantID != second.ID {
+		t.Fatalf("tenant B rows = %+v, want only model %d", rows, two.ID)
+	}
+	if _, err := s.ModelArtifactsBySourceIDsForTenant(0, "acme/shared"); !errors.Is(err, ErrTenantContextRequired) {
+		t.Fatalf("zero tenant error = %v, want ErrTenantContextRequired", err)
+	}
+}

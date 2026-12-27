@@ -27,7 +27,8 @@ func TestModelPageCountsDiskSpaceFailureAndKeepsItsDetail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "fixture/disk-only", Revision: "main", Name: "disk-only", WeightBytes: 1 << 30})
+			grantTestNode(t, st, node)
+			model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "fixture/disk-only", Revision: "main", Name: "disk-only", WeightBytes: 1 << 30})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -38,6 +39,7 @@ func TestModelPageCountsDiskSpaceFailureAndKeepsItsDetail(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				grantStorageTestResource(t, st, store.ResourceTypeStorage, storage.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 				file.StorageID, file.NodeID, file.WriterNodeID, file.Path = storage.ID, 0, node.ID, "fixture/model"
 			}
 			if _, err := st.UpsertModelFile(&file); err != nil {

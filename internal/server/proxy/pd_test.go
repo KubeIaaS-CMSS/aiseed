@@ -182,7 +182,7 @@ func newPDHarnessMode(t testing.TB, mode string, prefills int, fallback string) 
 		units[i] = `{"node_uuid":"node-pd"}`
 	}
 	placement := fmt.Sprintf(`{"pd":{"mode":%q%s,"roles":{"prefill":{"units":[%s]},"decode":{"units":[{"node_uuid":"node-pd"}]}}}}`, mode, fb, strings.Join(units, ","))
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "pd", Engine: "vllm", State: "active", Placement: placement})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "pd", Engine: "vllm", State: "active", Placement: placement}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,19 +469,20 @@ func TestPlaygroundPinsOneInstanceAndV1DoesNot(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(instanceHeader, instance)
 		req.Header.Set("Authorization", "Bearer "+h.key)
-		handler(rec, req)
+		handler(rec, playgroundTestRequest(t, h.st, req))
 		return rec
 	}
+	playground := playgroundTestHandler(t, h.st, h.proxy.PlaygroundHandler(nil))
 	// Pinned to the prefill instance on the internal entry: it answers alone,
 	// with no two-stage handoff and no decoder involved.
-	rec := pinned(h.proxy.PlaygroundHandler(nil), "/api/v1/playground/v1/chat/completions", "prefill-0")
+	rec := pinned(playground, "/api/v1/playground/v1/chat/completions", "prefill-0")
 	if rec.Code != http.StatusOK || len(h.prefills[0].bodies) != 1 || len(h.decode.bodies) != 0 {
 		t.Fatalf("pinned = %d, prefill %d decode %d", rec.Code, len(h.prefills[0].bodies), len(h.decode.bodies))
 	}
 	if kv, present := h.prefills[0].bodies[0]["kv_transfer_params"]; present && kv != nil {
 		t.Fatalf("a pinned request carried kv params: %v", kv)
 	}
-	if rec := pinned(h.proxy.PlaygroundHandler(nil), "/api/v1/playground/v1/chat/completions", "nope"); rec.Code != http.StatusNotFound {
+	if rec := pinned(playground, "/api/v1/playground/v1/chat/completions", "nope"); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown instance = %d", rec.Code)
 	}
 	// /v1 ignores the header and routes through the two stages.
@@ -598,7 +599,7 @@ func TestPDDrainingInstancesTakeNoNewWork(t *testing.T) {
 	// claims is draining and gets no new prefill, while its handoff count is
 	// what the controller waits on.
 	placement := `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"units":[{"node_uuid":"node-pd"}]},"decode":{"units":[{"node_uuid":"node-pd"}]}}}}`
-	if err := h.st.DB().Model(&store.Deployment{}).Where("id = ?", h.dep.ID).Update("placement", placement).Error; err != nil {
+	if err := h.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", h.dep.ID).Update("placement", placement).Error; err != nil {
 		t.Fatal(err)
 	}
 	h.proxy.routes.rebuild()
@@ -678,17 +679,17 @@ func TestPDConcurrentWireRefusesWithoutPrefill(t *testing.T) {
 }
 
 func TestPDRouteForRefusesAPlacementItCannotRoute(t *testing.T) {
-	if route, err := pdRouteFor(&store.Deployment{Placement: `{"node_uuid":"a"}`}); route != nil || err != nil {
+	if route, err := pdRouteFor(&store.Deployment{TenantID: 1, Placement: `{"node_uuid":"a"}`}); route != nil || err != nil {
 		t.Fatalf("ordinary deployment = %+v, %v", route, err)
 	}
-	route, err := pdRouteFor(&store.Deployment{Placement: `{"pd":{"mode":"vllm-nixl","roles":{"decode":{"units":[{"node_uuid":"b"}]}}}}`})
+	route, err := pdRouteFor(&store.Deployment{TenantID: 1, Placement: `{"pd":{"mode":"vllm-nixl","roles":{"decode":{"units":[{"node_uuid":"b"}]}}}}`})
 	if err != nil || route == nil || route.mode.Name != "vllm-nixl" {
 		t.Fatalf("PD deployment = %+v, %v", route, err)
 	}
 	// Either would otherwise be routed as ordinary replicas, prefill
 	// instances included.
 	for _, raw := range []string{`{"pd":{"mode":"no-such-mode","roles":{}}}`, `{"pd":{"mode":"vllm-nixl","bogus":1}}`} {
-		if route, err := pdRouteFor(&store.Deployment{Placement: raw}); err == nil {
+		if route, err := pdRouteFor(&store.Deployment{TenantID: 1, Placement: raw}); err == nil {
 			t.Fatalf("pdRouteFor(%s) = %+v without an error", raw, route)
 		}
 	}
@@ -723,7 +724,7 @@ func TestPinnedRequestRefusesAnOrderedSleepBeforeTheEngineReports(t *testing.T) 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(pdChat))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(instanceHeader, "prefill-0")
-	h.proxy.PlaygroundHandler(nil)(rec, req)
+	h.proxy.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, h.st, req))
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("pinned request under a sleep order = %d, want 503: the gateway refuses this replica",

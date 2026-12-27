@@ -69,8 +69,10 @@ func TestBenchmarkMigrationsPreserveRunsAndRemoveBaselines(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// These historical SQL steps remain unit-tested independently of startup,
+	// which rejects single-tenant files under ADR 0103.
 	st := &Store{db: database, Bus: bus.New()}
-	if err := st.migrate(); err != nil {
+	if err := migrateDB(st.db, []migration{migrationByVersion(t, 58), migrationByVersion(t, 59)}); err != nil {
 		t.Fatal(err)
 	}
 	var curveMigration SchemaMigration

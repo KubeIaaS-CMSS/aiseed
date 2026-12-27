@@ -40,7 +40,7 @@ func TestCreatePreflightPlacementConsentsOnlyForManualCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	s := New(Deps{Store: st})
+	s := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	for _, tc := range []struct {
 		name string
 		mode string

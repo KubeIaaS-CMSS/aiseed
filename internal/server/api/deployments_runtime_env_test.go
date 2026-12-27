@@ -39,7 +39,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 	create := func(t *testing.T, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -144,7 +144,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 		if stored == row.ContainerOverrides {
 			t.Fatalf("stored overrides %s", row.ContainerOverrides)
 		}
-		if err := st.DB().Model(&store.Deployment{}).Where("id = ?", allowedID).Update("container_overrides", stored).Error; err != nil {
+		if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", allowedID).Update("container_overrides", stored).Error; err != nil {
 			t.Fatal(err)
 		}
 		draft, _ := getDraft(t, h, allowedID)
@@ -178,7 +178,7 @@ func TestDeploymentRuntimeEnv(t *testing.T) {
 	t.Run("a clone is a new deployment", func(t *testing.T) {
 		allow(t, true)
 		rec := httptest.NewRecorder()
-		h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
+		h.cloneDeployment(rec, withID(tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorEnvPlatformOwnedRefused) {
 			t.Fatalf("clone of a row with a platform-owned key = %d %s", rec.Code, rec.Body)
 		}

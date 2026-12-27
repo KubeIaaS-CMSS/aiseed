@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -18,6 +20,13 @@ func TestStorageProbeValidatesPathsBeforeNodeRPC(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	node, err := st.RegisterNode("storage-security", "storage-security-token", "node")
 	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0
@@ -32,14 +41,16 @@ func TestStorageProbeValidatesPathsBeforeNodeRPC(t *testing.T) {
 	for _, path := range []string{"/etc", "/etc/ssl", "/mnt/../etc", "/mnt/aiseed/link/../etc", "/proc/1/root", "/dev", "/var/run"} {
 		body, _ := json.Marshal(map[string]string{"type": "local", "path": path, "node_uuid": node.UUID})
 		rec := httptest.NewRecorder()
-		h.probeStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(string(body))))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(string(body))).WithContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: tenant.ID}))
+		h.probeStorage(rec, req)
 		if rec.Code != http.StatusBadRequest || calls != 0 {
 			t.Errorf("unsafe probe %s reached node: status=%d calls=%d body=%s", path, rec.Code, calls, rec.Body.String())
 		}
 	}
 	body, _ := json.Marshal(map[string]string{"type": "local", "path": "/tmp", "node_uuid": node.UUID})
 	rec := httptest.NewRecorder()
-	h.probeStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(string(body))))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(string(body))).WithContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: tenant.ID}))
+	h.probeStorage(rec, req)
 	var result proto.StorageProbeResult
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK || calls != 1 || !result.OK {
 		t.Fatalf("custom probe: status=%d calls=%d body=%s err=%v", rec.Code, calls, rec.Body.String(), err)
@@ -52,9 +63,24 @@ func TestStorageCacheOverridesValidatePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	storage, err := st.CreateStorage(&store.Storage{Name: "root-policy", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/srv/models/share", CachePath: "/srv/models/cache", Export: "nfs:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, resource := range []struct {
+		typ string
+		id  uint
+	}{{store.ResourceTypeNode, node.ID}, {store.ResourceTypeStorage, storage.ID}} {
+		if _, err := st.GrantTenantResource(tenant.ID, resource.id, 0, resource.typ, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	router := Router(Deps{Store: st, AuthSigner: signer, Server: StaticServerSettings{}})
 	cookie, _ := sessionLogin(t, router, "aiseed-test-password-2026")
@@ -94,6 +120,13 @@ func TestCreateStorageAcceptsPathsOutsideConfiguredRoots(t *testing.T) {
 	st, signer, _ := newSessionRouter(t)
 	node, err := st.RegisterNode("root-policy-node", "root-policy-token", "node")
 	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	router := Router(Deps{Store: st, AuthSigner: signer, Server: StaticServerSettings{}})
@@ -138,6 +171,16 @@ func TestStorageDeniedPathsFollowServerSettings(t *testing.T) {
 	}
 	stored, err := st.CreateStorage(&store.Storage{Name: "stored-denied", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/opt/aiseed/models"}, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, stored.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0

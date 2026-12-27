@@ -77,7 +77,7 @@ func TestTemplateExtraArgsTextKeepsQuotedJSONValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "extra-args-json", ModelID: model.ID, NodeID: node.ID, ServedName: "gemma", Engine: "vllm", Image: image.ImageRef,
 		QuickParams:              `{"reasoning_parser":"gemma4","tool_call_parser":"gemma4"}`,
 		ExtraArgs:                extraArgsText,
@@ -152,7 +152,7 @@ func TestTemplateExtraArgsEmptyTextLeavesTemplateLayerIntact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "extra-args-empty", ModelID: model.ID, NodeID: node.ID, ServedName: "empty", Engine: "vllm", Image: image.ImageRef,
 		CatalogSelectionSnapshot: string(snapshot),
 		TemplateID:               1, TemplateSpecName: "speculative-draft",

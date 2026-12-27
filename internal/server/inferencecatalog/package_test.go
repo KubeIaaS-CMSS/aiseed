@@ -73,6 +73,21 @@ func TestLoadPackageValidatesModelOwnedLayoutAndSummary(t *testing.T) {
 	}
 }
 
+func TestLoadPackageIgnoresMacOSMetadataFiles(t *testing.T) {
+	fixture := packageFixture(t)
+	fixture["._manifest.yaml"] = &fstest.MapFile{Data: []byte("appledouble")}
+	fixture["models/org/model/._model.yaml"] = &fstest.MapFile{Data: []byte("appledouble")}
+	fixture["models/org/model/assets/._serve.py"] = &fstest.MapFile{Data: []byte("appledouble")}
+	fixture["models/org/model/.DS_Store"] = &fstest.MapFile{Data: []byte("metadata")}
+	loaded, err := LoadPackage(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Catalog.Models) != 1 || loaded.Catalog.Models[0].ModelID != "org/model" {
+		t.Fatalf("loaded=%+v", loaded.Catalog.Models)
+	}
+}
+
 func TestLoadPackageRejectsUnknownFieldsAndEscapingIdentity(t *testing.T) {
 	unknown := packageFixture(t)
 	unknown["manifest.yaml"] = &fstest.MapFile{Data: []byte("schema_version: 1\npublished_at: 2026-08-31T00:00:00Z\nmodels: 1\nspecs: 1\nunknown: true\n")}

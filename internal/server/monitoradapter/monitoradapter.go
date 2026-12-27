@@ -3,8 +3,10 @@ package monitoradapter
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/deployment"
 	"aiseed.ai/aiseed/internal/server/healthcheck"
@@ -49,7 +51,18 @@ func New(st *store.Store, ts tsdb.Store, now func() time.Time, requests monitora
 func NewOn(lists *deployment.Lists, st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, online func(string) bool) *monitorapi.Service {
 	a := &InventoryAdapter{Store: st, preparation: preparation, lists: lists, online: online}
 	return monitorapi.New(monitorapi.Deps{
-		TSDB:             ts,
+		TSDB: ts,
+		TenantID: func(ctx context.Context) uint {
+			principal, _ := auth.PrincipalFromContext(ctx)
+			return principal.TenantID
+		},
+		GrantRevision: func(tenantID uint) (string, error) {
+			rev, err := st.TenantGrantRevision(tenantID)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("%d:%d:%d", rev.Versions, rev.Started, rev.Ended), nil
+		},
 		Inventory:        a.Inventory,
 		DeploymentEvents: a.DeploymentEvents,
 		Now:              now,
@@ -77,12 +90,17 @@ func (a *InventoryAdapter) Inventory(ctx context.Context) (monitor.Inventory, er
 	if err := ctx.Err(); err != nil {
 		return monitor.Inventory{}, err
 	}
+	p, ok := auth.PrincipalFromContext(ctx)
+	if !ok || p.TenantID == 0 {
+		return monitor.Inventory{}, store.ErrTenantContextRequired
+	}
 	rows, err := a.rows()
 	if err != nil {
 		return monitor.Inventory{}, err
 	}
+	rows = rows.ForTenant(p.TenantID)
 	deployments, instances, states := rows.Deployments(), rows.AllInstances(), rows.States()
-	nodes, err := a.Store.FleetNodes()
+	nodes, err := a.Store.FleetNodesForTenant(p.TenantID)
 	if err != nil {
 		return monitor.Inventory{}, err
 	}
@@ -158,8 +176,12 @@ func (a *InventoryAdapter) rows() (*deployment.ListRows, error) {
 // folded, cursor-paginated by exclusive id) into monitorapi's plain EventRef
 // shape, so monitorapi never has to import store for the concrete
 // InstanceEvent type.
-func (a *InventoryAdapter) DeploymentEvents(_ context.Context, deploymentID uint, before uint, limit int) ([]monitorapi.EventRef, error) {
-	evs, err := a.Store.DeploymentTimeline(deploymentID, before, limit)
+func (a *InventoryAdapter) DeploymentEvents(ctx context.Context, deploymentID uint, before uint, limit int) ([]monitorapi.EventRef, error) {
+	p, ok := auth.PrincipalFromContext(ctx)
+	if !ok || p.TenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	evs, err := a.Store.DeploymentTimelineForTenant(deploymentID, p.TenantID, before, limit)
 	if err != nil {
 		return nil, err
 	}

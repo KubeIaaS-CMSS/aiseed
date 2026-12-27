@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -153,7 +152,7 @@ func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 		path := f.placeTokenizer(t, "/opt/aiseed/models/strata-gguf")
 		f.file[path] = []byte(`{"model":{"vocab":{"hello":0,"world":1,"test":2}}}`)
 	}
-	dep, err := f.admission.store.CreateDeployment(&store.Deployment{
+	dep, err := f.admission.store.CreateDeployment(&store.Deployment{TenantID: 1,
 		Name: "strata-gguf", ModelID: model.ID, Engine: "callable",
 		ServedName: ggufTokenizerWeightRepo + "-xold", State: "active",
 		TemplateID: template.ID, TemplateSpecName: selection.SpecName, TemplateSpecSource: spec.Source,
@@ -185,7 +184,7 @@ func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 		t.Fatal(err)
 	}
 
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	engine := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
 			// Strata does not offer tokenize/detokenize, including root paths.
 			w.Header().Set("Content-Type", "application/json")
@@ -240,13 +239,11 @@ func testBenchmarkGGUFTokenizerViaAPI(t *testing.T, tc ggufTokenizerCase) {
 	}, nil, 0)
 	gateway.SetAccountant(proxy.NewAccountant(nil, nil))
 	t.Cleanup(gateway.Close)
-	server := httptest.NewUnstartedServer(nil)
+	server := newIPv4TestServer(t, nil)
 	d := f.admission.handlers.d
 	d.Server = StaticServerSettings{Loopback: "http://" + server.Listener.Addr().String()}
 	d.PlaygroundV1, d.ProxyV1 = gateway.PlaygroundHandler(d.AISecretbox), gateway.Handler()
 	server.Config.Handler = Router(withBenchmarkExecutor(t, d))
-	server.Start()
-	t.Cleanup(server.Close)
 	client := server.Client()
 	client.Timeout = 5 * time.Second
 	request := func(method, path, body string) (int, []byte) {

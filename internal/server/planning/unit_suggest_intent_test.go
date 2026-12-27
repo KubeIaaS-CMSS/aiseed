@@ -2,6 +2,7 @@ package planning
 
 import (
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/bus"
@@ -45,7 +46,7 @@ func TestUnitSuggestDoesNotDoubleChargeACardHeldByAnOrderedSleeper(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "unit", ModelID: model.ID, NodeID: node.ID, ServedName: "unit-served", Engine: "vllm", Sleepable: true, State: "active"})
+	dep, err := st.CreateDeployment(planningTenantize(t, st, &store.Deployment{TenantID: 1, Name: "unit", ModelID: model.ID, NodeID: node.ID, ServedName: "unit-served", Engine: "vllm", Sleepable: true, State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,5 +86,48 @@ func TestUnitSuggestDoesNotDoubleChargeACardHeldByAnOrderedSleeper(t *testing.T)
 	}
 	if free := FreeHealthyGPUs(node, facts.Held[node.ID]) - facts.Claimed[node.UUID]; free != 1 {
 		t.Fatalf("free GPUs = %d, want 1: GPU 1 is unused, and a failover suggestion needs to see it", free)
+	}
+}
+
+func TestLoadUnitSuggestFactsForTenantExcludesReadOnlyAndForeignNodes(t *testing.T) {
+	st, err := store.Open("file:unit_suggest_tenant_scope?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	second, err := st.CreateTenant("unit-suggest-second", "Second", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, err := st.RegisterNode("unit-allowed", store.HashToken("unit-allowed"), "unit-allowed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOnly, err := st.RegisterNode("unit-read-only", store.HashToken("unit-read-only"), "unit-read-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := st.RegisterNode("unit-foreign", store.HashToken("unit-foreign"), "unit-foreign")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(second.ID, allowed.ID, 1, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(second.ID, readOnly.ID, 1, store.ResourceTypeNode, []string{store.GrantActionRead}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	model, err := st.UpsertModel(&store.Model{TenantID: second.ID, Name: "tenant-model", Source: "huggingface", SourceID: "org/tenant-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := &store.Deployment{TenantID: second.ID, ModelID: model.ID}
+	resolve := func([]store.Node) (netplan.Resolution, error) { return netplan.Resolution{}, nil }
+	facts, err := LoadUnitSuggestFactsForTenant(st, resolve, dep, second.ID, nodelabel.Requirements{}, nil, func(string) bool { return true }, nil, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.Nodes) != 1 || facts.Nodes[0].ID != allowed.ID {
+		t.Fatalf("tenant candidates=%v, want only node %d; read-only=%d foreign=%d", facts.Nodes, allowed.ID, readOnly.ID, foreign.ID)
 	}
 }

@@ -25,9 +25,11 @@ func hostBackingFixture(t *testing.T, vendor, card string) (*apiHandlers, uint) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("host-node", store.HashToken("token"), "host-node"); err != nil {
+	node, err := st.RegisterNode("host-node", store.HashToken("token"), "host-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus("host-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "host-node", Arch: "amd64", GPUVendor: vendor, RuntimeDriver: "docker", MemTotalKB: 62 << 20},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: card, Vendor: vendor, ArchID: card, MemoryTotalBytes: 64 << 30, Healthy: true}},
@@ -81,7 +83,7 @@ func TestEvaluateAndCreateRefuseSleepTheHostCannotBackOnHygon(t *testing.T) {
 	}
 
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	var refusal struct {
 		Code   string          `json:"code"`
 		Error  string          `json:"error"`
@@ -123,7 +125,7 @@ func TestSleepHostBackingRefusesNothingElse(t *testing.T) {
 				t.Fatalf("evaluate errors = %s", wire["errors"])
 			}
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 			}
@@ -138,7 +140,7 @@ func TestSleepHostBackingDoesNotRefuseAnEditPreview(t *testing.T) {
 	h.d.MetricsLatest = metricsFor("host-node", 256*hostGiB, 7*hostGiB)
 	body := fmt.Sprintf(`{"name":"hy-sleep","model_id":%d,"node_uuid":"host-node","engine":"vllm","image":"example/vllm:test","sleepable":true,"quick_params":{"max_model_len":512}`, modelID)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body+"}")))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body+"}")))
 	var deployment struct {
 		ID uint `json:"id"`
 	}

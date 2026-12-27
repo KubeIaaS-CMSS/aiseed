@@ -5,6 +5,7 @@ import { api, type Node } from "../api";
 import type { TerminalTarget } from "../terminal";
 import { useTranslation } from "react-i18next";
 import { useBranding } from "../branding";
+import { Button } from "../components/ui/button";
 
 // xterm is ~250 KB, so it loads only when a terminal is actually opened rather
 // than riding along in the main bundle.
@@ -21,6 +22,8 @@ export default function TerminalPage() {
   const target = (params.get("target") as TerminalTarget) || "host";
   const ref_ = params.get("ref") || undefined;
   const [node, setNode] = useState<Node | null>(null);
+  const [reason, setReason] = useState("");
+  const [approved, setApproved] = useState<{ nodeUUID: string; reason: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -43,6 +46,19 @@ export default function TerminalPage() {
     document.title = t("terminalPage.title", { label, product: productName });
   }, [node?.hostname, productName, t, uuid]);
 
+  if (target === "host" && approved?.nodeUUID !== uuid) {
+    return (
+      <form className="p-6 grid max-w-md gap-3" onSubmit={(event) => {
+        event.preventDefault();
+        if (reason.trim()) setApproved({ nodeUUID: uuid, reason: reason.trim() });
+      }}>
+        <label htmlFor="host-terminal-reason">{t("nodes:terminalPage.accessReason")}</label>
+        <input id="host-terminal-reason" className="border rounded p-2" value={reason} onChange={(event) => setReason(event.target.value)} required />
+        <Button type="submit" disabled={!reason.trim()}>{t("nodes:terminalPage.openHost")}</Button>
+      </form>
+    );
+  }
+
   return (
     <div className="terminal-page">
       <Suspense
@@ -55,7 +71,7 @@ export default function TerminalPage() {
           </div>
         }
       >
-        <NodeTerminal nodeUUID={uuid} hostname={node?.hostname} target={target} ref_={ref_} />
+        <NodeTerminal nodeUUID={uuid} hostname={node?.hostname} target={target} ref_={ref_} reason={approved?.reason} />
       </Suspense>
     </div>
   );

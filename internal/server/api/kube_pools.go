@@ -48,9 +48,9 @@ func (a *apiHandlers) kubeEntryViews(ctx context.Context, rows []store.KubeClust
 	if err != nil {
 		return nil, err
 	}
-	sources := a.kubeClusterSources(rows)
+	sources := a.kubeClusterSources(ctx, rows)
 	private := a.kubePrivateAPIClusters(ctx, rows)
-	all, err := a.d.Store.KubeClusters()
+	all, err := a.d.Store.KubeClustersForTenant(requestTenantID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (a *apiHandlers) setKubeClusterPools(w http.ResponseWriter, r *http.Request
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	c, err := a.d.Store.KubeClusterByUUID(chi.URLParam(r, "uuid"))
+	c, err := a.d.Store.KubeClusterByUUIDForTenantAction(chi.URLParam(r, "uuid"), requestTenantID(r.Context()), store.GrantActionManage)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
@@ -224,7 +224,7 @@ func (a *apiHandlers) setKubeClusterPools(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	updated, stoppedRows, err := a.d.Store.SetKubeClusterPoolsLeaving(c.UUID, pools, leave)
+	updated, stoppedRows, err := a.d.Store.SetKubeClusterPoolsLeavingForTenant(c.UUID, pools, leave, requestTenantID(r.Context()))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)

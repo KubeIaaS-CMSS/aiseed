@@ -88,7 +88,7 @@ func TestPlanLaunchAssemblesNoRankOfAGroupTheResolverRefuses(t *testing.T) {
 	request := func(placement Placement, topology DistTopology) LaunchRequest {
 		return LaunchRequest{
 			Engine: "vllm", Model: model, Node: node, Selection: selection, Placement: placement, Topology: topology,
-			Source:     LaunchSourceFromDeployment(&store.Deployment{ID: 7, Image: "registry.example/app:v1"}),
+			Source:     LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 7, Image: "registry.example/app:v1"}),
 			ModelMount: deploy.DefaultModelMount, ServedName: "single-gpu", APIPort: 30000,
 			MasterAddr: "10.0.0.1", MasterPort: deploy.DefaultMasterPort,
 		}

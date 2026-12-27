@@ -90,9 +90,18 @@ type nodeModelFacts struct {
 }
 
 func (s *Store) loadNodeModelFacts(modelID uint, node *Node) (nodeModelFacts, error) {
+	return s.loadNodeModelFactsForTenant(modelID, node, 0)
+}
+
+func (s *Store) loadNodeModelFactsForTenant(modelID uint, node *Node, tenantID uint) (nodeModelFacts, error) {
 	facts := nodeModelFacts{states: map[uint]*StorageNodeState{}, shared: map[uint]*ModelFile{}, own: map[uint]*ModelFile{}}
 	var err error
-	if facts.storages, err = s.StoragesForNode(node); err != nil {
+	if tenantID != 0 {
+		facts.storages, err = s.StoragesForNodeForTenant(node, tenantID)
+	} else {
+		facts.storages, err = s.StoragesForNode(node)
+	}
+	if err != nil {
 		return facts, err
 	}
 	var states []StorageNodeState
@@ -103,7 +112,11 @@ func (s *Store) loadNodeModelFacts(modelID uint, node *Node) (nodeModelFacts, er
 		facts.states[states[i].StorageID] = &states[i]
 	}
 	var files []ModelFile
-	if err := s.reader().Where("model_id = ? AND node_id IN ?", modelID, []uint{0, node.ID}).Find(&files).Error; err != nil {
+	query := s.reader().Where("model_id = ? AND node_id IN ?", modelID, []uint{0, node.ID})
+	if tenantID != 0 {
+		query = query.Where("model_id IN (SELECT id FROM models WHERE tenant_id = ?)", tenantID)
+	}
+	if err := query.Find(&files).Error; err != nil {
 		return facts, err
 	}
 	for i := range files {

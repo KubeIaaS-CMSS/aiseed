@@ -77,7 +77,7 @@ func TestProviderEditReadUsesNonSecretSchema(t *testing.T) {
 }
 
 func readProviderForEdit(h *apiHandlers, id uint) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/providers/%d", id), nil)
+	req := tenantHTTPRequest(http.MethodGet, fmt.Sprintf("/api/v1/providers/%d", id), nil)
 	route := chi.NewRouteContext()
 	route.URLParams.Add("id", fmt.Sprint(id))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
@@ -107,7 +107,7 @@ func TestProviderEditReadFailuresDoNotDiscloseCredentials(t *testing.T) {
 	}
 	// A damaged credential must not break account inventory or deletion access.
 	rec := httptest.NewRecorder()
-	h.listProviders(rec, httptest.NewRequest("GET", "/api/v1/providers", nil))
+	h.listProviders(rec, tenantHTTPRequest("GET", "/api/v1/providers", nil))
 	if rec.Code != 200 {
 		t.Fatalf("list=%d", rec.Code)
 	}
@@ -176,7 +176,7 @@ func TestProviderEditReadUpdateRoundTripRetainsSecretAndOverrides(t *testing.T) 
 		{`{"name":"renamed","api_key":""}`, upstream.URL + "/proxy-a"},
 		{fmt.Sprintf(`{"name":"renamed","endpoint":%q}`, upstream.URL+"/proxy-b"), upstream.URL + "/proxy-b"},
 	} {
-		req := httptest.NewRequest("PUT", fmt.Sprintf("/api/v1/providers/%d", p.ID), strings.NewReader(tc.body))
+		req := tenantHTTPRequest("PUT", fmt.Sprintf("/api/v1/providers/%d", p.ID), strings.NewReader(tc.body))
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 		rec := httptest.NewRecorder()
 		h.updateProvider(rec, req)

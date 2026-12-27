@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -92,6 +93,23 @@ func writeAgentUpgradeError(w http.ResponseWriter, err error) {
 	writeProductError(w, status, ErrorAgentUpgradeRefused, err.Error(), map[string]any{"reason": reason, "detail": err.Error()})
 }
 
+// Capture the status used by the existing product error mapper for audit.
+type upgradeAuditResponse struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *upgradeAuditResponse) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func writeAuditedAgentUpgradeError(w http.ResponseWriter, err error, record func(int, uint), run uint) {
+	out := &upgradeAuditResponse{ResponseWriter: w}
+	writeAgentUpgradeError(out, err)
+	record(out.status, run)
+}
+
 func (a *apiHandlers) agentUpgradeActor(r *http.Request) string {
 	if claims, ok := a.claimsFromRequest(r); ok {
 		return claims.Username
@@ -126,8 +144,7 @@ func (a *apiHandlers) previewAgentUpgrade(w http.ResponseWriter, r *http.Request
 		writeAgentUpgradeError(w, err)
 		return
 	}
-	preview.TargetBuild = a.agentUpgradeBuildInfo(preview.TargetVersion)
-	writeJSON(w, http.StatusOK, preview)
+	a.writeAgentUpgradePreview(w, preview, 0)
 }
 
 func (a *apiHandlers) createAgentUpgrade(w http.ResponseWriter, r *http.Request) {
@@ -139,11 +156,20 @@ func (a *apiHandlers) createAgentUpgrade(w http.ResponseWriter, r *http.Request)
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	run, err := svc.Create(r.Context(), req, a.agentUpgradeActor(r))
-	if err != nil {
-		writeAgentUpgradeError(w, err)
+	if len(req.NodeUUIDs) == 0 || strings.TrimSpace(req.IdempotencyKey) == "" || len(req.IdempotencyKey) > 128 {
+		writeAgentUpgradeError(w, agentUpgradeRequestError("a fixed node snapshot and idempotency key are required"))
 		return
 	}
+	r, audit, ok := a.authorizeAgentUpgradeMutation(w, r, auth.PlatformAgentUpgradeCreate, 0, "", agentUpgradeSnapshot(req))
+	if !ok {
+		return
+	}
+	run, err := svc.Create(r.Context(), req, a.agentUpgradeActor(r))
+	if err != nil {
+		writeAuditedAgentUpgradeError(w, err, audit, 0)
+		return
+	}
+	audit(http.StatusAccepted, run.ID)
 	writeJSON(w, http.StatusAccepted, run)
 }
 
@@ -218,11 +244,16 @@ func (a *apiHandlers) stopAgentUpgrade(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run, err := svc.Stop(r.Context(), id, a.agentUpgradeActor(r))
-	if err != nil {
-		writeAgentUpgradeError(w, err)
+	r, audit, ok := a.authorizeAgentUpgradeMutation(w, r, auth.PlatformAgentUpgradeStop, id, "", "")
+	if !ok {
 		return
 	}
+	run, err := svc.Stop(r.Context(), id, a.agentUpgradeActor(r))
+	if err != nil {
+		writeAuditedAgentUpgradeError(w, err, audit, id)
+		return
+	}
+	audit(http.StatusAccepted, id)
 	writeJSON(w, http.StatusAccepted, run)
 }
 
@@ -240,8 +271,7 @@ func (a *apiHandlers) continueAgentUpgradePreview(w http.ResponseWriter, r *http
 		writeAgentUpgradeError(w, err)
 		return
 	}
-	preview.TargetBuild = a.agentUpgradeBuildInfo(preview.TargetVersion)
-	writeJSON(w, http.StatusOK, preview)
+	a.writeAgentUpgradePreview(w, preview, id)
 }
 
 func (a *apiHandlers) releaseAgentUpgrade(w http.ResponseWriter, r *http.Request) {
@@ -259,9 +289,15 @@ func (a *apiHandlers) releaseAgentUpgrade(w http.ResponseWriter, r *http.Request
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if err := svc.Release(r.Context(), id, chi.URLParam(r, "uuid"), a.agentUpgradeActor(r), req.Note); err != nil {
-		writeAgentUpgradeError(w, err)
+	node := chi.URLParam(r, "uuid")
+	r, audit, ok := a.authorizeAgentUpgradeMutation(w, r, auth.PlatformAgentUpgradeRelease, id, node, "")
+	if !ok {
 		return
 	}
+	if err := svc.Release(r.Context(), id, node, a.agentUpgradeActor(r), req.Note); err != nil {
+		writeAuditedAgentUpgradeError(w, err, audit, id)
+		return
+	}
+	audit(http.StatusNoContent, id)
 	w.WriteHeader(http.StatusNoContent)
 }

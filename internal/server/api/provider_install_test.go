@@ -37,7 +37,7 @@ func TestInstallAgentOnInstanceContinuesAfterPrecheckError(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: svc}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
 		"external_id":"inst-1",
 		"server_url":"https://proxy.example/control",
 		"password":"pw"
@@ -115,7 +115,7 @@ func TestInstallAgentOnInstanceRejectsInvalidServerURLBeforeCreatingNode(t *test
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: svc}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
 		"external_id":"inst-1",
 		"server_url":"https://control.example?unsafe=1"
 	}`)))
@@ -242,7 +242,7 @@ func TestInstallAgentOnInstanceFailureKeepsReasonOutOfGatewayStatus(t *testing.T
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: svc}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
 		"external_id":"inst-1",
 		"server_url":"https://control.example",
 		"connect_mode":"agent_dial",
@@ -281,7 +281,7 @@ func providerInstallHandlers(t *testing.T, drv provider.Driver, dbName, kind str
 }
 
 func postProviderInstall(h *apiHandlers, providerID uint, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", strings.NewReader(body))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(providerID)}))
 	rec := httptest.NewRecorder()
 	h.installAgentOnInstance(rec, req)

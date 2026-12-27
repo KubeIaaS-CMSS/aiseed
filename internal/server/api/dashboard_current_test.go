@@ -36,6 +36,7 @@ func TestDashboardCurrentMetricsUseExistingOnlineHardwareAndFreshSamples(t *test
 				if err := st.DB().Create(&n).Error; err != nil {
 					t.Fatal(err)
 				}
+				grantTestNode(t, st, &n)
 			}
 			now := time.Now().UnixMilli()
 			value := 12.0
@@ -68,7 +69,7 @@ func TestDashboardCurrentMetricsUseExistingOnlineHardwareAndFreshSamples(t *test
 				return out, nil
 			}}}
 			rec := httptest.NewRecorder()
-			h.dashboardSummary(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/summary", nil))
+			h.dashboardSummary(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/dashboard/summary", nil))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
@@ -196,7 +197,7 @@ func TestDashboardSummaryRetainsInventoryWhenMetricsFail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := n.store.CreateDeployment(&store.Deployment{Name: "serving", ModelID: model.ID, Replicas: 1, Sleepable: true}); err != nil {
+			if _, err := n.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "serving", ModelID: model.ID, Replicas: 1, Sleepable: true}); err != nil {
 				t.Fatal(err)
 			}
 			var logs bytes.Buffer
@@ -204,7 +205,7 @@ func TestDashboardSummaryRetainsInventoryWhenMetricsFail(t *testing.T) {
 			read := func() dto.DashboardSummary {
 				t.Helper()
 				rec := httptest.NewRecorder()
-				h.dashboardSummary(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/summary", nil))
+				h.dashboardSummary(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/dashboard/summary", nil))
 				if rec.Code != http.StatusOK {
 					t.Fatalf("healthy inventory status=%d body=%s", rec.Code, rec.Body.String())
 				}
@@ -246,9 +247,11 @@ func TestDashboardSummaryRetainsInventoryWhenMetricsFail(t *testing.T) {
 				t.Fatalf("calls=%d logs=%s", calls, logs.String())
 			}
 			// Inventory keeps updating even while metrics remain unavailable.
-			if err := n.store.DB().Create(&store.Node{UUID: "new-node", State: store.NodeStateOnline}).Error; err != nil {
+			newNode := &store.Node{UUID: "new-node", State: store.NodeStateOnline}
+			if err := n.store.DB().Create(newNode).Error; err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, n.store, newNode)
 			if updated := read(); updated.Nodes.Total != before.Nodes.Total+1 || updated.Nodes.Online != before.Nodes.Online+1 {
 				t.Fatalf("inventory froze: %+v", updated.Nodes)
 			}

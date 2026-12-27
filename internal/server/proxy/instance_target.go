@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -27,13 +28,32 @@ func (p *Proxy) pinnedTarget(r *http.Request, modelName string) (dep *store.Depl
 	if uuid == "" {
 		return nil, target{}, false, nil, false
 	}
-	inst, err := p.store.InstanceByUUID(uuid)
+	scope := keyScopeFrom(r.Context())
+	var inst *store.Instance
+	var err error
+	if scope != nil && scope.TenantID != 0 {
+		inst, err = p.store.InstanceByUUIDForTenant(uuid, scope.TenantID)
+		if errors.Is(err, store.ErrNotFound) {
+			// Preserve the gateway's established 403 for a real foreign target
+			// while keeping the tenant-scoped row as the only usable result. The
+			// global existence check is used only to classify the refusal and no
+			// foreign deployment data is returned.
+			if _, foreignErr := p.store.InstanceByUUID(uuid); foreignErr == nil {
+				return nil, target{}, true, refuse(ErrorModelAccessDenied, map[string]any{"model": modelName}), false
+			}
+		}
+	} else {
+		inst, err = p.store.InstanceByUUID(uuid)
+	}
 	if err != nil {
 		return nil, target{}, true, refuse(ErrorInstanceNotFound, map[string]any{"instance": uuid}), false
 	}
-	dep, err = p.store.GetDeployment(inst.DeploymentID)
+	dep, err = p.deploymentForScope(scope, inst.DeploymentID)
 	if err != nil || dep.ServedName != modelName {
 		return nil, target{}, true, refuse(ErrorInstanceModelMismatch, map[string]any{"instance": uuid, "model": modelName}), false
+	}
+	if scope := keyScopeFrom(r.Context()); scope != nil && !scope.AllowsDeployment(dep) {
+		return dep, target{}, true, refuse(ErrorModelAccessDenied, map[string]any{"model": modelName}), false
 	}
 	// Sleep is judged by planning.InstanceAsleep, the predicate the load
 	// balancing path and the deployment row use. Reading the reported level

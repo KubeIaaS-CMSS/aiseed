@@ -114,7 +114,7 @@ func TestWorkerSurvivesReconcilePanicAndKeepsDrainingTheQueue(t *testing.T) {
 		if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/panic-guard"}); err != nil {
 			t.Fatal(err)
 		}
-		dep, err := createTestDeployment(t, st, &store.Deployment{
+		dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 			Name: name + "-deployment", ModelID: model.ID, NodeID: node.ID, ServedName: name,
 			Engine: "vllm", State: "active", QuickParams: `{"max_model_len":512}`,
 		})

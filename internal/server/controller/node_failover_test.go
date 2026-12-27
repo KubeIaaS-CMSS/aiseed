@@ -46,6 +46,7 @@ func newFailoverFixture(t *testing.T, name string, count int) *failoverFixture {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node.ID)
 		node.NetworkInventory = managementInventoryJSON(t, fmt.Sprintf("10.0.2.%d", i+1))
 		seen := time.Now()
 		node.LastSeenAt = &seen
@@ -144,7 +145,7 @@ func (f *failoverFixture) restore(t *testing.T, node *store.Node) {
 func (f *failoverFixture) multiNode(t *testing.T, name string) *store.Deployment {
 	t.Helper()
 	nodeIDs, _ := json.Marshal([]uint{f.nodes[0].ID, f.nodes[1].ID})
-	dep, err := createTestDeployment(t, f.st, &store.Deployment{
+	dep, err := createTestDeployment(t, f.st, &store.Deployment{TenantID: 1,
 		Name: name, ModelID: f.model.ID, NodeID: f.nodes[0].ID, NodeIDs: string(nodeIDs), ServedName: name, Engine: "vllm", State: "active",
 		NNodes: 2, DistGroup: name + "-group", MasterAddr: managementIP(*f.nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`,
 	})
@@ -327,7 +328,7 @@ func TestNoMoveWhenReplacementIsOffOrNoNodeFits(t *testing.T) {
 // and the candidate pool starts it on another node.
 func TestALostSingleNodeReplicaStartsOnAnotherNode(t *testing.T) {
 	f := newFailoverFixture(t, "failover-pool", 2)
-	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{
+	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{TenantID: 1,
 		Name: "failover-pool", ModelID: f.model.ID, NodeID: f.nodes[0].ID, ServedName: "failover-pool", Engine: "vllm", State: "active", Replicas: 1,
 	}, nil)
 	if err != nil {
@@ -371,7 +372,7 @@ func TestALostSingleNodeReplicaStartsOnAnotherNode(t *testing.T) {
 // with its node.
 func TestAPinnedReplicaStaysOnItsLostNode(t *testing.T) {
 	f := newFailoverFixture(t, "failover-pinned", 2)
-	dep, err := createTestDeployment(t, f.st, &store.Deployment{
+	dep, err := createTestDeployment(t, f.st, &store.Deployment{TenantID: 1,
 		Name: "failover-pinned", ModelID: f.model.ID, NodeID: f.nodes[0].ID, ServedName: "failover-pinned", Engine: "vllm", State: "active", Replicas: 1,
 	})
 	if err != nil {
@@ -450,7 +451,7 @@ func TestADrainingNodesReplicaMovesAfterItsReplacementRuns(t *testing.T) {
 // would wait for that card forever.
 func TestAFailedAttemptsContainerGoesBeforeTheRetryLooksForANode(t *testing.T) {
 	f := newFailoverFixture(t, "failed-attempt-cleanup", 1)
-	dep, err := createTestDeployment(t, f.st, &store.Deployment{
+	dep, err := createTestDeployment(t, f.st, &store.Deployment{TenantID: 1,
 		Name: "failed-attempt-cleanup", ModelID: f.model.ID, NodeID: f.nodes[0].ID, ServedName: "failed-attempt-cleanup", Engine: "vllm", State: "active", Replicas: 1, Sleepable: true,
 	})
 	if err != nil {
@@ -486,7 +487,7 @@ func TestAFailedAttemptsContainerGoesBeforeTheRetryLooksForANode(t *testing.T) {
 // whichever node the pool would rank first; the hint is used once.
 func TestAHintedReplicaStartsOnItsNamedNodeOnce(t *testing.T) {
 	f := newFailoverFixture(t, "place-on", 3)
-	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{
+	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{TenantID: 1,
 		Name: "place-on", ModelID: f.model.ID, NodeID: f.nodes[0].ID, ServedName: "place-on", Engine: "vllm", State: "active", Replicas: 1,
 	}, nil)
 	if err != nil {
@@ -535,6 +536,7 @@ func TestADrainingNodesPDRoleMovesAfterItsReplacementRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, f.st, spare.ID)
 	if err := f.st.DB().Create(&store.GPU{NodeID: spare.ID, Index: 0, UUID: "drain-pd-n3-gpu0", Name: "NVIDIA GeForce RTX 4090", Vendor: "nvidia", ArchID: "sm_89", ComputeCapability: "8.9", MemoryTotal: 24 << 30}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -623,6 +625,7 @@ func TestALostPDUnitMovesToASpareNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, f.st, spare.ID)
 	if err := f.st.DB().Create(&store.GPU{NodeID: spare.ID, Index: 0, UUID: "failover-pd-n3-gpu0", Name: "NVIDIA GeForce RTX 4090", Vendor: "nvidia", ArchID: "sm_89", ComputeCapability: "8.9", MemoryTotal: 24 << 30}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -688,7 +691,7 @@ func TestALostPDUnitMovesToASpareNode(t *testing.T) {
 // the downtime.
 func TestAServerJustStartedDoesNotCountItsOwnDowntime(t *testing.T) {
 	f := newFailoverFixture(t, "failover-restart", 2)
-	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{
+	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{TenantID: 1,
 		Name: "failover-restart", ModelID: f.model.ID, NodeID: f.nodes[0].ID, ServedName: "failover-restart", Engine: "vllm", State: "active", Replicas: 1,
 	}, nil)
 	if err != nil {
@@ -772,7 +775,7 @@ func TestAMultiNodeUnitsGraceStartsWithTheServer(t *testing.T) {
 // container when it reconnects.
 func TestARetryDoesNotWaitForAFailedAttemptsOfflineNode(t *testing.T) {
 	f := newFailoverFixture(t, "retry-offline", 2)
-	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{
+	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{TenantID: 1,
 		Name: "retry-offline", ModelID: f.model.ID, NodeID: f.nodes[0].ID, ServedName: "retry-offline", Engine: "vllm", State: "active", Replicas: 1,
 	}, nil)
 	if err != nil {

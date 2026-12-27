@@ -44,7 +44,7 @@ func TestDGPULimitChangeIsPushedInPlace(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/quota"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "quota", Engine: "vllm", State: "active", VRAMLimitBytes: 4 << 30, PartitionBackend: "nvidia-dgpu", QuickParams: `{"max_model_len":512}`})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "quota", Engine: "vllm", State: "active", VRAMLimitBytes: 4 << 30, PartitionBackend: "nvidia-dgpu", QuickParams: `{"max_model_len":512}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestPartitionBackendDriftTriggersInstanceReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{NodeID: node.ID, State: "active", Replicas: 1, VRAMLimitBytes: 4 << 30, PartitionBackend: "nvidia-dgpu"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, NodeID: node.ID, State: "active", Replicas: 1, VRAMLimitBytes: 4 << 30, PartitionBackend: "nvidia-dgpu"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestPartitionChangeMarksRemovalOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The deployment now runs on whole cards; its instance still holds a slice.
-	dep, err := createTestDeployment(t, st, &store.Deployment{NodeID: node.ID, State: "active", Replicas: 1})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, NodeID: node.ID, State: "active", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -121,6 +121,123 @@ func (s *Store) FreshFleetNodes() ([]Node, error) {
 	return cloneNodes(c.rows), nil
 }
 
+// FreshFleetNodesForTenant returns the fleet snapshot restricted to nodes for
+// which tenantID has a current read grant. Missing tenant context is rejected.
+func (s *Store) FreshFleetNodesForTenant(tenantID uint) ([]Node, error) {
+	return s.FreshFleetNodesForTenantAction(tenantID, GrantActionRead)
+}
+
+// FreshFleetNodesForTenantAction returns the fresh fleet snapshot restricted
+// to nodes for which tenantID has the requested current grant action. Read
+// projections use GrantActionRead; scheduling and placement must use
+// GrantActionUse so a read-only inventory grant cannot authorize execution.
+func (s *Store) FreshFleetNodesForTenantAction(tenantID uint, action string) ([]Node, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	nodes, err := s.FreshFleetNodes()
+	return s.filterFleetNodesForTenantAction(nodes, tenantID, action, err)
+}
+
+// FleetNodesForTenant returns the cached fleet snapshot restricted to nodes
+// granted to tenantID. It is for read-only projections such as dashboards and
+// inventories; explicit list/facet reads and scheduling decisions use the
+// Fresh variant above.
+func (s *Store) FleetNodesForTenant(tenantID uint) ([]Node, error) {
+	return s.FleetNodesForTenantAction(tenantID, GrantActionRead)
+}
+
+// FleetNodesForTenantAction is the cached counterpart of
+// FreshFleetNodesForTenantAction. It is intended for controller paths that
+// already run on the fleet snapshot and still need an explicit grant action.
+func (s *Store) FleetNodesForTenantAction(tenantID uint, action string) ([]Node, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	nodes, err := s.FleetNodes()
+	return s.filterFleetNodesForTenantAction(nodes, tenantID, action, err)
+}
+
+func (s *Store) filterFleetNodesForTenant(nodes []Node, tenantID uint, err error) ([]Node, error) {
+	return s.filterFleetNodesForTenantAction(nodes, tenantID, GrantActionRead, err)
+}
+
+func (s *Store) filterFleetNodesForTenantAction(nodes []Node, tenantID uint, action string, err error) ([]Node, error) {
+	if err != nil || len(nodes) == 0 {
+		return nodes, err
+	}
+	ids, err := s.resourceIDsForTenantAction(tenantID, ResourceTypeNode, action)
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		allowed[id] = true
+	}
+	out := make([]Node, 0, len(nodes))
+	for _, node := range nodes {
+		if allowed[node.ID] {
+			out = append(out, node)
+		}
+	}
+	if err := s.applyTenantGPUGrants(out, tenantID, action); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// NodesByUUIDForTenant is the grant-filtered form of NodesByUUID used by
+// placement requests that pin a deployment to explicit nodes.
+func (s *Store) NodesByUUIDForTenant(uuids []string, tenantID uint) ([]Node, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	nodes, err := s.NodesByUUID(uuids)
+	if err != nil || len(nodes) == 0 {
+		return nodes, err
+	}
+	ids := make([]uint, 0, len(nodes))
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	var grants []TenantResourceGrant
+	now := time.Now().UTC()
+	if err := s.reader().Where("tenant_id = ? AND resource_type = ? AND resource_id IN ? AND status = ? AND valid_from <= ? AND (valid_until IS NULL OR valid_until > ?)", tenantID, ResourceTypeNode, ids, GrantStatusActive, now, now).Find(&grants).Error; err != nil {
+		return nil, err
+	}
+	allowed := make(map[uint]bool, len(grants))
+	for _, grant := range grants {
+		if grantAllowsAction(grant.Actions, GrantActionUse) {
+			allowed[grant.ResourceID] = true
+		}
+	}
+	out := make([]Node, 0, len(nodes))
+	for _, node := range nodes {
+		if allowed[node.ID] {
+			out = append(out, node)
+		}
+	}
+	if err := s.applyTenantGPUGrants(out, tenantID, GrantActionUse); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CountNodesForTenant counts nodes a tenant may use without loading the fleet
+// snapshot. It is used for pinned scheduling diagnostics, where the selected
+// nodes are read narrowly but the refusal still reports how many authorized
+// nodes were outside that narrow set.
+func (s *Store) CountNodesForTenant(tenantID uint) (int, error) {
+	if tenantID == 0 {
+		return 0, ErrTenantContextRequired
+	}
+	ids, err := s.resourceIDsForTenantAction(tenantID, ResourceTypeNode, GrantActionUse)
+	if err != nil {
+		return 0, err
+	}
+	return len(ids), nil
+}
+
 // rebuildFleetNodes reads the fleet into the snapshot; the caller holds the
 // lock. The counts are read before the rows: a change that lands while the
 // rows are read makes the next read rebuild again. A failed read drops the

@@ -46,6 +46,21 @@ func (s *Store) InferenceOpenAccess() (bool, error) {
 	return policy.InferenceOpenAccess, nil
 }
 
+// InferenceOpenAccessAllowed is the gateway policy. Anonymous inference is a
+// compatibility mode for a single tenant only; once the installation has
+// multiple active tenants, callers must identify the tenant with a key.
+func (s *Store) InferenceOpenAccessAllowed() (bool, error) {
+	open, err := s.InferenceOpenAccess()
+	if err != nil || !open {
+		return false, err
+	}
+	ids, err := s.ActiveTenantIDs()
+	if err != nil {
+		return false, err
+	}
+	return len(ids) <= 1, nil
+}
+
 // ReadSecurityPolicy preserves storage failures for callers that display or
 // update the policy. They must not replace an unreadable policy with defaults.
 // Missing and corrupt values retain the existing restrictive-default behavior.

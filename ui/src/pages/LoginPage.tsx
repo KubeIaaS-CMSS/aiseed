@@ -1,11 +1,12 @@
 import { CloudServerOutlined, LockOutlined, UserOutlined } from "@ant-design/icons";
 import { Alert, Button, Form, Input, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import ThemeSwitcher from "../components/ThemeSwitcher";
 import ForgotPasswordHint from "../components/ForgotPasswordHint";
+import { Input as ConsoleInput } from "../components/ui/input";
 import { BrandMark, useBranding, useDocumentBranding } from "../branding";
 
 const { Title } = Typography;
@@ -51,6 +52,8 @@ export function LoginForm({ onLogin }: { onLogin: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [form] = Form.useForm<{ username: string; password: string }>();
+  const [tenant, setTenant] = useState("");
+  const tenantFieldID = useId();
 
   async function submit(values: { username: string; password: string }) {
     setLoading(true);
@@ -60,7 +63,7 @@ export function LoginForm({ onLogin }: { onLogin: () => void }) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
+        body: JSON.stringify(tenant.trim() ? { ...values, tenant: tenant.trim() } : values),
       });
       if (res.status === 429) {
         const retryAfter = res.headers.get("Retry-After") ?? "";
@@ -90,6 +93,12 @@ export function LoginForm({ onLogin }: { onLogin: () => void }) {
       <Form.Item label={t("password")} name="password" rules={[{ required: true, whitespace: true, message: t("passwordRequired") }]}>
         <Input.Password size="large" prefix={<LockOutlined />} placeholder={t("password")} autoComplete="current-password" onChange={() => error && setError("")} />
       </Form.Item>
+      <div className="space-y-2">
+        <label htmlFor={tenantFieldID}>{t("tenant")}</label>
+        <ConsoleInput id={tenantFieldID} size="lg" aria-describedby={`${tenantFieldID}-hint`} value={tenant}
+          autoCapitalize="none" autoComplete="off" onChange={(event) => { setTenant(event.target.value); if (error) setError(""); }} />
+        <p id={`${tenantFieldID}-hint`} className="text-label text-fg-muted">{t("tenantHint")}</p>
+      </div>
       <div className="auth-error-slot">
         {error && <Alert type="error" showIcon message={error} role="alert" />}
       </div>

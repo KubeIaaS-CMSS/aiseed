@@ -69,7 +69,7 @@ func holdWaitOf(t *testing.T, a *Accountant, depID uint) (count, sumMS float64) 
 // operator's sleep) was never held and is not.
 func TestGatewayCountsTheWaitOfHeldRequests(t *testing.T) {
 	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, `{"ok":true}`) })
-	p, acct, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "vllm", Sleepable: true})
+	p, acct, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: "vllm", Sleepable: true})
 	t.Cleanup(closeUpstream)
 	if err := updateInstanceRow(storeOf(p.store), "omni-instance", map[string]any{"sleep_level": 1}); err != nil {
 		t.Fatal(err)

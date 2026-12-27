@@ -21,7 +21,7 @@ func TestCreateInstancesRejectsUnavailableModelFiles(t *testing.T) {
 				}
 				fileID = file.ID
 			}
-			dep, err := f.st.CreateDeployment(&Deployment{Name: "reader", ServedName: "reader", ModelID: f.model.ID, State: DeployActive})
+			dep, err := f.st.CreateDeployment(&Deployment{TenantID: testTenantID(t, f.st), Name: "reader", ServedName: "reader", ModelID: f.model.ID, State: DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestCreateInstancesRechecksPlannedFileIdentity(t *testing.T) {
 			case "state":
 				planned.State = proto.MFRegistered
 			}
-			dep, err := f.st.CreateDeployment(&Deployment{Name: "planned", ServedName: "planned", ModelID: f.model.ID, State: DeployActive})
+			dep, err := f.st.CreateDeployment(&Deployment{TenantID: testTenantID(t, f.st), Name: "planned", ServedName: "planned", ModelID: f.model.ID, State: DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +100,7 @@ func TestCreateInstancesHoldsFileReservationThroughTransaction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := f.st.CreateDeployment(&Deployment{Name: "transaction", ServedName: "transaction", ModelID: f.model.ID, State: DeployActive})
+			dep, err := f.st.CreateDeployment(&Deployment{TenantID: testTenantID(t, f.st), Name: "transaction", ServedName: "transaction", ModelID: f.model.ID, State: DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}

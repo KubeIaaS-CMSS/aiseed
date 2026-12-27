@@ -262,7 +262,7 @@ func TestPlaygroundCatalogServesThinkingPresetPerModel(t *testing.T) {
 	node, _ := st.RegisterNode("thinking-node", store.HashToken("token"), "thinking-node")
 	add := func(model *store.Model, served, engine string, port int) {
 		t.Helper()
-		dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: served, State: "active", Engine: engine})
+		dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: served, State: "active", Engine: engine})
 		if err != nil {
 			t.Fatal(err)
 		}

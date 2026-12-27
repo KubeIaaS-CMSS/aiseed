@@ -68,7 +68,7 @@ func TestKunlunEvaluateRejectsSleepWithoutSelectedNode(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		router.ServeHTTP(rec, req)
-		if !strings.Contains(rec.Body.String(), "sleep_unsupported_on_node") {
+		if !strings.Contains(rec.Body.String(), `"code":"ACCELERATOR_FEATURE_UNSUPPORTED"`) || !strings.Contains(rec.Body.String(), `"feature":"engine_sleep"`) {
 			t.Fatalf("sleep bypass: status=%d body=%s", rec.Code, rec.Body.String())
 		}
 	}
@@ -121,7 +121,7 @@ func TestKunlunAutomaticSleepReportsRefusalThroughRouter(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
-		if rec.Code >= 500 || !strings.Contains(rec.Body.String(), "sleep_unsupported_on_node") {
+		if rec.Code >= 500 || !strings.Contains(rec.Body.String(), `"reason":"accelerator_feature_unsupported"`) || !strings.Contains(rec.Body.String(), `"feature":"engine_sleep"`) {
 			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
 		}
 	}

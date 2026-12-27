@@ -102,7 +102,7 @@ func TestLaunchInputConsentsOnlyForTheOperatorsCards(t *testing.T) {
 func TestDeploymentLaunchOffItsPinnedNodeCarriesNoConsent(t *testing.T) {
 	st := foreignStore(t)
 	node := foreignHeldNode(t, st, "h20", proto.PartitionSafetyForeignTracked, reporterForeign)
-	dep := &store.Deployment{Engine: "vllm", Placement: `{"gpus":[0]}`, NNodes: 1}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm", Placement: `{"gpus":[0]}`, NNodes: 1}
 	pinned := map[string][]string{"aiseed.ai/node": {node.UUID}}
 	for _, tc := range []struct {
 		name string

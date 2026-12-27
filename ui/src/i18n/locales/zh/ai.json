@@ -126,10 +126,16 @@
   "panel": {
     "shortcut": "⌘I / Ctrl+I",
     "headerTooltip": "AI 助手（⌘I / Ctrl+I）",
-    "model": "模型",
-    "platformModels": "本平台部署的模型",
-    "aiServices": "已配置的 AI 服务",
-    "serviceDefault": "默认服务",
+    "backend": {
+      "external": "外部模型",
+      "inference_service": "推理服务",
+      "loading": "正在读取助手配置…",
+      "error": "无法读取助手配置。",
+      "forbidden": "没有使用助手的权限。",
+      "empty": "尚未配置助手，请联系租户管理员。",
+      "unavailable": "服务不可用，请在设置中重新选择或联系管理员。",
+      "settings": "集成设置"
+    },
     "newThread": "新对话",
     "close": "关闭",
     "about": "关于：",

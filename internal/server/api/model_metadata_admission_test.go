@@ -38,6 +38,8 @@ func TestLocalRegistrationRejectsKnownMissingShard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	h := apiHandlers{d: Deps{Store: st, CallNode: func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
 		if method != proto.RPCRegisterPath {
 			t.Fatalf("unexpected %s", method)
@@ -50,12 +52,12 @@ func TestLocalRegistrationRejectsKnownMissingShard(t *testing.T) {
 	}}}
 	body, _ := json.Marshal(map[string]string{"node_uuid": node.UUID, "path": root})
 	w := httptest.NewRecorder()
-	h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
+	h.registerLocalModel(w, tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
 	shared, err := st.CreateStorage(&store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: filepath.Dir(root), Export: "example:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = h.importOne(context.Background(), shared, node, filepath.Dir(root), dto.StorageImportItem{RelPath: filepath.Base(root), Source: "local", SourceID: "incomplete"})
+	_, err = h.importOne(tenantTestContext(t.Context()), shared, node, filepath.Dir(root), dto.StorageImportItem{RelPath: filepath.Base(root), Source: "local", SourceID: "incomplete"})
 	if err == nil || !strings.Contains(err.Error(), "part-b.safetensors") {
 		t.Fatalf("storage import lost missing shard: %v", err)
 	}
@@ -93,12 +95,14 @@ func TestImportAdmissionAcrossEntrypoints(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					grantTestNode(t, st, node)
 					root := t.TempDir()
 					modelPath := filepath.Join(root, "model")
 					shared, err := st.CreateStorage(&store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: root, Export: "example:/models"}, nil)
 					if err != nil {
 						t.Fatal(err)
 					}
+					grantStorageTestResource(t, st, store.ResourceTypeStorage, shared.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 					h := apiHandlers{d: Deps{Store: st, CallNode: func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
 						if uuid != node.UUID {
 							t.Fatalf("wrong node %s", uuid)
@@ -130,13 +134,13 @@ func TestImportAdmissionAcrossEntrypoints(t *testing.T) {
 					accepted := tc.localOK
 					var failure string
 					if entrance == "local" {
-						_, previewErr := h.buildLocalModelPreview(context.Background(), node.UUID, modelPath)
+						_, previewErr := h.buildLocalModelPreview(tenantTestContext(t.Context()), node.UUID, modelPath)
 						if (previewErr == nil) != accepted {
 							t.Fatalf("preview error=%v accepted=%v", previewErr, accepted)
 						}
 						body, _ := json.Marshal(map[string]string{"node_uuid": node.UUID, "path": modelPath})
 						w := httptest.NewRecorder()
-						h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
+						h.registerLocalModel(w, tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
 						wantCode := http.StatusBadRequest
 						if accepted {
 							wantCode = http.StatusCreated
@@ -147,7 +151,7 @@ func TestImportAdmissionAcrossEntrypoints(t *testing.T) {
 						failure = w.Body.String()
 					} else {
 						accepted = tc.storageOK
-						_, err := h.importOne(context.Background(), shared, node, root, dto.StorageImportItem{RelPath: "model", Source: "local", SourceID: "model"})
+						_, err := h.importOne(tenantTestContext(t.Context()), shared, node, root, dto.StorageImportItem{RelPath: "model", Source: "local", SourceID: "model"})
 						if (err == nil) != accepted {
 							t.Fatalf("import error=%v accepted=%v", err, accepted)
 						}

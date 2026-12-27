@@ -94,6 +94,9 @@ func TestCloudMigrationIsAtomicAndIdempotent(t *testing.T) {
 						!reopened.DB().Migrator().HasIndex(&cloudstore.CloudResourceLease{}, "idx_cloud_resource_leases_operation_id") {
 						t.Fatal("Cloud identity constraints missing")
 					}
+					if !reopened.DB().Migrator().HasColumn(&cloudstore.CloudResourceLease{}, "TenantID") {
+						t.Fatal("Cloud lease tenant ownership column missing")
+					}
 				}()
 			}
 		})

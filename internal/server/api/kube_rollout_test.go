@@ -9,7 +9,7 @@ import (
 
 func TestKubeRolloutOfACloudEntryOverTheWire(t *testing.T) {
 	rig := newKubeSourceRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider))
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider)))
 	uuid := decodeKube[map[string]any](t, rec)["uuid"].(string)
 	path := "/api/v1/kube/clusters/" + uuid + "/rollout"
 
@@ -45,7 +45,7 @@ func TestKubeRolloutOfACloudEntryOverTheWire(t *testing.T) {
 func TestKubeRolloutRefusals(t *testing.T) {
 	rig := newKubeSourceRig(t)
 	// An entry made by hand: the server has no way into its cluster.
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody))
 	uuid := decodeKube[map[string]any](t, rec)["uuid"].(string)
 	rec = rig.do(rig.session, http.MethodGet, "/api/v1/kube/clusters/"+uuid+"/rollout", "")
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"KUBE_CLUSTER_NO_SOURCE"`) {
@@ -58,7 +58,7 @@ func TestKubeRolloutRefusals(t *testing.T) {
 		t.Fatalf("anonymous = %d", rec.Code)
 	}
 	// The cluster refuses the read: what it said, and at which step.
-	rec = rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider))
+	rec = withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider)))
 	cloud := decodeKube[map[string]any](t, rec)["uuid"].(string)
 	rig.api.mu.Lock()
 	rig.api.reads = map[string]string{"/apis/apps/v1/namespaces/aiseed-system/daemonsets/aiseed-agent": `{"status":{"observedGeneration":1,"desiredNumberScheduled":1}}`}

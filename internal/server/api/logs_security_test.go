@@ -20,13 +20,13 @@ func TestLogsRejectUnsafeQueriesWithRealStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = logs.Close(); _ = h.store.Close() })
-	if err := logs.Append([]logstore.Entry{{TimeMS: time.Now().UnixMilli(), Instance: "instance", Source: "instance", Level: "info", Line: "null log entry"}}); err != nil {
+	if err := logs.Append([]logstore.Entry{{TimeMS: time.Now().UnixMilli(), Instance: "inst-0", Source: "instance", Level: "info", Line: "null log entry"}}); err != nil {
 		t.Fatal(err)
 	}
 	var logged bytes.Buffer
 	h.router = Router(Deps{Store: h.store, AuthSigner: h.signer, Log: slog.New(slog.NewTextHandler(&logged, nil)),
 		LogsSearch: func(f LogsFilter) (LogsPage, error) {
-			result, err := logs.Search(logstore.Filter{Query: f.Query, Source: f.Source})
+			result, err := logs.Search(logstore.Filter{Query: f.Query, Source: f.Source, Instances: f.Instances})
 			page := LogsPage{}
 			for _, entry := range result.Entries {
 				page.Items = append(page.Items, LogEntry{ID: entry.ID, Instance: entry.Instance, Node: entry.Node, Level: entry.Level, Source: entry.Source, TimeMS: entry.TimeMS, Line: entry.Line})
@@ -34,7 +34,7 @@ func TestLogsRejectUnsafeQueriesWithRealStore(t *testing.T) {
 			return page, err
 		},
 		LogsHistogram: func(f LogsFilter, bucket int64) ([]LogsBucket, error) {
-			buckets, err := logs.Histogram(logstore.Filter{Query: f.Query, Source: f.Source}, bucket)
+			buckets, err := logs.Histogram(logstore.Filter{Query: f.Query, Source: f.Source, Instances: f.Instances}, bucket)
 			var result []LogsBucket
 			for _, bucket := range buckets {
 				result = append(result, LogsBucket{StartMS: bucket.StartMS, Counts: bucket.Counts})

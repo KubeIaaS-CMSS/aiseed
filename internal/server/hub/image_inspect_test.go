@@ -41,7 +41,7 @@ func imageInspectionTestSession(t *testing.T) (*store.Store, *auth.TokenSigner, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, SessionID: session.TokenHash})
+	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: session.TokenHash})
 	if err != nil {
 		t.Fatal(err)
 	}

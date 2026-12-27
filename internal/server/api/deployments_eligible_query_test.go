@@ -34,7 +34,7 @@ func TestEvaluateLoadsEligibilityInventoryOnceForValidAndInvalidDrafts(t *testin
 			queries.Store(0)
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"eligible-node","engine":"vllm","quick_params":{"max_model_len":512}%s}`, models[0].ID, tc.extra)
 			rec := httptest.NewRecorder()
-			h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 			}

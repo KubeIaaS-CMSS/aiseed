@@ -20,10 +20,11 @@ func TestModelDownloadFailureCodesReachHTTPAndClearOnRetry(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				grantTestNode(t, r.st, node)
 				if err := r.st.DB().Model(node).Update("state", "online").Error; err != nil {
 					t.Fatal(err)
 				}
-				model, err := r.st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "org/model", Revision: "abcdef1234567890abcdef1234567890abcdef12"})
+				model, err := r.st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "org/model", Revision: "abcdef1234567890abcdef1234567890abcdef12"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -34,6 +35,7 @@ func TestModelDownloadFailureCodesReachHTTPAndClearOnRetry(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					grantStorageTestResource(t, r.st, store.ResourceTypeStorage, storage.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 					ref.NodeID, ref.StorageID, listKey = 0, storage.ID, "storages"
 					if err := r.st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: storage.ID, State: proto.StorageStateReady, Path: "/mnt/models", Writable: true}}}); err != nil {
 						t.Fatal(err)

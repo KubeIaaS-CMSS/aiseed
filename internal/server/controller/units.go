@@ -122,7 +122,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 		}
 	}
 
-	model, err := c.store.GetModel(dep.ModelID)
+	model, err := c.modelForDeployment(dep, dep.ModelID)
 	if err != nil {
 		return fmt.Errorf("deployment %d: model %d missing", dep.ID, dep.ModelID)
 	}
@@ -237,7 +237,13 @@ func (c *Controller) prepareUnits(dep *store.Deployment, pd *planning.PDPlacemen
 			return nil, false, nil //nolint:nilerr // Invalid placement is recorded as an unschedulable result.
 		}
 		for _, uuid := range pd.NodeUUIDs(mode) {
-			node, err := c.store.NodeWithGPUs(uuid)
+			var node *store.Node
+			var err error
+			if dep.TenantID != 0 {
+				node, err = c.store.NodeWithGPUsForTenant(uuid, dep.TenantID, store.GrantActionUse)
+			} else {
+				node, err = c.store.NodeWithGPUs(uuid)
+			}
 			if err != nil {
 				c.recordUnschedulable(dep, scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"detail": fmt.Sprintf("node %s: %v", uuid, err)}})
 				return nil, false, nil
@@ -508,6 +514,18 @@ func (c *Controller) unitNodes(ctx context.Context, dep *store.Deployment, deplo
 			node := deployment.nodes[uuid]
 			if node == nil {
 				continue
+			}
+			// A deployment may retain a historical node reference after its
+			// grant is revoked. Re-check node.use at launch time and apply any
+			// tenant GPU sub-scope so a stale in-memory node cannot authorize a
+			// new instance.
+			if dep.TenantID != 0 {
+				scoped, err := c.store.NodeWithGPUsForTenant(uuid, dep.TenantID, store.GrantActionUse)
+				if err != nil {
+					c.recordUnschedulable(dep, scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"detail": "node is no longer granted to the deployment tenant", "node": uuid}})
+					continue
+				}
+				node = scoped
 			}
 			if err := c.matchDeploymentRequirements(deployment, node); err != nil {
 				c.recordUnschedulable(dep, scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"detail": err.Error()}})

@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,7 @@ func newHarness(t *testing.T) (*terminalHarness, *httptest.Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTerminalTestNode(t, st, node)
 	if err := st.DB().Model(&store.Node{}).Where("id = ?", node.ID).Update("runtime_driver", "docker").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +78,18 @@ func newHarness(t *testing.T) (*terminalHarness, *httptest.Server, string) {
 	return h, server, node.UUID + "?token=" + token
 }
 
+func grantTerminalTestNode(t *testing.T, st *store.Store, node *store.Node) {
+	t.Helper()
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func fakeAgent(c net.Conn) {
 	defer c.Close()
 	info, _ := json.Marshal(proto.TermSessionInfo{User: "root", UID: 0, Shell: "/bin/sh", Cwd: "/root", Host: "fake-node"})
@@ -101,13 +115,44 @@ func fakeAgent(c net.Conn) {
 	}
 }
 
+func issueHostTerminal(t *testing.T, base, node, token string) string {
+	t.Helper()
+	body := fmt.Sprintf(`{"action":"node.host_terminal.open","target_node_uuid":%q,"reason":"verify terminal access"}`, node)
+	req, err := http.NewRequest(http.MethodPost, base+"/api/v1/platform/capabilities", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var reply struct {
+		Capability string `json:"capability"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil || resp.StatusCode != http.StatusCreated || reply.Capability == "" {
+		t.Fatalf("host capability: status=%d decode=%v", resp.StatusCode, err)
+	}
+	return reply.Capability
+}
+
+func hostTerminalPath(node string) string {
+	return "/api/v1/platform/nodes/" + node + "/host-terminal"
+}
+
+func hostTerminalProtocols(proof string) []string {
+	return []string{"aiseed.host-terminal.v1", proof}
+}
+
 func TestTerminalBridgeTranslatesFramesAndAuditsSession(t *testing.T) {
 	h, server, nodeQuery := newHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	parts := strings.SplitN(nodeQuery, "?token=", 2)
-	opts := &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + parts[1]}}}
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/v1/nodes/"+parts[0]+"/terminal?rows=40&cols=120", opts)
+	opts := &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + parts[1]}}, Subprotocols: hostTerminalProtocols(issueHostTerminal(t, server.URL, parts[0], parts[1]))}
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+hostTerminalPath(parts[0])+"?rows=40&cols=120", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +188,12 @@ func TestTerminalBridgeTranslatesFramesAndAuditsSession(t *testing.T) {
 	for time.Now().Before(deadline) {
 		rows, _ := h.store.TerminalSessions(10)
 		if len(rows) > 0 && rows[0].EndedAt != nil {
+			var audit store.AuditEvent
+			if err := h.store.DB().Where("action = ?", "platform.host_terminal.admit").First(&audit).Error; err != nil ||
+				audit.ResourceID != parts[0] || audit.Reason != "verify terminal access" || audit.CorrelationID == "" ||
+				audit.TenantID != 0 || rows[0].TenantID != 0 {
+				t.Fatalf("platform audit=%+v session=%+v err=%v", audit, rows[0], err)
+			}
 			if rows[0].BytesIn == 0 || rows[0].BytesOut == 0 || rows[0].CloseReason != webterm.ReasonShellExited {
 				t.Fatalf("audit row=%+v", rows[0])
 			}
@@ -163,13 +214,15 @@ func TestTerminalAdmissionRejectsMissingCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTerminalTestNode(t, st, node)
 	signer, _ := auth.NewTokenSigner("terminal-admission", time.Hour)
 	token := terminalSessionTestToken(t, st, signer, "admin")
 	h := api.Router(api.Deps{Store: st, Bus: st.Bus, AuthSigner: signer, Online: func(string) bool { return true }, NodeCaps: func(string) []string { return nil }, Terminal: webterm.New(st), OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) { return nil, context.Canceled }})
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/nodes/"+node.UUID+"/terminal", nil)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+hostTerminalPath(node.UUID), nil)
 	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Sec-WebSocket-Protocol", strings.Join(hostTerminalProtocols(issueHostTerminal(t, srv.URL, node.UUID, token)), ", "))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +237,7 @@ func TestTerminalAdmissionMatrixAndSettingsPreflight(t *testing.T) {
 	h, server, nodeQuery := newHarness(t)
 	parts := strings.SplitN(nodeQuery, "?token=", 2)
 	adminToken := parts[1]
+	proof := issueHostTerminal(t, server.URL, parts[0], adminToken)
 	request := func(path, token string) int {
 		req, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
 		if err != nil {
@@ -191,6 +245,7 @@ func TestTerminalAdmissionMatrixAndSettingsPreflight(t *testing.T) {
 		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Sec-WebSocket-Protocol", strings.Join(hostTerminalProtocols(proof), ", "))
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -207,25 +262,31 @@ func TestTerminalAdmissionMatrixAndSettingsPreflight(t *testing.T) {
 	if got := request(base, userToken); got != http.StatusForbidden {
 		t.Fatalf("non-admin terminal status=%d", got)
 	}
+	if got := request(base, adminToken); got != http.StatusForbidden {
+		t.Fatalf("legacy host terminal status=%d", got)
+	}
+	if got := request(hostTerminalPath("different-node"), adminToken); got != http.StatusForbidden {
+		t.Fatalf("host proof accepted for a different node: %d", got)
+	}
 	if got := request(base+"/settings", adminToken); got != http.StatusOK {
 		t.Fatalf("terminal settings status=%d", got)
 	}
 	if err := h.store.SetSetting(store.SettingTerminalPolicy, `{"enabled":false,"idle_timeout_min":10,"grace_sec":5,"max_per_node":2,"max_global":4}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := request(base, adminToken); got != http.StatusForbidden {
+	if got := request(hostTerminalPath(parts[0]), adminToken); got != http.StatusForbidden {
 		t.Fatalf("disabled terminal status=%d", got)
 	}
 	if err := h.store.SetSetting(store.SettingTerminalPolicy, `{"enabled":true,"idle_timeout_min":10,"grace_sec":5,"max_per_node":2,"max_global":4}`); err != nil {
 		t.Fatal(err)
 	}
 	h.online = false
-	if got := request(base, adminToken); got != http.StatusServiceUnavailable {
+	if got := request(hostTerminalPath(parts[0]), adminToken); got != http.StatusServiceUnavailable {
 		t.Fatalf("offline terminal status=%d", got)
 	}
 	h.online = true
 	h.caps = nil
-	if got := request(base, adminToken); got != http.StatusServiceUnavailable {
+	if got := request(hostTerminalPath(parts[0]), adminToken); got != http.StatusServiceUnavailable {
 		t.Fatalf("missing-capability terminal status=%d", got)
 	}
 	h.caps = []string{proto.CapWebterm}
@@ -273,8 +334,8 @@ func TestTerminalClientHangupAuditsClientClosed(t *testing.T) {
 	parts := strings.SplitN(nodeQuery, "?token=", 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	opts := &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + parts[1]}}}
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/v1/nodes/"+parts[0]+"/terminal?rows=40&cols=120", opts)
+	opts := &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + parts[1]}}, Subprotocols: hostTerminalProtocols(issueHostTerminal(t, server.URL, parts[0], parts[1]))}
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+hostTerminalPath(parts[0])+"?rows=40&cols=120", opts)
 	if err != nil {
 		t.Fatal(err)
 	}

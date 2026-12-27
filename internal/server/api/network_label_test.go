@@ -39,9 +39,11 @@ func TestNetworkDetachDirectFallsBackToMatchingLabel(t *testing.T) {
 	const fabric = "/api/v1/networks/1"
 	const serving = "/api/v1/networks/2"
 	const uuid = "gpu-overlap"
-	if _, err := n.store.RegisterNode(uuid, store.HashToken("local"), uuid); err != nil {
+	grantedNode1972, err := n.store.RegisterNode(uuid, store.HashToken("local"), uuid)
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode1972)
 	if _, err := n.store.SetNodeLabels(uuid, map[string]string{"pool": "training"}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,9 +83,11 @@ func TestNetworkDetachDirectFallsBackToMatchingLabel(t *testing.T) {
 func TestDirectTargetResolutionFollowsEffectiveNetwork(t *testing.T) {
 	n := newNetworkAPI(t)
 	const root = "/api/v1/networks"
-	if _, err := n.store.RegisterNode("overlap", store.HashToken("fixture"), "overlap"); err != nil {
+	grantedNode4742, err := n.store.RegisterNode("overlap", store.HashToken("fixture"), "overlap")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode4742)
 	for _, name := range []string{"first", "second"} {
 		n.expect(n.admin, http.MethodPost, root, fmt.Sprintf(`{"name":%q,"roles":["compute"],"type":"host_rdma"}`, name), http.StatusCreated)
 	}

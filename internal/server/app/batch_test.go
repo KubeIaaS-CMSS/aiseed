@@ -67,7 +67,7 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 		}
 		return batch.Reply{Status: 200, RequestID: "r", Body: []byte(`{"ok":true}`)}
 	}})
-	owner := batch.Owner{UserID: 4, APIKeyID: 40}
+	owner := batch.Owner{TenantID: appDefaultTenantID(t, st), UserID: 4, APIKeyID: 40}
 	f, err := svc.Upload(owner, "in.jsonl", strings.NewReader(twoLines))
 	if err != nil {
 		t.Fatal(err)
@@ -91,11 +91,11 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 	if done.Completed != 2 || done.Failed != 0 || done.Metadata["k"] != "v" || done.OutputFileID == "" || done.ErrorFileID != "" || done.InProgressAt == nil || done.CompletedAt == nil {
 		t.Fatalf("batch = %+v", done)
 	}
-	row, err := st.GetBatch(b.ID)
+	row, err := st.GetBatchForTenant(b.ID, appDefaultTenantID(t, st))
 	if err != nil || row.UserID != 4 || row.APIKeyID != 40 || row.Total != 2 || row.Status != store.BatchCompleted {
 		t.Fatalf("row = %+v err=%v", row, err)
 	}
-	out, err := st.GetBatchFile(done.OutputFileID)
+	out, err := st.GetBatchFileForTenant(done.OutputFileID, appDefaultTenantID(t, st))
 	if err != nil || out.Purpose != store.BatchFilePurposeOutput || out.UserID != 4 || out.Bytes == 0 {
 		t.Fatalf("output row = %+v err=%v", out, err)
 	}
@@ -105,14 +105,14 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Metadata["k"] != "v" {
 		t.Fatalf("list = %+v err=%v", rows, err)
 	}
-	if rows, _, _ := svc.ListBatchesPage(batch.Owner{UserID: 99}, nil, 0, 10); len(rows) != 0 {
+	if rows, _, _ := svc.ListBatchesPage(batch.Owner{TenantID: appDefaultTenantID(t, st), UserID: 99}, nil, 0, 10); len(rows) != 0 {
 		t.Fatalf("another user lists %+v", rows)
 	}
 	// The count is scoped the same way, without reading the rows.
 	if counts, err := svc.CountByStatus(owner, []string{batch.StatusCompleted, batch.StatusFailed}); err != nil || len(counts) != 1 || counts[batch.StatusCompleted] != 1 {
 		t.Fatalf("owner counts = %v err=%v", counts, err)
 	}
-	if counts, err := svc.CountByStatus(batch.Owner{UserID: 99}, []string{batch.StatusCompleted}); err != nil || len(counts) != 0 {
+	if counts, err := svc.CountByStatus(batch.Owner{TenantID: appDefaultTenantID(t, st), UserID: 99}, []string{batch.StatusCompleted}); err != nil || len(counts) != 0 {
 		t.Fatalf("another user counts %v err=%v", counts, err)
 	}
 	// The input file is free to delete once the batch ended; before that the
@@ -122,38 +122,88 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 	}
 }
 
+func TestBatchResourcesAreScopedToTenant(t *testing.T) {
+	svc, st := batchStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply { return batch.Reply{Status: 200} }})
+	var first store.Tenant
+	err := st.DB().Where("slug = ?", "default").First(&first).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := &store.Tenant{Slug: "tenant-batch-b", Name: "Batch B", Status: store.TenantStatusActive}
+	if err := st.DB().Create(second).Error; err != nil {
+		t.Fatal(err)
+	}
+	ownerA := batch.Owner{TenantID: first.ID, UserID: 7, APIKeyID: 70}
+	ownerB := batch.Owner{TenantID: second.ID, UserID: 7, APIKeyID: 71}
+	input := `{"custom_id":"a","method":"POST","url":"/v1/chat/completions","body":{"model":"m","messages":[]}}
+`
+	fileA, err := svc.Upload(ownerA, "a.jsonl", strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	batchA, err := svc.CreateBatch(ownerA, batch.CreateRequest{InputFileID: fileA.ID, Endpoint: batch.EndpointChat, CompletionWindow: "24h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileB, err := svc.Upload(ownerB, "b.jsonl", strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	batchB, err := svc.CreateBatch(ownerB, batch.CreateRequest{InputFileID: fileB.ID, Endpoint: batch.EndpointChat, CompletionWindow: "24h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Batch(ownerA, batchB.ID); err == nil {
+		t.Fatal("tenant A read tenant B batch")
+	}
+	if _, _, err := svc.OpenBatchFile(ownerA, batchB.ID, "input"); err == nil {
+		t.Fatal("tenant A downloaded tenant B file")
+	}
+	if _, err := svc.Cancel(ownerA, batchB.ID); err == nil {
+		t.Fatal("tenant A cancelled tenant B batch")
+	}
+	rows, _, err := svc.ListBatchesPage(ownerA, nil, 0, 10)
+	if err != nil || len(rows) != 1 || rows[0].ID != batchA.ID {
+		t.Fatalf("tenant A list = %+v err=%v", rows, err)
+	}
+	rows, _, err = svc.ListBatchesPage(ownerB, nil, 0, 10)
+	if err != nil || len(rows) != 1 || rows[0].ID != batchB.ID {
+		t.Fatalf("tenant B list = %+v err=%v", rows, err)
+	}
+}
+
 func TestBatchRepoMapsStoreErrors(t *testing.T) {
 	_, st := batchStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply { return batch.Reply{Status: 200} }})
 	repo := batchRepo{st}
-	if _, err := repo.GetFile("file-x"); err != batch.ErrNotFound {
+	if _, err := repo.GetFileForTenant(appDefaultTenantID(t, st), "file-x"); err != batch.ErrNotFound {
 		t.Errorf("missing file = %v", err)
 	}
-	if _, err := repo.GetBatch("batch_x"); err != batch.ErrNotFound {
+	if _, err := repo.GetBatchForTenant(appDefaultTenantID(t, st), "batch_x"); err != batch.ErrNotFound {
 		t.Errorf("missing batch = %v", err)
 	}
-	if err := repo.Finish("batch_x", batch.Finish{Status: batch.StatusCompleted}); err != batch.ErrNotFound {
+	if err := repo.FinishForTenant(appDefaultTenantID(t, st), "batch_x", batch.Finish{Status: batch.StatusCompleted}); err != batch.ErrNotFound {
 		t.Errorf("finish missing = %v", err)
 	}
 	now := time.Now().UTC()
-	if err := repo.CreateFile(batch.File{ID: "file-1", Purpose: batch.PurposeBatch, Filename: "f", CreatedAt: now}); err != nil {
+	if err := repo.CreateFile(batch.File{TenantID: appDefaultTenantID(t, st), ID: "file-1", Purpose: batch.PurposeBatch, Filename: "f", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.CreateBatch(batch.Batch{ID: "batch_1", InputFileID: "file-1", Endpoint: batch.EndpointChat, CompletionWindow: "24h", Status: batch.StatusInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := repo.CreateBatch(batch.Batch{TenantID: appDefaultTenantID(t, st), ID: "batch_1", InputFileID: "file-1", Endpoint: batch.EndpointChat, CompletionWindow: "24h", Status: batch.StatusInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.DeleteFile("file-1"); err != batch.ErrFileInUse {
+	if err := repo.DeleteFileForTenant(appDefaultTenantID(t, st), "file-1"); err != batch.ErrFileInUse {
 		t.Errorf("delete in use = %v", err)
 	}
-	if b, err := repo.RequestCancel("batch_1", now); err != nil || b.Status != batch.StatusCancelling {
+	if b, err := repo.RequestCancelForTenant(appDefaultTenantID(t, st), "batch_1", now); err != nil || b.Status != batch.StatusCancelling {
 		t.Errorf("cancel = %+v %v", b, err)
 	}
-	if err := repo.Finish("batch_1", batch.Finish{Status: batch.StatusCancelled, At: now}); err != nil {
+	if err := repo.FinishForTenant(appDefaultTenantID(t, st), "batch_1", batch.Finish{Status: batch.StatusCancelled, At: now}); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := repo.RequestCancel("batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
+	if b, err := repo.RequestCancelForTenant(appDefaultTenantID(t, st), "batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
 		t.Errorf("cancel finished = %+v %v", b, err)
 	}
-	if _, err := repo.RequestCancel("batch_x", now); err != batch.ErrNotFound {
+	if _, err := repo.RequestCancelForTenant(appDefaultTenantID(t, st), "batch_x", now); err != batch.ErrNotFound {
 		t.Errorf("cancel missing = %v", err)
 	}
 }
@@ -189,11 +239,11 @@ func TestConsoleBatchErrorsBecomeProductErrors(t *testing.T) {
 // The console creates a batch from a form, sees it with its input file's name,
 // downloads the output, and an invalid file is refused with its line.
 func TestBatchConsoleCreateGetAndDownload(t *testing.T) {
-	svc, _ := batchStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply {
+	svc, st := batchStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply {
 		return batch.Reply{Status: 200, RequestID: "r", Body: []byte(`{"ok":1}`)}
 	}})
 	console := batchConsole{svc}
-	caller := api.BatchCaller{UserID: 2, All: true}
+	caller := api.BatchCaller{TenantID: appDefaultTenantID(t, st), UserID: 2, All: true}
 	form := func(fields map[string]string) *multipart.Reader {
 		var buf bytes.Buffer
 		mw := multipart.NewWriter(&buf)
@@ -250,7 +300,7 @@ func TestBatchConsoleCreateGetAndDownload(t *testing.T) {
 	if _, err := console.Download(caller, created.ID, "error"); err == nil || err.(*api.BatchError).Code != api.ErrorBatchNotFound {
 		t.Fatalf("a batch with no error file = %v", err)
 	}
-	if _, err := console.Get(api.BatchCaller{UserID: 77}, created.ID); err == nil || err.(*api.BatchError).Status != 404 {
+	if _, err := console.Get(api.BatchCaller{TenantID: appDefaultTenantID(t, st), UserID: 77}, created.ID); err == nil || err.(*api.BatchError).Status != 404 {
 		t.Fatalf("another user's batch = %v", err)
 	}
 	_, err = console.CreateFromUpload(caller, form(map[string]string{"file": twoLines + `{"custom_id":"a"}` + "\n", "endpoint": "/v1/chat/completions"}))

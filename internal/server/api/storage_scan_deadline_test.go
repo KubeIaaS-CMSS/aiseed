@@ -28,10 +28,12 @@ func TestScanStorageUsesPageBudgetWithoutCancellationRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	shared, err := st.CreateStorage(&store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nas:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, shared.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: shared.ID, State: proto.StorageStateReady, Path: "/mnt/models"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +64,7 @@ func TestScanStorageUsesPageBudgetWithoutCancellationRPC(t *testing.T) {
 					return json.Marshal(proto.StorageScanResult{Complete: true})
 				},
 			}}
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/storages/1/scan", strings.NewReader(`{"cursor":"org/previous","limit":200}`))
+			req := tenantHTTPRequest(http.MethodPost, "/api/v1/storages/1/scan", strings.NewReader(`{"cursor":"org/previous","limit":200}`))
 			route := chi.NewRouteContext()
 			route.URLParams.Add("id", fmt.Sprint(shared.ID))
 			req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))

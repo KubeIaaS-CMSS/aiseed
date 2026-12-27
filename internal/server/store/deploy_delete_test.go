@@ -15,7 +15,7 @@ func TestDeleteDeploymentRemovesInstancesButKeepsEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{Name: "delete-me", NodeID: 1, State: "deleting"})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "delete-me", NodeID: 1, State: "deleting"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestDeploymentEventWithoutInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{Name: "unschedulable", NodeID: 1, State: "active"})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "unschedulable", NodeID: 1, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

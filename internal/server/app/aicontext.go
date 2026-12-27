@@ -26,8 +26,8 @@ const (
 // errorContext gathers the first hop of a diagnosis: the instance, its launch
 // command, node, schedule, recent events and logs, and the known-failure
 // findings as hypotheses.
-func (a *aiService) errorContext(instanceUUID string) (aihelper.ErrorContext, error) {
-	in, err := a.store.InstanceByUUID(instanceUUID)
+func (a *aiService) errorContext(tenantID uint, instanceUUID string) (aihelper.ErrorContext, error) {
+	in, err := a.store.InstanceByUUIDForTenant(instanceUUID, tenantID)
 	if err != nil {
 		return aihelper.ErrorContext{}, err
 	}
@@ -37,13 +37,13 @@ func (a *aiService) errorContext(instanceUUID string) (aihelper.ErrorContext, er
 		Message: in.Message, Failure: in.Failure(), Image: in.Image, Command: command, GPUIndexes: instanceGPUs(*in),
 		TailLines: seedTailLines, ErrorLines: seedErrorLines,
 	}
-	if dep, err := a.store.GetDeployment(in.DeploymentID); err == nil {
+	if dep, err := a.store.GetDeploymentForTenant(in.DeploymentID, tenantID); err == nil {
 		c.DeploymentName = dep.Name
 	}
 	if n, err := a.store.NodeByID(in.NodeID); err == nil {
 		c.NodeUUID = n.UUID
 		// A node that cannot be profiled is a smaller seed, not a failed answer.
-		if profile, err := a.NodeProfile(n.UUID); err == nil {
+		if profile, err := a.nodeProfileForTenant(n.UUID, tenantID); err == nil {
 			c.Node = profile
 		}
 	}
@@ -129,12 +129,12 @@ func eventLines(evs []store.InstanceEvent) []aihelper.EventLine {
 }
 
 // modelContext seeds a model question with its metadata and the fleet fit.
-func (a *aiService) modelContext(modelID uint) (aihelper.ModelContext, error) {
-	meta, err := a.ModelMeta(modelID)
+func (a *aiService) modelContext(tenantID, modelID uint) (aihelper.ModelContext, error) {
+	meta, err := a.modelMetaForTenant(modelID, tenantID)
 	if err != nil {
 		return aihelper.ModelContext{}, err
 	}
-	fit, err := a.ModelFit(modelID)
+	fit, err := a.ModelFit(tenantID, modelID)
 	if err != nil {
 		return aihelper.ModelContext{}, err
 	}

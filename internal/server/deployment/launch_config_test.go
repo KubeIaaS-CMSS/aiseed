@@ -9,7 +9,7 @@ import (
 
 func launchConfigNode(t *testing.T, st *store.Store, uuid string) {
 	t.Helper()
-	if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+	if _, err := registerNodeForTest(t, st, uuid, store.HashToken("token"), uuid); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{

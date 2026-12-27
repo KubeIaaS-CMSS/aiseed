@@ -31,7 +31,7 @@ func TestLocalDirectoryForceRechecksPhysicalFacts(t *testing.T) {
 			})
 			rec := httptest.NewRecorder()
 			body := fmt.Sprintf(`{"node_uuid":"node-1","path":"/models/example","force":%t}`, tc.force)
-			h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body)))
+			h.registerLocalModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body)))
 			if rec.Code != tc.status {
 				t.Fatalf("HTTP %d, want %d: %s", rec.Code, tc.status, rec.Body.String())
 			}

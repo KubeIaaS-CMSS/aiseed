@@ -57,9 +57,11 @@ func TestEvaluatePersistsTheCatalogWeightItPreviewedWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("weight-backfill-node", store.HashToken("token"), "weight-backfill-node"); err != nil {
+	node, err := st.RegisterNode("weight-backfill-node", store.HashToken("token"), "weight-backfill-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus("weight-backfill-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "weight-backfill-node", GPUVendor: "nvidia", Framework: "cuda"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true}},
@@ -68,7 +70,7 @@ func TestEvaluatePersistsTheCatalogWeightItPreviewedWith(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","model_id":%d,"engine":"vllm","node_uuid":"weight-backfill-node","placement":{}}`, template.ID, model.ID)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -99,7 +101,7 @@ func TestEvaluateKeepsQuotedJSONExtraArgsInArgv(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"nvfp4-speculative-draft","engine":"vllm","node_uuid":"","extra_args":"--load-format\nfastsafetensors\n--speculative-config\n'{\"model\":\"/models/draft\",\"num_speculative_tokens\":4}'\n--enable-auto-tool-choice","quick_params":{"reasoning_parser":"gemma4","tool_call_parser":"gemma4"},"placement":{}}`, template.ID)
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}

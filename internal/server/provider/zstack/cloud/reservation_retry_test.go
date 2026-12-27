@@ -19,7 +19,7 @@ func TestCloudRejectedReservationDoesNotBlockNextAttempt(t *testing.T) {
 			t.Run(fmt.Sprintf("HTTP%d/%s", status, retryInstance), func(t *testing.T) {
 				st, svc, fixture := newCloudRuntimeFixture(t)
 				ledger := cloudstore.New(st.DB())
-				req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+				req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 				fixture.reserveFailureStatus.Store(int32(status))
 				var apiErr *apiclient.APIError
 				if err := svc.BeforeCreate(t.Context(), req); !errors.As(err, &apiErr) || apiErr.StatusCode != status || apiErr.OutcomeUnknown {
@@ -54,7 +54,7 @@ func TestCloudPendingReservationCanResumeOnlyItsOwnOperation(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/applied=%v", state, applied), func(t *testing.T) {
 				st, svc, fixture := newCloudRuntimeFixture(t)
 				ledger := cloudstore.New(st.DB())
-				req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+				req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 				fixture.reserveFailureStatus.Store(http.StatusGatewayTimeout)
 				fixture.reserveBeforeTimeout.Store(applied)
 				var apiErr *apiclient.APIError
@@ -98,9 +98,7 @@ func TestCloudPendingReservationCanResumeOnlyItsOwnOperation(t *testing.T) {
 				if err := svc.BeforeCreate(t.Context(), req); err != nil || fixture.writes.Load() != wantWrites {
 					t.Fatalf("confirmed reservation was submitted twice: %v", err)
 				}
-				if err := svc.AfterInstanceTerminal(t.Context(), provider.InferenceNodeStopRequest{
-					NodeUUID: req.NodeUUID, InstanceUUID: req.InstanceUUID, State: proto.InstStopped,
-				}); err != nil {
+				if err := svc.AfterInstanceTerminal(t.Context(), provider.InferenceNodeStopRequest{DeploymentID: req.DeploymentID, NodeUUID: req.NodeUUID, InstanceUUID: req.InstanceUUID, State: proto.InstStopped}); err != nil {
 					t.Fatal(err)
 				}
 				if fixture.gpu.Load() || fixture.writes.Load() != wantWrites+1 {
@@ -114,7 +112,7 @@ func TestCloudPendingReservationCanResumeOnlyItsOwnOperation(t *testing.T) {
 func TestCloudRejectedRetryPreservesEarlierUnconfirmedReservation(t *testing.T) {
 	st, svc, fixture := newCloudRuntimeFixture(t)
 	ledger := cloudstore.New(st.DB())
-	req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+	req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 	fixture.reserveFailureStatus.Store(http.StatusGatewayTimeout)
 	if err := svc.BeforeCreate(t.Context(), req); err == nil {
 		t.Fatal("gateway timeout was ignored")
@@ -139,7 +137,7 @@ func TestCloudPendingReservationStillChecksLiveAllocationAndIdentity(t *testing.
 		t.Run(conflict, func(t *testing.T) {
 			st, svc, fixture := newCloudRuntimeFixture(t)
 			ledger := cloudstore.New(st.DB())
-			req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+			req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 			fixture.reserveFailureStatus.Store(http.StatusGatewayTimeout)
 			if err := svc.BeforeCreate(t.Context(), req); err == nil {
 				t.Fatal("gateway timeout was ignored")
@@ -182,7 +180,7 @@ func TestCloudReservationPropagatesPendingRecordDeletionFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.reserveFailureStatus.Store(http.StatusBadRequest)
-	req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+	req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 	err := svc.BeforeCreate(t.Context(), req)
 	var apiErr *apiclient.APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest || !strings.Contains(err.Error(), "injected lease deletion failure") {

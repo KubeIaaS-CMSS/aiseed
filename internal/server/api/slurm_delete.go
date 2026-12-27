@@ -34,7 +34,7 @@ func (a *apiHandlers) deleteSlurmCluster(w http.ResponseWriter, r *http.Request)
 	}
 	uuid := chi.URLParam(r, "uuid")
 	// What the server remembered of the entry's list goes with it.
-	gone, lookup := a.d.Store.SlurmClusterByUUID(uuid)
+	gone, lookup := a.d.Store.SlurmClusterByUUIDForTenantAction(uuid, requestTenantID(r.Context()), store.GrantActionManage)
 	if errors.Is(lookup, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, lookup)
 		return
@@ -46,7 +46,7 @@ func (a *apiHandlers) deleteSlurmCluster(w http.ResponseWriter, r *http.Request)
 	if withNodes && !a.deleteSlurmNodes(w, *gone) {
 		return
 	}
-	switch err := a.d.Store.DeleteSlurmCluster(uuid); {
+	switch err := a.d.Store.DeleteSlurmClusterForTenant(uuid, requestTenantID(r.Context())); {
 	case err == nil:
 		a.slurm.Forget(gone.ID)
 		w.WriteHeader(http.StatusNoContent)

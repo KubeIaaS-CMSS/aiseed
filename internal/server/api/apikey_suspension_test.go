@@ -14,7 +14,7 @@ import (
 func TestInferenceKeySuspensionAPI(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
-	deployment, err := rig.st.CreateDeployment(&store.Deployment{Name: "suspension-target", ServedName: "suspension-target"})
+	deployment, err := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "suspension-target", ServedName: "suspension-target"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestInferenceKeySuspensionAPI(t *testing.T) {
 	update(path, `{"suspended":false}`, http.StatusConflict, ErrorAPIKeySuspensionState)
 }
 
-func TestInferenceKeySuspensionUsesTheAuthenticatedOwner(t *testing.T) {
+func TestInferenceKeySuspensionRequiresTenantAdmin(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	admin, err := rig.st.AuthenticateUser("admin", "aiseed-test-password-2026")
@@ -111,6 +111,13 @@ func TestInferenceKeySuspensionUsesTheAuthenticatedOwner(t *testing.T) {
 	}
 	user := store.User{Username: "suspension-owner", PasswordHash: admin.PasswordHash, Role: "user"}
 	if err := rig.st.DB().Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := rig.st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.DB().Create(&store.TenantMembership{TenantID: tenant.ID, UserID: user.ID, Role: store.TenantRoleOperator, Status: store.MembershipStatusActive, Version: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	rec := rig.do("", http.MethodPost, "/api/v1/auth/login", fmt.Sprintf(`{"username":%q,"password":"aiseed-test-password-2026"}`, user.Username))
@@ -125,11 +132,11 @@ func TestInferenceKeySuspensionUsesTheAuthenticatedOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/v1/apikeys/" + auth.PrefixOf(full) + "/suspension"
-	if rec := rig.do(login.Token, http.MethodPut, path, `{"suspended":true}`); rec.Code != http.StatusNoContent {
-		t.Fatalf("owner suspension=%d %s", rec.Code, rec.Body)
+	if rec := rig.do(login.Token, http.MethodPut, path, `{"suspended":true}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("tenant operator suspension=%d %s", rec.Code, rec.Body)
 	}
-	if _, ok := rig.st.ResolveAPIKey(full); ok {
-		t.Fatal("owner suspension did not take effect")
+	if _, ok := rig.st.ResolveAPIKey(full); !ok {
+		t.Fatal("forbidden suspension changed the key")
 	}
 	if rec := rig.do(rig.session, http.MethodPut, path, `{"suspended":false}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("administrator resume=%d %s", rec.Code, rec.Body)

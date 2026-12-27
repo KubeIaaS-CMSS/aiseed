@@ -301,12 +301,10 @@ type PeerSyncHooks struct {
 // and copy its files between two locations (a storage, and a node for a
 // local storage): controller.ModelTransfers.
 type ModelTransfers interface {
-	// Sync starts or retries the peer transfer; an empty source lets the
-	// controller choose, and a rate of -1 keeps the one recorded.
-	Sync(ctx context.Context, modelID uint, nodeUUID, sourceNodeUUID string, rateLimitKiB int) (*store.ModelFile, error)
-	Probe(ctx context.Context, modelID uint, targetNodeUUID, sourceNodeUUID string) error
-	Cancel(ctx context.Context, modelID uint, nodeUUID string) (*store.ModelFile, error)
-	Copy(ctx context.Context, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error)
+	SyncForTenant(ctx context.Context, tenantID, modelID uint, nodeUUID, sourceNodeUUID string, rateLimitKiB int) (*store.ModelFile, error)
+	ProbeForTenant(ctx context.Context, tenantID, modelID uint, targetNodeUUID, sourceNodeUUID string) error
+	CancelForTenant(ctx context.Context, tenantID, modelID uint, nodeUUID string) (*store.ModelFile, error)
+	CopyForTenant(ctx context.Context, tenantID, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error)
 }
 
 // NodeRuntimeHooks is the hub's view of a node's container runtime: the

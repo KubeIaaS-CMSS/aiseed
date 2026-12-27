@@ -1392,6 +1392,26 @@ var migrations = []migration{
 	{Version: 263, Name: "agent_upgrade_settlement_index", Apply: addAgentUpgradeSettlementIndex},
 	{Version: 264, Name: "storage_node_mount_options", Apply: addStorageNodeMountOptions},
 	{Version: 265, Name: "ai_config_model_sources", Apply: addAIConfigModelSources},
+	{Version: tenantIdentityMigrationVersion, Name: tenantIdentityMigrationName, Apply: migrateTenantIdentity},
+	{Version: 267, Name: "platform_token_tenant_scope", Apply: migratePlatformTokenTenantScope},
+	{Version: 268, Name: "api_key_tenant_scope", Apply: migrateAPIKeyTenantScope},
+	{Version: 269, Name: "deployment_tenant_scope", Apply: migrateDeploymentTenantScope},
+	{Version: 270, Name: "model_tenant_scope", Apply: migrateModelTenantScope},
+	{Version: 271, Name: "batch_tenant_scope", Apply: migrateBatchTenantScope},
+	{Version: 272, Name: "benchmark_tenant_scope", Apply: migrateBenchmarkTenantScope},
+	{Version: 273, Name: "provider_tenant_scope", Apply: migrateProviderTenantScope},
+	{Version: 274, Name: "tenant_resource_grants", Apply: migrateTenantResourceGrants},
+	{Version: 275, Name: "cluster_resource_grants", Apply: migrateClusterResourceGrants},
+	{Version: 276, Name: "tenant_quota_reservations", Apply: migrateTenantQuota},
+	{Version: 277, Name: "audit_events", Apply: migrateAuditEvents},
+	{Version: 278, Name: "terminal_tenant_scope", Apply: migrateTerminalTenantScope},
+	{Version: 279, Name: "ai_config_tenant_scope", Apply: migrateAIConfigTenantScope},
+	{Version: 280, Name: "audit_integrity_and_cross_tenant", Apply: migrateAuditIntegrity},
+	{Version: 281, Name: "cloud_lease_deployment_owner", Apply: migrateCloudLeaseOwner},
+	{Version: 282, Name: "batch_tenant_page_indexes", Apply: migrateBatchTenantPageIndexes},
+	{Version: 283, Name: "tenant_local_accounts", Apply: migrateTenantLocalAccounts},
+	{Version: 284, Name: "local_account_login_status", Apply: migrateLocalAccountLoginStatus},
+	{Version: 285, Name: "tenant_invitations", Apply: migrateTenantInvitations},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1642,10 +1662,7 @@ func (s *Store) migrate() error {
 	return migrateDB(s.db, migrations)
 }
 
-// migrateDB applies an explicit migration list. Keeping the list as an
-// argument makes the marker-skip/idempotence contract testable without
-// executing every historical production migration.
-func migrateDB(db *gorm.DB, migrationList []migration) error {
+func applyMigrationSteps(db *gorm.DB, migrationList []migration) error {
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		return err
 	}

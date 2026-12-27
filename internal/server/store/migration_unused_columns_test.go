@@ -207,6 +207,7 @@ func TestStoreTypedColumnsFreshAndUpgradedSchemasConverge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	seedHistoricalUsersTable(t, upgraded)
 	if err := migrateDB(upgraded, migrations); err != nil {
 		t.Fatal(err)
 	}

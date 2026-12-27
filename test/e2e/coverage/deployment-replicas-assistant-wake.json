@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/deployment/replicas-assistant-wake",
+  "name": "An assistant request wakes a permitted sleeping inference service",
+  "priority": "P0",
+  "page_id": "assistant",
+  "control_id": "assistant.model-source",
+  "test_file": "test/e2e/assistant_wake_browser.py",
+  "test_function": "test_assistant_wake",
+  "driver_file": "test/e2e/deployment_replicas.py",
+  "command": "python3 test/e2e/deployment_replicas.py --case assistant-wake --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "tenant administrator browser and real agent",
+  "fixture": "One sleepable fake-engine container with synthetic GPU discovery, a fresh server and SQLite.",
+  "scope": "The same assistant source refuses a held level 2 sleep and can wake the same container after the hold is released.",
+  "controls": ["question", "send"],
+  "required_evidence": ["authorization", "persistence", "request", "execution", "ui", "cleanup"],
+  "missing": ["real GPU memory release", "level 1 sleep", "wake contention", "editing settings in the browser"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "held-then-wake-on-request",
+    "mainline": "A browser question returns a stable unavailable error while the original engine sleeps under a hold. Releasing the hold exposes a sleepable candidate without waking the engine. The next browser question triggers the wake, streams an answer and leaves the original container running.",
+    "binding": "test_assistant_wake()"
+  }]
+}

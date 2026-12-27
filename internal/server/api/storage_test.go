@@ -17,10 +17,31 @@ import (
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/nodelabel"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+func storageTenantContext(t *testing.T, st *store.Store, req *http.Request) *http.Request {
+	t.Helper()
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{TenantID: tenant.ID}))
+}
+
+func grantStorageTestResource(t *testing.T, st *store.Store, resourceType string, resourceID uint, actions ...string) {
+	t.Helper()
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, resourceID, 0, resourceType, actions, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestStorageUsageAggregatesManagedBytesAndDiskWatermark(t *testing.T) {
 	st, err := store.Open("file:api_storage_usage_test?mode=memory&cache=shared", bus.New())
@@ -32,6 +53,7 @@ func TestStorageUsageAggregatesManagedBytesAndDiskWatermark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeNode, node.ID, store.GrantActionRead)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys:       proto.SysInfo{Hostname: "storage", DiskTotalKB: 1024 * 1024},
 		PathUsage: []proto.PathUsage{{Kind: "models", Path: "/models", TotalBytes: 1000, AvailableBytes: 400}, {Kind: "docker", Path: "/var/lib/docker", TotalBytes: 1000, AvailableBytes: 400}},
@@ -54,7 +76,7 @@ func TestStorageUsageAggregatesManagedBytesAndDiskWatermark(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil))
+	(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, storageTenantContext(t, st, httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -82,6 +104,7 @@ func TestStorageUsageReadsTheModelsDiskNotDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeNode, node.ID, store.GrantActionRead)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: "disks"},
 		PathUsage: []proto.PathUsage{{Kind: "models", Path: "/data/models", TotalBytes: 4000, AvailableBytes: 3000},
@@ -90,7 +113,7 @@ func TestStorageUsageReadsTheModelsDiskNotDocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil))
+	(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, storageTenantContext(t, st, httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil)))
 	var got []dto.StorageNodeUsage
 	if err := unmarshalList(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -171,6 +194,7 @@ func TestStoragesAPI(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &created); err != nil || code != http.StatusCreated || !created.IsDefault || !created.AllNodes || created.Path != "/nvme/models" {
 		t.Fatalf("create = %d %s", code, body)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, created.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	// The default mark moved to the new storage.
 	first, err := st.StorageByID(1)
 	if err != nil || first.IsDefault {
@@ -187,7 +211,7 @@ func TestStoragesAPI(t *testing.T) {
 	}
 	// A deployment limited to the previous storage keeps it. That storage is
 	// no longer the default, so the refusal names the deployment.
-	if _, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "d", ServedName: "d", SaveToStorageID: first.ID},
+	if _, err := st.CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1, Name: "d", ServedName: "d", SaveToStorageID: first.ID},
 		nodelabel.Requirements{nodelabel.KeyStorage: {strconv.FormatUint(uint64(first.ID), 10)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +226,7 @@ func TestStoragesAPI(t *testing.T) {
 	if err := json.Unmarshal([]byte(spareBody), &spare); err != nil || spareCode != http.StatusCreated || spare.IsDefault {
 		t.Fatalf("spare = %d %s", spareCode, spareBody)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, spare.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if code, _ := call(admin, http.MethodDelete, fmt.Sprintf("/api/v1/storages/%d", spare.ID), ""); code != http.StatusNoContent {
 		t.Fatalf("delete unbound storage = %d", code)
 	}
@@ -228,6 +253,7 @@ func TestCreateSharedStorageProbesFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeNode, node.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	result := proto.StorageProbeResult{OK: false, Reason: "missing_client", Message: "mount helper missing"}
 	var probed []proto.StorageProbeParams
 	h := &apiHandlers{d: Deps{Store: st, Online: func(string) bool { return true },
@@ -240,7 +266,7 @@ func TestCreateSharedStorageProbesFirst(t *testing.T) {
 		}}}
 	create := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
-		h.createStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages", strings.NewReader(body)))
+		h.createStorage(rec, storageTenantContext(t, st, httptest.NewRequest(http.MethodPost, "/api/v1/storages", strings.NewReader(body))))
 		return rec.Code, rec.Body.String()
 	}
 	const body = `{"name":"model-archive","type":"nfs","export":"nfs.example.internal:/export/models"}`
@@ -287,6 +313,8 @@ func TestRescanReconcilesSharedModelFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeNode, node.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, shared.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
 		{ID: shared.ID, State: proto.StorageStateReady, Path: "/mnt/aiseed/team-nfs", Writable: true},
 	}}); err != nil {
@@ -332,7 +360,7 @@ func TestRescanReconcilesSharedModelFiles(t *testing.T) {
 			t.Fatalf("unexpected call %s", method)
 			return nil, nil
 		}}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/storages/1/scan", strings.NewReader(`{}`))
+	req := storageTenantContext(t, st, httptest.NewRequest(http.MethodPost, "/api/v1/storages/1/scan", strings.NewReader(`{}`)))
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(shared.ID))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
@@ -424,6 +452,8 @@ func TestProbeStorageWithoutANamedNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, offline)
+	grantTestNode(t, st, online)
 	var probedOn []string
 	h := &apiHandlers{d: Deps{Store: st, Online: func(uuid string) bool { return uuid == online.UUID },
 		CallNode: func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
@@ -432,7 +462,7 @@ func TestProbeStorageWithoutANamedNode(t *testing.T) {
 		}}}
 	probe := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
-		h.probeStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(body)))
+		h.probeStorage(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(body)))
 		return rec.Code, rec.Body.String()
 	}
 	code, out := probe(`{"type":"nfs","path":"/mnt/aiseed/bad-nfs","export":"nfs.example.internal:/export/does-not-exist"}`)
@@ -460,11 +490,21 @@ func TestModelStoragePresenceSaysWhetherTheStorageIsWritable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	mk := func(name, export string, enabled, writable bool) *store.Storage {
 		t.Helper()
 		row, err := st.CreateStorage(&store.Storage{Name: name, Type: proto.StorageNFS, Enabled: enabled, AllNodes: true,
 			Path: "/mnt/aiseed/" + name, Export: export}, nil)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenant.ID, row.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: row.ID, Path: "Qwen/Qwen3-0.6B", State: proto.MFPresent, SizeBytes: 10}); err != nil {
@@ -482,7 +522,7 @@ func TestModelStoragePresenceSaysWhetherTheStorageIsWritable(t *testing.T) {
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
 	var d dto.Model
-	h.fillModelPresence(&d, model.ID)
+	h.fillModelPresence(&d, model.ID, tenant.ID)
 	got := map[string]bool{}
 	for _, p := range d.Storages {
 		got[p.StorageName] = p.Writable
@@ -502,7 +542,13 @@ func TestModelStoragePresenceSaysWhetherTheStorageIsWritable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.GrantTenantResource(tenant.ID, cache.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	local := st.DefaultLocalStorageID()
+	if _, err := st.GrantTenantResource(tenant.ID, local, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, mf := range []store.ModelFile{
 		{ModelID: model.ID, StorageID: local, NodeID: node.ID, Path: "/opt/aiseed/models/q", State: proto.MFPresent},
 		{ModelID: model.ID, StorageID: cache.ID, NodeID: node.ID, Path: "/opt/aiseed/cache/team-cache/q", State: proto.MFPresent},
@@ -517,7 +563,7 @@ func TestModelStoragePresenceSaysWhetherTheStorageIsWritable(t *testing.T) {
 		t.Fatal(err)
 	}
 	d = dto.Model{}
-	h.fillModelPresence(&d, model.ID)
+	h.fillModelPresence(&d, model.ID, tenant.ID)
 	deletable := map[string]bool{}
 	for _, p := range d.Nodes {
 		deletable[p.StorageType] = p.Deletable
@@ -555,13 +601,14 @@ func TestStorageUsageCapacityKnownWireContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantStorageTestResource(t, st, store.ResourceTypeNode, node.ID, store.GrantActionRead)
 			if tc.paths != nil {
 				if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{Sys: proto.SysInfo{Hostname: "storage"}, PathUsage: tc.paths}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil))
+			(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, storageTenantContext(t, st, httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 			}

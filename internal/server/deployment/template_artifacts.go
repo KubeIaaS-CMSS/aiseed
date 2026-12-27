@@ -9,37 +9,34 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-func (s *Service) resolveTemplateWeightModelForNode(source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64, nodeID uint, pinned []uint, explicitProvider ...bool) (*store.Model, error) {
-	return s.resolveWeightArtifact(source, original, engine, quantization, weightBytes, nodeID, pinned, false, len(explicitProvider) > 0 && explicitProvider[0])
-}
-
-// resolveWeightArtifact is the registered artifact a template weight source
+// resolveWeightArtifactForTenant is the registered artifact a template weight source
 // resolves to, registering it when none serves. exactRevision is the revision
 // rule of a rank-scoped artifact: one of a known, different revision is never
 // a substitute for the revision the source names, however ready it is
 // (TemplateWeightMatchesModel), so a changed revision creates its own artifact.
-func (s *Service) resolveWeightArtifact(source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64, nodeID uint, pinned []uint, exactRevision, explicit bool) (*store.Model, error) {
-	model, err := s.templateWeightForPlanning(source, original, engine, quantization, weightBytes, nodeID, pinned, exactRevision, explicit)
+func (s *Service) resolveWeightArtifactForTenant(tenantID uint, source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64, nodeID uint, pinned []uint, exactRevision, explicit bool) (*store.Model, error) {
+	model, err := s.templateWeightForPlanningForTenant(tenantID, source, original, engine, quantization, weightBytes, nodeID, pinned, exactRevision, explicit)
 	if err != nil || model.ID != 0 {
 		return model, err
 	}
+	model.TenantID = tenantID
 	return s.d.Store.UpsertModel(model)
 }
 
-func (s *Service) templateWeightForPlanning(source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64, nodeID uint, pinned []uint, exactRevision, explicit bool) (*store.Model, error) {
+func (s *Service) templateWeightForPlanningForTenant(tenantID uint, source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64, nodeID uint, pinned []uint, exactRevision, explicit bool) (*store.Model, error) {
 	if source.RepoID == "" || original == nil {
 		return nil, store.ErrNotFound
 	}
 	var resolveErr error
-	source, resolveErr = s.resolveWeightRevision(source, nodeID)
+	source, resolveErr = s.resolveWeightRevisionForTenant(tenantID, source, nodeID)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
-	existing, findErr := s.d.Store.FindModelArtifact(source.RepoID, source.Provider, source.Revision, source.Subfolder)
+	existing, findErr := s.d.Store.FindModelArtifactForTenant(tenantID, source.RepoID, source.Provider, source.Revision, source.Subfolder)
 	if findErr != nil && findErr != store.ErrNotFound {
 		return nil, findErr
 	}
-	models, err := s.d.Store.ListModels(source.RepoID)
+	models, err := s.d.Store.ListModelsForTenant(tenantID, source.RepoID)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +78,9 @@ func (s *Service) templateWeightForPlanning(source weightSource, original *store
 			"provider": "local", "repo_id": source.RepoID, "reason": "local_model_not_registered",
 		})
 	}
-	return templateWeightModel(source, original, engine, quantization, weightBytes), nil
+	model := templateWeightModel(source, original, engine, quantization, weightBytes)
+	model.TenantID = tenantID
+	return model, nil
 }
 
 func selectExplicitTemplateArtifact(providerCandidates []store.Model, revision string, weightBytes int64, availability map[uint]templateArtifactState) *store.Model {
@@ -155,11 +154,15 @@ func (s *Service) readyModelArtifacts(models []store.Model, nodeID uint, pinned 
 	if err != nil {
 		return nil, err
 	}
+	tenantID := models[0].TenantID
 	ids := make([]uint, 0, len(models))
 	for _, model := range models {
+		if tenantID == 0 || model.TenantID != tenantID {
+			return nil, store.ErrTenantContextRequired
+		}
 		ids = append(ids, model.ID)
 	}
-	sources, err := s.d.Store.ModelSourcesFor(ids, []*store.Node{node})
+	sources, err := s.d.Store.ModelSourcesForTenant(ids, []*store.Node{node}, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -222,10 +225,6 @@ func (s *Service) templateArtifactAvailability(models []store.Model, nodeID uint
 		out[id] = state
 	}
 	return out, nil
-}
-
-func (s *Service) resolveTemplateWeightModel(source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64) (*store.Model, error) {
-	return s.resolveTemplateWeightModelForNode(source, original, engine, quantization, weightBytes, 0, nil)
 }
 
 func (s *Service) modelHasReadyArtifact(model *store.Model, nodeID uint, pinned []uint) (bool, error) {

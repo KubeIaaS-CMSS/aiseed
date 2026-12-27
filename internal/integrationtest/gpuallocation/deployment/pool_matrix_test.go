@@ -59,7 +59,7 @@ func TestPoolStrategyByEligibilityAndReplicaShape(t *testing.T) {
 					if gate.name == "requirements" {
 						req.NodeRequirements = map[string][]string{"aiseed.ai/node": {fallback.UUID}}
 					}
-					svc := deployment.New(deployment.Deps{Store: w.Store, Online: func(uuid string) bool { return gate.name != "offline" || uuid != preferred.UUID }})
+					svc := deployment.New(deployment.Deps{Store: w.Store, TenantID: func(context.Context) uint { return w.TenantID }, Online: func(uuid string) bool { return gate.name != "offline" || uuid != preferred.UUID }})
 					want := preferred
 					if gate.name != "open" {
 						want = fallback

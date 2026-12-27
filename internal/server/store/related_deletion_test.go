@@ -25,7 +25,7 @@ func relatedDeletionFixture(t *testing.T) (*Store, *Model, *Node) {
 }
 func relatedDeployment(t *testing.T, s *Store, m *Model, n *Node, name string, state DeploymentState) *Deployment {
 	t.Helper()
-	d, err := s.CreateDeployment(&Deployment{Name: name, ServedName: name, ModelID: m.ID, NodeID: n.ID, State: state})
+	d, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), Name: name, ServedName: name, ModelID: m.ID, NodeID: n.ID, State: state})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +64,12 @@ func TestRelatedModelDeletionOnlyRemovesStoppedDeploymentsWithoutInstances(t *te
 				if _, err = s.GetDeployment(d.ID); !errors.Is(err, ErrNotFound) {
 					t.Fatalf("deployment retained %v", err)
 				}
+				_, usage, err := s.TenantQuota(d.TenantID, QuotaDeployments)
+				if err != nil || usage.Reserved+usage.Running != 0 {
+					t.Errorf("related deletion quota=%+v err=%v", usage, err)
+				}
 				var tombstone DeletedDeployment
-				if err = s.db.First(&tombstone, d.ID).Error; err != nil || tombstone.Name != d.Name {
+				if err = s.db.First(&tombstone, d.ID).Error; err != nil || tombstone.Name != d.Name || tombstone.TenantID != d.TenantID {
 					t.Fatalf("tombstone %+v %v", tombstone, err)
 				}
 			} else {
@@ -154,23 +158,23 @@ func TestRelatedNodeDeletionFindsEveryExplicitReferenceAndKeepsActive(t *testing
 	if err := s.db.Model(&Deployment{}).Where("id = ?", secondary.ID).Update("node_ids", fmt.Sprintf("[%d,%d]", n.ID+99, n.ID)).Error; err != nil {
 		t.Fatal(err)
 	}
-	byRequirement, err := s.CreateDeploymentWithRequirements(&Deployment{Name: "requirement", ServedName: "requirement", ModelID: m.ID, State: DeployStopped}, nodelabel.Requirements{nodelabel.KeyNode: {n.UUID}})
+	byRequirement, err := s.CreateDeploymentWithRequirements(&Deployment{TenantID: testTenantID(t, s), Name: "requirement", ServedName: "requirement", ModelID: m.ID, State: DeployStopped}, nodelabel.Requirements{nodelabel.KeyNode: {n.UUID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	active := relatedDeployment(t, s, m, n, "active", DeployActive)
 	unrelated := relatedDeployment(t, s, m, &Node{ID: n.ID + 99}, "unrelated", DeployStopped)
-	plan, err := s.NodeDeletionPlan(n.UUID)
+	plan, err := s.NodeDeletionPlanForTenant(n.UUID, testTenantID(t, s))
 	if err != nil || len(plan) != 4 {
 		t.Fatalf("plan %+v %v", plan, err)
 	}
-	if err := s.DeleteNodeWithStoppedDeployments(n.UUID, []uint{unrelated.ID}); !errors.Is(err, ErrStateChanged) {
+	if err := s.DeleteNodeWithStoppedDeploymentsForTenant(n.UUID, []uint{unrelated.ID}, testTenantID(t, s)); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("unrelated deployment deletion %v", err)
 	}
-	if err := s.DeleteNodeWithStoppedDeployments(n.UUID, []uint{active.ID}); !errors.Is(err, ErrStateChanged) {
+	if err := s.DeleteNodeWithStoppedDeploymentsForTenant(n.UUID, []uint{active.ID}, testTenantID(t, s)); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("active deployment deletion %v", err)
 	}
-	if err := s.DeleteNodeWithStoppedDeployments(n.UUID, []uint{primary.ID, secondary.ID, byRequirement.ID}); err != nil {
+	if err := s.DeleteNodeWithStoppedDeploymentsForTenant(n.UUID, []uint{primary.ID, secondary.ID, byRequirement.ID}, testTenantID(t, s)); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []uint{primary.ID, secondary.ID, byRequirement.ID} {
@@ -187,14 +191,14 @@ func TestRelatedNodeDeletionFindsEveryExplicitReferenceAndKeepsActive(t *testing
 func TestRelatedNodeDeletionRechecksInstanceAndRollsBack(t *testing.T) {
 	s, m, n := relatedDeletionFixture(t)
 	d := relatedDeployment(t, s, m, n, "selected", DeployStopped)
-	if _, err := s.NodeDeletionPlan(n.UUID); err != nil {
+	if _, err := s.NodeDeletionPlanForTenant(n.UUID, testTenantID(t, s)); err != nil {
 		t.Fatal(err)
 	}
 	other := relatedDeployment(t, s, m, n, "other", DeployActive)
 	if err := s.CreateInstances([]*Instance{{UUID: "new-reader", DeploymentID: other.ID, NodeID: n.ID, State: proto.InstRunning}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteNodeWithStoppedDeployments(n.UUID, []uint{d.ID}); err == nil {
+	if err := s.DeleteNodeWithStoppedDeploymentsForTenant(n.UUID, []uint{d.ID}, testTenantID(t, s)); err == nil {
 		t.Fatal("new instance did not block node deletion")
 	}
 	if _, err := s.GetDeployment(d.ID); err != nil {
@@ -202,5 +206,35 @@ func TestRelatedNodeDeletionRechecksInstanceAndRollsBack(t *testing.T) {
 	}
 	if _, err := s.NodeByUUID(n.UUID); err != nil {
 		t.Fatal("node lost")
+	}
+}
+
+func TestRelatedNodeDeletionTransactionRejectsForeignSelection(t *testing.T) {
+	s, m, n := relatedDeletionFixture(t)
+	tenantID := testTenantID(t, s)
+	other, err := s.CreateTenant("node-delete-other", "Other tenant", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := relatedDeployment(t, s, m, n, "owned", DeployStopped)
+	foreign, err := s.CreateDeployment(&Deployment{TenantID: other.ID, Name: "foreign", ServedName: "foreign", NodeID: n.ID, State: DeployStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []struct {
+		tenant uint
+		want   error
+	}{{tenantID, ErrStateChanged}, {0, ErrTenantContextRequired}} {
+		if err := s.DeleteNodeWithStoppedDeploymentsForTenant(n.UUID, []uint{own.ID, foreign.ID}, scope.tenant); !errors.Is(err, scope.want) {
+			t.Fatalf("tenant %d deletion error = %v, want %v", scope.tenant, err, scope.want)
+		}
+	}
+	for _, id := range []uint{own.ID, foreign.ID} {
+		if _, err := s.GetDeployment(id); err != nil {
+			t.Fatalf("deployment %d changed after rejected deletion: %v", id, err)
+		}
+	}
+	if _, err := s.NodeByUUID(n.UUID); err != nil {
+		t.Fatal(err)
 	}
 }

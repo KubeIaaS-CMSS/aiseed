@@ -68,28 +68,38 @@ func TestManagementHealthAndEnginesAcceptJWT(t *testing.T) {
 	}
 }
 
-func TestNodeRecoveryMutationRequiresAdministrator(t *testing.T) {
+func TestNodeRecoveryMutationRequiresPlatformCapability(t *testing.T) {
 	signer, err := auth.NewTokenSigner("router-recovery-admin-secret", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	st := routerAuthStore(t)
-	r := Router(Deps{AuthSigner: signer, Store: st})
-	for _, roleStatus := range []struct {
-		role string
-		want int
-	}{{role: "user", want: http.StatusForbidden}, {role: "admin", want: http.StatusServiceUnavailable}} {
-		token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: roleStatus.role, Role: roleStatus.role})
+	if _, err := st.RegisterNode("node-1", store.HashToken("recovery-node-test"), "node-1"); err != nil {
+		t.Fatal(err)
+	}
+	trigger := &recoveryTriggerStub{}
+	r := Router(Deps{AuthSigner: signer, Store: st, Recovery: trigger})
+	const path = "/api/v1/nodes/node-1/recovery/probe"
+	const reason = "investigate the offline agent"
+	var admin string
+	for _, role := range []string{"user", "admin"} {
+		token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: role, Role: role})
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/node-1/recovery/probe", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		if rec.Code != roleStatus.want {
-			t.Fatalf("role=%s status=%d want=%d body=%s", roleStatus.role, rec.Code, roleStatus.want, rec.Body.String())
+		if rec := platformTestRequest(r, token, "", http.MethodPost, path, "", reason); rec.Code != http.StatusForbidden {
+			t.Fatalf("role=%s status=%d, want forbidden", role, rec.Code)
 		}
+		if role == "admin" {
+			admin = token
+		}
+	}
+	if trigger.uuid != "" {
+		t.Fatal("refused request triggered recovery")
+	}
+	proof := platformTestNodeCapability(t, r, admin, auth.PlatformNodeRecovery, "node-1", reason)
+	if rec := platformTestRequest(r, admin, proof, http.MethodPost, path, "", reason); rec.Code != http.StatusOK || trigger.uuid != "node-1" {
+		t.Fatalf("authorized recovery status=%d target=%q", rec.Code, trigger.uuid)
 	}
 }
 

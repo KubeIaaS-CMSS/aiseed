@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -33,6 +34,18 @@ func newSleepStateFixture(t *testing.T) sleepStateFixture {
 	if err := f.st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := f.st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+		store.GrantActionRead,
+		store.GrantActionUse,
+		store.GrantActionManage,
+		store.GrantActionTerminal,
+	}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	model, err := f.st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/sleep", Revision: "main", Name: "org/sleep",
 		Operations: `[{"type":"openai.chat","endpoint":"/v1/chat/completions"}]`})
 	if err != nil {
@@ -44,7 +57,7 @@ func newSleepStateFixture(t *testing.T) sleepStateFixture {
 	fix := sleepStateFixture{listFixture: f, node: node}
 
 	makeDeployment := func(name string, replicas int) *store.Deployment {
-		dep, err := f.st.CreateDeployment(&store.Deployment{Name: name, ServedName: name, Engine: "vllm", ModelID: model.ID,
+		dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ServedName: name, Engine: "vllm", ModelID: model.ID,
 			NodeID: node.ID, Replicas: replicas, Sleepable: true})
 		if err != nil {
 			t.Fatal(err)
@@ -253,7 +266,7 @@ func TestDeploymentWithoutServingReplicaIsNotAsleep(t *testing.T) {
 		{name: "failed-instance", state: proto.InstFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dep, err := f.st.CreateDeployment(&store.Deployment{Name: tc.name, ServedName: tc.name, Engine: "vllm",
+			dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: tc.name, ServedName: tc.name, Engine: "vllm",
 				NodeID: f.node.ID, Replicas: 1, Sleepable: true})
 			if err != nil {
 				t.Fatal(err)

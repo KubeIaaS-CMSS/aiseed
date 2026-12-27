@@ -30,6 +30,13 @@ func TestRestartedAppRetainsRequestHistoryAndQuality(t *testing.T) {
 	if err != nil || len(nodes) != 1 {
 		t.Fatalf("fixture nodes=%d err=%v", len(nodes), err)
 	}
+	var tenant store.Tenant
+	if err := env.Store().DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Store().GrantTenantResource(tenant.ID, nodes[0].ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 	model, err := env.Store().UpsertModel(&store.Model{
 		Source: "huggingface", SourceID: "zstackai/qwen3-4b-fake", Revision: "main", Name: "restart-model", Arch: "qwen3", WeightBytes: 1 << 30,
 		Meta: `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size":256,"num_attention_heads":8,"num_key_value_heads":8,"max_position_embeddings":2048}`,

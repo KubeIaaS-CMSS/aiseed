@@ -25,7 +25,7 @@ func TestBatchConsoleSaysWhyRequestsWait(t *testing.T) {
 	if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "m-replica").Update("state", "failed").Error; err != nil {
 		t.Fatal(err)
 	}
-	caller := api.BatchCaller{UserID: 2, All: true}
+	caller := api.BatchCaller{TenantID: appDefaultTenantID(t, st), UserID: 2, All: true}
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	_ = mw.WriteField("endpoint", "/v1/chat/completions")

@@ -32,6 +32,9 @@ func TestStorageNodeOverridesAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, n1)
+	grantTestNode(t, st, n2)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, cache.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	signer, member := roleTestToken(t, st, "member")
 	_, admin := roleTestToken(t, st, "admin")
 	var synced []string

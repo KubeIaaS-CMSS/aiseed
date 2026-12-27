@@ -28,7 +28,7 @@ func residencyFixture(t *testing.T) (*residencyAdapter, *automationAdapter, *sto
 	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "auto-1", State: proto.InstRunning, SleepLevel: 2}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateDeployment(&store.Deployment{Name: "batch", ModelID: dep.ModelID, NodeID: dep.NodeID, ServedName: "batch", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
+	other, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: "batch", ModelID: dep.ModelID, NodeID: dep.NodeID, ServedName: "batch", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestResidencyAdapterFindsTheHolderAndPutsItToSleep(t *testing.T) {
 // holder that is not starting; the deployment as a whole is settling.
 func TestResidencyAdapterHolderStartingIsItsOwnReplicas(t *testing.T) {
 	res, auto, st, dep, other := residencyFixture(t)
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", other.ID).Update("replicas", 2).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", other.ID).Update("replicas", 2).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "batch-2", DeploymentID: other.ID, NodeID: dep.NodeID, State: proto.InstPending, NNodes: 1}); err != nil {
@@ -177,7 +177,7 @@ func TestResidencyAdapterPlaceBlockingCountsAStartingHolder(t *testing.T) {
 func TestResidencyAdapterBlockingAndHeldSleeps(t *testing.T) {
 	res, auto, st, dep, other := residencyFixture(t)
 	// An occupant that cannot sleep blocks the wake.
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", other.ID).Update("sleepable", false).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", other.ID).Update("sleepable", false).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := auto.Wake(dep.ID, false); err != nil {

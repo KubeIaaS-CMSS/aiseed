@@ -24,7 +24,7 @@ func (c *Controller) expireModelSyncConfirmation(key string, run *modelSyncRun, 
 	if !active {
 		return
 	}
-	mf, err := c.store.ModelFileByID(dstMF.ID)
+	mf, err := c.store.ModelFileByIDForTenant(dstMF.ID, run.tenantID)
 	if err == nil && mf.State == proto.MFSyncing && mf.TransferID == run.transferID {
 		c.log.Warn("model sync target confirmation timed out", modelSyncDiagnosticAttrs(key, run, src, dst, path, nil)...)
 		_ = c.store.SetModelSyncDownloadRequired(refOf(dstMF), run.transferID,

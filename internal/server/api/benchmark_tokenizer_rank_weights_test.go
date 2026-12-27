@@ -44,7 +44,7 @@ func TestRankScopedDeploymentKeepsItsDeclaredTokenizer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &store.Deployment{TemplateID: template.ID, TemplateSpecSource: spec.Source, TemplateSpecName: spec.Name, Engine: spec.Engine, Image: spec.Image, CatalogSelectionSnapshot: string(snapshot)}
+		return &store.Deployment{TenantID: 1, TemplateID: template.ID, TemplateSpecSource: spec.Source, TemplateSpecName: spec.Name, Engine: spec.Engine, Image: spec.Image, CatalogSelectionSnapshot: string(snapshot)}
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
 	if got := h.declaredBenchmarkTokenizer(deployment(contract), rank0); got != ref {

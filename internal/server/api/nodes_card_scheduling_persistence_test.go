@@ -46,6 +46,18 @@ func TestCardSchedulingEnablePersistsAcrossReportsAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, admin.ID, store.ResourceTypeNode, []string{
+		store.GrantActionRead,
+		store.GrantActionUse,
+		store.GrantActionManage,
+		store.GrantActionTerminal,
+	}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	report := func(fault, foreign bool, ownership string) {
 		t.Helper()
 		gpu := proto.GPUInfo{Index: 0, UUID: "GPU-persistent", PCIeBDF: "0000:40:00.0", Vendor: "nvidia", MemoryTotalBytes: 24 << 30, Healthy: true, Ownership: ownership}

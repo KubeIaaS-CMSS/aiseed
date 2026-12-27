@@ -56,6 +56,10 @@ func TestModelSyncOldTerminalEventCannotCancelNewAdmission(t *testing.T) {
 
 func TestModelSyncTerminalEventReleasesOnlyItsAttempt(t *testing.T) {
 	st, _, _, _, mf := setupModelSyncController(t)
+	var model store.Model
+	if err := st.DB().First(&model, mf.ModelID).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, state := range []string{proto.MFPresent, proto.MFRegistered, proto.MFFailed, proto.MFDownloadRequired, proto.MFInsufficientDisk, proto.MFAbsent, proto.MFMissing, proto.MFDeleting} {
 		t.Run(state, func(t *testing.T) {
 			if err := st.DB().Model(&store.ModelFile{}).Where("id = ?", mf.ID).Updates(map[string]any{"state": state, "transfer_id": "owned"}).Error; err != nil {
@@ -65,7 +69,7 @@ func TestModelSyncTerminalEventReleasesOnlyItsAttempt(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			key := store.ModelFileKey(mf.ID)
-			c.syncs.register(key, &modelSyncRun{transferID: "owned", cancel: cancel})
+			c.syncs.register(key, &modelSyncRun{transferID: "owned", tenantID: model.TenantID, cancel: cancel})
 			c.releaseTerminalModelSync(key)
 			if c.syncs.current(key) != nil {
 				t.Fatal("terminal attempt retained its registration")

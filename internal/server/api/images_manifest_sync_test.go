@@ -205,16 +205,18 @@ func TestImageDTOWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run.store.DB().Create(&store.Deployment{Name: "pinned", State: "running", Image: image.ImageRef}).Error; err != nil {
+	if err := run.store.DB().Create(&store.Deployment{TenantID: 1, Name: "pinned", State: "running", Image: image.ImageRef}).Error; err != nil {
 		t.Fatal(err)
 	}
 	withDigest, err := run.store.RegisterNode("node-a", store.HashToken("a"), "a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run.store.RegisterNode("node-b", store.HashToken("b"), "b"); err != nil {
+	grantedNode9230, err := run.store.RegisterNode("node-b", store.HashToken("b"), "b")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, run.store, grantedNode9230)
 	if _, err := run.store.UpsertImageNode(&store.ImageNode{ImageVersionID: image.ID, NodeID: withDigest.ID, State: store.ImageStatePresent}); err != nil {
 		t.Fatal(err)
 	}

@@ -38,7 +38,7 @@ func (r *evaluateState) prepareDistributed() bool {
 		if recommend && checkManualCommandRanks(r.req) == nil {
 			nodes, err = r.s.recommendDistributed(r.ctx, &normalized, dp, r.eng, r.launch, r.selection, r.model)
 		} else {
-			nodes, err = r.s.PrepareDistributedDeployRequest(&normalized, dp)
+			nodes, err = r.s.PrepareDistributedDeployRequestContext(r.ctx, &normalized, dp)
 		}
 		if err != nil {
 			field := distributedErrorField(err, r.placement)
@@ -77,7 +77,7 @@ func (r *evaluateState) prepareDistributed() bool {
 			r.placement = evaluationPlacement(r.req)
 		}
 		for _, n := range nodes {
-			withGPUs, err := r.s.d.Store.NodeWithGPUs(n.UUID)
+			withGPUs, err := r.s.nodeWithGPUsForTenant(r.ctx, n.UUID)
 			if err != nil {
 				r.errs.add("node_uuids", productError(messages.ErrorDeploymentNodeInvalid, fmt.Sprintf("node %s: %v", n.UUID, err), map[string]any{"node": n.UUID, "detail": err.Error()}))
 				r.writeFieldErrors()

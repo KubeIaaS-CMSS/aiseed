@@ -33,11 +33,11 @@ func TestMonitorUsesLiveConnectionWithoutDiscardingRunningObservation(t *testing
 				t.Fatal(err)
 			}
 			svc := newMonitorAPIServiceOn(nil, fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil, func(string) bool { return tc.live }).At(fx.now)
-			detail, err := svc.Deployment(t.Context(), fx.dep.ID, time.Hour)
+			detail, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
-			overview, err := svc.Overview(t.Context(), time.Hour)
+			overview, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,11 +139,11 @@ func TestBatchModelListAndLookupAgreeOnAuthenticatedConnections(t *testing.T) {
 		{false, batch.ModelOffline}, {true, batch.ModelRunning}, {false, batch.ModelOffline},
 	} {
 		live = tc.live
-		list, err := models.List()
+		list, err := models.ListForTenant(appDefaultTenantID(t, st))
 		if err != nil || len(list) != 1 || list[0].State != tc.want {
 			t.Fatalf("list=%+v err=%v want=%v", list, err, tc.want)
 		}
-		found, err := models.Lookup("batch-live")
+		found, err := models.LookupForTenant(appDefaultTenantID(t, st), "batch-live")
 		if err != nil || found.State != tc.want {
 			t.Fatalf("lookup=%+v err=%v want=%v", found, err, tc.want)
 		}

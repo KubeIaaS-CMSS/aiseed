@@ -229,14 +229,14 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		for index := range reserved {
 			launch := launches[index]
-			if releaseErr := c.inferenceNodeHandlerCreateFailed(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, insts[index].UUID); releaseErr != nil {
+			if releaseErr := c.inferenceNodeHandlerCreateFailed(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, insts[index].UUID, dep.ID); releaseErr != nil {
 				err = errors.Join(err, fmt.Errorf("external resource compensation: %w", releaseErr))
 			}
 		}
 	}()
 	for index, inst := range insts {
 		launch := launches[index]
-		if reserveErr := c.inferenceNodeHandlerBeforeCreate(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, inst.UUID); reserveErr != nil {
+		if reserveErr := c.inferenceNodeHandlerBeforeCreate(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, inst.UUID, dep.ID); reserveErr != nil {
 			return fmt.Errorf("deployment %d external resource reservation: %w", dep.ID, reserveErr)
 		}
 		reserved++

@@ -49,7 +49,8 @@ func (s *Service) buildOverview(ctx context.Context, rng time.Duration) (dto.Mon
 	if err != nil {
 		return dto.MonitorOverview{}, err
 	}
-	deps := s.depsFor(inv, now)
+	scoped := scopedTSDB(s.deps.TSDB, inv, s.deps.tenantID(ctx))
+	deps := s.depsFor(inv, now, scoped)
 	snap, err := monitor.BuildCluster(ctx, deps, rng)
 	if err != nil {
 		return dto.MonitorOverview{}, err
@@ -71,7 +72,7 @@ func (s *Service) buildOverview(ctx context.Context, rng time.Duration) (dto.Mon
 	}
 	sortByHealth(services)
 
-	promptPoints, err := s.clusterTokenRatePoints(ctx, "aiseed_infer_prompt_tokens_total", now, rng)
+	promptPoints, err := s.clusterTokenRatePoints(ctx, scoped, "aiseed_infer_prompt_tokens_total", now, rng)
 	if err != nil {
 		return dto.MonitorOverview{}, err
 	}
@@ -100,8 +101,8 @@ func (s *Service) buildOverview(ctx context.Context, rng time.Duration) (dto.Mon
 // clusterTokenRatePoints mirrors monitor's own clusterTokenRate for a
 // different metric: the cluster-wide per-second rate of metric, bucketed
 // the same way BuildCluster buckets ClusterTokenRate (monitor.ChartStep).
-func (s *Service) clusterTokenRatePoints(ctx context.Context, metric string, now time.Time, rng time.Duration) ([]tsdb.Point, error) {
-	if s.deps.TSDB == nil {
+func (s *Service) clusterTokenRatePoints(ctx context.Context, scoped tsdb.Store, metric string, now time.Time, rng time.Duration) ([]tsdb.Point, error) {
+	if scoped == nil {
 		return nil, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -110,7 +111,7 @@ func (s *Service) clusterTokenRatePoints(ctx context.Context, metric string, now
 	stepMS := monitor.ChartStep(rng)
 	startMS := now.Add(-rng).UnixMilli()
 	endMS := now.UnixMilli()
-	series, err := s.deps.TSDB.QueryRange(metric, nil, startMS, endMS, stepMS)
+	series, err := scoped.QueryRange(metric, nil, startMS, endMS, stepMS)
 	if err != nil {
 		return nil, err
 	}

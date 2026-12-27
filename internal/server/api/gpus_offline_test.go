@@ -18,6 +18,7 @@ func TestGPUListExcludesDisconnectedNodesFromAllocatableResources(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, rig.st, node)
 		if err := rig.st.UpdateNodeStatus(node.UUID, proto.NodeStatus{GPUs: []proto.GPUInfo{{Index: 0, UUID: "card-" + state, Name: "NVIDIA H100", Vendor: "nvidia", Healthy: true, MemoryTotalBytes: 80 << 30}}}); err != nil {
 			t.Fatal(err)
 		}

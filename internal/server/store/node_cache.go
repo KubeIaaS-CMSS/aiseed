@@ -9,6 +9,10 @@ import (
 	"aiseed.ai/aiseed/internal/server/modelcache"
 )
 
+// NodeCacheEntry keeps the cache read model visible to API callers through the
+// store boundary without making them import the cache implementation package.
+type NodeCacheEntry = modelcache.Entry
+
 // NodeCacheEntries lists an nfs_cache storage's cache rows on one node with
 // the facts eviction needs: when each was last used, whether a deployment uses
 // it (modelFilesInUse), whether it is still being copied, and
@@ -19,15 +23,41 @@ func (s *Store) NodeCacheEntries(storageID, nodeID uint) ([]modelcache.Entry, er
 	return byNode[nodeID], err
 }
 
+// NodeCacheEntriesForTenant is the tenant-scoped view used by management
+// handlers. Cache rows derive ownership from their model, so the query joins
+// through models instead of trusting a duplicated tenant field on a file.
+func (s *Store) NodeCacheEntriesForTenant(storageID, nodeID, tenantID uint) ([]modelcache.Entry, error) {
+	byNode, err := s.NodeCacheEntriesForNodesForTenant(storageID, []uint{nodeID}, tenantID)
+	return byNode[nodeID], err
+}
+
 // NodeCacheEntriesForNodes reads shared and reference facts once for a node
 // page or a fleet operation, rather than repeating those queries per node.
 func (s *Store) NodeCacheEntriesForNodes(storageID uint, nodeIDs []uint) (map[uint][]modelcache.Entry, error) {
+	return s.nodeCacheEntriesForNodes(storageID, nodeIDs, 0)
+}
+
+// NodeCacheEntriesForNodesForTenant is the tenant-scoped batch variant. A
+// tenantID of zero is rejected so callers cannot accidentally treat an
+// unscoped management request as a tenant view.
+func (s *Store) NodeCacheEntriesForNodesForTenant(storageID uint, nodeIDs []uint, tenantID uint) (map[uint][]modelcache.Entry, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return s.nodeCacheEntriesForNodes(storageID, nodeIDs, tenantID)
+}
+
+func (s *Store) nodeCacheEntriesForNodes(storageID uint, nodeIDs []uint, tenantID uint) (map[uint][]modelcache.Entry, error) {
 	out := map[uint][]modelcache.Entry{}
 	if len(nodeIDs) == 0 {
 		return out, nil
 	}
 	var rows []ModelFile
-	if err := s.db.Where("storage_id = ? AND node_id IN ?", storageID, nodeIDs).Order("id asc").Find(&rows).Error; err != nil {
+	query := s.db.Where("storage_id = ? AND node_id IN ?", storageID, nodeIDs)
+	if tenantID != 0 {
+		query = query.Where("model_id IN (SELECT id FROM models WHERE tenant_id = ?)", tenantID)
+	}
+	if err := query.Order("id asc").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
@@ -55,7 +85,11 @@ func (s *Store) NodeCacheEntriesForNodes(storageID uint, nodeIDs []uint) (map[ui
 		return out, nil
 	}
 	var shared []ModelFile
-	if err := s.db.Where("storage_id = ? AND node_id = 0", storageID).Find(&shared).Error; err != nil {
+	sharedQuery := s.db.Where("storage_id = ? AND node_id = 0", storageID)
+	if tenantID != 0 {
+		sharedQuery = sharedQuery.Where("model_id IN (SELECT id FROM models WHERE tenant_id = ?)", tenantID)
+	}
+	if err := sharedQuery.Find(&shared).Error; err != nil {
 		return nil, err
 	}
 	backed := map[uint]bool{}

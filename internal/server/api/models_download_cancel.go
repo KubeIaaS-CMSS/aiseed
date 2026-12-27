@@ -27,21 +27,21 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, store.ErrNotFound)
 		return
 	}
-	if _, err := a.d.Store.GetModel(modelID); err != nil {
+	if _, err := a.modelForRequest(r.Context(), modelID); err != nil {
 		writeStoreErr(w, err)
 		return
 	}
 	var storage *store.Storage
 	var err error
 	if req.StorageID == 0 && strings.TrimSpace(req.NodeUUID) != "" {
-		node, nodeErr := a.d.Store.NodeByUUID(req.NodeUUID)
+		node, nodeErr := a.nodeForRequest(r, req.NodeUUID, store.GrantActionUse)
 		if nodeErr != nil {
 			writeStoreErr(w, nodeErr)
 			return
 		}
-		storage, err = a.localStorageForNode(modelID, node, 0)
+		storage, err = a.localStorageForNode(requestTenantID(r.Context()), modelID, node, 0)
 	} else {
-		storage, err = a.targetStorage(req.StorageID)
+		storage, err = a.targetStorage(requestTenantID(r.Context()), req.StorageID)
 	}
 	if err != nil {
 		writeStoreErr(w, err)
@@ -53,14 +53,14 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 			writeErr(w, http.StatusBadRequest, store.ErrModelDownloadInactive)
 			return
 		}
-		node, err := a.d.Store.NodeByUUID(req.NodeUUID)
+		node, err := a.nodeForRequest(r, req.NodeUUID, store.GrantActionUse)
 		if err != nil {
 			writeStoreErr(w, err)
 			return
 		}
 		ref.NodeID = node.ID
 	}
-	row, err := a.d.Store.ModelFileAt(ref)
+	row, err := a.modelFileAtForRequest(r.Context(), ref)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -75,12 +75,12 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		executor = canceled.WriterNodeID
 	}
 	if executor != 0 && a.d.CallNode != nil && row.TransferID != "" {
-		if node, err := a.d.Store.NodeByID(executor); err == nil {
+		if node, err := a.nodeForTenantIDByID(executor, requestTenantID(r.Context())); err == nil {
 			_, _ = a.d.CallNode(r.Context(), node.UUID, proto.RPCModelDownloadStop, proto.ModelCopyStopParams{Key: store.ModelFileKey(row.ID), TransferID: row.TransferID})
 		}
 	}
 	if executor != 0 && a.d.NodeSync != nil {
-		if node, err := a.d.Store.NodeByID(executor); err == nil {
+		if node, err := a.nodeForTenantIDByID(executor, requestTenantID(r.Context())); err == nil {
 			// Intent is already durable. An offline writer receives it on reconnect.
 			_ = a.d.NodeSync.SyncNode(node.UUID)
 		}

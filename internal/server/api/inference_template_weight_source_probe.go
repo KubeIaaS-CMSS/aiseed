@@ -28,6 +28,11 @@ const weightSourceProbeTimeout = 20 * time.Second
 // place is not read at all: nothing would be downloaded, so a site without
 // internet access still deploys it.
 func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.Request) {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return
+	}
 	query := r.URL.Query()
 	field := func(name string) string { return strings.TrimSpace(query.Get(name)) }
 	templateID, err := strconv.ParseUint(field("template_id"), 10, 64)
@@ -59,7 +64,7 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 			map[string]any{"provider": asked.Provider, "repo": asked.RepoID})
 		return
 	}
-	present, err := a.weightSourceFilesInPlace(asked)
+	present, err := a.weightSourceFilesInPlace(asked, tenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -89,8 +94,14 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 // registered model (the newest of its provider that serves it, as
 // listTemplateWeightModels answers) whose files are ready on a node or in a
 // shared storage.
-func (a *apiHandlers) weightSourceFilesInPlace(source inferencecatalog.WeightSource) (bool, error) {
-	candidates, err := a.d.Store.ModelArtifactsBySourceIDs(deployment.WeightSourceRepoIDs([]inferencecatalog.WeightSource{source})...)
+func (a *apiHandlers) weightSourceFilesInPlace(source inferencecatalog.WeightSource, tenantID uint) (bool, error) {
+	var candidates []store.Model
+	var err error
+	if tenantID != 0 {
+		candidates, err = a.d.Store.ModelArtifactsBySourceIDsForTenant(tenantID, deployment.WeightSourceRepoIDs([]inferencecatalog.WeightSource{source})...)
+	} else {
+		candidates, err = a.d.Store.ModelArtifactsBySourceIDs(deployment.WeightSourceRepoIDs([]inferencecatalog.WeightSource{source})...)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -99,7 +110,12 @@ func (a *apiHandlers) weightSourceFilesInPlace(source inferencecatalog.WeightSou
 		if !deployment.TemplateWeightOffersModel(source, candidate) || !strings.EqualFold(strings.TrimSpace(candidate.Source), strings.TrimSpace(source.Provider)) {
 			continue
 		}
-		model, err := a.d.Store.GetModel(candidate.ID)
+		var model *store.Model
+		if tenantID != 0 {
+			model, err = a.d.Store.GetModelForTenant(candidate.ID, tenantID)
+		} else {
+			model, err = a.d.Store.GetModel(candidate.ID)
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil // deleted since the lookup
 		}

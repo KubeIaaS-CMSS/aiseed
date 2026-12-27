@@ -60,6 +60,13 @@ func (s *Service) gpuReservationShared(host *cloudstore.CloudHost, resource inve
 		}
 	}
 	if strings.EqualFold(gpu.State, "Disabled") {
+		ownership, err := s.gpuOwnershipDescription(host.NodeUUID)
+		if err != nil {
+			return false, err
+		}
+		if !hasGPUOwnershipDescription(gpu.Description, ownership) {
+			return false, cloudstore.ErrCloudConflict
+		}
 		return true, nil
 	}
 	if pending && len(holders) == 1 && isAllocatableGPU(*gpu) {

@@ -39,7 +39,7 @@ func TestInstanceModelNameFollowsConcreteLaunch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := instanceModelName(&store.Deployment{Engine: test.engine, ServedName: "public"}, &store.Instance{DesiredStateJSON: string(desired)}, false)
+			got := instanceModelName(&store.Deployment{TenantID: 1, Engine: test.engine, ServedName: "public"}, &store.Instance{DesiredStateJSON: string(desired)}, false)
 			if got != test.want {
 				t.Fatalf("engine model=%q, want %q", got, test.want)
 			}
@@ -74,7 +74,7 @@ func TestProxyKeepsPublicDiscoveryAndRewritesJSONModel(t *testing.T) {
 		path    string
 	}{
 		{p.Handler(), "/v1/chat/completions"},
-		{p.PlaygroundHandler(nil), "/api/v1/playground/v1/chat/completions"},
+		{playgroundTestHandler(t, storeOf(p.store), p.PlaygroundHandler(nil)), "/api/v1/playground/v1/chat/completions"},
 	} {
 		body := `{"model":"omni", "metadata":{"model":"leave-me"},"messages":[{"role":"user","content":"hello"}]}`
 		req := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(body))

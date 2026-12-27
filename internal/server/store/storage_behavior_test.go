@@ -14,6 +14,7 @@ import (
 
 type storageFixture struct {
 	st     *Store
+	tenant uint
 	local  *Storage
 	nfs    *Storage
 	cache  *Storage
@@ -30,6 +31,11 @@ func newStorageFixture(t *testing.T) *storageFixture {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	f := &storageFixture{st: st}
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tenant = tenant.ID
 	if f.local, err = st.StorageByID(st.DefaultLocalStorageID()); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +263,7 @@ func TestStorageInvariants(t *testing.T) {
 	if st.DefaultLocalStorageID() != f.local.ID {
 		t.Fatalf("default local storage = %d", st.DefaultLocalStorageID())
 	}
-	dep, err := st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +273,7 @@ func TestStorageInvariants(t *testing.T) {
 		t.Fatalf("deployment without a storage saves into %d, want 0", dep.SaveToStorageID)
 	}
 	// A storage a deployment is limited to by a node requirement cannot go.
-	pinned, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "p", ServedName: "p", ModelID: f.model.ID, NodeID: f.n1.ID},
+	pinned, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: f.tenant, Name: "p", ServedName: "p", ModelID: f.model.ID, NodeID: f.n1.ID},
 		nodelabel.Requirements{nodelabel.KeyStorage: {strconv.FormatUint(uint64(f.local.ID), 10)}})
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +306,7 @@ func TestStorageInvariants(t *testing.T) {
 	}
 	// Removing a storage nothing reads removes its index rows, not files. A
 	// deployment that only saved into it saves by the default order after.
-	saver, err := st.CreateDeployment(&Deployment{Name: "s", ServedName: "s", ModelID: f.model.ID, NodeID: f.n2.ID, SaveToStorageID: f.cache.ID})
+	saver, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "s", ServedName: "s", ModelID: f.model.ID, NodeID: f.n2.ID, SaveToStorageID: f.cache.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +405,7 @@ func TestNodeCacheEntriesDeriveUseFromDeploymentsAndInstances(t *testing.T) {
 	used := time.Now().Add(-time.Hour)
 	a, _ := st.UpsertModelFile(&ModelFile{ModelID: f.model.ID, StorageID: f.cache.ID, NodeID: f.n1.ID, Path: f.cache.CachePath + "/a", State: proto.MFPresent, SizeBytes: 15, LastUsedAt: &used})
 	b, _ := st.UpsertModelFile(&ModelFile{ModelID: other.ID, StorageID: f.cache.ID, NodeID: f.n1.ID, Path: f.cache.CachePath + "/b", State: proto.MFDownloading, SizeBytes: 2})
-	if _, err := st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID, SaveToStorageID: f.cache.ID}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "d", ServedName: "d", ModelID: f.model.ID, NodeID: f.n1.ID, SaveToStorageID: f.cache.ID}); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := st.NodeCacheEntries(f.cache.ID, f.n1.ID)

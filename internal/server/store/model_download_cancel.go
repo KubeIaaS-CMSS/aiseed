@@ -120,6 +120,19 @@ func (s *Store) DownloadsForDeployment(deploymentID uint) ([]ModelFile, error) {
 	return rows, err
 }
 
+// DownloadsForDeploymentForTenant keeps controller workers from discovering
+// transfer rows outside the deployment's tenant. The model ownership check is
+// deliberate: a stale owner ID must not make a row visible merely because the
+// deployment ID is globally unique.
+func (s *Store) DownloadsForDeploymentForTenant(deploymentID, tenantID uint) ([]ModelFile, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var rows []ModelFile
+	err := s.reader().Where("download_deployment_id = ? AND model_id IN (SELECT id FROM models WHERE tenant_id = ?) AND acquisition = ? AND state NOT IN ?", deploymentID, tenantID, proto.ModelAcquireDownload, []string{proto.MFPresent, proto.MFRegistered, proto.MFDeleting, proto.MFCanceled}).Find(&rows).Error
+	return rows, err
+}
+
 // DownloadDeploymentIDs includes deleted owners so startup can finish a
 // withdrawal interrupted between deleting the service and canceling its task.
 func (s *Store) DownloadDeploymentIDs() ([]uint, error) {

@@ -42,7 +42,7 @@ func cardsWakeFixture(t *testing.T, replicas ...string) (*automationAdapter, *st
 		t.Fatal(err)
 	}
 	mk := func(name, policy string, replicas int) *store.Deployment {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: replicas})
+		dep, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: replicas})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -32,7 +32,7 @@ func TestRunSlotsReadOnlyTheEngineCommand(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := instanceRunSlots(&store.Deployment{Engine: deploy.EngineVLLM}, &store.Instance{DesiredStateJSON: string(raw)}); got != tc.slots {
+				if got := instanceRunSlots(&store.Deployment{TenantID: 1, Engine: deploy.EngineVLLM}, &store.Instance{DesiredStateJSON: string(raw)}); got != tc.slots {
 					t.Fatalf("mode %q: slots = %d, want %d", mode, got, tc.slots)
 				}
 			}
@@ -127,7 +127,7 @@ func TestRefusedInternalRequestsReleaseRoutingLeases(t *testing.T) {
 				req.Header.Set(instanceHeader, "two-a")
 			}
 			rec := httptest.NewRecorder()
-			rig.p.PlaygroundHandler(nil)(rec, req)
+			rig.p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, rig.st, req))
 			if rec.Code != http.StatusNotFound {
 				t.Fatalf("status = %d %s", rec.Code, rec.Body)
 			}
@@ -140,7 +140,7 @@ func TestRefusedInternalRequestsReleaseRoutingLeases(t *testing.T) {
 		rig := newBusyRig(t)
 		// Existing databases may contain deployments sharing a served name.
 		siblingID := rig.deployments["bare"]
-		if err := rig.st.DB().Model(&store.Deployment{}).Where("id = ?", siblingID).Update("served_name", "two").Error; err != nil {
+		if err := rig.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", siblingID).Update("served_name", "two").Error; err != nil {
 			t.Fatal(err)
 		}
 		reply := rig.p.ProbeForInstance(context.Background(), siblingID, "two-a", "/v1/chat/completions", nil)

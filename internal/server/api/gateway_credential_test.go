@@ -52,6 +52,9 @@ func TestGatewayCredentialCheckAnswersAsTheGateway(t *testing.T) {
 	if err := st.DB().Create(&dora).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := st.EnsureDefaultMembership(&dora); err != nil {
+		t.Fatal(err)
+	}
 	past := time.Now().Add(-time.Minute)
 
 	// reason "" is a credential the gateway accepts.

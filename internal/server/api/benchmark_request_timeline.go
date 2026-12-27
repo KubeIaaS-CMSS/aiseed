@@ -58,7 +58,7 @@ func (a *apiHandlers) getBenchmarkRequestTimeline(w http.ResponseWriter, r *http
 		writeErr(w, http.StatusBadRequest, benchmarkParameterError("seq", "point sequence must be a positive integer"))
 		return
 	}
-	run, err := a.d.Store.GetBenchmarkRun(uint(id))
+	run, err := a.d.Store.GetBenchmarkRunForTenant(uint(id), requestTenantID(r.Context()))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -67,7 +67,7 @@ func (a *apiHandlers) getBenchmarkRequestTimeline(w http.ResponseWriter, r *http
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	point, err := a.d.Store.GetBenchmarkPoint(uint(id), seq)
+	point, err := a.d.Store.GetBenchmarkPointForTenant(uint(id), seq, requestTenantID(r.Context()))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return

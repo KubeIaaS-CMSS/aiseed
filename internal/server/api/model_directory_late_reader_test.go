@@ -27,11 +27,12 @@ func TestSharedDirectoryDeletionDefersNewMemberReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, r.st, b)
 	row, err := r.st.UpsertModelFile(&store.ModelFile{ModelID: r.model.ID, StorageID: r.nfs.ID, Path: "org/model", State: proto.MFPresent, Acquisition: proto.ModelAcquireImported})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := r.st.CreateDeployment(&store.Deployment{Name: "new-member", ServedName: "new-member", ModelID: r.model.ID, State: store.DeployActive})
+	dep, err := r.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "new-member", ServedName: "new-member", ModelID: r.model.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestSharedDirectoryDeletionDefersNewMemberReader(t *testing.T) {
 			return nil, nil
 		}
 	}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID), "storage_id": fmt.Sprint(r.nfs.ID)}))
 	rec := httptest.NewRecorder()
 	r.h.deleteModelInStorage(rec, req)
@@ -105,7 +106,7 @@ func TestCompleteSharedDirectoryRefusesReaderCreatedDuringInspection(t *testing.
 				release()
 				t.Error("launch crossed shared directory inspection")
 			}
-			dep, err := r.st.CreateDeployment(&store.Deployment{Name: "late-reader", ServedName: "late-reader", ModelID: r.model.ID, State: store.DeployActive})
+			dep, err := r.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "late-reader", ServedName: "late-reader", ModelID: r.model.ID, State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,7 +122,7 @@ func TestCompleteSharedDirectoryRefusesReaderCreatedDuringInspection(t *testing.
 			return nil, nil
 		}
 	}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID), "storage_id": fmt.Sprint(r.nfs.ID)}))
 	rec := httptest.NewRecorder()
 	r.h.deleteModelInStorage(rec, req)
@@ -136,7 +137,7 @@ func TestCompleteLocalDirectoryRefusesReaderCreatedDuringInspection(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "late-reader", Name: "late-reader"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "late-reader", Name: "late-reader"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestCompleteLocalDirectoryRefusesReaderCreatedDuringInspection(t *testing.T
 				release()
 				t.Error("launch crossed local directory inspection")
 			}
-			if _, err := st.CreateDeployment(&store.Deployment{Name: "late-reader", ServedName: "late-reader", ModelID: model.ID, NodeID: node.ID, State: store.DeployActive}); err != nil {
+			if _, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "late-reader", ServedName: "late-reader", ModelID: model.ID, NodeID: node.ID, State: store.DeployActive}); err != nil {
 				t.Fatal(err)
 			}
 			return json.RawMessage(`{"directory":{"has_payload":true},"metadata":{"entries":[{"path":".","format":"transformers"}]}}`), nil
@@ -164,7 +165,7 @@ func TestCompleteLocalDirectoryRefusesReaderCreatedDuringInspection(t *testing.T
 			return nil, nil
 		}
 	}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil)
+	req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID), "uuid": node.UUID}))
 	rec := httptest.NewRecorder()
 	h.evictModelNode(rec, req)

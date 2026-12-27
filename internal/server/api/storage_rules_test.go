@@ -81,6 +81,7 @@ func TestProbeStorageRefusesAnUnmountableDefinitionBeforeCallingANode(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeNode, node.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	calls := 0
 	h := &apiHandlers{d: Deps{Store: st, Online: func(uuid string) bool { return uuid == node.UUID },
 		CallNode: func(context.Context, string, string, any) (json.RawMessage, error) {
@@ -89,7 +90,7 @@ func TestProbeStorageRefusesAnUnmountableDefinitionBeforeCallingANode(t *testing
 		}}}
 	probe := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
-		h.probeStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(body)))
+		h.probeStorage(rec, storageTenantContext(t, st, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(body))))
 		return rec.Code, rec.Body.String()
 	}
 	for body, code := range map[string]string{

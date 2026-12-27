@@ -98,19 +98,19 @@ func TestNodeEnrollmentRefusalAnswers403BeforeAnythingIsSpent(t *testing.T) {
 	h, st, drv, providerID := guardedProviderHandlers(t, guard)
 
 	rec := httptest.NewRecorder()
-	h.createNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
+	h.createNode(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
 	assertRefusedWire(t, "POST /nodes", rec)
 
 	installer := h.d.NodeInstaller.(*fakeInstaller)
 	rec = httptest.NewRecorder()
-	h.installNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes/install", strings.NewReader(`{"target":"root@example.com","password":"p","server_url":"https://gw.example"}`)))
+	h.installNode(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/nodes/install", strings.NewReader(`{"target":"root@example.com","password":"p","server_url":"https://gw.example"}`)))
 	assertRefusedWire(t, "POST /nodes/install", rec)
 	if installer.req.Target != "" {
 		t.Fatalf("installed over SSH after a refusal: %+v", installer.req)
 	}
 
 	rec = httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{"external_id":"inst-1","server_url":"https://gw.example","password":"p"}`)))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{"external_id":"inst-1","server_url":"https://gw.example","password":"p"}`)))
 	h.installAgentOnInstance(rec, req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(providerID)})))
 	assertRefusedWire(t, "POST /providers/{id}/install", rec)
 	if drv.req.ServerURL != "" {
@@ -118,7 +118,7 @@ func TestNodeEnrollmentRefusalAnswers403BeforeAnythingIsSpent(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/instances", strings.NewReader(`{"name":"gpu-box"}`))
+	req = tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/instances", strings.NewReader(`{"name":"gpu-box"}`))
 	h.createProviderInstance(rec, req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(providerID)})))
 	assertRefusedWire(t, "POST /providers/{id}/instances", rec)
 	if drv.created.Load() != 0 {
@@ -134,7 +134,7 @@ func TestProviderInstallAnswersARefusalAtTheInsert(t *testing.T) {
 	guard, asked := siteCap(1)
 	h, st, drv, providerID := guardedProviderHandlers(t, guard)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{"external_id":"inst-1","server_url":"https://gw.example","password":"p"}`)))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{"external_id":"inst-1","server_url":"https://gw.example","password":"p"}`)))
 	h.installAgentOnInstance(rec, req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(providerID)})))
 	want := `{"code":"SITE_NODE_CAP","error":"create pending node: node enrollment refused: the site allows no more nodes","params":{"nodes":0}}`
 	if rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != want {
@@ -150,12 +150,12 @@ func TestProviderInstallAnswersARefusalAtTheInsert(t *testing.T) {
 func TestNodeCreationWithoutAGuardIsUnchanged(t *testing.T) {
 	h, st, drv, providerID := guardedProviderHandlers(t, nil)
 	rec := httptest.NewRecorder()
-	h.createNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
+	h.createNode(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /nodes = %d %s", rec.Code, rec.Body)
 	}
 	rec = httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/instances", strings.NewReader(`{"name":"gpu-box"}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/instances", strings.NewReader(`{"name":"gpu-box"}`))
 	h.createProviderInstance(rec, req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(providerID)})))
 	if rec.Code != http.StatusCreated || drv.created.Load() != 1 {
 		t.Fatalf("POST /providers/{id}/instances = %d %s", rec.Code, rec.Body)
@@ -196,7 +196,7 @@ func TestKubeEnrollAnswersAGuardRefusal(t *testing.T) {
 // apply only updates enrolled agents and is not; removing never is.
 func TestKubeApplyPreChecksOnlyAFirstApply(t *testing.T) {
 	rig := newKubeSourceRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider))
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider)))
 	uuid := decodeKube[map[string]any](t, rec)["uuid"].(string)
 	base := "/api/v1/kube/clusters/" + uuid
 	guard, _ := siteCap(0)
@@ -239,7 +239,7 @@ func TestUncordonOfAHeldNodeIs409WithTheHoldersCode(t *testing.T) {
 	if err != nil || node.Scheduling != store.NodeCordoned || node.SchedulingBy != "maint" {
 		t.Fatalf("after a refused uncordon: %+v err=%v", node, err)
 	}
-	view := h.nodeView(node, httptest.NewRequest(http.MethodGet, "/", nil))
+	view := h.nodeView(node, tenantHTTPRequest(http.MethodGet, "/", nil))
 	raw, _ := json.Marshal(struct {
 		Scheduling    string `json:"scheduling"`
 		SchedulingBy  string `json:"scheduling_by"`

@@ -26,6 +26,7 @@ func storedAscendDGPUDeployment(t *testing.T, engine, image string) (*store.Stor
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node.ID)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{
 			Hostname: "ascend", Arch: "arm64", GPUVendor: "ascend", Framework: "cann",
@@ -44,7 +45,7 @@ func storedAscendDGPUDeployment(t *testing.T, engine, image string) (*store.Stor
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/qwen3"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "stored-qwen3", ServedName: "stored-qwen3", ModelID: model.ID, NodeID: node.ID, Engine: engine, State: "active",
 		Image: image, VRAMLimitBytes: 8 << 30, PartitionBackend: backend, Placement: `{"tp":1,"gpus":[0]}`,
 		QuickParams:              `{"gpu_memory_utilization":0.90}`,

@@ -419,10 +419,11 @@ func (o Options) resetPassword(log *slog.Logger, args []string) error {
 	cfg := app.DefaultConfig()
 	fs := flag.NewFlagSet("reset-password", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	var username, password, dataDir string
+	var username, password, dataDir, tenant string
 	fs.StringVar(&dataDir, "data", "", "data directory (default: data_dir of server.yaml next to the binary, then of the default installation, then ./data)")
 	fs.StringVar(&cfg.DBPath, "db", cfg.DBPath, "sqlite database path")
 	fs.StringVar(&username, "user", cfg.AdminUser, "username")
+	fs.StringVar(&tenant, "tenant", "", "tenant code for a tenant-local account (default: platform account)")
 	fs.StringVar(&password, "password", "", "new password (default: prompt without echo)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -451,6 +452,13 @@ func (o Options) resetPassword(log *slog.Logger, args []string) error {
 		return fmt.Errorf("open password database %s: %w; use the installed aiseed binary or run it with the service owner's privileges (sudo when required)", dbPath, err)
 	}
 	defer st.Close()
+	if tenant != "" {
+		if err := st.RecoverTenantLocalUserPassword(tenant, username, password); err != nil {
+			return err
+		}
+		log.Info("password reset", "user", username, "tenant", tenant, "db", dbPath)
+		return nil
+	}
 	if err := st.RecoverUserPassword(username, password); err != nil {
 		return err
 	}

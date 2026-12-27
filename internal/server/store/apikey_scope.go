@@ -38,14 +38,48 @@ func (i APIKeyIdentity) Allows(id uint) bool {
 	return ok
 }
 
+// AllowsDeployment applies both the credential's explicit grant and its
+// tenant boundary to a deployment row.
+func (i APIKeyIdentity) AllowsDeployment(d *Deployment) bool {
+	if d == nil || i.TenantID == 0 || d.TenantID == 0 {
+		return false
+	}
+	if d.TenantID != i.TenantID {
+		return false
+	}
+	return i.Allows(d.ID)
+}
+
 // CreateScopedAPIKey is CreateAPIKey limited to scope.
 func (s *Store) CreateScopedAPIKey(name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
-	return s.CreateScopedAPIKeyWithExpiry(name, userID, scope, nil)
+	tenantID, err := s.apiKeyTenantForUser(userID)
+	if err != nil {
+		return "", err
+	}
+	return s.CreateScopedAPIKeyForTenant(name, userID, tenantID, scope)
+}
+
+// CreateScopedAPIKeyForTenant issues a key bound to one tenant.
+func (s *Store) CreateScopedAPIKeyForTenant(name string, userID, tenantID uint, scope APIKeyScope) (string, error) {
+	return s.CreateScopedAPIKeyWithExpiryForTenant(name, userID, tenantID, scope, nil)
 }
 
 // CreateScopedAPIKeyWithExpiry issues the key and stores its deadline in the
 // same transaction as the key and grants. A nil deadline means no expiry.
 func (s *Store) CreateScopedAPIKeyWithExpiry(name string, userID uint, scope APIKeyScope, deadline *time.Time) (string, error) {
+	tenantID, err := s.apiKeyTenantForUser(userID)
+	if err != nil {
+		return "", err
+	}
+	return s.CreateScopedAPIKeyWithExpiryForTenant(name, userID, tenantID, scope, deadline)
+}
+
+// CreateScopedAPIKeyWithExpiryForTenant issues a key and stores its deadline
+// and tenant binding in the same transaction as the key and grants.
+func (s *Store) CreateScopedAPIKeyWithExpiryForTenant(name string, userID, tenantID uint, scope APIKeyScope, deadline *time.Time) (string, error) {
+	if tenantID == 0 {
+		return "", ErrTenantContextRequired
+	}
 	if !validAPIKeyExpiry(deadline, s.apiKeys.clock()) {
 		return "", ErrAPIKeyExpiryInvalid
 	}
@@ -58,8 +92,13 @@ func (s *Store) CreateScopedAPIKeyWithExpiry(name string, userID uint, scope API
 	if err != nil {
 		return "", err
 	}
-	k := &APIKey{Name: name, Prefix: prefix, Hash: hash, UserID: userID, Restricted: scope.Restricted}
+	k := &APIKey{Name: name, Prefix: prefix, Hash: hash, UserID: userID, TenantID: tenantID, Restricted: scope.Restricted}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if userID != 0 {
+			if _, err := tenantMembershipInDB(tx, userID, tenantID); err != nil {
+				return err
+			}
+		}
 		k.CreatedAt = s.apiKeys.clock().UTC()
 		if !validAPIKeyExpiry(deadline, k.CreatedAt) {
 			return ErrAPIKeyExpiryInvalid
@@ -71,7 +110,7 @@ func (s *Store) CreateScopedAPIKeyWithExpiry(name string, userID uint, scope API
 		if err := tx.Create(k).Error; err != nil {
 			return err
 		}
-		return grantAPIKeyDeployments(tx, k.ID, ids)
+		return grantAPIKeyDeployments(tx, k.ID, tenantID, ids)
 	})
 	if err != nil {
 		return "", err
@@ -84,13 +123,31 @@ func (s *Store) CreateScopedAPIKeyWithExpiry(name string, userID uint, scope API
 // SetAPIKeyScope replaces a live key's scope. An unknown or revoked key is
 // ErrNotFound. The gateway sees the new scope on the key's next request.
 func (s *Store) SetAPIKeyScope(prefix string, scope APIKeyScope) error {
+	return s.setAPIKeyScope(prefix, 0, scope)
+}
+
+// SetAPIKeyScopeForTenant replaces a live key's scope only when the key is
+// owned by the selected tenant. Every granted deployment must also belong to
+// that tenant.
+func (s *Store) SetAPIKeyScopeForTenant(prefix string, tenantID uint, scope APIKeyScope) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	return s.setAPIKeyScope(prefix, tenantID, scope)
+}
+
+func (s *Store) setAPIKeyScope(prefix string, tenantID uint, scope APIKeyScope) error {
 	ids, err := normalizeAPIKeyScope(scope)
 	if err != nil {
 		return err
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var k APIKey
-		if err := tx.Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
+		query := tx.Where("prefix = ? AND revoked_at IS NULL", prefix)
+		if tenantID != 0 {
+			query = query.Where("tenant_id = ?", tenantID)
+		}
+		if err := query.First(&k).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -102,7 +159,7 @@ func (s *Store) SetAPIKeyScope(prefix string, scope APIKeyScope) error {
 		if err := tx.Where("api_key_id = ?", k.ID).Delete(&APIKeyDeployment{}).Error; err != nil {
 			return err
 		}
-		return grantAPIKeyDeployments(tx, k.ID, ids)
+		return grantAPIKeyDeployments(tx, k.ID, k.TenantID, ids)
 	})
 	// Forget the cached scope even when the write failed: re-reading it is
 	// always safe, trusting a possibly widened one is not.
@@ -122,13 +179,13 @@ func (s *Store) APIKeyScopeByID(id uint) (APIKeyIdentity, error) {
 	}
 	generation := s.apiKeys.snapshot()
 	var k APIKey
-	if err := s.db.Select("id", "user_id", "prefix", "restricted").First(&k, id).Error; err != nil {
+	if err := s.db.Select("id", "user_id", "tenant_id", "prefix", "restricted").First(&k, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return APIKeyIdentity{}, ErrNotFound
 		}
 		return APIKeyIdentity{}, err
 	}
-	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Restricted: k.Restricted}
+	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, TenantID: k.TenantID, Restricted: k.Restricted}
 	if k.Restricted {
 		set, err := apiKeyDeploymentSet(s.db, k.ID)
 		if err != nil {
@@ -152,8 +209,22 @@ type APIKeyGrant struct {
 // APIKeyGrants returns every key's grants by key ID, in deployment ID order.
 // Keys without grants are absent.
 func (s *Store) APIKeyGrants() (map[uint][]APIKeyGrant, error) {
+	return s.apiKeyGrantsWhere("")
+}
+
+// APIKeyGrantsForTenant returns grants for keys in one tenant only.
+func (s *Store) APIKeyGrantsForTenant(tenantID uint) (map[uint][]APIKeyGrant, error) {
+	return s.apiKeyGrantsWhere("gk.tenant_id = ?", tenantID)
+}
+
+func (s *Store) apiKeyGrantsWhere(predicate string, args ...any) (map[uint][]APIKeyGrant, error) {
 	var rows []APIKeyGrant
-	if err := s.reader().Table("api_key_deployments g").
+	query := s.reader().Table("api_key_deployments g")
+	if predicate != "" {
+		query = query.Where(predicate, args...)
+	}
+	if err := query.
+		Joins("JOIN api_keys gk ON gk.id = g.api_key_id").
 		Select("g.api_key_id, g.deployment_id, d.name, d.served_name").
 		Joins("JOIN deployments d ON d.id = g.deployment_id").
 		Order("g.api_key_id, g.deployment_id").
@@ -185,12 +256,15 @@ func normalizeAPIKeyScope(scope APIKeyScope) ([]uint, error) {
 
 // grantAPIKeyDeployments inserts the grants after checking, in the same
 // transaction, that every deployment exists.
-func grantAPIKeyDeployments(tx *gorm.DB, keyID uint, ids []uint) error {
+func grantAPIKeyDeployments(tx *gorm.DB, keyID, tenantID uint, ids []uint) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	var found []uint
-	if err := tx.Model(&Deployment{}).Where("id IN ?", ids).Pluck("id", &found).Error; err != nil {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	if err := tx.Model(&Deployment{}).Where("id IN ? AND tenant_id = ?", ids, tenantID).Pluck("id", &found).Error; err != nil {
 		return err
 	}
 	if len(found) != len(ids) {

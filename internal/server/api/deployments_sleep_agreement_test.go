@@ -200,7 +200,7 @@ func TestDeploymentPDRequiredPrefillAsleepRefuses(t *testing.T) {
 	h, st, created := createPDForOps(t)
 	// The fixture's placement is vllm-nixl; write the strict mode's placement
 	// straight in, then deploy the instances it names.
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", created.ID).
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", created.ID).
 		Update("placement", `{"pd":{"mode":"sglang-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[0]}]},"decode":{"tp":2,"units":[{"node_uuid":"pd-b"}]}}}}`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestDeploymentScaleDownKeepsAwakeExcessReplicaReady(t *testing.T) {
 	}
 	// Scale the two-replica deployment to one; partial-0 (older) is asleep and
 	// partial-1 is awake, so the awake one becomes the excess replica.
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("replicas", 1).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("replicas", 1).Error; err != nil {
 		t.Fatal(err)
 	}
 	row := f.row(t, "partial")
@@ -291,7 +291,7 @@ func TestDeploymentMultiNodeIncompleteAsleepReadsAsleep(t *testing.T) {
 	}
 	a, _ := f.st.NodeByUUID("list-a")
 	b, _ := f.st.NodeByUUID("list-b")
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "incomplete", State: store.DeployActive, Sleepable: true,
+	dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "incomplete", State: store.DeployActive, Sleepable: true,
 		NodeID: a.ID, NodeIDs: fmt.Sprintf("[%d,%d]", a.ID, b.ID), NNodes: 2, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -505,7 +505,7 @@ func TestDeploymentOrdinaryDetailReplicasUnchanged(t *testing.T) {
 func (f pdStateFixture) listRow(t *testing.T) dto.DeploymentListItem {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	f.handlers.listDeployments(rec, httptest.NewRequest(http.MethodGet, "/api/v1/deployments?page=1&page_size=100", nil))
+	f.handlers.listDeployments(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/deployments?page=1&page_size=100", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list = %d: %s", rec.Code, rec.Body.String())
 	}

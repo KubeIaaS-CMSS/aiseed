@@ -20,7 +20,7 @@ func putRequirements(t *testing.T, h *apiHandlers, id uint, body string) (int, s
 	t.Helper()
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(id))
-	req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/requirements", id), strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/requirements", id), strings.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.setDeploymentRequirements(rec, req)
@@ -33,7 +33,7 @@ func editableDeployment(t *testing.T, h *apiHandlers, modelID uint) dto.Deployme
 	t.Helper()
 	rec := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"name":"edited","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","replicas":2,"quick_params":{}}`, modelID)
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -145,7 +145,7 @@ func TestEditRequirementsRefusals(t *testing.T) {
 		t.Errorf("unknown deployment = %d", status)
 	}
 	big, _ := st.NodeByUUID("auto-big")
-	multi, err := st.CreateDeployment(&store.Deployment{Name: "multi", ModelID: modelID, NodeID: big.ID, Engine: "vllm", NNodes: 2})
+	multi, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "multi", ModelID: modelID, NodeID: big.ID, Engine: "vllm", NNodes: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestEditRequirementsRefusals(t *testing.T) {
 		t.Errorf("deleting = %d %s", status, body)
 	}
 	rec := httptest.NewRecorder()
-	Router(Deps{Store: st}).ServeHTTP(rec, httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/requirements", dep.ID), strings.NewReader(`{"node_requirements":{}}`)))
+	Router(Deps{Store: st}).ServeHTTP(rec, tenantHTTPRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/requirements", dep.ID), strings.NewReader(`{"node_requirements":{}}`)))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated = %d", rec.Code)
 	}
@@ -174,7 +174,7 @@ func TestAutomaticPlacementAmongListedNodes(t *testing.T) {
 	modelID := automaticPlacementModel(t, st)
 	const listed = `{"aiseed.ai/node":["auto-small","auto-labelled"]}`
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia","node_requirements":%s}`, modelID, listed))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia","node_requirements":%s}`, modelID, listed))))
 	var evaluated struct {
 		SelectedNode *struct {
 			UUID string `json:"uuid"`
@@ -187,7 +187,7 @@ func TestAutomaticPlacementAmongListedNodes(t *testing.T) {
 	create := func(node string) (int, string) {
 		rec := httptest.NewRecorder()
 		body := fmt.Sprintf(`{"name":"listed-%[1]s","served_name":"listed-%[1]s","model_id":%[2]d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","target_vendor":"nvidia","node_uuid":%[3]q,"node_requirements":%[4]s,"placement":{"tp":1},"quick_params":{}}`, node, modelID, node, listed)
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		return rec.Code, rec.Body.String()
 	}
 	status, body := create("auto-labelled")
@@ -197,7 +197,7 @@ func TestAutomaticPlacementAmongListedNodes(t *testing.T) {
 	// A list of one node is still automatic: the cards the evaluation chose
 	// are rechecked, not kept as a pin every replica would then contend for.
 	rec = httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"one-listed","served_name":"one-listed","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","target_vendor":"nvidia","node_uuid":"auto-labelled","replicas":2,"node_requirements":{"aiseed.ai/node":["auto-labelled"]},"placement":{"tp":1,"gpus":[0]},"quick_params":{}}`, modelID))))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"one-listed","served_name":"one-listed","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","target_vendor":"nvidia","node_uuid":"auto-labelled","replicas":2,"node_requirements":{"aiseed.ai/node":["auto-labelled"]},"placement":{"tp":1,"gpus":[0]},"quick_params":{}}`, modelID))))
 	var one dto.Deployment
 	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &one) != nil {
 		t.Fatalf("one-node list create = %d %s", rec.Code, rec.Body)

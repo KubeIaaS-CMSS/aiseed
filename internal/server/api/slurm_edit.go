@@ -27,7 +27,7 @@ func (a *apiHandlers) updateSlurmCluster(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	old, err := a.d.Store.SlurmClusterByUUID(chi.URLParam(r, "uuid"))
+	old, err := a.d.Store.SlurmClusterByUUIDForTenantAction(chi.URLParam(r, "uuid"), requestTenantID(r.Context()), store.GrantActionManage)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
@@ -54,7 +54,7 @@ func (a *apiHandlers) updateSlurmCluster(w http.ResponseWriter, r *http.Request)
 	if !slurmValid(w, c) {
 		return
 	}
-	updated, err := a.d.Store.UpdateSlurmCluster(c)
+	updated, err := a.d.Store.UpdateSlurmClusterForTenant(c, requestTenantID(r.Context()))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)

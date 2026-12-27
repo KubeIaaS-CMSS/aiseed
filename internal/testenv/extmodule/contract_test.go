@@ -254,6 +254,18 @@ func TestASchedulingHolderHoldsANode(t *testing.T) {
 	e := testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{&fakeModule{name: "fake", holder: holder}}}, nil)
 	n := e.AddNode("held", testenv.WithGPUs(2, testenv.GPUSpec{}))
 	e.WaitNodeGPUs(t, "held", 2)
+	var tenant store.Tenant
+	if err := e.Store().DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	row, err := e.Store().NodeByUUID(n.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Store().GrantTenantResource(tenant.ID, row.ID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 	e.Eventually(t, 10*time.Second, func() bool {
 		node, err := e.Store().NodeByUUID(n.UUID)
 		return err == nil && node.Scheduling == store.NodeCordoned && node.SchedulingBy == "fakehold"

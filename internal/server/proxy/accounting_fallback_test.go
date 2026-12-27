@@ -129,8 +129,8 @@ func TestGatewayRecordsFallbacksForAnEngineWithoutThem(t *testing.T) {
 		shape *store.Deployment
 		want  bool
 	}{
-		{"callable", &store.Deployment{Engine: "callable", CatalogSelectionSnapshot: string(snapshot)}, true},
-		{"vllm", &store.Deployment{Engine: "vllm", CatalogSelectionSnapshot: string(snapshot)}, false},
+		{"callable", &store.Deployment{TenantID: 1, Engine: "callable", CatalogSelectionSnapshot: string(snapshot)}, true},
+		{"vllm", &store.Deployment{TenantID: 1, Engine: "vllm", CatalogSelectionSnapshot: string(snapshot)}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, upstream, tc.shape)

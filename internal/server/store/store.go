@@ -496,5 +496,5 @@ func (s *Store) SetNodeServerURL(uuid, serverURL string) error {
 // name stays behind in DeletedNode for the statistics it leaves. Runtime
 // instances must be removed through the deployment/controller path first.
 func (s *Store) DeleteNode(uuid string) error {
-	return s.DeleteNodeWithStoppedDeployments(uuid, nil)
+	return s.deleteNodeWithStoppedDeployments(uuid, nil, 0)
 }

@@ -23,7 +23,7 @@ type ModelPreparation interface {
 	// a snapshot that keeps states across reads (Lists) compares it.
 	PreparationGeneration() uint64
 	// RetryCacheCopy restarts a failed cache copy (controller.RetryCacheCopy).
-	RetryCacheCopy(ctx context.Context, ref store.FileRef) error
+	RetryCacheCopy(ctx context.Context, tenantID uint, ref store.FileRef) error
 }
 
 // PreparationReads is how both lookups read those observations.
@@ -84,7 +84,7 @@ func ModelProgress(rows Rows, dep *store.Deployment) (shown, recorded []dto.Mode
 	if err != nil {
 		return nil, nil
 	}
-	rules := store.SourceRules{Pinned: store.StoragePins(rows.Requirements(dep.ID)), SaveTo: dep.SaveToStorageID, Deployment: dep.ID}
+	rules := store.SourceRules{TenantID: dep.TenantID, Pinned: store.StoragePins(rows.Requirements(dep.ID)), SaveTo: dep.SaveToStorageID, Deployment: dep.ID}
 	for _, nodeID := range rows.PreparationNodes(dep) {
 		node := rows.Node(nodeID)
 		if node == nil {

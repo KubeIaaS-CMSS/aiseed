@@ -270,9 +270,9 @@ func TestPlaygroundRecordsTheSignedInUser(t *testing.T) {
 	client := `{"model":"omni","messages":[{"role":"user","content":"What is 17 plus 25?"}],"stream":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(client))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 42}))
+	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 42, TenantID: proxyTestTenant(t, storeOf(p.store)), TenantRole: auth.TenantRoleOperator}))
 	rec := httptest.NewRecorder()
-	p.PlaygroundHandler(nil)(rec, req)
+	p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, storeOf(p.store), req))
 	if rec.Code != http.StatusOK || normalize(rec.Body.String()) != normalize(readFixture(t, "vllm-0.30-think-plain.sse")) {
 		t.Fatalf("status %d, stream changed:\n%s", rec.Code, tail(rec.Body.String()))
 	}

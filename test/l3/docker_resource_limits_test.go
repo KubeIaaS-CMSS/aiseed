@@ -81,12 +81,24 @@ func TestDockerContainerTakesTheResourceLimits(t *testing.T) {
 	assertContainerKernelLimits(t, pid)
 }
 
-// Read the running container's actual cgroup mount through its mount namespace.
+// Read the running container's kernel limits from its host cgroup on cgroup v2.
+// On cgroup v1, read the mount through the container's mount namespace.
 // This needs the test to run on the Linux daemon host with /proc access; it
 // cannot be replaced by a successful Docker inspect response.
 func assertContainerKernelLimits(t *testing.T, pid int) {
 	t.Helper()
+	procCgroup, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cgroup"))
+	if err != nil {
+		t.Fatalf("cannot read /proc/%d/cgroup: %v", pid, err)
+	}
 	root := filepath.Join("/proc", strconv.Itoa(pid), "root/sys/fs/cgroup")
+	for _, line := range strings.Split(strings.TrimSpace(string(procCgroup)), "\n") {
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) == 3 && parts[1] == "" && parts[2] != "" {
+			root = filepath.Join("/sys/fs/cgroup", parts[2])
+			break
+		}
+	}
 	read := func(paths ...string) string {
 		t.Helper()
 		var last error

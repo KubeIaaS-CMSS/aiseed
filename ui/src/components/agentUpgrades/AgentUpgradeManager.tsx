@@ -8,8 +8,14 @@ import UpgradePreviewModal from "./UpgradePreviewModal";
 import UpgradeRunDrawer from "./UpgradeRunDrawer";
 import UpgradeSummary from "./UpgradeSummary";
 
-/** upgradeAllRequest counts the times the page asked to upgrade every node; each new value opens the whole-fleet preview. */
-export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedNodeUUIDs, upgradeAllRequest = 0, onStarted }: { isAdmin: boolean; requestedRunID?: number; selectedNodeUUIDs: string[]; upgradeAllRequest?: number; onStarted?: () => void }) {
+type AgentUpgradeManagerProps = { isAdmin: boolean; requestedRunID?: number; selectedNodeUUIDs: string[]; upgradeAllRequest?: number; onStarted?: () => void };
+
+export default function AgentUpgradeManager({ isAdmin, ...props }: AgentUpgradeManagerProps) {
+  return isAdmin ? <PlatformAgentUpgradeManager {...props} /> : null;
+}
+
+/** Each new upgradeAllRequest opens the whole-fleet preview. */
+function PlatformAgentUpgradeManager({ requestedRunID, selectedNodeUUIDs, upgradeAllRequest = 0, onStarted }: Omit<AgentUpgradeManagerProps, "isAdmin">) {
   const { t } = useTranslation("nodes");
   const [watch, setWatch] = useState(false);
   const runs = usePolling(() => api.agentUpgradeRuns(), watch ? 5000 : 0, [watch]);
@@ -44,8 +50,8 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
     } catch (e) { setError((e as Error).message); }
     finally { setPreviewLoading(false); }
   });
-  const start = () => void perform(async () => {
-    if (!preview || !isAdmin) return;
+  const start = (reason: string) => void perform(async () => {
+    if (!preview) return;
     setBusy(true); setError("");
     try {
       const run = await api.createAgentUpgrade({
@@ -54,7 +60,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
         expected_manifest_fingerprint: preview.manifest_fingerprint,
         idempotency_key: key.current,
         ...(sourceRun ? { source_run_id: sourceRun } : {}),
-      });
+      }, preview.capability_snapshot, reason);
       setPreviewOpen(false); setPreview(null); setRunID(run.id); onStarted?.(); refresh();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -64,12 +70,12 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
   // A blocked fleet cannot start a batch; the history dialog names what blocks it.
   const upgradeAll = useRef(() => {});
   upgradeAll.current = () => { if (blocker) { setHistoryOpen(true); refresh(); } else loadPreview(undefined, true); };
-  useEffect(() => { if (isAdmin && upgradeAllRequest) upgradeAll.current(); }, [isAdmin, upgradeAllRequest]);
+  useEffect(() => { if (upgradeAllRequest) upgradeAll.current(); }, [upgradeAllRequest]);
   return <>
     <Space wrap>
-      {isAdmin && <Button disabled={!selectedNodeUUIDs.length || previewLoading || busy || !!blocker} onClick={() => {
+      <Button disabled={!selectedNodeUUIDs.length || previewLoading || busy || !!blocker} onClick={() => {
         selectedSnapshot.current = [...selectedNodeUUIDs]; loadPreview();
-      }}>{t("batchUpgrade.selected")}</Button>}
+      }}>{t("batchUpgrade.selected")}</Button>
       <Button danger={!!blocker} onClick={() => { setHistoryOpen(true); refresh(); }}>{t("batchUpgrade.history")}</Button>
     </Space>
     <Modal open={historyOpen} title={t("batchUpgrade.history")} onCancel={() => setHistoryOpen(false)} footer={<Button onClick={refresh}>{t("batchUpgrade.refresh")}</Button>} width={850}>
@@ -85,6 +91,6 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
       </Space>
     </Modal>
     <UpgradePreviewModal open={previewOpen} preview={preview} loading={previewLoading} busy={busy} error={error} onClose={() => setPreviewOpen(false)} onRefresh={() => loadPreview(sourceRun)} onStart={start} />
-    {runID !== undefined && <UpgradeRunDrawer key={runID} runID={runID} isAdmin={isAdmin} onClose={() => setRunID(undefined)} onContinue={loadPreview} onChanged={refresh} />}
+    {runID !== undefined && <UpgradeRunDrawer key={runID} runID={runID} isAdmin onClose={() => setRunID(undefined)} onContinue={loadPreview} onChanged={refresh} />}
   </>;
 }

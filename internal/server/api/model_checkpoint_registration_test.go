@@ -37,6 +37,7 @@ func TestLocalRegistrationPreservesUnrecognizedCheckpointCause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	h := apiHandlers{d: Deps{Store: st, CallNode: func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
 		if uuid != node.UUID || method != proto.RPCRegisterPath {
 			t.Fatalf("unexpected RPC: node=%s method=%s", uuid, method)
@@ -57,7 +58,7 @@ func TestLocalRegistrationPreservesUnrecognizedCheckpointCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
+	h.registerLocalModel(w, tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), index) || !strings.Contains(w.Body.String(), "EOF") {
 		t.Fatalf("checkpoint cause lost: HTTP=%d body=%s", w.Code, w.Body.String())
 	}

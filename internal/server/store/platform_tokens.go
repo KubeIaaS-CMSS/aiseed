@@ -86,6 +86,18 @@ func (c *platformTokenCache) forget(hash string) {
 	delete(c.verified, hash)
 }
 
+func (c *platformTokenCache) forgetAccount(userID uint) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	for hash, item := range c.verified {
+		if item.token.UserID == userID {
+			delete(c.verified, hash)
+			delete(c.lastUsed, item.token.ID)
+		}
+	}
+}
+
 // usedAt keeps a remembered token's last use in step with the row.
 func (c *platformTokenCache) usedAt(hash string, now time.Time) {
 	c.mu.Lock()
@@ -116,12 +128,55 @@ func (s *Store) CreatePlatformToken(userID uint, name, scope string, expiresAt *
 	if !ValidPlatformTokenScope(scope) {
 		return "", nil, errors.New("unknown platform token scope")
 	}
-	full, prefix := auth.NewPlatformToken()
-	row := &PlatformToken{UserID: userID, Name: name, Prefix: prefix, Hash: auth.HashPlatformToken(full), Scope: scope, ExpiresAt: expiresAt}
-	if err := s.db.Create(row).Error; err != nil {
+	var full string
+	var row *PlatformToken
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		memberships, err := listTenantMemberships(tx, userID)
+		if err != nil {
+			return err
+		}
+		if len(memberships) == 0 {
+			return ErrTenantMembershipRequired
+		}
+		if len(memberships) != 1 {
+			return ErrTenantContextRequired
+		}
+		full, row = newPlatformToken(userID, memberships[0].TenantID, name, scope, expiresAt)
+		return tx.Create(row).Error
+	})
+	if err != nil {
 		return "", nil, err
 	}
 	return full, row, nil
+}
+
+// CreatePlatformTokenForTenant binds a token to the selected tenant. A zero
+// tenant is invalid; the membership is checked in the insertion transaction.
+func (s *Store) CreatePlatformTokenForTenant(userID, tenantID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
+	if tenantID == 0 {
+		return "", nil, ErrTenantContextRequired
+	}
+	if !ValidPlatformTokenScope(scope) {
+		return "", nil, errors.New("unknown platform token scope")
+	}
+	var full string
+	var row *PlatformToken
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := tenantMembershipInDB(tx, userID, tenantID); err != nil {
+			return err
+		}
+		full, row = newPlatformToken(userID, tenantID, name, scope, expiresAt)
+		return tx.Create(row).Error
+	}); err != nil {
+		return "", nil, err
+	}
+	return full, row, nil
+}
+
+func newPlatformToken(userID, tenantID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken) {
+	full, prefix := auth.NewPlatformToken()
+	return full, &PlatformToken{UserID: userID, TenantID: tenantID, Name: name, Prefix: prefix,
+		Hash: auth.HashPlatformToken(full), Scope: scope, ExpiresAt: expiresAt}
 }
 
 // ListPlatformTokens returns a user's tokens, newest first.
@@ -131,11 +186,29 @@ func (s *Store) ListPlatformTokens(userID uint) ([]PlatformToken, error) {
 	return rows, err
 }
 
+// ListPlatformTokensForTenant keeps credential metadata within the active
+// tenant while retaining the user's ownership rule.
+func (s *Store) ListPlatformTokensForTenant(userID, tenantID uint) ([]PlatformToken, error) {
+	var rows []PlatformToken
+	err := s.db.Where("user_id = ? AND tenant_id = ?", userID, tenantID).Order("id desc").Find(&rows).Error
+	return rows, err
+}
+
 // DeletePlatformToken revokes one of a user's tokens. Another user's token
 // reads as not found.
 func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
+	return s.DeletePlatformTokenForTenant(userID, 0, id)
+}
+
+// DeletePlatformTokenForTenant revokes only a token owned by the user in the
+// selected tenant. A zero tenant preserves the legacy Store API.
+func (s *Store) DeletePlatformTokenForTenant(userID, tenantID, id uint) (*PlatformToken, error) {
 	var row PlatformToken
-	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
+	query := s.db.Where("id = ? AND user_id = ?", id, userID)
+	if tenantID != 0 {
+		query = query.Where("tenant_id = ?", tenantID)
+	}
+	if err := query.First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrNotFound
 		}
@@ -175,10 +248,20 @@ func (t PlatformToken) RenewalMinimum(now time.Time) (time.Time, bool) {
 }
 
 func (s *Store) RenewPlatformToken(userID, id uint, deadline time.Time, confirmExpired bool) error {
+	return s.RenewPlatformTokenForTenant(userID, 0, id, deadline, confirmExpired)
+}
+
+// RenewPlatformTokenForTenant changes a token deadline only inside the
+// selected tenant. A zero tenant preserves the legacy Store API.
+func (s *Store) RenewPlatformTokenForTenant(userID, tenantID, id uint, deadline time.Time, confirmExpired bool) error {
 	var hash string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var row PlatformToken
-		if err := tx.Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
+		query := tx.Where("id = ? AND user_id = ?", id, userID)
+		if tenantID != 0 {
+			query = query.Where("tenant_id = ?", tenantID)
+		}
+		if err := query.First(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -239,7 +322,7 @@ func (s *Store) CheckPlatformToken(presented string) (*PlatformToken, *User, err
 		v.until = now.Add(platformTokenCacheTTL)
 		s.platformTokens.remember(generation, hash, v)
 	}
-	if v.token.ExpiresAt != nil && !now.Before(*v.token.ExpiresAt) {
+	if v.user.LoginStatus != LocalAccountActive || (v.token.ExpiresAt != nil && !now.Before(*v.token.ExpiresAt)) {
 		return nil, nil, ErrInvalidPlatformToken
 	}
 	if s.platformTokens.dueLastUsed(v.token.ID, now) {

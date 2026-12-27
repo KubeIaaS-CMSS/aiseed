@@ -32,9 +32,11 @@ func TestEvaluateOffersADirectoryModelAsAPublicDownloadNamedByItsHost(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("url-candidate-node", store.HashToken("token"), "url-candidate-node"); err != nil {
+	grantedNode1033, err := st.RegisterNode("url-candidate-node", store.HashToken("token"), "url-candidate-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode1033)
 	if err := st.UpdateNodeStatus("url-candidate-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "url-candidate-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA GPU", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 80 << 30, Healthy: true}},
@@ -43,7 +45,7 @@ func TestEvaluateOffersADirectoryModelAsAPublicDownloadNamedByItsHost(t *testing
 	}
 
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate",
+	(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate",
 		strings.NewReader(fmt.Sprintf(`{"model_id":%d,"node_uuid":"url-candidate-node","engine":"vllm"}`, model.ID))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())

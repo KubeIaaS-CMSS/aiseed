@@ -143,7 +143,7 @@ func (a *apiHandlers) requestOnlineNetworkSync() {
 // getNodePullProxy is the proxy one node uses and its runtime's view of it:
 // what the node detail shows, and what the proxies page previews for a node.
 func (a *apiHandlers) getNodePullProxy(w http.ResponseWriter, r *http.Request) {
-	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionRead)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return

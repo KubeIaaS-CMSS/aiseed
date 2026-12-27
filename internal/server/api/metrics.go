@@ -1,7 +1,9 @@
 package api
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +18,11 @@ import (
 // Optional start/end (unix ms) select an arbitrary window and take precedence
 // over range; a missing end defaults to now, a missing start to end-range.
 func (a *apiHandlers) metricsQuery(w http.ResponseWriter, r *http.Request) {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return
+	}
 	if a.d.MetricsQuery == nil {
 		writeJSON(w, http.StatusOK, dto.NewList[dto.MonitorSeries](nil))
 		return
@@ -56,6 +63,11 @@ func (a *apiHandlers) metricsQuery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	res, err = a.filterMetricSeriesForTenant(res, tenantID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	// No data under a name the catalog does not define is a misspelt metric,
 	// not an empty window: say so, with the names it is closest to. Data
 	// under any name is answered, catalogued or not.
@@ -66,43 +78,118 @@ func (a *apiHandlers) metricsQuery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	a.nameSeries(res)
 	writeJSON(w, http.StatusOK, dto.NewList(res))
 }
 
-// nameSeries adds display-only labels to the series of an answer: node_name
-// to every series that carries a node, deployment_name to every one that
-// carries a deployment, and node_deleted / deployment_deleted = "true" when
-// that name is the one a deleted node or deployment left. A chart of the
-// fleet's cards cannot be read by node UUID, a client cannot look up a
-// thousand names one by one, and samples outlive what they measured. One
-// read of the nodes' identities (no GPU rows) and one of the answer's
-// deployments serve the whole answer. The added labels are never matchers;
-// the series are still selected by node and deployment.
-func (a *apiHandlers) nameSeries(series []dto.MonitorSeries) {
+// filterMetricSeriesForTenant applies the tenant boundary after the metrics
+// backend query. VictoriaMetrics is a shared platform observation store and
+// its callback predates tenant context, so a tenant request must prove every
+// returned series through a deployment, instance, node grant, or an explicit
+// tenant label before it reaches the wire. Unattributed series are platform
+// diagnostics and are not exposed from a tenant-scoped request.
+func (a *apiHandlers) filterMetricSeriesForTenant(series []dto.MonitorSeries, tenantID uint) ([]dto.MonitorSeries, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	if len(series) == 0 {
+		return nil, nil
+	}
 	if a.d.Store == nil {
-		return
+		return nil, store.ErrTenantContextRequired
 	}
-	var nodeUUIDs []string
-	var depIDs []uint
-	seenNode, seenDep := map[string]bool{}, map[uint]bool{}
-	for _, s := range series {
-		if node := s.Labels["node"]; node != "" && !seenNode[node] {
-			seenNode[node] = true
-			nodeUUIDs = append(nodeUUIDs, node)
+	nodes, instances := map[string]bool{}, map[string]bool{}
+	deps, runs := map[uint]bool{}, map[uint]bool{}
+	for _, row := range series {
+		l := row.Labels
+		if n := l["node"]; n != "" && n != "server" {
+			nodes[n] = true
 		}
-		if id := parseUint(s.Labels["deployment"]); id != 0 && !seenDep[id] {
-			seenDep[id] = true
-			depIDs = append(depIDs, id)
+		if i := l["instance"]; i != "" {
+			instances[i] = true
 		}
-	}
-	nodes := a.seriesNodeNames(nodeUUIDs)
-	deps := map[uint]store.DeploymentName{}
-	if len(depIDs) > 0 {
-		if named, err := a.d.Store.DeploymentNames(depIDs); err == nil {
-			deps = named
+		if id := parseUint(l["deployment"]); id != 0 {
+			deps[id] = true
+		}
+		if id := parseUint(l["benchmark"]); id != 0 {
+			runs[id] = true
 		}
 	}
+	visibleNodes, err := a.d.Store.MetricNodesForTenant(tenantID, slices.Collect(maps.Keys(nodes)))
+	if err != nil {
+		return nil, err
+	}
+	visibleDeps, err := a.d.Store.DeploymentNamesForTenant(slices.Collect(maps.Keys(deps)), tenantID)
+	if err != nil {
+		return nil, err
+	}
+	visibleRuns, err := a.d.Store.MetricBenchmarksForTenant(tenantID, slices.Collect(maps.Keys(runs)))
+	if err != nil {
+		return nil, err
+	}
+	if len(instances) > 0 {
+		matches, err := a.d.Store.InstanceUUIDsMatchingForTenant(tenantID, "", slices.Collect(maps.Keys(instances)), len(instances))
+		if err != nil {
+			return nil, err
+		}
+		clear(instances)
+		for _, uuid := range matches {
+			instances[uuid] = true
+		}
+	}
+	out := make([]dto.MonitorSeries, 0, len(series))
+	names := make(map[string]store.NodeName, len(visibleNodes))
+	for uuid, node := range visibleNodes {
+		names[uuid] = store.NodeName{Name: node.DisplayName()}
+	}
+	for _, row := range series {
+		l := row.Labels
+		if raw := l["tenant_id"]; raw != "" && raw != strconv.FormatUint(uint64(tenantID), 10) {
+			continue
+		}
+		if raw := l["instance"]; raw != "" && !instances[raw] {
+			continue
+		}
+		if raw := l["deployment"]; raw != "" {
+			if _, ok := visibleDeps[parseUint(raw)]; !ok {
+				continue
+			}
+		}
+		if raw := l["benchmark"]; raw != "" && !visibleRuns[parseUint(raw)] {
+			continue
+		}
+		node := l["node"]
+		// Controller-origin benchmark samples use a synthetic server node.
+		if node != "" && !(node == "server" && l["benchmark"] != "") {
+			if _, ok := visibleNodes[node]; !ok {
+				continue
+			}
+		}
+		if !metricCardVisible(visibleNodes[node].GPUs, l["gpu"], l["gpu_uuid"]) {
+			continue
+		}
+		if l["tenant_id"] == "" && l["instance"] == "" && l["deployment"] == "" && l["benchmark"] == "" && node == "" {
+			continue
+		}
+		out = append(out, row)
+	}
+	applySeriesNames(out, names, visibleDeps)
+	return out, nil
+}
+
+func metricCardVisible(cards []store.GPU, index, uuid string) bool {
+	if index == "" && uuid == "" {
+		return true
+	}
+	for _, g := range cards {
+		if (index == "" || strconv.Itoa(g.Index) == index) && (uuid == "" || uuid == g.UUID) {
+			return true
+		}
+	}
+	return false
+}
+
+// applySeriesNames copies labels before enriching a potentially cached response.
+func applySeriesNames(series []dto.MonitorSeries, nodes map[string]store.NodeName, deps map[uint]store.DeploymentName) {
 	if len(nodes) == 0 && len(deps) == 0 {
 		return
 	}
@@ -132,37 +219,6 @@ func (a *apiHandlers) nameSeries(series []dto.MonitorSeries) {
 		}
 		series[i].Labels = labels
 	}
-}
-
-// seriesNodeNames names the nodes of uuids: every live node's display name
-// from one read of their identities, then the names deleted ones left.
-func (a *apiHandlers) seriesNodeNames(uuids []string) map[string]store.NodeName {
-	out := make(map[string]store.NodeName, len(uuids))
-	if len(uuids) == 0 {
-		return out
-	}
-	nodes, err := a.d.Store.NodeIdentities()
-	if err != nil {
-		return out
-	}
-	live := make(map[string]string, len(nodes))
-	for i := range nodes {
-		live[nodes[i].UUID] = nodes[i].DisplayName()
-	}
-	var missing []string
-	for _, uuid := range uuids {
-		if name, ok := live[uuid]; ok {
-			out[uuid] = store.NodeName{Name: name}
-		} else {
-			missing = append(missing, uuid)
-		}
-	}
-	if gone, err := a.d.Store.DeletedNodes(missing); err == nil {
-		for uuid, n := range gone {
-			out[uuid] = store.NodeName{Name: n.Name, Deleted: true}
-		}
-	}
-	return out
 }
 
 func parseDur(s string, def time.Duration) time.Duration {

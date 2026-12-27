@@ -49,7 +49,7 @@ func TestAMultiNodeReplicaIsWrittenWholeOrNotAtAll(t *testing.T) {
 		nodes = append(nodes, node)
 	}
 	ids, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID})
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(ids), ServedName: "gang", Engine: "vllm", State: "active", NNodes: 2, MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(ids), ServedName: "gang", Engine: "vllm", State: "active", NNodes: 2, MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestAReplicasNetworkCheckCoversOnlyItsOwnNodes(t *testing.T) {
 	}
 	nodeIDs, _ := json.Marshal(ids)
 	placement := `{"tp":2,"units":[{"node_uuid":"rdma-a","followers":[{"node_uuid":"rdma-b"}]},{"node_uuid":"rdma-c","followers":[{"node_uuid":"rdma-d"}]}]}`
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: nodes["rdma-a"].ID, NodeIDs: string(nodeIDs), ServedName: "gang-rdma", Engine: "vllm", State: "active", NNodes: 2, MasterPort: 29500, Placement: placement})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: nodes["rdma-a"].ID, NodeIDs: string(nodeIDs), ServedName: "gang-rdma", Engine: "vllm", State: "active", NNodes: 2, MasterPort: 29500, Placement: placement})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func twoNodeGangFixture(t *testing.T, name string) (*store.Store, *store.Deploym
 		online[uuid] = true
 	}
 	ids, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID})
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(ids), ServedName: name, Engine: "vllm", State: "active", NNodes: 2, MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(ids), ServedName: name, Engine: "vllm", State: "active", NNodes: 2, MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`})
 	if err != nil {
 		t.Fatal(err)
 	}

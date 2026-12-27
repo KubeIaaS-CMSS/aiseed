@@ -41,7 +41,7 @@ func jsonEqual(t *testing.T, got any, want string) {
 // without repeats; an archive URL is not a registry reference to pull.
 func TestForecastPullRefsOrderTemplateThenCatalogThenCanonical(t *testing.T) {
 	st := newAcquisitionStore(t)
-	node, err := st.RegisterNode("catalog-order-node", store.HashToken("token"), "catalog-order-node")
+	node, err := registerNodeForTest(t, st, "catalog-order-node", store.HashToken("token"), "catalog-order-node")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestForecastPullRefsOrderTemplateThenCatalogThenCanonical(t *testing.T) {
 	if _, err := st.UpsertImage(&store.Image{ImageRef: "gpustack/runner:v1", Name: "runner", Engine: "vllm", Enabled: true, RegistrySources: string(registry)}); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	templateSources := []string{"team.example/gpustack/runner:v1", " mirror.example/gpustack/runner:v1 ", "team.example/gpustack/runner:v1", ""}
 
 	facts := h.evaluateNodeAcquisition(context.Background(), []string{node.UUID}, "gpustack/runner:v1", templateSources, nil, store.SourceRules{}, nil)
@@ -69,15 +69,15 @@ func TestForecastPullRefsOrderTemplateThenCatalogThenCanonical(t *testing.T) {
 // appeared.
 func TestForecastPullRefsAndFallbackChainShareOneOrdering(t *testing.T) {
 	st := newAcquisitionStore(t)
-	node, err := st.RegisterNode("ordering-node", store.HashToken("token"), "ordering-node")
+	node, err := registerNodeForTest(t, st, "ordering-node", store.HashToken("token"), "ordering-node")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const image = "org/runner:v1"
 	sources := []string{"Team.Example/org/runner:v1", "team.example/org/runner:v1", "docker.io/org/runner:v1", "ghcr.io/org/runner:V1"}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	facts := h.evaluateNodeAcquisition(context.Background(), []string{node.UUID}, image, sources, nil, store.SourceRules{}, nil)
-	plan, err := planning.ImagePullPlanFor(st, nil, planning.LaunchSourceFromDeployment(&store.Deployment{ID: 1, Image: image}), node,
+	plan, err := planning.ImagePullPlanFor(st, nil, planning.LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 1, Image: image}), node,
 		deploy.CatalogSelection{Image: image, ImageSources: sources})
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func newImageSourcesRig(t *testing.T, name string) imageSourcesRig {
 		t.Fatal(err)
 	}
 	launchConfigNode(t, st, "image-sources-node")
-	return imageSourcesRig{st: st, h: New(Deps{Store: st}), template: template, model: model, nodeUUID: "image-sources-node"}
+	return imageSourcesRig{st: st, h: New(Deps{Store: st, TenantID: testTenantIDContext(st)}), template: template, model: model, nodeUUID: "image-sources-node"}
 }
 
 // The selection the template defaults produce carries the spec's sources and

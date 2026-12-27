@@ -132,7 +132,7 @@ func TestARestartReadsBackOnlyMovesStillStanding(t *testing.T) {
 	edited := movedOff(t, g, "restore-edited")
 	ids, _ := json.Marshal([]uint{g.nodes[0].ID, g.nodes[1].ID})
 	placement := `{"tp":2,"units":[{"node_uuid":"` + g.nodes[0].UUID + `","followers":[{"node_uuid":"` + g.nodes[1].UUID + `"}]}]}`
-	if err := g.st.DB().Model(&store.Deployment{}).Where("id = ?", edited.ID).
+	if err := g.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", edited.ID).
 		Updates(map[string]any{"placement": placement, "node_ids": string(ids)}).Error; err != nil {
 		t.Fatal(err)
 	}

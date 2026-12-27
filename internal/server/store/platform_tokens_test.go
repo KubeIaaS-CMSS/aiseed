@@ -98,6 +98,40 @@ func TestPlatformTokenLifecycle(t *testing.T) {
 	}
 }
 
+func TestPlatformTokenCreationRequiresOneActiveTenantMembership(t *testing.T) {
+	s := newTestStore(t)
+	user := User{Username: "unassigned-token-owner", PasswordHash: "x", Role: "user"}
+	if err := s.DB().Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if raw, row, err := s.CreatePlatformToken(user.ID, "unassigned", PlatformTokenRead, nil); !errors.Is(err, ErrTenantMembershipRequired) || raw != "" || row != nil {
+		t.Fatalf("unassigned user received a platform token: row=%+v err=%v", row, err)
+	}
+	if raw, row, err := s.CreatePlatformTokenForTenant(user.ID, 0, "unscoped", PlatformTokenRead, nil); !errors.Is(err, ErrTenantContextRequired) || raw != "" || row != nil {
+		t.Fatalf("zero tenant issued a platform token: row=%+v err=%v", row, err)
+	}
+	var count int64
+	if err := s.DB().Model(&PlatformToken{}).Where("user_id = ?", user.ID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("rejected requests left platform token rows: count=%d err=%v", count, err)
+	}
+	if err := s.EnsureDefaultMembership(&user); err != nil {
+		t.Fatal(err)
+	}
+	if raw, row, err := s.CreatePlatformToken(user.ID, "scoped", PlatformTokenRead, nil); err != nil || row == nil || row.TenantID == 0 || raw == "" {
+		t.Fatalf("active tenant membership could not issue a scoped token: row=%+v err=%v", row, err)
+	}
+	other := Tenant{Slug: "second-token-tenant", Name: "Second", Status: TenantStatusActive}
+	if err := s.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().Create(&TenantMembership{TenantID: other.ID, UserID: user.ID, Role: TenantRoleViewer, Status: MembershipStatusActive, Version: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if raw, row, err := s.CreatePlatformToken(user.ID, "ambiguous", PlatformTokenRead, nil); !errors.Is(err, ErrTenantContextRequired) || raw != "" || row != nil {
+		t.Fatalf("multiple memberships were implicitly selected: row=%+v err=%v", row, err)
+	}
+}
+
 func TestPlatformTokenRenewalPreservesOriginalCredentialAndScope(t *testing.T) {
 	s := newTestStore(t)
 	t.Cleanup(func() { _ = s.Close() })
@@ -179,6 +213,7 @@ func TestPlatformTokenRenewalPreservesOriginalCredentialAndScope(t *testing.T) {
 func TestPlatformTokenRenewalSerializesAndRollsBack(t *testing.T) {
 	s := newTestStore(t)
 	t.Cleanup(func() { _ = s.Close() })
+	createCredentialOwner(t, s, 1)
 	old := time.Now().UTC().Add(time.Hour)
 	_, row, err := s.CreatePlatformToken(1, "concurrent", PlatformTokenRead, &old)
 	if err != nil {
@@ -235,6 +270,7 @@ func TestPlatformTokenRenewalSerializesAndRollsBack(t *testing.T) {
 // the read may not put the revoked token back into the cache.
 func TestPlatformTokenRevokeRacingAVerifyIsNotCached(t *testing.T) {
 	s := newTestStore(t)
+	createCredentialOwner(t, s, 1)
 	full, row, err := s.CreatePlatformToken(1, "race", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -308,6 +344,7 @@ func TestPlatformTokensMigration(t *testing.T) {
 // re-check at once; a revoke that finds nothing or fails announces nothing.
 func TestPlatformTokenRevokePublishesOnlyOnSuccess(t *testing.T) {
 	s := newTestStore(t)
+	createCredentialOwner(t, s, 1)
 	_, row, err := s.CreatePlatformToken(1, "stream", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)

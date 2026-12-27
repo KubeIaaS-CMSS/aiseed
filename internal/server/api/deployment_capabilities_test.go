@@ -52,8 +52,8 @@ func TestTheDeploymentSaysWhatMayBeOffered(t *testing.T) {
 		}
 		return created
 	}
-	pdManual := create(&store.Deployment{Name: "pd-manual", Engine: "vllm", Sleepable: true, Replicas: 1, Placement: capabilitiesPDPlacement})
-	pdAuto := create(&store.Deployment{Name: "pd-auto", Engine: "vllm", Sleepable: true, Replicas: 1, Placement: capabilitiesPDPlacement, UnitsAuto: true})
+	pdManual := create(&store.Deployment{TenantID: 1, Name: "pd-manual", Engine: "vllm", Sleepable: true, Replicas: 1, Placement: capabilitiesPDPlacement})
+	pdAuto := create(&store.Deployment{TenantID: 1, Name: "pd-auto", Engine: "vllm", Sleepable: true, Replicas: 1, Placement: capabilitiesPDPlacement, UnitsAuto: true})
 	const single = `[{"minimum":1,"maximum":1024,"ok":true}]`
 	const manual = `"SCHEDULE_REPLICAS_MANUAL_PLACEMENT"`
 	for _, tc := range []struct {

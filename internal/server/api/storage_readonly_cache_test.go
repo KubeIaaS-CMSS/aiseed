@@ -37,6 +37,7 @@ func TestReadOnlyCacheCleanupContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			root := t.TempDir()
 			source, cache := filepath.Join(root, "source"), filepath.Join(root, "cache")
 			for _, p := range []string{source, cache} {
@@ -95,6 +96,7 @@ func TestReadOnlyCacheCleanupContract(t *testing.T) {
 			if err := json.Unmarshal(res.Body.Bytes(), &created); err != nil || res.Code != 201 || created.Enabled != writable {
 				t.Fatalf("create: %d %s %v", res.Code, res.Body, err)
 			}
+			grantStorageTestResource(t, st, store.ResourceTypeStorage, created.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 			t.Logf("create: HTTP %d enabled=%v", res.Code, created.Enabled)
 			if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: created.ID, State: proto.StorageStateReady, Path: source, CachePath: cache, Writable: writable}}}); err != nil {
 				t.Fatal(err)

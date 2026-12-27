@@ -11,7 +11,7 @@ import (
 
 func TestEmptyRevisionResolvesPinnedLocalIdentity(t *testing.T) {
 	st := newAcquisitionStore(t)
-	node, err := st.RegisterNode("pinned", store.HashToken("token"), "pinned")
+	node, err := registerNodeForTest(t, st, "pinned", store.HashToken("token"), "pinned")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestEmptyRevisionResolvesPinnedLocalIdentity(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/pinned"}); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	source := weightSource{Provider: "huggingface", RepoID: "Acme/Model"}
 	if !TemplateWeightMatchesModel(source, model) {
 		t.Fatal("a registered copy of the same repository must satisfy an unpinned source")
@@ -47,8 +47,8 @@ func TestExplicitProviderConstrainsPublicDownloadIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
-	selection := templateSelection{Model: &store.InferenceModel{ModelID: "acme/model"}, Spec: &store.InferenceSpecRow{Engine: "vllm", WeightSources: `[{"provider":"huggingface","repo_id":"Acme/Model","revision":"hf"},{"provider":"modelscope","repo_id":"Acme/Model","revision":"ms"}]`}}
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
+	selection := templateSelection{TenantID: h.tenantID(t.Context()), Model: &store.InferenceModel{ModelID: "acme/model"}, Spec: &store.InferenceSpecRow{Engine: "vllm", WeightSources: `[{"provider":"huggingface","repo_id":"Acme/Model","revision":"hf"},{"provider":"modelscope","repo_id":"Acme/Model","revision":"ms"}]`}}
 	if err := h.selectExplicitWeight(&selection, &dto.ModelSource{Provider: "modelscope"}); err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +75,14 @@ func TestExplicitProviderConstrainsPublicDownloadIdentity(t *testing.T) {
 // that declares nothing at the chosen provider keeps the source it had.
 func TestExplicitProviderAlsoSelectsComponentSources(t *testing.T) {
 	st := newAcquisitionStore(t)
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	spec := store.InferenceSpecRow{Name: "glm-tp2", Engine: "callable",
 		WeightSources: `[{"provider":"huggingface","repo_id":"Acme/Main","revision":"hf-main"},{"provider":"modelscope","repo_id":"Acme/Main","revision":"ms-main"}]`,
 		Components: `[
 		{"name":"primary","role":"primary","weights":{"quantization":"q4","sources":[{"provider":"huggingface","repo_id":"Acme/Main","revision":"hf-main"},{"provider":"modelscope","repo_id":"Acme/Main","revision":"ms-main"}]},"weight_bytes":100,"mount_path":"/model"},
 		{"name":"draft","role":"speculative_draft","model_id":"acme/draft","weights":{"quantization":"bf16","sources":[{"provider":"huggingface","repo_id":"Acme/Draft","revision":"hf-draft"},{"provider":"modelscope","repo_id":"Mirror/Draft","revision":"ms-draft"}]},"weight_bytes":10,"mount_path":"/draft"},
 		{"name":"verifier","role":"verifier","model_id":"acme/verifier","weights":{"quantization":"bf16","sources":[{"provider":"huggingface","repo_id":"Acme/Verifier","revision":"hf-verifier"}]},"weight_bytes":10,"mount_path":"/verifier"}]`}
-	selection := templateSelection{Model: &store.InferenceModel{ModelID: "acme/main"}, Spec: &spec}
+	selection := templateSelection{TenantID: h.tenantID(t.Context()), Model: &store.InferenceModel{ModelID: "acme/main"}, Spec: &spec}
 	if err := h.selectTemplateComponents(&selection, spec, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -126,13 +126,13 @@ func TestExplicitProviderComponentIgnoresARegisteredMirrorRow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	spec := store.InferenceSpecRow{Name: "glm-tp2", Engine: "callable",
 		WeightSources: `[{"provider":"huggingface","repo_id":"Acme/Main","revision":"hf-main"},{"provider":"modelscope","repo_id":"Acme/Main","revision":"ms-main"}]`,
 		Components: `[
 		{"name":"primary","role":"primary","weights":{"quantization":"q4","sources":[{"provider":"huggingface","repo_id":"Acme/Main","revision":"hf-main"},{"provider":"modelscope","repo_id":"Acme/Main","revision":"ms-main"}]},"weight_bytes":100,"mount_path":"/model"},
 		{"name":"draft","role":"speculative_draft","model_id":"acme/draft","weights":{"quantization":"bf16","sources":[{"provider":"huggingface","repo_id":"Acme/Draft","revision":"hf-draft"},{"provider":"modelscope","repo_id":"Acme/Draft","revision":"ms-draft"}]},"weight_bytes":10,"mount_path":"/draft"}]`}
-	selection := templateSelection{Model: &store.InferenceModel{ModelID: "acme/main"}, Spec: &spec}
+	selection := templateSelection{TenantID: h.tenantID(t.Context()), Model: &store.InferenceModel{ModelID: "acme/main"}, Spec: &spec}
 	if err := h.selectTemplateComponents(&selection, spec, 0); err != nil {
 		t.Fatal(err)
 	}

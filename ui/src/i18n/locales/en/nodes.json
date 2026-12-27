@@ -111,6 +111,10 @@
     "openHost": "Open this node's host terminal in the browser",
     "offline": "The node is offline, so its terminal cannot be opened"
   },
+  "terminalPage": {
+    "accessReason": "Reason for opening the host terminal",
+    "openHost": "Open host terminal"
+  },
   "labelFilter": {
     "label": "Labels",
     "aria": "Filter by label",
@@ -948,7 +952,6 @@
     "unconfirmedHelp": "An unconfirmed attempt may still replace the Agent. Check the node and its logs before releasing the reservation. Starting another batch cannot bypass it.",
     "stop": "Stop remaining upgrades",
     "stopConfirm": "Stop the nodes that have not started yet?",
-    "stopHelp": "An Agent that is transferring, replacing itself or reconnecting will still be observed. This does not roll it back.",
     "continue": "Preview retry / remaining nodes",
     "filter": "Filter upgrade results",
     "allResults": "All results",

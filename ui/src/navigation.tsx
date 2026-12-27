@@ -65,6 +65,7 @@ export const navGroups: NavGroup[] = [
     { key: "/apikeys", icon: icon(ConsoleIcon.apiKeys), labelKey: "navigation.apiKeys" },
     { key: "/logs", icon: icon(ConsoleIcon.logs), labelKey: "navigation.logs" },
     { key: "/settings", icon: icon(ConsoleIcon.settings), labelKey: "navigation.settings" },
+    { key: "/tenant", icon: icon(ConsoleIcon.account), labelKey: "tenant:navigation" },
   ] },
 ];
 

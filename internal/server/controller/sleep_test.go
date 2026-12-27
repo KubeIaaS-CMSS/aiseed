@@ -26,7 +26,7 @@ func TestSyncSleepPushFailureRequeuesAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestSyncSleepPushesEachInstancesOwnIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestSyncSleepCarriesTheStampedPauseMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestSyncSleepPushesAnUnseenInstanceOnlyWhenItsLevelDiffers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestSyncSleepPushesAnOrderThatRacedTheLaunchPush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: 1, NodeID: node.ID, ServedName: "sleep-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

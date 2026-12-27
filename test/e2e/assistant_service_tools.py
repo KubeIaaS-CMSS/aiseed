@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -133,8 +134,10 @@ def exercise_add_inflight(page, modal, settings, name, base, model, api_key, bad
     modal.get_by_label(settings["ai"]["name"], exact=True).press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
     body = held[0].request.post_data_json
-    check(body == {"name": name, "preset": "custom", "base_url": base, "api_key": api_key,
-                   "model": model, "is_default": True}, "held create body differs")
+    check(body == {"name": name, "preset": "custom", "source": "external",
+                   "base_url": base, "api_key": api_key, "model": model,
+                   "is_default": True, "proxy_mode": "management", "image_input": False},
+          "held create body differs")
     with page.expect_response(lambda r: urlsplit(r.url).path == CONFIGS and r.request.method == "POST") as failed:
         held[0].fulfill(status=502, content_type="application/json", body=json.dumps({"message": reason}))
     page.unroute("**" + CONFIGS, hold_create)
@@ -145,7 +148,8 @@ def exercise_add_inflight(page, modal, settings, name, base, model, api_key, bad
     expect(modal.get_by_label(settings["ai"]["model"], exact=True)).to_have_value(model)
     expect(modal.get_by_label(settings["ai"]["upstreamKey"], exact=True)).to_have_value(api_key)
     expect(modal.locator(".ant-select-selection-item").first).to_have_text(settings["ai"]["presetName"]["custom"])
-    expect(modal.get_by_role("switch")).to_be_checked()
+    expect(modal.locator(".ant-form-item").filter(has_text=settings["ai"]["setDefault"])
+           .get_by_role("switch")).to_be_checked()
     expect(page.get_by_text(reason)).to_be_visible()
     check(any(item["path"] == CONFIGS and item["status"] == 502 for item in bad_responses), "502 was not recorded")
     check(any("502" in text for text in console_errors), "502 console line absent: " + str(console_errors))
@@ -243,11 +247,18 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
         settings["ai"]["name"], settings["common"]["add"], settings["common"]["cancel"],
         report["evidence"])
     report["last_step"] = "add-switch"
-    add_switch = modal.locator(".ant-switch")
-    expect(add_switch).to_have_count(1, timeout=12000)
-    expect(add_switch).not_to_have_class(re.compile(r"\bant-switch-small\b"), timeout=12000)
-    expect(add_switch).to_be_checked()
-    report["add_switch"] = {"count": 1, "small": False, "checked": True}
+    image_switch = modal.locator(".ant-form-item").filter(has_text=settings["ai"]["imageInput"])
+    image_switch = image_switch.get_by_role("switch")
+    default_switch = modal.locator(".ant-form-item").filter(has_text=settings["ai"]["setDefault"])
+    default_switch = default_switch.get_by_role("switch")
+    expect(image_switch).to_have_count(1, timeout=12000)
+    expect(default_switch).to_have_count(1, timeout=12000)
+    expect(image_switch).not_to_have_class(re.compile(r"\bant-switch-small\b"), timeout=12000)
+    expect(default_switch).not_to_have_class(re.compile(r"\bant-switch-small\b"), timeout=12000)
+    expect(image_switch).to_be_checked()
+    expect(default_switch).to_be_checked()
+    report["add_switches"] = {"count": 2, "small": False,
+                               "image_checked": True, "default_checked": True}
     from assistant_add_inventory import exercise_add_inventory
     report["add_inventory"] = exercise_add_inventory(modal, settings)
     expect(modal.get_by_text(settings["ai"]["addService"], exact=True)).to_be_visible()
@@ -258,16 +269,16 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
         settings["ai"]["presetName"]["deepseek"])
     expect(modal.get_by_label(settings["ai"]["name"], exact=True)).to_have_value("")
     expect(modal.get_by_label(settings["ai"]["baseUrl"], exact=True)).to_have_value("https://api.deepseek.com")
-    expect(modal.get_by_label(settings["ai"]["model"], exact=True)).to_have_value("deepseek-v4-flash")
+    expect(modal.get_by_label(settings["ai"]["model"], exact=True)).to_have_value("deepseek-flash")
     expect(modal.get_by_label(settings["ai"]["upstreamKey"], exact=True)).to_have_value("")
     report["add_defaults"] = {"preset": "deepseek", "base_url": "https://api.deepseek.com",
-                              "model": "deepseek-v4-flash", "name_blank": True, "key_blank": True}
+                              "model": "deepseek-flash", "name_blank": True, "key_blank": True}
     # 1.5: every preset the dropdown actually offers is selected on its own and has to fill the
     # base address and model it declares. Only deepseek (the default) and custom were exercised.
     preset_expectations = [
         ("bailian", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
-        ("siliconflow", "https://api.siliconflow.cn/v1", ""),
-        ("openrouter", "https://openrouter.ai/api/v1", ""),
+        ("siliconflow", "https://api.siliconflow.cn/v1", "deepseek-ai/DeepSeek-V3"),
+        ("openrouter", "https://openrouter.ai/api/v1", "deepseek/deepseek-chat"),
         ("poe", "https://api.poe.com/v1", "GPT-5"),
     ]
     seen_presets = []
@@ -371,7 +382,10 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     check(created.value.status == 201, f"AI config HTTP {created.value.status}")
     create_body = created.value.request.post_data_json
     check(create_body["name"] == config_name and create_body["base_url"] == fixture.base
-          and create_body["model"] == fixture.model and create_body["is_default"] is True,
+          and create_body["model"] == fixture.model and create_body["is_default"] is True
+          and create_body["source"] == "external"
+          and create_body["proxy_mode"] == "management"
+          and create_body["image_input"] is False,
           f"AI config body differs: {create_body}")
     expect(page.get_by_text(settings["ai"]["added"], exact=True).first).to_be_visible()
     expect(card.get_by_text(config_name, exact=True)).to_be_visible()
@@ -560,6 +574,40 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     node_body = created_node.json()
     artifacts.remember(node_body["token"])
     node_uuid = node_body["node"]["uuid"]
+    # Node registration creates a platform fact; it deliberately does not
+    # grant it to the active tenant. Give the fixture the read grant needed by
+    # the assistant and the manage grant required by the platform-admin cleanup
+    # route, through the audited platform capability flow.
+    active = page.request.get(server.base + "/api/v1/auth/tenants")
+    check(active.status == 200, f"active tenant lookup HTTP {active.status}")
+    tenant_id = active.json().get("active_tenant_id", 0)
+    check(type(tenant_id) is int and tenant_id > 0,
+          f"login has no active tenant: {active.json()}")
+    access_reason = "prepare isolated assistant browser fixture"
+    capability_response = page.request.post(
+        server.base + "/api/v1/platform/capabilities",
+        data={"action": "tenant.grants.write", "target_tenant_id": tenant_id,
+              "reason": access_reason})
+    check(capability_response.status == 201,
+          f"tenant grant capability HTTP {capability_response.status}: "
+          f"{capability_response.text()[:400]}")
+    capability = capability_response.json().get("capability", "")
+    check(bool(capability), "tenant grant capability response was empty")
+    database = server.work / "server-data" / "aiseed.db"
+    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=5) as db:
+        node_id_row = db.execute("SELECT id FROM nodes WHERE uuid = ?", (node_uuid,)).fetchone()
+    check(node_id_row is not None, "registered node is missing from the isolated database")
+    granted = page.request.put(
+        server.base + f"/api/v1/platform/tenants/{tenant_id}/grants",
+        data={"resource_type": "node", "resource_id": node_id_row[0],
+              "actions": ["read", "manage"]},
+        headers={"X-Aiseed-Platform-Capability": capability,
+                 "X-Aiseed-Access-Reason": access_reason,
+                 "X-Correlation-ID": report["run_id"]})
+    check(granted.status == 200,
+          f"audited node read grant HTTP {granted.status}: {granted.text()[:400]}")
+    report["node_fixture_access"] = {"grant": ["read", "manage"], "platform_capability": True,
+                                     "reason_recorded": True}
     # 23.x: the two refusal checks further down claim the labels were not changed. They used to
     # compare an empty map with itself, because nothing ever wrote a label to this node, and that
     # comparison could not fail whatever the refused tool path did. A stored label is put in
@@ -569,7 +617,10 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     seeded = page.request.put(server.base + NODES + f"/{node_uuid}/labels",
                               data={"labels": label_probe})
     check(seeded.status == 200, f"seeding the label this case protects: HTTP {seeded.status}")
-    labels_seeded = page.request.get(server.base + NODES + f"/{node_uuid}").json()["labels"]
+    node_read = page.request.get(server.base + NODES + f"/{node_uuid}")
+    check(node_read.status == 200,
+          f"reading the seeded node failed: HTTP {node_read.status} {node_read.text()[:400]}")
+    labels_seeded = node_read.json()["labels"]
     check(labels_seeded == label_probe,
           f"the label probe did not seed a value ({labels_seeded!r}), so every preservation "
           f"check below would compare two empty maps and could not fail")
@@ -734,8 +785,11 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     check(len(rows) == 1 and rows[0]["name"] == config_name
           and rows[0]["is_default"] is True
           and rows[0]["preset"] == "custom"
+          and rows[0]["source"] == "external"
           and rows[0]["base_url"] == fixture.base
-          and rows[0]["model"] == fixture.model,
+          and rows[0]["model"] == fixture.model
+          and rows[0]["proxy_mode"] == "management"
+          and rows[0]["image_input"] is False,
           f"AI config readback differs: {rows}")
     check("api_key" not in rows[0], "the AI config response exposed the upstream key")
 
@@ -743,18 +797,19 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     button(card, settings["common"]["add"]).click()
     off_modal = page.get_by_role("dialog", name=settings["ai"]["addService"], exact=True)
     expect(off_modal).to_be_visible()
-    off_switch = off_modal.locator(".ant-switch")
-    expect(off_switch).to_have_count(1, timeout=12000)
-    expect(off_switch).not_to_have_class(re.compile(r"\bant-switch-small\b"), timeout=12000)
-    expect(off_switch).to_be_checked()
-    off_switch.click()
-    expect(off_switch).not_to_be_checked()
+    off_default_switch = off_modal.locator(".ant-form-item").filter(has_text=settings["ai"]["setDefault"])
+    off_default_switch = off_default_switch.get_by_role("switch")
+    expect(off_default_switch).to_have_count(1, timeout=12000)
+    expect(off_default_switch).not_to_have_class(re.compile(r"\bant-switch-small\b"), timeout=12000)
+    expect(off_default_switch).to_be_checked()
+    off_default_switch.click()
+    expect(off_default_switch).not_to_be_checked()
     off_modal.locator(".ant-select-selector").first.click()
     off_custom = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
         has_text=re.compile(r"^" + re.escape(settings["ai"]["presetName"]["custom"]) + r"$"))
     expect(off_custom).to_be_visible()
     off_custom.click()
-    expect(off_switch).not_to_be_checked()
+    expect(off_default_switch).not_to_be_checked()
     off_modal.get_by_label(settings["ai"]["name"], exact=True).fill(off_name)
     off_modal.get_by_label(settings["ai"]["baseUrl"], exact=True).fill(fixture.base)
     off_modal.get_by_label(settings["ai"]["model"], exact=True).fill(fixture.model)
@@ -764,11 +819,13 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
         button(off_modal, settings["common"]["add"]).click()
     check(off_created.value.status == 201, f"off-switch AI config HTTP {off_created.value.status}")
     off_body = off_created.value.request.post_data_json
-    check(set(off_body) == {"name", "preset", "base_url", "api_key", "model", "is_default"},
+    check(set(off_body) == {"name", "preset", "source", "base_url", "api_key", "model",
+                            "is_default", "proxy_mode", "image_input"},
           "off-switch create body keys differ")
     check(off_body["name"] == off_name and off_body["preset"] == "custom"
           and off_body["base_url"] == fixture.base and off_body["model"] == fixture.model
-          and off_body["is_default"] is False,
+          and off_body["is_default"] is False and off_body["source"] == "external"
+          and off_body["proxy_mode"] == "management" and off_body["image_input"] is False,
           "off-switch create fields differ")
     check(off_body.get("api_key") == fixture.api_key,
           "off-switch create key differs from the configured fixture key")
@@ -992,7 +1049,8 @@ def main():
                         "the other locale (each run covers one --locale)"],
         "command": ["python3", "test/e2e/assistant_service_tools.py", *sys.argv[1:]]}
     fixture = None
-    server = LocalServer(args.server_bin, artifacts.private)
+    server = LocalServer(args.server_bin, artifacts.private,
+                         victoria_bin_dir=ROOT / "data/victoria-bin")
     try:
         report["binary_sha256"] = digest(args.server_bin)
         fixture = AssistantEndpoint().start()

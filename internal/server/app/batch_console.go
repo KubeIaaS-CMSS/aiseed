@@ -20,7 +20,7 @@ type batchConsole struct {
 }
 
 func consoleOwner(c api.BatchCaller) batch.Owner {
-	return batch.Owner{UserID: c.UserID, All: c.All}
+	return batch.Owner{TenantID: c.TenantID, UserID: c.UserID, All: c.All}
 }
 
 func (c batchConsole) List(caller api.BatchCaller, states []string, page, pageSize int) (dto.BatchPage, error) {
@@ -51,21 +51,21 @@ func (c batchConsole) Get(caller api.BatchCaller, id string) (dto.Batch, error) 
 		return dto.Batch{}, consoleBatchError(err)
 	}
 	out := c.detail(b)
-	out.Waiting = c.waiting(b.ID)
+	out.Waiting = c.waiting(b)
 	return out, nil
 }
 
 // waiting is why the requests of a running batch are being retried, each
 // model with its state now: a few models at most, each looked up once.
-func (c batchConsole) waiting(id string) []dto.BatchModelWait {
-	waits := c.svc.Waits(id)
+func (c batchConsole) waiting(b batch.Batch) []dto.BatchModelWait {
+	waits := c.svc.Waits(b.ID)
 	if len(waits) == 0 {
 		return nil
 	}
 	out := make([]dto.BatchModelWait, 0, len(waits))
 	for _, w := range waits {
 		item := dto.BatchModelWait{Model: w.Model, Status: w.Status, Detail: w.Message, Since: w.Since.UTC(), Requests: w.Requests}
-		if entry, err := c.svc.LookupModel(w.Model); err == nil {
+		if entry, err := c.svc.LookupModel(b.TenantID, w.Model); err == nil {
 			item.State = batchModelStates[entry.State]
 		}
 		out = append(out, item)
@@ -97,9 +97,8 @@ func (c batchConsole) Download(caller api.BatchCaller, id, kind string) (api.Bat
 	return api.BatchDownload{Filename: f.Filename, Size: f.Bytes, Body: fh}, nil
 }
 
-// Dictionary is the batch service's dictionary as the console reads it.
-func (c batchConsole) Dictionary() (dto.BatchDictionary, error) {
-	d, err := c.svc.Dictionary()
+func (c batchConsole) DictionaryForTenant(caller api.BatchCaller) (dto.BatchDictionary, error) {
+	d, err := c.svc.Dictionary(consoleOwner(caller))
 	if err != nil {
 		return dto.BatchDictionary{}, err
 	}
@@ -134,7 +133,7 @@ var batchModelStates = map[batch.ModelState]string{
 // detail is a batch with the name of its input file, which a list row leaves out.
 func (c batchConsole) detail(b batch.Batch) dto.Batch {
 	name := ""
-	if f, err := c.svc.FileOf(b.InputFileID); err == nil {
+	if f, err := c.svc.File(batch.Owner{TenantID: b.TenantID, All: true}, b.InputFileID); err == nil {
 		name = f.Filename
 	}
 	return c.batchDTO(b, name)

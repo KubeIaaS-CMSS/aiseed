@@ -48,7 +48,7 @@ func TestADrainingReplicaLeavesItsSiblingServing(t *testing.T) {
 		<-release
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
-	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "vllm", Sleepable: true, Replicas: 2})
+	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: "vllm", Sleepable: true, Replicas: 2})
 	t.Cleanup(closeUpstream)
 	st := storeOf(p.store)
 	first, err := st.InstanceByUUID("omni-instance")

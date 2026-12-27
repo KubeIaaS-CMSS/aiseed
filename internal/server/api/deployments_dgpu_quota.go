@@ -46,7 +46,7 @@ const (
 // Refused outright: a limit no node could run the deployment under, and a
 // card that could not keep the instances being raised at the new limit.
 func (a *apiHandlers) setDeploymentDGPUQuota(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -84,7 +84,7 @@ func (a *apiHandlers) setDeploymentDGPUQuota(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	limit := int64(req.VRAMLimitGiB * (1 << 30))
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -138,7 +138,7 @@ func (a *apiHandlers) setDeploymentDGPUQuota(w http.ResponseWriter, r *http.Requ
 	a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentDGPUQuotaChanged, map[string]any{
 		"from_bytes": dep.VRAMLimitBytes, "to_bytes": limit, "live": len(live), "pending": len(pending),
 	})
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := a.deploymentForRequest(r.Context(), dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

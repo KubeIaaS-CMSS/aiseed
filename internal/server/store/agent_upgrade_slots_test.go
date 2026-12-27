@@ -282,9 +282,13 @@ func pairSet(t *testing.T, pairs []DeploymentOnNode) map[DeploymentOnNode]bool {
 // decode is reported rather than read as naming any node.
 func TestDeploymentsOnNodesReadsEverySourceOfWhereADeploymentSits(t *testing.T) {
 	st, n, model := deploymentsFixture(t)
+	tenantID, err := st.apiKeyTenantForUser(0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	create := func(d Deployment) uint {
 		t.Helper()
-		d.ModelID, d.Engine = model, "vllm"
+		d.ModelID, d.Engine, d.TenantID = model, "vllm", tenantID
 		saved, err := st.CreateDeployment(&d)
 		if err != nil {
 			t.Fatal(err)
@@ -339,9 +343,13 @@ func TestDeploymentsOnNodesReadsEverySourceOfWhereADeploymentSits(t *testing.T) 
 // the node — still is.
 func TestDeploymentsOnNodesReadsOnlyListsThatCanNameAnotherNode(t *testing.T) {
 	st, n, model := deploymentsFixture(t)
+	tenantID, err := st.apiKeyTenantForUser(0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	create := func(name, nodeIDs string, node uint) uint {
 		t.Helper()
-		d, err := st.CreateDeployment(&Deployment{ModelID: model, Engine: "vllm", NodeID: node, NodeIDs: nodeIDs, ServedName: name, State: "active"})
+		d, err := st.CreateDeployment(&Deployment{TenantID: tenantID, ModelID: model, Engine: "vllm", NodeID: node, NodeIDs: nodeIDs, ServedName: name, State: "active"})
 		if err != nil {
 			t.Fatal(err)
 		}

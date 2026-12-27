@@ -147,6 +147,7 @@ func TestPutSettingOrphanCleanupValidatesBoolAndResyncsOnlineNodes(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	var synced []string
 	h := &apiHandlers{d: Deps{
 		Store:    st,
@@ -186,7 +187,11 @@ func roleTestToken(t *testing.T, st *store.Store, role string) (*auth.TokenSigne
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: role, Role: role})
+	claims := auth.Claims{UserID: 1, Username: role, Role: role}
+	if role == "operator" {
+		claims.TenantRole = auth.TenantRoleOperator
+	}
+	token, err := managementSessionTestToken(t, st, signer, claims)
 	if err != nil {
 		t.Fatal(err)
 	}

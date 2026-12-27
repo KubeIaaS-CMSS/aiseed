@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -22,11 +23,11 @@ var ErrSchedulingActivityUnavailable = errors.New("scheduling activity is not av
 // the last 24 hours in memory and older hours and days in stats.db, so no
 // read goes back to the event log.
 type SchedulingActivity interface {
-	// Activity is the events over [from, to) per bucket of step (0: the
+	// ActivityForTenant is the events over [from, to) per bucket of step (0: the
 	// service picks one that keeps the range within about 200 buckets, never
 	// finer than the oldest part's figures), stacked by reason, with the
 	// topN cards that changed hands most.
-	Activity(ctx context.Context, from, to time.Time, step time.Duration, topN int) (dto.SchedulingActivity, error)
+	ActivityForTenant(ctx context.Context, from, to time.Time, step time.Duration, topN int, tenantID uint) (dto.SchedulingActivity, error)
 	// Deployments is each deployment's yields, wakes, awake time and the
 	// span its instances held cards in over [from, to) (at most the last 24
 	// hours); want, when not nil, limits it to some deployments.
@@ -144,7 +145,12 @@ func (a *apiHandlers) schedulingActivity(w http.ResponseWriter, r *http.Request)
 		}
 		key = from.Format(time.RFC3339) + "/" + rawUntil
 	}
-	out, err := a.cachedActivity(r.Context(), key, from, to, step)
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return
+	}
+	out, err := a.cachedTenantActivity(r.Context(), key, from, to, step, tenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -169,16 +175,21 @@ func activityWindowKeys() string {
 	return strings.Join(keys, ", ")
 }
 
-// cachedActivity is the answer for a range, kept for activityTTL: a quick
-// window slides with the clock, so a kept answer is at most that old.
-func (a *apiHandlers) cachedActivity(ctx context.Context, key string, from, to time.Time, step time.Duration) (dto.SchedulingActivity, error) {
+// Include time-based grant changes as well as explicit revocations in
+// the cache key, even when the requested time window is unchanged.
+func (a *apiHandlers) cachedTenantActivity(ctx context.Context, key string, from, to time.Time, step time.Duration, tenantID uint) (dto.SchedulingActivity, error) {
+	rev, err := a.d.Store.TenantGrantRevision(tenantID)
+	if err != nil {
+		return dto.SchedulingActivity{}, err
+	}
+	key = fmt.Sprintf("tenant/%d/%d/%d/%d/%s", tenantID, rev.Versions, rev.Started, rev.Ended, key)
 	c := &a.overview.activity
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if entry, ok := c.byRange[key]; ok && time.Since(entry.at) < activityTTL {
 		return entry.out, nil
 	}
-	out, err := a.d.SchedulingActivity.Activity(ctx, from, to, step, activityTopCards)
+	out, err := a.d.SchedulingActivity.ActivityForTenant(ctx, from, to, step, activityTopCards, tenantID)
 	if err != nil {
 		return out, err
 	}

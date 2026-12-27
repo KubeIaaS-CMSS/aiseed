@@ -54,7 +54,12 @@ func (s Scaling) AutoReplicaUnits(dep *store.Deployment, replicas int, placeOn, 
 				listed = append(listed, ListedRank{NodeUUID: rank.NodeUUID, GPUs: perRank, Leader: i == 0})
 			}
 		}
-		facts, err := LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, listed, s.Online, s.UCXNetlinkHang, dep.NNodes, perRank)
+		var facts UnitSuggestFacts
+		if dep.TenantID != 0 {
+			facts, err = LoadUnitSuggestFactsForTenant(s.Store, s.Resolve, dep, dep.TenantID, reqs, listed, s.Online, s.UCXNetlinkHang, dep.NNodes, perRank)
+		} else {
+			facts, err = LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, listed, s.Online, s.UCXNetlinkHang, dep.NNodes, perRank)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +68,14 @@ func (s Scaling) AutoReplicaUnits(dep *store.Deployment, replicas int, placeOn, 
 		if !ok {
 			if len(fixed) > 0 {
 				name := fixed[0]
-				if node, err := s.Store.NodeByUUID(fixed[0]); err == nil {
+				var node *store.Node
+				var nodeErr error
+				if dep.TenantID != 0 {
+					node, nodeErr = s.Store.NodeWithGPUsForTenant(fixed[0], dep.TenantID, store.GrantActionUse)
+				} else {
+					node, nodeErr = s.Store.NodeByUUID(fixed[0])
+				}
+				if nodeErr == nil {
 					name = node.DisplayName()
 				}
 				return nil, scaleErr(ScaleConflict, messages.NewProductError(messages.ErrorReplicasPlaceOnRefused, fmt.Sprintf("the named nodes %v cannot carry a replica now", fixed), map[string]any{"node": name, "reason": "no_group", "detail": ""}))
@@ -137,7 +149,13 @@ func (s Scaling) ApplyReplicaUnits(dep *store.Deployment, units []PDUnit) error 
 	nodes := map[string]*store.Node{}
 	rows := []store.Node{}
 	for _, uuid := range ReplicaUnitNodes(units) {
-		node, err := s.Store.NodeWithGPUs(uuid)
+		var node *store.Node
+		var err error
+		if dep.TenantID != 0 {
+			node, err = s.Store.NodeWithGPUsForTenant(uuid, dep.TenantID, store.GrantActionUse)
+		} else {
+			node, err = s.Store.NodeWithGPUs(uuid)
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			continue // PlanReplicaUnits names the unknown node
 		}

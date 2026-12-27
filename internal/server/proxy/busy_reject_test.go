@@ -261,7 +261,7 @@ func newBusyRig(t *testing.T) *busyRig {
 		{"wide", 2, []store.Instance{{DesiredStateJSON: capped("1")}, {DesiredStateJSON: capped("1"), Headless: true, NodeID: other.ID}}, false},
 		{"idle", 1, nil, false},
 	} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: "vllm", State: "active", NNodes: d.nnodes, PriorityScheduling: d.prio})
+		dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: "vllm", State: "active", NNodes: d.nnodes, PriorityScheduling: d.prio}))
 		if err != nil {
 			t.Fatal(err)
 		}

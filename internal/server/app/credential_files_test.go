@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -9,11 +11,69 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+
 	"aiseed.ai/aiseed/internal/securefile"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/selfinstall"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+func TestStartupRejectsSingleTenantDirectoryBeforeChangingFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "aiseed.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TABLE nodes (id INTEGER PRIMARY KEY, uuid TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	credentialPath := filepath.Join(dir, "initial-credentials")
+	if err := os.WriteFile(credentialPath, []byte("preserve-existing-credentials"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentialInfo, err := os.Stat(credentialPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{DataDir: dir, AdminUser: "admin", AdminPassword: "aiseed-test-password-2026"}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	application, err := New(cfg, log)
+	if application != nil {
+		_ = application.Close()
+	}
+	if application != nil || !errors.Is(err, store.ErrSchemaIncompatible) {
+		t.Fatalf("old installation admitted: app=%v err=%v", application != nil, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("old database changed: %v", err)
+	}
+	afterCredentialInfo, err := os.Stat(credentialPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterCredentialInfo.Mode() != credentialInfo.Mode() || !afterCredentialInfo.ModTime().Equal(credentialInfo.ModTime()) {
+		t.Fatal("rejected installation changed credential metadata")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("rejected installation created files: count=%d err=%v", len(entries), err)
+	}
+}
 
 func TestStandaloneStartupDoesNotTrustThePrimaryGroup(t *testing.T) {
 	for _, configPath := range []string{"", filepath.Join(t.TempDir(), "server.yaml")} {

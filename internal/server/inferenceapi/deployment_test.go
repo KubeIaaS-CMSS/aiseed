@@ -53,7 +53,7 @@ func (f *operationsFixture) ModelOperations(id uint) (string, error) {
 
 func TestResolveDeploymentContractReadsOnlyItsModelAndCurrentOperations(t *testing.T) {
 	reader := &operationsFixture{raw: `[{"type":"openai.chat"}]`}
-	dep := &store.Deployment{ModelID: 19}
+	dep := &store.Deployment{TenantID: 1, ModelID: 19}
 	if got := ResolveDeploymentContract(reader, dep); len(got.Operations) != 1 || got.Operations[0].Type != OperationChat {
 		t.Fatalf("contract=%+v", got)
 	}

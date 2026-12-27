@@ -11,8 +11,19 @@ import (
 
 // seedHistory writes a busy timeline: thousands of per-instance state rows
 // that the history must never read, and the scheduling rows it lists.
+func seedHistoryOwners(t *testing.T, s *Store) {
+	t.Helper()
+	for i := 1; i <= 3; i++ {
+		name := fmt.Sprintf("history-%d", i)
+		if err := s.DB().Create(&Deployment{ID: uint(i), TenantID: testTenantID(t, s), Name: name, ServedName: name}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func seedHistory(t *testing.T, s *Store) {
 	t.Helper()
+	seedHistoryOwners(t, s)
 	base := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	var rows []InstanceEvent
 	for i := 0; i < 5000; i++ {
@@ -44,7 +55,7 @@ func TestSchedulingHistoryFiltersAndOrders(t *testing.T) {
 	s := newTestStore(t)
 	seedHistory(t, s)
 
-	all, err := s.SchedulingHistory(SchedulingHistoryFilter{})
+	all, err := s.SchedulingHistory(SchedulingHistoryFilter{TenantID: testTenantID(t, s)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +75,7 @@ func TestSchedulingHistoryFiltersAndOrders(t *testing.T) {
 		{"until", SchedulingHistoryFilter{Until: time.Date(2026, 10, 1, 11, 30, 0, 0, time.UTC)}, "REPLICAS_CHANGED,AUTO_SLEEP"},
 		{"limit", SchedulingHistoryFilter{Limit: 2}, "UNIT_RETRIED,NODE_REPLACED"},
 	} {
+		c.filter.TenantID = testTenantID(t, s)
 		got, err := s.SchedulingHistory(c.filter)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -74,11 +86,11 @@ func TestSchedulingHistoryFiltersAndOrders(t *testing.T) {
 	}
 
 	// The cursor continues exactly after the last row of the previous page.
-	first, err := s.SchedulingHistory(SchedulingHistoryFilter{Limit: 2})
+	first, err := s.SchedulingHistory(SchedulingHistoryFilter{TenantID: testTenantID(t, s), Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := s.SchedulingHistory(SchedulingHistoryFilter{Limit: 2, Before: first[len(first)-1].ID})
+	next, err := s.SchedulingHistory(SchedulingHistoryFilter{TenantID: testTenantID(t, s), Limit: 2, Before: first[len(first)-1].ID})
 	if err != nil || historyCodes(next) != "REPLICA_REBUILT,REPLICAS_CHANGED" {
 		t.Fatalf("second page = %s %v", historyCodes(next), err)
 	}
@@ -132,6 +144,7 @@ func TestSchedulingHistoryQueryPlans(t *testing.T) {
 		"time window": {Since: since, Until: until},
 		"everything":  {DeploymentID: 2, Before: 4000, Since: since, Until: until, Categories: []SchedulingCategory{SchedulingFailure}},
 	} {
+		f.TenantID = testTenantID(t, s)
 		ids, _, err := s.historyIDRange(f.Since, f.Until)
 		if err != nil {
 			t.Fatal(err)
@@ -166,6 +179,7 @@ func TestSchedulingHistoryQueryPlans(t *testing.T) {
 // kind read, and the window's own bounds are exact.
 func TestSchedulingHistoryTimeWindowByIDRange(t *testing.T) {
 	s := newTestStore(t)
+	seedHistoryOwners(t, s)
 	base := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	at := func(sec int) time.Time { return base.Add(time.Duration(sec) * time.Second) }
 	rows := []InstanceEvent{
@@ -204,7 +218,7 @@ func TestSchedulingHistoryTimeWindowByIDRange(t *testing.T) {
 		{"after every event", at(400), time.Time{}, ""},
 		{"between events", at(101), at(199), ""},
 	} {
-		got, err := s.SchedulingHistory(SchedulingHistoryFilter{Since: c.since, Until: c.until})
+		got, err := s.SchedulingHistory(SchedulingHistoryFilter{TenantID: testTenantID(t, s), Since: c.since, Until: c.until})
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

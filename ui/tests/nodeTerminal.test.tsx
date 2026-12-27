@@ -63,6 +63,22 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
+const hostIssuePath = "/api/v1/platform/capabilities";
+const containerPreflightPath = "/api/v1/nodes/owned-host/terminal/settings";
+const terminalReason = "check node capacity";
+const terminalProof = "apc1.test.proof";
+function assertHostCapabilityRequest(input: RequestInfo | URL, init?: RequestInit) {
+  assert.equal(String(input), hostIssuePath);
+  assert.equal(init?.method, "POST");
+  assert.equal(init?.credentials, "include");
+  assert.deepEqual(JSON.parse(String(init?.body)), {
+    action: "node.host_terminal.open", target_node_uuid: "owned-host", reason: terminalReason,
+  });
+}
+function hostCapabilityResponse(terminal: object) {
+  return new Response(JSON.stringify({ capability: terminalProof, terminal }), { status: 201, headers: { "Content-Type": "application/json" } });
+}
+
 // Literal current server wire: terminalSettings returns HTTP200 for capacity
 // denial; unlike the 403 test above there is no ProductError code to translate.
 test("a Chinese host preflight 200 node-limit denial is localized before any socket opens", async () => {
@@ -70,26 +86,25 @@ test("a Chinese host preflight 200 node-limit denial is localized before any soc
   const requests: string[] = [];
   let sockets = 0;
   globalThis.fetch = async (input, init) => {
-    assert.equal(String(input), "/api/v1/nodes/owned-host/terminal/settings");
-    assert.deepEqual(init, { credentials: "include" });
+    assertHostCapabilityRequest(input, init);
     requests.push(String(input));
-    return new Response(JSON.stringify({
+    return hostCapabilityResponse({
       enabled: true, idle_timeout_min: 15, max_per_node: 1, max_global: 2,
       active_total: 1, active_node: 1, can_open: false,
       reason: "too many terminal sessions on this node",
       container_supported: false,
       container_reason: "this node's agent does not support container terminals",
       container_runtime: "unknown", container_capability: "webterm.container",
-    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
   };
   globalThis.WebSocket = class {
     constructor() { sockets++; throw new Error("preflight denial must not open a WebSocket"); }
   } as unknown as typeof WebSocket;
-  render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" reason={terminalReason} /></I18nextProvider>);
   const alert = await screen.findByRole("alert");
   await waitFor(() => assert.equal(alert.textContent, "此节点的终端会话数已达上限。"));
   assert.equal(sockets, 0);
-  assert.deepEqual(requests, ["/api/v1/nodes/owned-host/terminal/settings"]);
+  assert.deepEqual(requests, [hostIssuePath]);
 });
 
 const allowedPreflight = {
@@ -99,13 +114,17 @@ const allowedPreflight = {
   container_capability: "webterm.container",
 };
 
-function denyPreflight(body: typeof allowedPreflight) {
+function denyPreflight(body: typeof allowedPreflight, target: "host" | "container" = "host") {
   const requests: string[] = [];
   let sockets = 0;
   globalThis.fetch = async (input, init) => {
-    assert.equal(String(input), "/api/v1/nodes/owned-host/terminal/settings", "unexpected fixture API");
-    assert.deepEqual(init, { credentials: "include" });
     requests.push(String(input));
+    if (target === "host") {
+      assertHostCapabilityRequest(input, init);
+      return hostCapabilityResponse(body);
+    }
+    assert.equal(String(input), containerPreflightPath, "unexpected fixture API");
+    assert.deepEqual(init, { credentials: "include" });
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   globalThis.WebSocket = class {
@@ -113,7 +132,7 @@ function denyPreflight(body: typeof allowedPreflight) {
   } as unknown as typeof WebSocket;
   return () => {
     assert.equal(sockets, 0);
-    assert.deepEqual(requests, ["/api/v1/nodes/owned-host/terminal/settings"]);
+    assert.deepEqual(requests, [target === "host" ? hostIssuePath : containerPreflightPath]);
   };
 }
 
@@ -136,7 +155,7 @@ for (const language of ["en", "zh"] as const) {
     test(`${language} HTTP200 host denial: ${entry.reason}`, async () => {
       const { i18n } = await createI18n(["nodes", "common"], language);
       const verify = denyPreflight({ ...allowedPreflight, ...entry.fields, can_open: false, reason: entry.reason });
-      render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+      render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" reason={terminalReason} /></I18nextProvider>);
       const alert = await screen.findByRole("alert");
       await waitFor(() => assert.equal(alert.textContent, language === "zh" ? entry.zh : entry.reason));
       verify();
@@ -146,7 +165,7 @@ for (const language of ["en", "zh"] as const) {
     test(`${language} HTTP200 container capability denial: ${entry.runtime}`, async () => {
       const { i18n } = await createI18n(["nodes", "common"], language);
       const verify = denyPreflight({ ...allowedPreflight, container_supported: false,
-        container_reason: entry.reason, container_runtime: entry.runtime, container_capability: entry.capability });
+        container_reason: entry.reason, container_runtime: entry.runtime, container_capability: entry.capability }, "container");
       render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" target="container" ref_="owned-container" /></I18nextProvider>);
       const alert = await screen.findByRole("alert");
       await waitFor(() => assert.equal(alert.textContent, language === "zh" ? entry.zh : entry.reason));
@@ -161,8 +180,8 @@ for (const language of ["en", "zh"] as const) {
         : "runveil container shell is unavailable on this agent: relay R42";
       const verify = denyPreflight({ ...allowedPreflight,
         ...(target === "host" ? { can_open: false, reason: diagnostic }
-          : { container_supported: false, container_reason: diagnostic, container_runtime: "udocker", container_capability: "webterm.container.udocker" }) });
-      render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" target={target} ref_={target === "container" ? "owned-container" : undefined} /></I18nextProvider>);
+          : { container_supported: false, container_reason: diagnostic, container_runtime: "udocker", container_capability: "webterm.container.udocker" }) }, target);
+      render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" target={target} reason={terminalReason} ref_={target === "container" ? "owned-container" : undefined} /></I18nextProvider>);
       const alert = await screen.findByRole("alert");
       await waitFor(() => assert.equal(alert.textContent, diagnostic));
       verify();
@@ -178,6 +197,10 @@ for (const language of ["en", "zh"] as const) {
       const sockets: SocketBoundary[] = [];
       globalThis.fetch = async (input, init) => {
         requests.push(String(input));
+        if (String(input) === hostIssuePath) {
+          assertHostCapabilityRequest(input, init);
+          return hostCapabilityResponse(allowedPreflight);
+        }
         assert.deepEqual(init, { credentials: "include" });
         const url = String(input);
         assert.ok(url === "/api/v1/nodes/owned-host/terminal/settings" || url === "/api/v1/auth/me", "unexpected admitted fixture API");
@@ -194,7 +217,7 @@ for (const language of ["en", "zh"] as const) {
         onopen: (() => void) | null = null;
         onclose: ((event: { wasClean: boolean }) => void) | null = null;
         closed = false;
-        constructor(readonly url: string) {
+        constructor(readonly url: string, readonly protocols?: string[]) {
           sockets.push(this);
           queueMicrotask(() => { if (!this.closed) { this.readyState = SocketBoundary.OPEN; this.onopen?.(); } });
         }
@@ -205,11 +228,13 @@ for (const language of ["en", "zh"] as const) {
         close() { this.closed = true; this.readyState = 3; this.onclose?.({ wasClean: true }); }
       }
       globalThis.WebSocket = SocketBoundary as unknown as typeof WebSocket;
-      const rendered = render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" target={target} ref_={target === "container" ? "owned-container" : undefined} /></I18nextProvider>);
+      const rendered = render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" target={target} reason={terminalReason} ref_={target === "container" ? "owned-container" : undefined} /></I18nextProvider>);
       await screen.findByText(language === "zh" ? "已连接" : "Connected", { exact: true });
       assert.equal(sockets.length, 1);
       const url = new URL(sockets[0].url);
-      assert.equal(url.pathname, "/api/v1/nodes/owned-host/terminal");
+      assert.equal(url.pathname, target === "host" ? "/api/v1/platform/nodes/owned-host/host-terminal" : "/api/v1/nodes/owned-host/terminal");
+      assert.deepEqual(sockets[0].protocols, target === "host" ? ["aiseed.host-terminal.v1", terminalProof] : undefined);
+      assert.ok(!url.href.includes(terminalProof));
       assert.equal(url.searchParams.get("target"), target);
       assert.equal(url.searchParams.get("ref"), target === "container" ? "owned-container" : null);
       assert.ok(Number(url.searchParams.get("rows")) > 0 && Number(url.searchParams.get("cols")) > 0);
@@ -220,7 +245,7 @@ for (const language of ["en", "zh"] as const) {
       }
       rendered.unmount();
       await waitFor(() => assert.equal(sockets[0].closed, true));
-      assert.deepEqual(requests, ["/api/v1/nodes/owned-host/terminal/settings", "/api/v1/auth/me"]);
+      assert.deepEqual(requests, [target === "host" ? hostIssuePath : containerPreflightPath, "/api/v1/auth/me"]);
     });
   }
 }

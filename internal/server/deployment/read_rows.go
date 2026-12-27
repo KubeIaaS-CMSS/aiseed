@@ -408,6 +408,9 @@ func (l *ListRows) HeldCards(nodeIDs []uint) map[uint][]store.GPU {
 }
 
 func (l *ListRows) ModelFile(modelID, nodeID uint) *store.ModelFile {
+	if l.Model(modelID) == nil {
+		return nil
+	}
 	if l.fresh != nil && l.fresh.models[modelID] && l.fresh.nodes[nodeID] {
 		return l.fresh.files[modelNodeKey{modelID, nodeID}]
 	}

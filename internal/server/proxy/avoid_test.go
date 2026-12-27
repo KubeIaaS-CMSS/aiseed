@@ -33,7 +33,7 @@ func newAvoidCase(t *testing.T, replicas int) *avoidCase {
 		<-release
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
-	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "vllm", Replicas: replicas})
+	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: "vllm", Replicas: replicas})
 	front := newFront(t, p)
 	ctx, cancel := context.WithCancel(context.Background())
 	// Registered after the front server, so it runs first: the held requests

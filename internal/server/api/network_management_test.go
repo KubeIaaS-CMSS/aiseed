@@ -19,9 +19,11 @@ import (
 func TestManagementNetworkIsListedReadOnly(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, uuid := range []string{"mgmt-a", "mgmt-b", "old-agent"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode406, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode406)
 	}
 	for uuid, ip := range map[string]string{"mgmt-a": "172.25.0.11", "mgmt-b": "172.25.0.12"} {
 		if err := n.store.UpdateNodeStatus(uuid, proto.NodeStatus{Network: testManagement(ip)}); err != nil {
@@ -76,9 +78,11 @@ func TestManagementNetworkIsListedReadOnly(t *testing.T) {
 func TestManagementNetworkCanBeTested(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, uuid := range []string{"mgmt-a", "mgmt-b", "old-agent"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode3509, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode3509)
 	}
 	for uuid, ip := range map[string]string{"mgmt-a": "172.25.0.11", "mgmt-b": "172.25.0.12"} {
 		if err := n.store.UpdateNodeStatus(uuid, proto.NodeStatus{Network: testManagement(ip)}); err != nil {
@@ -118,9 +122,11 @@ func TestManagementNetworkCanBeTested(t *testing.T) {
 func TestNodeManagementRoles(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, uuid := range []string{"mgmt-a", "old-agent"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode6048, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode6048)
 	}
 	if err := n.store.UpdateNodeStatus("mgmt-a", proto.NodeStatus{Network: testManagement("172.25.0.11")}); err != nil {
 		t.Fatal(err)
@@ -193,9 +199,11 @@ func loadedRoles(view map[string]any) []string {
 
 func TestNodeNetworksCarryTheLatestLinkRates(t *testing.T) {
 	n := newNetworkAPI(t)
-	if _, err := n.store.RegisterNode("rates", store.HashToken("rates"), "rates"); err != nil {
+	grantedNode9651, err := n.store.RegisterNode("rates", store.HashToken("rates"), "rates")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode9651)
 	inv := proto.NetInventory{
 		Interfaces: []proto.NetInterface{{Name: "bond0", State: "up"}, {Name: "eth9", State: "down"}},
 		RDMAPorts:  []proto.RDMAPort{{Device: "mlx5_0", Port: 1, State: "ACTIVE"}, {Device: "mlx5_1", Port: 1, State: "DOWN"}},
@@ -246,9 +254,11 @@ func TestNodeNetworksCarryTheLatestLinkRates(t *testing.T) {
 
 func TestNodeNetworksWithoutAMetricsStoreHaveNoRates(t *testing.T) {
 	n := newNetworkAPI(t)
-	if _, err := n.store.RegisterNode("plain", store.HashToken("plain"), "plain"); err != nil {
+	grantedNode12315, err := n.store.RegisterNode("plain", store.HashToken("plain"), "plain")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode12315)
 	inv := proto.NetInventory{Interfaces: []proto.NetInterface{{Name: "eth0"}}}
 	if err := n.store.UpdateNodeStatus("plain", proto.NodeStatus{Network: &inv}); err != nil {
 		t.Fatal(err)
@@ -269,9 +279,11 @@ func TestNodeNetworksWithoutAMetricsStoreHaveNoRates(t *testing.T) {
 func TestNodeNetworksListAcceleratorPorts(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, uuid := range []string{"npu", "plain"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode13470, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode13470)
 	}
 	var reported proto.NodeStatus
 	wire := `{"network":{"interfaces":[],"rdma_ports":[],"accelerator_ports":[` +
@@ -307,9 +319,11 @@ func TestNodeNetworksListAcceleratorPorts(t *testing.T) {
 func TestBatchManagementRoles(t *testing.T) {
 	n := newNetworkAPI(t)
 	for _, uuid := range []string{"b-1", "b-2", "b-3"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode15110, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode15110)
 	}
 	if err := n.store.SetNodeManagementRolesOff("b-2", []string{netplan.RoleServing}); err != nil {
 		t.Fatal(err)

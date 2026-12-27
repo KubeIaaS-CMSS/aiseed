@@ -23,9 +23,9 @@ type wakeWaitFixture struct {
 func newWakeWaitFixture(t *testing.T, coTenantSleepable bool) wakeWaitFixture {
 	t.Helper()
 	f := newSleepFixture(t)
-	sleeper := f.deployment(t, &store.Deployment{Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
+	sleeper := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
 	f.instance(t, sleeper, "sleeper-1", 1)
-	newcomer := f.deployment(t, &store.Deployment{Name: "newcomer", ServedName: "newcomer", Engine: "vllm", Sleepable: coTenantSleepable})
+	newcomer := f.deployment(t, &store.Deployment{TenantID: 1, Name: "newcomer", ServedName: "newcomer", Engine: "vllm", Sleepable: coTenantSleepable})
 	f.instance(t, newcomer, "newcomer-1", 0)
 	return wakeWaitFixture{sleepFixture: f, sleeper: sleeper, newcomer: newcomer}
 }
@@ -49,7 +49,7 @@ func (f wakeWaitFixture) holdOutside(t *testing.T) {
 func (f wakeWaitFixture) deploymentCall(t *testing.T, id uint, query string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments/x/wake"+query, nil)
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/deployments/x/wake"+query, nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": jsonOfUint(id)}))
 	f.h.wakeDeployment(rec, req)
 	return rec.Code, strings.TrimSpace(rec.Body.String())
@@ -268,7 +268,7 @@ func TestWakeWaitParameterValidation(t *testing.T) {
 	if status, _ := f.deploymentCall(t, 9999, "?wait=true"); status != http.StatusNotFound {
 		t.Fatalf("unknown deployment = %d", status)
 	}
-	plain := f.deployment(t, &store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm"})
+	plain := f.deployment(t, &store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm"})
 	status, body := f.deploymentCall(t, plain.ID, "?wait=true")
 	if code, _ := errorBody(t, body); status != http.StatusBadRequest || code != "SLEEP_NOT_ENABLED" {
 		t.Fatalf("a deployment without sleep mode: %d %s", status, body)
@@ -321,7 +321,7 @@ func TestWakeInstanceWaitAndYield(t *testing.T) {
 	t.Run("an instance of a deployment without sleep mode", func(t *testing.T) {
 		f := newWakeWaitFixture(t, true)
 		// An instance whose deployment cannot sleep has nothing to wait for.
-		plain := f.deployment(t, &store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm"})
+		plain := f.deployment(t, &store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm"})
 		f.instance(t, plain, "plain-1", 0)
 		rec := instanceRequest(f.h.wakeInstance, "plain-1", "?wait=true")
 		if code, _ := errorBody(t, rec.Body.String()); rec.Code != http.StatusBadRequest || code != "SLEEP_NOT_ENABLED" {

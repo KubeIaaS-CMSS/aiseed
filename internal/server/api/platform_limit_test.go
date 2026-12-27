@@ -113,6 +113,8 @@ func TestReadsThatActAndReadsThatReachOutside(t *testing.T) {
 		{"GET /api/v1/slurm/clusters/{uuid}/setup", platformChange, "carries a cluster's enrollment"},
 		{"GET /api/v1/slurm/clusters/{uuid}/script", platformChange, "carries a cluster's enrollment"},
 		{"GET /api/v1/nodes/{uuid}/terminal", platformChange, "opens an interactive session on a machine"},
+		{"GET /api/v1/nodes/{uuid}/install-command", platformChange, "hands out the install command carrying a node token"},
+		{"GET /api/v1/platform/nodes/{uuid}/host-terminal", platformChange, "opens an interactive session on a host"},
 		{"GET /api/v1/nodes/{uuid}/fs", platformRead, "lists a machine's files"},
 		{"GET /api/v1/images/nodes/{uuid}/runtime-images", platformRead, "lists a machine's images"},
 		{"GET /api/v1/instances/{uuid}/logs", platformRead, "streams an instance's log"},
@@ -122,6 +124,7 @@ func TestReadsThatActAndReadsThatReachOutside(t *testing.T) {
 		{"GET /api/v1/providers/{id}/instances", platformRead, "lists a cloud account's instances"},
 		{"GET /api/v1/providers/{id}/clusters", platformRead, "lists a cloud account's clusters"},
 		{"GET /api/v1/providers/{id}/hpc-clusters", platformRead, "lists a cloud account's clusters"},
+		{"GET /api/v1/kube/clusters/{uuid}/rollout", platformRead, "reads how a cloud cluster's agent pods stand"},
 		{"GET /api/v1/images/community/browse", platformRead, "lists a registry's tags"},
 		{"GET /api/v1/ssh-key", platformRead, "shows the server's public key"},
 		{"GET /api/v1/nodes/{uuid}/ssh", platformRead, "shows a node's SSH settings without secrets"},
@@ -137,8 +140,8 @@ func TestReadsThatActAndReadsThatReachOutside(t *testing.T) {
 			}
 		}
 	}
-	if n := len(platformChangingReads) + len(platformReachingReads); n != 20 {
-		t.Errorf("platform_limit.go names %d reads that act or reach outside; this table has 20: add the new one here", n)
+	if n := len(platformChangingReads) + len(platformReachingReads); n != 22 {
+		t.Errorf("platform_limit.go names %d reads that act or reach outside; this table has 22: add the new one here", n)
 	}
 }
 
@@ -233,6 +236,11 @@ func TestPlatformLimitServesByClass(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = rig.st.Close() })
 	read := rig.mint("read")
+	terminalNode, err := rig.st.RegisterNode("limit-terminal", "limit-terminal-token", "Platform limit terminal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantTestNode(t, rig.st, terminalNode)
 
 	const refused = http.StatusForbidden
 	for _, tc := range []struct {
@@ -247,7 +255,7 @@ func TestPlatformLimitServesByClass(t *testing.T) {
 		// answer is the one an unlimited server gives.
 		{"a change without a session", "", "PUT", "/api/v1/nodes/n1/labels", 401, 401, 401},
 		{"a change with a token nobody issued", "gwp_unknown", "PUT", "/api/v1/nodes/n1/labels", 401, 401, 401},
-		{"a read that opens a session on a node", rig.session, "GET", "/api/v1/nodes/n1/terminal", 503, refused, refused},
+		{"a read that opens a session on a node", rig.session, "GET", "/api/v1/nodes/limit-terminal/terminal?target=container&ref=owned-instance", 503, refused, refused},
 		{"the data plane", "", "POST", "/v1/chat/completions", 204, 204, refused},
 		{"the console's entry to the data plane", rig.session, "POST", "/api/v1/playground/v1/chat/completions", 204, 204, refused},
 		{"a stream on the console's entry to the data plane", rig.session, "GET", "/api/v1/playground/v1/realtime", 204, 204, refused},

@@ -8,6 +8,7 @@ import type { RecoveryOutcome, SSHAuthMode, SSHCredentialInfo, SSHInstallReport,
 import type { NodeDoctorReport } from "../doctor";
 import type { NodeRuntime } from "../network";
 import type { NodePullProxy } from "../pullSources";
+import { platformNodeRequest } from "./platform";
 
 const cardQuery = (card?: CardRef) => (card?.pcie_bdf ? `pcie_bdf=${encodeURIComponent(card.pcie_bdf)}` : card?.uuid ? `uuid=${encodeURIComponent(card.uuid)}` : "");
 
@@ -41,6 +42,8 @@ export const nodesApi = {
     }>("POST", "/api/v1/nodes", body);
   },
   node: (uuid: string) => getJSON<Node>(`/api/v1/nodes/${uuid}`),
+  nodeInstallCommand: (uuid: string, reason: string) =>
+    platformNodeRequest<{ install_command: string }>("node.credentials.read", uuid, reason, "GET", `/api/v1/nodes/${encodeURIComponent(uuid)}/install-command`),
   nodeDoctor: (uuid: string) =>
     sendJSON<NodeDoctorReport>("POST", `/api/v1/nodes/${uuid}/doctor`),
   updateNodeAccelerator: (uuid: string, accelerator: string) =>
@@ -76,8 +79,8 @@ export const nodesApi = {
     getJSON<NodeReplicas>(`/api/v1/nodes/${encodeURIComponent(uuid)}/replicas`),
   // evictNode takes every replica off a cordoned or draining node at once,
   // without waiting for replacements.
-  evictNode: (uuid: string) =>
-    sendJSON<{ evicted: string[] }>("POST", `/api/v1/nodes/${encodeURIComponent(uuid)}/evict`),
+  evictNode: (uuid: string, reason: string) =>
+    platformNodeRequest<{ evicted: string[] }>("node.evict", uuid, reason, "POST", `/api/v1/nodes/${encodeURIComponent(uuid)}/evict`),
   updateNodeLabels: (uuid: string, labels: Record<string, string>) =>
     sendJSON<Node>("PUT", `/api/v1/nodes/${uuid}/labels`, { labels }),
   renameNode: (uuid: string, name: string) =>
@@ -87,8 +90,8 @@ export const nodesApi = {
     const query = [force ? "force=true" : "", relatedDeletionQuery(relatedIDs)].filter(Boolean).join("&");
     return sendJSON<{ status: "deleted"; agent_uninstalled: boolean }>("DELETE", `/api/v1/nodes/${encodeURIComponent(uuid)}${query ? `?${query}` : ""}`);
   },
-  upgradeNode: (uuid: string) =>
-    sendJSON<{ status: string; run_id?: number }>("POST", `/api/v1/nodes/${uuid}/upgrade`),
+  upgradeNode: (uuid: string, reason: string) =>
+    platformNodeRequest<{ status: string; run_id?: number }>("node.upgrade", uuid, reason, "POST", `/api/v1/nodes/${encodeURIComponent(uuid)}/upgrade`),
   precheckNode: (body: SSHPrecheckRequest) =>
     sendJSON<SSHPrecheckReport>("POST", "/api/v1/nodes/precheck", body),
   installNode: (body: SSHInstallRequest) =>
@@ -102,8 +105,8 @@ export const nodesApi = {
   setManagementRoles: (uuid: string, rolesOff: NetworkRole[]) =>
     sendJSON<NodeNetworks>("PUT", `/api/v1/nodes/${uuid}/management-roles`, { roles_off: rolesOff }),
   /** Restarts the node's container runtime daemon so its proxy takes effect (admin). */
-  restartNodeRuntime: (uuid: string) =>
-    sendJSON<NodeRuntime>("POST", `/api/v1/nodes/${uuid}/runtime/restart`),
+  restartNodeRuntime: (uuid: string, reason: string) =>
+    platformNodeRequest<NodeRuntime>("node.runtime.restart", uuid, reason, "POST", `/api/v1/nodes/${encodeURIComponent(uuid)}/runtime/restart`),
   nodeSSH: (uuid: string) =>
     getJSON<SSHCredentialInfo>(`/api/v1/nodes/${uuid}/ssh`),
   putNodeSSH: (
@@ -117,15 +120,16 @@ export const nodesApi = {
       private_key_pem?: string;
       probe?: boolean;
     },
-  ) => sendJSON<SSHCredentialInfo>("PUT", `/api/v1/nodes/${uuid}/ssh`, body),
+    reason: string,
+  ) => platformNodeRequest<SSHCredentialInfo>("node.ssh.write", uuid, reason, "PUT", `/api/v1/nodes/${encodeURIComponent(uuid)}/ssh`, body),
   /** Records the server address a node's agent dials (admin). */
   putNodeServerURL: (uuid: string, serverURL: string) =>
     sendJSON<Node>("PUT", `/api/v1/nodes/${uuid}/server-url`, { server_url: serverURL }),
   /** Changes where the server dials a server_dial node (admin). */
   putNodeServerDialAddress: (uuid: string, hostAddress: string) =>
     sendJSON<Node>("PUT", `/api/v1/nodes/${uuid}/server-dial-address`, { host_address: hostAddress }),
-  deleteNodeSSH: (uuid: string) =>
-    sendJSON<{ status: string }>("DELETE", `/api/v1/nodes/${uuid}/ssh`),
-  probeNodeRecovery: (uuid: string) =>
-    sendJSON<RecoveryOutcome>("POST", `/api/v1/nodes/${uuid}/recovery/probe`),
+  deleteNodeSSH: (uuid: string, reason: string) =>
+    platformNodeRequest<{ status: string }>("node.ssh.delete", uuid, reason, "DELETE", `/api/v1/nodes/${encodeURIComponent(uuid)}/ssh`),
+  probeNodeRecovery: (uuid: string, reason: string) =>
+    platformNodeRequest<RecoveryOutcome>("node.recovery.trigger", uuid, reason, "POST", `/api/v1/nodes/${encodeURIComponent(uuid)}/recovery/probe`),
 };

@@ -145,7 +145,7 @@ func TestPlanComponentsWithASharedStorageNamed(t *testing.T) {
 // once into the NFS for the other, and the forecast says how many are ready.
 func TestPlanComponentsCountsReadyNodes(t *testing.T) {
 	r, component := componentRig(t)
-	second, err := r.st.RegisterNode("gpu-b", store.HashToken("b"), "gpu-b")
+	second, err := registerNodeForTest(t, r.st, "gpu-b", store.HashToken("b"), "gpu-b")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestStartComponentDownloadsWritesOnceAndSaysSo(t *testing.T) {
 	r.nfsState(t, proto.StorageStateReady, true)
 	r.nfsHoldsModel(t)
 	r.h.d.NodeSync = nodeSyncCallbacks{full: func(string) error { return nil }}
-	dep, err := r.st.CreateDeploymentWithRequirements(&store.Deployment{Name: "h3-image", ModelID: r.model.ID}, nil)
+	dep, err := r.st.CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1, Name: "h3-image", ModelID: r.model.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

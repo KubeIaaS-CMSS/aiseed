@@ -41,7 +41,7 @@ func TestDeploymentContainerHostAccess(t *testing.T) {
 	create := func(t *testing.T, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -175,13 +175,13 @@ func TestDeploymentContainerHostAccess(t *testing.T) {
 	t.Run("a clone is a new deployment", func(t *testing.T) {
 		allow(t, false)
 		rec := httptest.NewRecorder()
-		h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
+		h.cloneDeployment(rec, withID(tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorDockerArgHostAccessRefused) {
 			t.Fatalf("clone with the setting off = %d %s", rec.Code, rec.Body)
 		}
 		allow(t, true)
 		rec = httptest.NewRecorder()
-		h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
+		h.cloneDeployment(rec, withID(tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", allowedID), strings.NewReader(`{}`)), allowedID))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("clone with the setting on = %d %s", rec.Code, rec.Body)
 		}
@@ -206,7 +206,7 @@ func TestDeploymentContainerHostAccessSettingUnreadable(t *testing.T) {
 	create := func(t *testing.T, body string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -279,7 +279,7 @@ func TestDeploymentContainerHostAccessSettingUnreadable(t *testing.T) {
 func TestEditingAProtectedMountCannotAddWriteAccess(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
-	row, err := st.CreateDeployment(&store.Deployment{Name: "old-read-only", ServedName: "old-read-only", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", State: store.DeployActive,
+	row, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "old-read-only", ServedName: "old-read-only", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", State: store.DeployActive,
 		ContainerOverrides: `{"extra_mounts":[{"host_path":"/etc","container_path":"/host-etc","read_only":true}]}`})
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func TestDockerAPISocketAndCgroupWriteAdmission(t *testing.T) {
 			t.Fatalf("%s: errors=%v", tc.arg, errs)
 		}
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		want := http.StatusCreated
 		if tc.code != "" {
 			want = http.StatusBadRequest

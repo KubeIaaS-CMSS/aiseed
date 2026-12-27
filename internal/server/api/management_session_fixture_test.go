@@ -45,11 +45,23 @@ func managementSessionTestToken(t *testing.T, st *store.Store, signer *auth.Toke
 	if user.Role != claims.Role {
 		t.Fatalf("fixture user %q role = %q, want %q", user.Username, user.Role, claims.Role)
 	}
+	if err := st.EnsureDefaultMembership(&user); err != nil {
+		t.Fatal(err)
+	}
+	if claims.TenantRole != "" {
+		if err := st.DB().Model(&store.TenantMembership{}).
+			Where("tenant_id = ? AND user_id = ?", 1, user.ID).
+			Update("role", claims.TenantRole).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	_, session, err := st.CreateManagementSession(&user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	claims.UserID = user.ID
 	claims.SessionID = session.TokenHash
+	claims.TenantID = session.ActiveTenantID
+	claims.MembershipVersion = session.MembershipVersion
 	return signer.Sign(claims)
 }

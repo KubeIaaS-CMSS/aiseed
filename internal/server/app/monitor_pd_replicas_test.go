@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -34,6 +33,7 @@ func TestMonitorPDReadyReplicasMatchRoleSummary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantMonitorNode(t, st, node)
 			if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 				t.Fatal(err)
 			}
@@ -44,13 +44,14 @@ func TestMonitorPDReadyReplicasMatchRoleSummary(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				grantMonitorNode(t, st, followerNode)
 				if err := st.SetNodeState(followerNode.UUID, store.NodeStateOnline); err != nil {
 					t.Fatal(err)
 				}
 				followerNodeID = followerNode.ID
 				placement = strings.Replace(placement, `"decode":{"units":[{"node_uuid":"pd-node"}]}`, `"decode":{"units":[{"node_uuid":"pd-node","followers":[{"node_uuid":"pd-follower"}]}]}`, 1)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: "pd", Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive, Placement: placement})
+			dep, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: "pd", Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive, Placement: placement})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -88,14 +89,14 @@ func TestMonitorPDReadyReplicasMatchRoleSummary(t *testing.T) {
 				t.Fatalf("PD role summary=%d want %d", ready, tc.want)
 			}
 			svc := newMonitorAPIService(st, ts, nil, nil, nil, nil)
-			overview, err := svc.Overview(context.Background(), time.Hour)
+			overview, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(overview.Services) != 1 {
 				t.Fatalf("services=%+v", overview.Services)
 			}
-			detail, err := svc.Deployment(context.Background(), dep.ID, time.Hour)
+			detail, err := svc.Deployment(monitorTenantContext(t.Context()), dep.ID, time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}

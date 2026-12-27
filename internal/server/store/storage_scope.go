@@ -16,10 +16,30 @@ type EffectiveStorage struct {
 // StoragesForNode lists the storages that apply to a node, with that node's
 // overrides merged in.
 func (s *Store) StoragesForNode(node *Node) ([]EffectiveStorage, error) {
+	return s.storagesForNode(node, 0)
+}
+
+// StoragesForNodeForTenant limits the candidate storages to grants visible to
+// the deployment tenant. Node mounts remain platform facts; ownership of the
+// model and storage choice is tenant scoped.
+func (s *Store) StoragesForNodeForTenant(node *Node, tenantID uint) ([]EffectiveStorage, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return s.storagesForNode(node, tenantID)
+}
+
+func (s *Store) storagesForNode(node *Node, tenantID uint) ([]EffectiveStorage, error) {
 	if node == nil {
 		return nil, nil
 	}
-	storages, err := s.ListStorages()
+	var storages []Storage
+	var err error
+	if tenantID != 0 {
+		storages, err = s.ListStoragesForTenant(tenantID)
+	} else {
+		storages, err = s.ListStorages()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -194,6 +214,21 @@ func (s *Store) CountModelsInStorage(storageID uint) (int, error) {
 	var n int64
 	err := s.reader().Model(&ModelFile{}).Where("storage_id = ? AND state IN ?", storageID, []string{proto.MFPresent, proto.MFRegistered}).
 		Distinct("model_id").Count(&n).Error
+	return int(n), err
+}
+
+// CountModelsInStorageForTenant counts only model registrations owned by the
+// tenant. A storage may be granted to more than one tenant, so the storage
+// grant alone is not an ownership boundary for model facts.
+func (s *Store) CountModelsInStorageForTenant(storageID, tenantID uint) (int, error) {
+	if tenantID == 0 {
+		return 0, ErrTenantContextRequired
+	}
+	var n int64
+	err := s.reader().Model(&ModelFile{}).
+		Joins("JOIN models ON models.id = model_files.model_id AND models.tenant_id = ?", tenantID).
+		Where("model_files.storage_id = ? AND model_files.state IN ?", storageID, []string{proto.MFPresent, proto.MFRegistered}).
+		Distinct("model_files.model_id").Count(&n).Error
 	return int(n), err
 }
 

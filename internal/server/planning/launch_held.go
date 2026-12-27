@@ -38,7 +38,7 @@ type HeldBy struct {
 // shares, and one that shares only when a holder does not yield to it (else
 // launchYield has it). Holders' policies come from the cached sharing
 // deployments; only the names of the ones that never yield are read, by id.
-func launchHeld(st *store.Store, node *store.Node, insts []store.Instance, launching uint, policy string, req scheduler.Request, dtypeOK bool, dtypeReason string, view ledgerView) *LaunchHeld {
+func launchHeld(st *store.Store, node *store.Node, insts []store.Instance, launching, tenantID uint, policy string, req scheduler.Request, dtypeOK bool, dtypeReason string, view ledgerView) *LaunchHeld {
 	if st == nil {
 		return nil
 	}
@@ -79,16 +79,29 @@ func launchHeld(st *store.Store, node *store.Node, insts []store.Instance, launc
 			unshared = append(unshared, in.DeploymentID)
 		}
 	}
-	names, err := st.DeploymentNames(unshared)
+	var names map[uint]store.DeploymentName
+	var err error
+	if tenantID != 0 {
+		names, err = st.DeploymentNamesForTenant(unshared, tenantID)
+	} else {
+		names, err = st.DeploymentNames(unshared)
+	}
 	if err != nil {
 		return nil
 	}
 	out := &LaunchHeld{GPUIndexes: result.Plan.GPUIndexes}
 	held := false
 	for _, id := range ids {
-		h := HeldBy{DeploymentID: id, Deployment: names[id].Name, Policy: yieldpolicy.Policy{Yield: yieldpolicy.Never}}
+		h := HeldBy{DeploymentID: 0, Deployment: "another tenant workload", Policy: yieldpolicy.Policy{Yield: yieldpolicy.Never}}
+		if row, ok := names[id]; ok {
+			h = HeldBy{DeploymentID: id, Deployment: row.Name, Policy: yieldpolicy.Policy{Yield: yieldpolicy.Never}}
+		}
 		if dep := sharing[id]; dep != nil {
-			h = HeldBy{DeploymentID: id, Deployment: dep.Name, Policy: dep.Policy()}
+			if tenantID == 0 || (dep.TenantID != 0 && dep.TenantID == tenantID) {
+				h = HeldBy{DeploymentID: id, Deployment: dep.Name, Policy: dep.Policy()}
+			} else {
+				h.Policy = dep.Policy()
+			}
 		}
 		if policy == yieldpolicy.Never {
 			held = held || h.Policy.Yield != yieldpolicy.Never

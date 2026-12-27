@@ -15,7 +15,7 @@ import (
 // sleep orders, named by uuid.
 func heldFixture(t *testing.T, s *Store, uuids ...string) *Deployment {
 	t.Helper()
-	dep, err := s.CreateDeployment(&Deployment{Name: "held", ServedName: "held", Engine: "vllm", Sleepable: true, State: DeployActive, Replicas: len(uuids)})
+	dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), Name: "held", ServedName: "held", Engine: "vllm", Sleepable: true, State: DeployActive, Replicas: len(uuids)})
 	if err != nil {
 		t.Fatal(err)
 	}

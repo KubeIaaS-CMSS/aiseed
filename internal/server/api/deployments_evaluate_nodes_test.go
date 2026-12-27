@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/bus"
@@ -25,28 +26,50 @@ func eligibleNodeFixture(t *testing.T) (*apiHandlers, uint) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	online := func(uuid string, gpu proto.GPUInfo) {
 		t.Helper()
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		grantedNode910, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode910)
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 			Sys:  proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: gpu.Vendor, Framework: "cuda", FrameworkVersion: "12.4"},
 			GPUs: []proto.GPUInfo{gpu},
 		}); err != nil {
 			t.Fatal(err)
 		}
+		node, err := st.NodeWithGPUs(uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	online("eligible-node", proto.GPUInfo{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true})
 	online("chip-old-node", proto.GPUInfo{Index: 0, Name: "NVIDIA A100", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 40 << 30, Healthy: true})
 	online("vendor-node", proto.GPUInfo{Index: 0, Name: "Ascend 910B", Vendor: "ascend", ArchID: "910B", MemoryTotalBytes: 64 << 30, Healthy: true})
-	if _, err := st.RegisterNode("offline-node", store.HashToken("token"), "offline-node"); err != nil {
+	grantedNode2079, err := st.RegisterNode("offline-node", store.HashToken("token"), "offline-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode2079)
 	if err := st.UpdateNodeStatus("offline-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "offline-node", Arch: "amd64", GPUVendor: "nvidia"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true}},
 	}); err != nil {
+		t.Fatal(err)
+	}
+	offline, err := st.NodeWithGPUs("offline-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, offline.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetNodeState("offline-node", store.NodeStateOffline); err != nil {
@@ -81,7 +104,7 @@ func eligibleNodesOf(t *testing.T, h *apiHandlers, body string) map[string]struc
 } {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -192,9 +215,11 @@ func TestEvaluateEligibleNodesWithoutTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("plain-node", store.HashToken("token"), "plain-node"); err != nil {
+	grantedNode8845, err := st.RegisterNode("plain-node", store.HashToken("token"), "plain-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode8845)
 	if err := st.UpdateNodeStatus("plain-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "plain-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA GPU", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 16 << 30, Healthy: true}},

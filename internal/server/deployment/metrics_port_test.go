@@ -50,7 +50,7 @@ func TestCurrentModelAPIContractKeepsTheTemplatesRoutesAndHealthProbe(t *testing
 		for _, operations := range []string{`[{"type":"openai.chat"}]`, `[{"type":"openai.chat","endpoint":"/v1/chat/completions","mode":"stream"}]`} {
 			selection := &templateSelection{APIContract: json.RawMessage(declared)}
 			applyCurrentModelAPIContract(selection, &store.Model{Operations: operations})
-			dep := &store.Deployment{CatalogSelectionSnapshot: `{"api":` + string(selection.APIContract) + `}`}
+			dep := &store.Deployment{TenantID: 1, CatalogSelectionSnapshot: `{"api":` + string(selection.APIContract) + `}`}
 			routes := inferenceapi.DeploymentRoutes(dep)
 			var got inferenceapi.Contract
 			if err := json.Unmarshal(selection.APIContract, &got); err != nil {

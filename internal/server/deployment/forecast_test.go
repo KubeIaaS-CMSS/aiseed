@@ -52,7 +52,7 @@ func newForecastRig(t *testing.T) *forecastRig {
 
 func (r *forecastRig) node(uuid string, online bool, labels map[string]string) *store.Node {
 	r.t.Helper()
-	node, err := r.st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+	node, err := registerNodeForTest(r.t, r.st, uuid, store.HashToken(uuid), uuid)
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ func TestSleepL1RefusedByTheContainerMemoryLimitAsWireJSON(t *testing.T) {
 	if _, err := f.st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/weights", Revision: "main", Name: "weights", WeightBytes: 14 * gib}); err != nil {
 		t.Fatal(err)
 	}
-	dep := f.deployment(t, &store.Deployment{Name: "limited", ServedName: "limited", Engine: "vllm", Sleepable: true})
+	dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "limited", ServedName: "limited", Engine: "vllm", Sleepable: true})
 	inst := f.instance(t, dep, "limited-1", 0)
 	// The launch the agent was sent: an 8 GiB memory limit from the deployment.
 	var desired proto.InstanceDesiredState
@@ -39,7 +39,7 @@ func TestSleepL1RefusedByTheContainerMemoryLimitAsWireJSON(t *testing.T) {
 	const want = `{"code":"SLEEP_MEMORY_LIMIT_INSUFFICIENT","error":"the container's memory limit cannot hold the weights an L1 sleep moves into the engine's host memory; sleep at L2 instead, or raise the limit","params":{"limit_gib":"8.0","need_gib":"14.0","node":"sleep-node"}}`
 	deploymentSleep := func(query string) (int, string) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments/x/sleep"+query, nil)
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/deployments/x/sleep"+query, nil)
 		req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": strconv.FormatUint(uint64(dep.ID), 10)}))
 		rec := httptest.NewRecorder()
 		f.h.sleepDeployment(rec, req)

@@ -359,7 +359,8 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     authenticated = True
     report["preflight"] = "PASS"
     check(platform_tokens(page.request.get(server.base + TOKEN_PATH)) == [], "fixture token collection must start empty")
-    initial_keys = collection(page.request.get(server.base + "/api/v1/apikeys"), extra_fields=("expiry_policy",))
+    initial_keys = collection(page.request.get(server.base + "/api/v1/apikeys"),
+                              extra_fields=("expiry_policy", "create_admission"))
     artifacts.start_trace(context)
 
     create = button(page, platform["create"])
@@ -462,7 +463,8 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     report["evidence"].append({"layer": "runtime", "auth": "bearer only; no cookies", "path": "/api/v1/nodes", "status": code, "body": nodes, "principal": "admin"})
     code, denied = http(server.base, "POST", "/api/v1/apikeys", copied, {"name": resource_name + "-denied"})
     check(code == 403 and denied == {"code": "PLATFORM_TOKEN_READ_ONLY", "error": "a read token can only read", "params": {"scope": "read"}}, "read token write was not denied by scope")
-    check(collection(page.request.get(server.base + "/api/v1/apikeys"), extra_fields=("expiry_policy",)) == initial_keys,
+    check(collection(page.request.get(server.base + "/api/v1/apikeys"),
+                    extra_fields=("expiry_policy", "create_admission")) == initial_keys,
           "denied write mutated inference tokens")
     report["evidence"].append({"layer": "runtime", "method": "POST", "path": "/api/v1/apikeys", "status": code, "body": denied, "side_effects": "none (session GET equals baseline)"})
     code, denied = http(server.base, "GET", TOKEN_PATH, copied)

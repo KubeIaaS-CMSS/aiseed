@@ -115,6 +115,8 @@ DELETE /api/v1/slurm/clusters/{uuid}
 DELETE /api/v1/storages/{id}
 DELETE /api/v1/storages/{id}/cache
 DELETE /api/v1/storages/{id}/files
+DELETE /api/v1/tenant/grants/{resource_id}
+DELETE /api/v1/tenant/invitations/{id}
 GET /api/v1/accelerator-vendors
 GET /api/v1/agent-upgrades
 GET /api/v1/agent-upgrades/summary
@@ -137,6 +139,7 @@ GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
 GET /api/v1/apikeys
 GET /api/v1/auth/me
+GET /api/v1/auth/tenants
 GET /api/v1/batches
 GET /api/v1/batches/dictionary
 GET /api/v1/batches/{id}
@@ -233,6 +236,7 @@ GET /api/v1/nodes/{uuid}/fs
 GET /api/v1/nodes/{uuid}/health-checks
 GET /api/v1/nodes/{uuid}/health-checks/detail
 GET /api/v1/nodes/{uuid}/health-records
+GET /api/v1/nodes/{uuid}/install-command
 GET /api/v1/nodes/{uuid}/network
 GET /api/v1/nodes/{uuid}/networks
 GET /api/v1/nodes/{uuid}/pull-proxy
@@ -241,8 +245,12 @@ GET /api/v1/nodes/{uuid}/ssh
 GET /api/v1/nodes/{uuid}/terminal
 GET /api/v1/nodes/{uuid}/terminal/settings
 GET /api/v1/notices
-GET /api/v1/peer-transfers
 GET /api/v1/platform-tokens
+GET /api/v1/platform/audit
+GET /api/v1/platform/nodes/{uuid}/host-terminal
+GET /api/v1/platform/peer-transfers
+GET /api/v1/platform/tenants
+GET /api/v1/platform/tenants/{tenant_id}/local-accounts
 GET /api/v1/playground/models
 GET /api/v1/playground/openapi.json
 GET /api/v1/plugins
@@ -290,6 +298,12 @@ GET /api/v1/storages/{id}/files
 GET /api/v1/storages/{id}/files/download
 GET /api/v1/storages/{id}/model-files
 GET /api/v1/telemetry/export
+GET /api/v1/tenant/audit
+GET /api/v1/tenant/grants
+GET /api/v1/tenant/invitations
+GET /api/v1/tenant/management
+GET /api/v1/tenant/members
+GET /api/v1/tenant/quotas
 GET /api/v1/terminal/sessions
 GET /api/v1/updates
 GET /api/v1/updates/server/result
@@ -313,10 +327,13 @@ PATCH /api/v1/nodes/management-roles
 PATCH /api/v1/nodes/{uuid}/accelerator
 PATCH /api/v1/nodes/{uuid}/name
 PATCH /api/v1/nodes/{uuid}/runtime
+PATCH /api/v1/platform/tenants/{tenant_id}
+PATCH /api/v1/platform/tenants/{tenant_id}/local-accounts/{user_id}
 PATCH /api/v1/security/settings
 PATCH /api/v1/storages/settings
 PATCH /api/v1/storages/{id}
 PATCH /api/v1/storages/{id}/node-overrides
+PATCH /api/v1/tenant/members/{user_id}
 POST /api/v1/agent-upgrades
 POST /api/v1/agent-upgrades/preview
 POST /api/v1/agent-upgrades/{id}/continue-preview
@@ -332,6 +349,7 @@ POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/logout
 POST /api/v1/auth/password
+POST /api/v1/auth/tenant/switch
 POST /api/v1/batches
 POST /api/v1/batches/{id}/cancel
 POST /api/v1/benchmarks
@@ -433,6 +451,8 @@ POST /api/v1/nodes/{uuid}/token/regenerate
 POST /api/v1/nodes/{uuid}/upgrade
 POST /api/v1/notices/read
 POST /api/v1/platform-tokens
+POST /api/v1/platform/capabilities
+POST /api/v1/platform/tenants
 POST /api/v1/plugins/install
 POST /api/v1/plugins/overrides
 POST /api/v1/plugins/{id}/disable
@@ -475,6 +495,9 @@ POST /api/v1/storages/{id}/import
 POST /api/v1/storages/{id}/remount
 POST /api/v1/storages/{id}/scan
 POST /api/v1/telemetry/export/test
+POST /api/v1/tenant/invitations
+POST /api/v1/tenant/invitations/accept
+POST /api/v1/tenant/local-accounts
 POST /api/v1/updates/prefetch
 POST /api/v1/updates/server
 POST /api/v1/updates/server/upload
@@ -514,6 +537,7 @@ PUT /api/v1/nodes/{uuid}/server-dial-address
 PUT /api/v1/nodes/{uuid}/server-url
 PUT /api/v1/nodes/{uuid}/ssh
 PUT /api/v1/platform-tokens/{id}/expiry
+PUT /api/v1/platform/tenants/{tenant_id}/grants
 PUT /api/v1/priority-classes/{name}
 PUT /api/v1/priority-classes/{name}/default
 PUT /api/v1/providers/{id}
@@ -531,6 +555,8 @@ PUT /api/v1/slurm/clusters/{uuid}
 PUT /api/v1/ssh-key
 PUT /api/v1/storages/{id}/files/upload
 PUT /api/v1/telemetry/export
+PUT /api/v1/tenant/grants
+PUT /api/v1/tenant/quotas
 PUT /api/v1/updates/auto-check
 PUT /api/v1/updates/channel
 PUT /api/v1/usage-report/enabled

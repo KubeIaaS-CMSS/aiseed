@@ -101,7 +101,7 @@ func (a *apiHandlers) registerURLModel(w http.ResponseWriter, r *http.Request) {
 	// the same metadata path a Hugging Face registration uses, with the
 	// directory itself as the endpoint.
 	entity := &store.Model{
-		Source: modelmeta.SourceURL, SourceID: sourceID, SourceURL: preview.SourceURL,
+		TenantID: requestTenantID(r.Context()), Source: modelmeta.SourceURL, SourceID: sourceID, SourceURL: preview.SourceURL,
 		Revision: "", Name: name,
 	}
 	var notice *dto.ProductMessage

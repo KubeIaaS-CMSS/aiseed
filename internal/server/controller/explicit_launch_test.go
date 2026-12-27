@@ -39,7 +39,7 @@ func TestDeploymentLaunchIsDecidedWithoutTheImageCatalogRow(t *testing.T) {
 	if _, err := st.UpsertImage(&store.Image{ImageRef: "private.example/sglang:custom", Source: "custom", Engine: "sglang", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "explicit-launch", ModelID: model.ID, NodeID: node.ID, ServedName: "explicit", Engine: "sglang", Image: "private.example/sglang:custom", State: "active",
 		QuickParams: `{"log_level":"error"}`, CatalogSelectionSnapshot: `{"pre_start_script":"echo template-preparation","env":{"TEMPLATE_ENV":"yes"}}`,
 		ContainerOverrides: `{"env":{"USER_ENV":"yes"},"extra_mounts":[{"container_path":"/work","host_path":"/work"}],"shm_bytes":34359738368}`,
@@ -121,7 +121,7 @@ func TestLaunchModesAtScheduling(t *testing.T) {
 			if _, err := st.UpsertImage(&store.Image{ImageRef: "example/mode:v1", Source: "custom", Engine: "vllm", Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "mode", Engine: "vllm", Image: "example/mode:v1", State: "active", CatalogSelectionSnapshot: tc.snapshot, ContainerOverrides: tc.overrides})
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "mode", Engine: "vllm", Image: "example/mode:v1", State: "active", CatalogSelectionSnapshot: tc.snapshot, ContainerOverrides: tc.overrides})
 			if err != nil {
 				t.Fatal(err)
 			}

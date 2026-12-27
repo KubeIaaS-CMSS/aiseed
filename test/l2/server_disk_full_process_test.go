@@ -104,7 +104,7 @@ func newDiskFullRig(t *testing.T) *diskFullRig {
 		t.Fatal(err)
 	}
 	r.holder = exec.Command("unshare", "-rm", "--propagation", "private", "sh", "-c",
-		`mount -t tmpfs -o size=64m tmpfs "$0" && mkdir "$0/data" && echo ready && exec sleep 3600`, r.mount)
+		`mount -t tmpfs -o size=256m tmpfs "$0" && mkdir "$0/data" && echo ready && exec sleep 3600`, r.mount)
 	out, err := r.holder.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

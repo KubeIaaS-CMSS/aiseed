@@ -14,9 +14,11 @@ import (
 func rdmaNodes(t *testing.T, n *networkAPI) {
 	t.Helper()
 	for i, uuid := range []string{"asc-1", "asc-2"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode379, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode379)
 		last := []string{"209", "210"}[i]
 		inv := proto.NetInventory{
 			Interfaces: []proto.NetInterface{

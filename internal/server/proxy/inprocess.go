@@ -73,7 +73,7 @@ func (p *Proxy) identifyKey(r *http.Request) (uxrecord.Caller, store.APIKeyIdent
 	if !ok {
 		return caller, store.APIKeyIdentity{}, false
 	}
-	caller.APIKeyID, caller.UserID = identity.KeyID, identity.UserID
+	caller.TenantID, caller.APIKeyID, caller.UserID = identity.TenantID, identity.KeyID, identity.UserID
 	return caller, identity, true
 }
 
@@ -130,6 +130,8 @@ func (p *Proxy) Do(ctx context.Context, caller uxrecord.Caller, path string, bod
 			return InProcessReply{Err: fmt.Errorf("read the API key's scope: %w", err)}
 		}
 		reqCtx = withKeyScope(reqCtx, identity)
+	} else {
+		reqCtx = withCallerScope(reqCtx, caller)
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
@@ -176,6 +178,15 @@ func (t internalTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		return nil, errors.New("request is nil")
 	}
 	ctx := uxrecord.WithCaller(req.Context(), t.caller)
+	if t.caller.APIKeyID != 0 {
+		identity, err := t.proxy.store.APIKeyScopeByID(t.caller.APIKeyID)
+		if err != nil {
+			return nil, fmt.Errorf("read the API key's scope: %w", err)
+		}
+		ctx = withKeyScope(ctx, identity)
+	} else {
+		ctx = withCallerScope(ctx, t.caller)
+	}
 	if t.deploymentID != 0 {
 		ctx = withDeploymentID(ctx, t.deploymentID)
 	}

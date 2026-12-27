@@ -88,6 +88,7 @@ func (UsageRollupState) TableName() string { return "usage_rollup_state" }
 // statistics it leaves behind; written in the transaction that deletes it.
 type DeletedDeployment struct {
 	ID         uint   `gorm:"primaryKey;autoIncrement:false"`
+	TenantID   uint   `gorm:"index;not null;default:0"`
 	Name       string `gorm:"size:128"`
 	ServedName string `gorm:"size:128"`
 	DeletedAt  time.Time
@@ -240,6 +241,39 @@ func (s *Store) DeletedDeployments(ids []uint) (map[uint]DeletedDeployment, erro
 		out[r.ID] = r
 	}
 	return out, nil
+}
+
+// DeletedDeploymentsForTenant returns only tombstones owned by tenantID.
+func (s *Store) DeletedDeploymentsForTenant(tenantID uint) (map[uint]DeletedDeployment, error) {
+	out := map[uint]DeletedDeployment{}
+	if tenantID == 0 {
+		return out, ErrTenantContextRequired
+	}
+	var rows []DeletedDeployment
+	if err := s.reader().Where("tenant_id = ?", tenantID).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ID] = row
+	}
+	return out, nil
+}
+
+// DeletedDeploymentForTenant returns one deployment tombstone only when it
+// belongs to tenantID. Event streams use this narrow lookup after a delete so
+// a missing live row cannot turn into a cross-tenant notification.
+func (s *Store) DeletedDeploymentForTenant(id, tenantID uint) (*DeletedDeployment, error) {
+	if id == 0 || tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var row DeletedDeployment
+	if err := s.reader().Where("id = ? AND tenant_id = ?", id, tenantID).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &row, nil
 }
 
 // GPUTimeSnapshot is what the card-time sampler reads once a minute: the

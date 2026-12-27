@@ -23,6 +23,7 @@ func TestSharedDownloadHonorsSelectedWriter(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, r.st, selected)
 			state, writable := proto.StorageStateReady, true
 			if scenario == "read-only" {
 				writable = false
@@ -58,7 +59,7 @@ func TestSharedDownloadHonorsSelectedWriter(t *testing.T) {
 			if scenario == "multiple" {
 				uuids = `"gpu-a","selected"`
 			}
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"storage_id":%d,"node_uuids":[%s]}`, r.nfs.ID, uuids)))
+			req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"storage_id":%d,"node_uuids":[%s]}`, r.nfs.ID, uuids)))
 			ctx := chi.NewRouteContext()
 			ctx.URLParams.Add("id", fmt.Sprint(r.model.ID))
 			rec := httptest.NewRecorder()

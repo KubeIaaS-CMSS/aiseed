@@ -22,7 +22,7 @@ func TestEvaluateAndCreateNameAnAutomaticDraftsOwnLaunchError(t *testing.T) {
 	body := fmt.Sprintf(`{"name":"auto-script","model_id":%d,"engine":"vllm","image":"example/engine:test","placement_mode":"auto","target_vendor":"nvidia","replicas":1,"nnodes":1,"placement":{"tp":2},"quick_params":{},"container_overrides":{"command_mode":"manual","cmd_display":%q}}`, modelID, vllmOneCardScript)
 
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("evaluate = %d %s", rec.Code, rec.Body.String())
 	}

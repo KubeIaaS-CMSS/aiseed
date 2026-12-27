@@ -23,7 +23,7 @@ func TestModelAdmissionReportsIndependentStorageFailures(t *testing.T) {
 	r := newSaveToRig(t)
 	r.model.Source = "local"
 	r.model.SourceID = "registered-model"
-	second, err := r.st.RegisterNode("gpu-b", store.HashToken("b"), "gpu-b")
+	second, err := registerNodeForTest(t, r.st, "gpu-b", store.HashToken("b"), "gpu-b")
 	if err != nil {
 		t.Fatal(err)
 	}

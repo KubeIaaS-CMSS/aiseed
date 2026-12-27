@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -54,13 +55,17 @@ func newStorageControllerFixture(t *testing.T) *storageControllerFixture {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	f := &storageControllerFixture{st: st}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if f.node, err = st.RegisterNode("n1", store.HashToken("t1"), "n1"); err != nil {
 		t.Fatal(err)
 	}
 	if f.other, err = st.RegisterNode("n2", store.HashToken("t2"), "n2"); err != nil {
 		t.Fatal(err)
 	}
-	if f.model, err = st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Qwen/Qwen3-8B", Name: "Qwen3-8B", WeightBytes: 15 << 30}); err != nil {
+	if f.model, err = st.UpsertModel(&store.Model{TenantID: tenant.ID, Source: "modelscope", SourceID: "Qwen/Qwen3-8B", Name: "Qwen3-8B", WeightBytes: 15 << 30}); err != nil {
 		t.Fatal(err)
 	}
 	if f.nfs, err = st.CreateStorage(&store.Storage{Name: "model-archive", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/aiseed/model-archive", Export: "h:/a"}, nil); err != nil {
@@ -69,6 +74,8 @@ func newStorageControllerFixture(t *testing.T) *storageControllerFixture {
 	if f.cached, err = st.CreateStorage(&store.Storage{Name: "archive-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/mnt/aiseed/archive-cache", Export: "h:/b", CacheMaxBytes: 20 << 30, CachePath: "/var/cache/gw"}, nil); err != nil {
 		t.Fatal(err)
 	}
+	grantTestNodeForTenant(t, st, f.node.ID, f.model.TenantID)
+	grantTestNodeForTenant(t, st, f.other.ID, f.model.TenantID)
 	f.hub = &storageHub{distributedTestHub: distributedTestHub{online: map[string]bool{f.node.UUID: true, f.other.UUID: true}, updates: map[string][]proto.StateUpdate{}}}
 	f.c = New(st, f.hub, nil)
 	return f
@@ -84,7 +91,10 @@ func (f *storageControllerFixture) ready(t *testing.T, node *store.Node, statuse
 func (f *storageControllerFixture) deployment(t *testing.T, storage *store.Storage) *store.Deployment {
 	t.Helper()
 	f.deployments++
-	dep, err := createTestDeployment(t, f.st, &store.Deployment{ModelID: f.model.ID, NodeID: f.node.ID, ServedName: fmt.Sprintf("q-%d", f.deployments), Engine: "vllm", State: store.DeployActive, SaveToStorageID: storage.ID})
+	if _, err := f.st.GrantTenantResource(1, storage.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := createTestDeployment(t, f.st, &store.Deployment{TenantID: 1, ModelID: f.model.ID, NodeID: f.node.ID, ServedName: fmt.Sprintf("q-%d", f.deployments), Engine: "vllm", State: store.DeployActive, SaveToStorageID: storage.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +207,7 @@ func TestNFSCacheRefusesAModelLargerThanTheCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.ready(t, f.node, proto.StorageStatus{ID: f.cached.ID, State: proto.StorageStateReady, Path: "/mnt/c", CachePath: "/var/cache/gw"})
-	dep, err := createTestDeployment(t, f.st, &store.Deployment{ModelID: huge.ID, NodeID: f.node.ID, ServedName: "h", Engine: "vllm", State: store.DeployActive, SaveToStorageID: f.cached.ID})
+	dep, err := createTestDeployment(t, f.st, &store.Deployment{TenantID: 1, ModelID: huge.ID, NodeID: f.node.ID, ServedName: "h", Engine: "vllm", State: store.DeployActive, SaveToStorageID: f.cached.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,18 +244,19 @@ func TestDisabledLocalStorageTakesNoNewDownload(t *testing.T) {
 
 func TestCopyModelFilePicksTheTransfer(t *testing.T) {
 	f := newStorageControllerFixture(t)
+	f.grantStorage(t, f.nfs.ID)
 	local := f.st.DefaultLocalStorageID()
 	if _, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: f.model.ID, StorageID: f.nfs.ID, Path: "Qwen/Qwen3-8B", State: proto.MFPresent, SizeBytes: 15}); err != nil {
 		t.Fatal(err)
 	}
 	f.ready(t, f.node, proto.StorageStatus{ID: f.nfs.ID, State: proto.StorageStateReady, Path: "/mnt/a", Writable: true})
 	// NFS to the local storage of a node that mounts it: a copy on that node.
-	row, err := f.c.Transfers().Copy(context.Background(), f.model.ID, store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: local, NodeID: f.node.ID}, -1)
+	row, err := f.c.Transfers().CopyForTenant(context.Background(), f.model.TenantID, f.model.ID, store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: local, NodeID: f.node.ID}, -1)
 	if err != nil || row.Acquisition != proto.ModelAcquireCopy || row.TransferSourceStorageID != f.nfs.ID {
 		t.Fatalf("copy on the node = %+v err=%v", row, err)
 	}
 	// NFS to a node that does not mount it: a peer transfer from one that does.
-	row, err = f.c.Transfers().Copy(context.Background(), f.model.ID, store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: local, NodeID: f.other.ID}, 0)
+	row, err = f.c.Transfers().CopyForTenant(context.Background(), f.model.TenantID, f.model.ID, store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: local, NodeID: f.other.ID}, 0)
 	if err != nil || row.TransferSourceNodeID != f.node.ID {
 		t.Fatalf("peer copy = %+v err=%v", row, err)
 	}
@@ -254,7 +265,7 @@ func TestCopyModelFilePicksTheTransfer(t *testing.T) {
 	if _, err := f.st.UpdateStorage(local, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.c.Transfers().Copy(context.Background(), f.model.ID, store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: local, NodeID: f.other.ID}, 0); err == nil {
+	if _, err := f.c.Transfers().CopyForTenant(context.Background(), f.model.TenantID, f.model.ID, store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: local, NodeID: f.other.ID}, 0); err == nil {
 		t.Fatal("copy into a disabled storage accepted")
 	}
 	// Local storage on n1 into the NFS: the node that holds it and mounts the
@@ -270,13 +281,39 @@ func TestCopyModelFilePicksTheTransfer(t *testing.T) {
 	if _, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: other.ID, StorageID: local, NodeID: f.node.ID, Path: "/data/other", State: proto.MFPresent}); err != nil {
 		t.Fatal(err)
 	}
-	row, err = f.c.Transfers().Copy(context.Background(), other.ID, store.FileRef{StorageID: local, NodeID: f.node.ID}, store.FileRef{StorageID: f.nfs.ID}, -1)
+	row, err = f.c.Transfers().CopyForTenant(context.Background(), other.TenantID, other.ID, store.FileRef{StorageID: local, NodeID: f.node.ID}, store.FileRef{StorageID: f.nfs.ID}, -1)
 	if err != nil || row.NodeID != 0 || row.WriterNodeID != f.node.ID || row.Path != "org/other" || row.Acquisition != proto.ModelAcquireCopy {
 		t.Fatalf("copy into the NFS = %+v err=%v", row, err)
 	}
 	// A source that does not hold the model is refused.
-	if _, err := f.c.Transfers().Copy(context.Background(), other.ID, store.FileRef{StorageID: local, NodeID: f.other.ID}, store.FileRef{StorageID: f.nfs.ID}, -1); err == nil {
+	if _, err := f.c.Transfers().CopyForTenant(context.Background(), other.TenantID, other.ID, store.FileRef{StorageID: local, NodeID: f.other.ID}, store.FileRef{StorageID: f.nfs.ID}, -1); err == nil {
 		t.Fatal("copy from a node without the model accepted")
+	}
+}
+
+func TestCopyModelFileForTenantRequiresScopedStorageGrant(t *testing.T) {
+	f := newStorageControllerFixture(t)
+	tenant, err := f.st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: f.model.ID, StorageID: f.nfs.ID, Path: "Qwen/Qwen3-8B", State: proto.MFPresent, SizeBytes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	f.ready(t, f.node, proto.StorageStatus{ID: f.nfs.ID, State: proto.StorageStateReady, Path: "/mnt/a", Writable: true})
+	if _, err := f.c.Transfers().CopyForTenant(context.Background(), tenant.ID, f.model.ID,
+		store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: f.st.DefaultLocalStorageID(), NodeID: f.node.ID}, -1); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("copy without storage grant = %v, want not found", err)
+	}
+	if _, err := f.st.GrantTenantResource(tenant.ID, f.nfs.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GrantTenantResource(tenant.ID, f.st.DefaultLocalStorageID(), 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.c.Transfers().CopyForTenant(context.Background(), tenant.ID, f.model.ID,
+		store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: f.st.DefaultLocalStorageID(), NodeID: f.node.ID}, -1); err != nil {
+		t.Fatalf("copy with storage grants = %v", err)
 	}
 }
 
@@ -285,7 +322,7 @@ func TestCopyModelFilePicksTheTransfer(t *testing.T) {
 func TestMultiNodeLaunchCarriesTheStorageLimit(t *testing.T) {
 	f := newStorageControllerFixture(t)
 	pin := fmt.Sprint(f.nfs.ID)
-	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{ModelID: f.model.ID, NodeID: f.node.ID, NNodes: 2, ServedName: "q", Engine: "vllm", State: store.DeployActive, SaveToStorageID: f.nfs.ID},
+	dep, err := createTestDeploymentWithRequirements(t, f.st, &store.Deployment{TenantID: 1, ModelID: f.model.ID, NodeID: f.node.ID, NNodes: 2, ServedName: "q", Engine: "vllm", State: store.DeployActive, SaveToStorageID: f.nfs.ID},
 		map[string][]string{"aiseed.ai/storage": {pin}})
 	if err != nil {
 		t.Fatal(err)
@@ -362,4 +399,14 @@ func mustStorage(t *testing.T, st *store.Store, id uint) *store.Storage {
 		t.Fatal(err)
 	}
 	return storage
+}
+
+// grantStorage gives this fixture tenant the explicit capability an operator uses.
+func (f *storageControllerFixture) grantStorage(t *testing.T, ids ...uint) {
+	t.Helper()
+	for _, id := range ids {
+		if _, err := f.st.GrantTenantResource(f.model.TenantID, id, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

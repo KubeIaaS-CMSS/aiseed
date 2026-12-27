@@ -54,7 +54,7 @@ func chosenSourceSync(t *testing.T, attempts ...func() (proto.ModelSyncCopyResul
 		return got
 	}
 	t.Cleanup(func() {
-		_, _ = c.Transfers().Cancel(context.Background(), model.ID, dst.UUID)
+		_, _ = c.Transfers().CancelForTenant(context.Background(), model.TenantID, model.ID, dst.UUID)
 		waitForModelSyncIdle(t, c, store.ModelFileKey(dstMF.ID))
 	})
 	return st, dstMF, hub, c, row

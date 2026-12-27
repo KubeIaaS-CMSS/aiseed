@@ -59,7 +59,7 @@ func TestDeclaredRouteIsForwardedOpaqueOnBothAddresses(t *testing.T) {
 	var mu sync.Mutex
 	var seen []seenRequest
 	p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, recordingUpstream(&mu, &seen),
-		&store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+		&store.Deployment{TenantID: 1, Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 	var records []uxrecord.Request
 	var recordsMu sync.Mutex
@@ -129,7 +129,7 @@ func TestOwnAddressRefusesWhatTheDeploymentDoesNotExpose(t *testing.T) {
 	var mu sync.Mutex
 	var seen []seenRequest
 	p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, recordingUpstream(&mu, &seen),
-		&store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+		&store.Deployment{TenantID: 1, Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 
 	for _, c := range []struct {
@@ -223,7 +223,7 @@ func TestCallableOwnProtocolKeepsFieldsTheGatewayOwnsElsewhere(t *testing.T) {
 		t.Run(c.engine, func(t *testing.T) {
 			var mu sync.Mutex
 			var seen []seenRequest
-			p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(&mu, &seen), &store.Deployment{Engine: c.engine})
+			p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(&mu, &seen), &store.Deployment{TenantID: 1, Engine: c.engine})
 			defer closeUpstream()
 			rec := callGateway(p, apiKey, http.MethodPost, "/v1/tickets", body, nil)
 			if rec.Code != http.StatusOK {
@@ -243,13 +243,13 @@ func TestCallableOwnProtocolKeepsFieldsTheGatewayOwnsElsewhere(t *testing.T) {
 // them anew once the snapshot changes (an updated deployment).
 func TestRebuildReusesTheRoutesOfAnUnchangedSnapshot(t *testing.T) {
 	sentinel := inferenceapi.CompileRoutes([]inferenceapi.Route{{Name: "sentinel", Path: "/sentinel", Upstream: "/sentinel", Methods: []string{"POST"}}})
-	previous := &routeSnapshot{byID: map[uint]*routeDeployment{7: {dep: &store.Deployment{ID: 7, CatalogSelectionSnapshot: bianqueSnapshot}, routes: sentinel}}}
+	previous := &routeSnapshot{byID: map[uint]*routeDeployment{7: {dep: &store.Deployment{TenantID: 1, ID: 7, CatalogSelectionSnapshot: bianqueSnapshot}, routes: sentinel}}}
 
-	same := &store.Deployment{ID: 7, CatalogSelectionSnapshot: strings.Clone(bianqueSnapshot)}
+	same := &store.Deployment{TenantID: 1, ID: 7, CatalogSelectionSnapshot: strings.Clone(bianqueSnapshot)}
 	if _, ok := previous.routesFor(same).Match("/sentinel", "/sentinel"); !ok {
 		t.Error("an unchanged snapshot was compiled again")
 	}
-	changed := &store.Deployment{ID: 7, CatalogSelectionSnapshot: `{"api":{"operations":[],"routes":[{"name":"score","path":"/score"}]}}`}
+	changed := &store.Deployment{TenantID: 1, ID: 7, CatalogSelectionSnapshot: `{"api":{"operations":[],"routes":[{"name":"score","path":"/score"}]}}`}
 	routes := previous.routesFor(changed)
 	if _, ok := routes.Match("/score", "/score"); !ok {
 		t.Error("a changed snapshot's route is missing")
@@ -272,7 +272,7 @@ func TestDeclaredRouteErrorRepliesPassThrough(t *testing.T) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = io.WriteString(w, "input: threshold must be < 1")
 	})
-	p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+	p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 	rec := callGateway(p, apiKey, http.MethodPost, "/serve/omni/api/v4/bianque-inference", `{"threshold":2}`, nil)
 	if rec.Code != http.StatusUnprocessableEntity || rec.Body.String() != "input: threshold must be < 1" || rec.Header().Get("Content-Type") != "text/plain" {
@@ -287,7 +287,7 @@ func TestDeclaredRouteErrorRepliesPassThrough(t *testing.T) {
 // log reads its path afterwards), and hands on a body that can be read
 // again, as /v1 does, before a deployment is chosen.
 func TestOwnAddressKeepsTheCallersURLAndMakesTheBodyReplayable(t *testing.T) {
-	p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(new(sync.Mutex), new([]seenRequest)), &store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+	p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(new(sync.Mutex), new([]seenRequest)), &store.Deployment{TenantID: 1, Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 	req := httptest.NewRequest(http.MethodPost, "/serve/omni/v1/chat/completions", strings.NewReader(`{"messages":[]}`))
 	req.Header.Set("Authorization", "Bearer "+apiKey)
@@ -315,7 +315,7 @@ func TestOwnAddressKeepsTheCallersURLAndMakesTheBodyReplayable(t *testing.T) {
 func TestDeclaredV1MethodIsRefusedBeforeWakingSleepingDeployment(t *testing.T) {
 	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("invalid method reached upstream")
-	}), &store.Deployment{Engine: "callable", Sleepable: true, CatalogSelectionSnapshot: bianqueSnapshot})
+	}), &store.Deployment{TenantID: 1, Engine: "callable", Sleepable: true, CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 	if err := updateInstanceRow(storeOf(p.store), "omni-instance", map[string]any{"sleep_level": 1}); err != nil {
 		t.Fatal(err)
@@ -335,14 +335,14 @@ func TestDeclaredV1MethodIsRefusedBeforeWakingSleepingDeployment(t *testing.T) {
 func TestLegacySharedNameDoesNotFallBackAcrossRouteContracts(t *testing.T) {
 	p, _, key, depID, closeUpstream := newAccountingProxyFor(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("request reached a deployment with a different route contract")
-	}), &store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+	}), &store.Deployment{TenantID: 1, Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 	st := storeOf(p.store)
 	older, err := st.GetDeployment(depID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	newer := legacySharedNameDeployment(t, st, &store.Deployment{
+	newer := legacySharedNameDeployment(t, st, &store.Deployment{TenantID: 1,
 		ModelID: older.ModelID, NodeID: older.NodeID, Engine: "callable", ServedName: "omni", State: "active",
 		CatalogSelectionSnapshot: `{"api":{"operations":[],"routes":[{"name":"new","path":"/new"}]}}`,
 	})
@@ -365,7 +365,7 @@ func TestLegacySharedNameDoesNotFallBackAcrossRouteContracts(t *testing.T) {
 // ownership of priority and kv_transfer_params, as before callable paths
 // were set apart.
 func TestUnroutedDeploymentKeepsTheGatewaysFields(t *testing.T) {
-	p, _, _, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(new(sync.Mutex), new([]seenRequest)), &store.Deployment{Engine: "callable"})
+	p, _, _, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(new(sync.Mutex), new([]seenRequest)), &store.Deployment{TenantID: 1, Engine: "callable"})
 	defer closeUpstream()
 	if !p.speaksPlatformProtocol(999999, "/v1/tickets") {
 		t.Error("a deployment outside the snapshot was treated as a callable one")

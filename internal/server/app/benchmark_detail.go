@@ -75,6 +75,6 @@ func (d *agentBenchmarkDetailSink) Handle(nodeUUID string, st proto.BenchmarkSta
 		if d.bad[key] {
 			return
 		}
-		_ = d.store.SetBenchmarkPointDetail(st.ID, st.PointIndex, path)
+		_ = d.store.SetBenchmarkPointDetailForTenant(st.ID, st.PointIndex, path, run.TenantID)
 	}
 }

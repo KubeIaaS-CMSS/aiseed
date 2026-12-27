@@ -29,6 +29,13 @@ func TestGPUInventoryRebuildsAfterANodeOrCardChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(grant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}
@@ -106,13 +113,20 @@ func TestGPUInventoryRebuildReadsAFixedNumberOfStatements(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grant, err := st.DefaultTenant()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.GrantTenantResource(grant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
+				t.Fatal(err)
+			}
 			if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 				Sys:  proto.SysInfo{Hostname: uuid, GPUVendor: "nvidia"},
 				GPUs: []proto.GPUInfo{{Index: 0, UUID: "GPU-" + uuid, Name: "NVIDIA A100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true}},
 			}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: uuid, ServedName: uuid, ModelID: model.ID, NodeID: node.ID, Engine: "vllm", Replicas: 1, State: store.DeployActive})
+			dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: uuid, ServedName: uuid, ModelID: model.ID, NodeID: node.ID, Engine: "vllm", Replicas: 1, State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,6 +173,13 @@ func TestGPUInventoryOnTheNodeSnapshotShowsACardFaultPastTheFloor(t *testing.T) 
 	t.Cleanup(func() { _ = st.Close() })
 	node, err := st.RegisterNode("gpu-snap", store.HashToken("gpu-snap"), "gpu-snap")
 	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(grant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {

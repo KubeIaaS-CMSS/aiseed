@@ -37,18 +37,22 @@ func TestAMDHardwareRefusalMatchesUIFixture(t *testing.T) {
 	if err := h.d.Store.ReconcileInferenceCatalog([]store.InferenceModel{*catalog}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.d.Store.RegisterNode("fixture-amd", store.HashToken("token"), "fixture-amd"); err != nil {
+	grantedNode1392, err := h.d.Store.RegisterNode("fixture-amd", store.HashToken("token"), "fixture-amd")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, h.d.Store, grantedNode1392)
 	if err := h.d.Store.UpdateNodeStatus("fixture-amd", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "fixture-amd", Arch: "amd64", GPUVendor: "amd", Framework: "rocm", FrameworkVersion: "6.4"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "AMD Instinct MI300X", Vendor: "amd", ArchID: "gfx942", MemoryTotalBytes: 80 << 30, Healthy: true}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.d.Store.RegisterNode("fixture-amd-fit", store.HashToken("token"), "fixture-amd-fit"); err != nil {
+	grantedNode1891, err := h.d.Store.RegisterNode("fixture-amd-fit", store.HashToken("token"), "fixture-amd-fit")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, h.d.Store, grantedNode1891)
 	if err := h.d.Store.UpdateNodeStatus("fixture-amd-fit", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "fixture-amd-fit", Arch: "amd64", GPUVendor: "amd", Framework: "rocm", FrameworkVersion: "6.4"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "AMD Radeon 8060S", Vendor: "amd", ArchID: "gfx1151", MemoryTotalBytes: 64 << 30, Healthy: true}},
@@ -57,7 +61,7 @@ func TestAMDHardwareRefusalMatchesUIFixture(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"template_id":%d,"template_spec_name":"amd-gfx","node_uuid":"fixture-amd-fit","target_vendor":"amd"}`, templateID)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

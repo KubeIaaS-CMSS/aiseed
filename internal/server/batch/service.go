@@ -145,6 +145,11 @@ func (s *Service) Start(ctx context.Context) error {
 		return err
 	}
 	for _, b := range pending {
+		if b.TenantID == 0 {
+			return fmt.Errorf("batch %q has no tenant", b.ID)
+		}
+	}
+	for _, b := range pending {
 		s.launch(b)
 	}
 	s.wg.Add(1)

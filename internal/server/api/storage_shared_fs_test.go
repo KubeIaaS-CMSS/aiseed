@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/bus"
@@ -39,6 +40,21 @@ func TestStorageSaysWhichNodesHaveItsLocalDirectoryOnASharedFilesystem(t *testin
 	shared, err := st.CreateStorage(&store.Storage{Name: "nas", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}
+	for _, node := range []*store.Node{onNAS, onDisk} {
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, actions, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, storage := range []*store.Storage{shared} {
+		if _, err := st.GrantTenantResource(tenant.ID, storage.ID, 0, store.ResourceTypeStorage, actions, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	report := func(n *store.Node, fsType, source string) {
 		t.Helper()

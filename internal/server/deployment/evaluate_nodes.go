@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -44,8 +45,8 @@ const (
 //
 // The third result is the nodes the answer was read from, with their cards,
 // in the order of the first.
-func (s *Service) evaluateEligibleNodes(selection templateSelection, reqs map[string][]string, reqsErr error, automatic bool, loadTargetRequests func(*store.Node) map[int]planning.TargetCardRequest) ([]dto.EligibleNode, *proto.PartitionCapability, []*store.Node) {
-	nodes, err := s.d.Store.ListNodes()
+func (s *Service) evaluateEligibleNodes(ctx context.Context, selection templateSelection, reqs map[string][]string, reqsErr error, automatic bool, loadTargetRequests func(*store.Node) map[int]planning.TargetCardRequest) ([]dto.EligibleNode, *proto.PartitionCapability, []*store.Node) {
+	nodes, err := s.d.Store.FreshFleetNodesForTenant(s.tenantID(ctx))
 	if err != nil || len(nodes) == 0 {
 		return nil, nil, nil
 	}

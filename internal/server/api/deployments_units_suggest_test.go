@@ -37,9 +37,11 @@ func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 	nodes := map[string]*store.Node{}
 	for i := 1; i <= 5; i++ {
 		uuid := fmt.Sprintf("s-%d", i)
-		if _, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode1179, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode1179)
 		inv := testManagement(fmt.Sprintf("172.25.0.%d", i))
 		if i <= 4 {
 			inv.Interfaces = append(inv.Interfaces, proto.NetInterface{Name: "ib0", Addrs: []string{fmt.Sprintf("10.96.0.%d/13", i)}})
@@ -68,7 +70,7 @@ func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 		t.Fatal(err)
 	}
 	nodeIDs, _ := json.Marshal([]uint{nodes["s-1"].ID, nodes["s-2"].ID})
-	dep, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "multi", ModelID: model.ID, NodeID: nodes["s-1"].ID, NodeIDs: string(nodeIDs),
+	dep, err := st.CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1, Name: "multi", ModelID: model.ID, NodeID: nodes["s-1"].ID, NodeIDs: string(nodeIDs),
 		Engine: "vllm", Image: "example/vllm:test", NNodes: 2, Replicas: 1, Placement: `{"tp":2}`, State: store.DeployActive, DistGroup: "g"}, map[string][]string{"aiseed.ai/vendor": {"nvidia"}})
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +88,7 @@ func postSuggest(t *testing.T, h *apiHandlers, id uint, body string) (int, strin
 	t.Helper()
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(id))
-	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/units/suggest", id), strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/units/suggest", id), strings.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.suggestUnit(rec, req)
@@ -174,7 +176,7 @@ func TestSuggestUnitLeavesTheCardsOfAStoppedReplica(t *testing.T) {
 // and unknown deployments are refused.
 func TestSuggestUnitRefusals(t *testing.T) {
 	h, st, dep := suggestFixture(t)
-	single, err := st.CreateDeployment(&store.Deployment{Name: "single", ModelID: dep.ModelID, NodeID: dep.NodeID, Engine: "vllm", State: store.DeployActive})
+	single, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "single", ModelID: dep.ModelID, NodeID: dep.NodeID, Engine: "vllm", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +190,7 @@ func TestSuggestUnitRefusals(t *testing.T) {
 		t.Errorf("unknown deployment = %d", status)
 	}
 	rec := httptest.NewRecorder()
-	Router(Deps{Store: st}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/units/suggest", dep.ID), strings.NewReader(`{"units":[]}`)))
+	Router(Deps{Store: st}).ServeHTTP(rec, tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/units/suggest", dep.ID), strings.NewReader(`{"units":[]}`)))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated = %d", rec.Code)
 	}

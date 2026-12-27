@@ -46,12 +46,14 @@ func kubeLabelFixture(t *testing.T) kubeLabelWorld {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, rig.st, node)
 		world.enrolled[e.cluster.Name+"/"+e.node] = node.UUID
 	}
 	manual, _, err := rig.st.CreateNodePending("by-hand")
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, manual)
 	world.manual = manual.UUID
 	return world
 }
@@ -176,6 +178,7 @@ func TestEvaluateEligibleNodesMatchTheKubernetesCluster(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node)
 		if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 			Sys:  proto.SysInfo{Hostname: name, Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
 			GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true}},

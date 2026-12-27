@@ -120,13 +120,15 @@ var platformRefusedRecovery = map[string]bool{
 // platformChangingReads are GET routes that hand out what brings a new
 // machine in, or open an interactive session: refused like a change.
 var platformChangingReads = map[string]bool{
-	"GET /install.sh":                           true,
-	"GET /kube/manifest.yaml":                   true,
-	"GET /slurm/setup.sh":                       true,
-	"GET /api/v1/kube/clusters/{uuid}/manifest": true,
-	"GET /api/v1/slurm/clusters/{uuid}/setup":   true,
-	"GET /api/v1/slurm/clusters/{uuid}/script":  true,
-	"GET /api/v1/nodes/{uuid}/terminal":         true,
+	"GET /install.sh":                                 true,
+	"GET /kube/manifest.yaml":                         true,
+	"GET /slurm/setup.sh":                             true,
+	"GET /api/v1/kube/clusters/{uuid}/manifest":       true,
+	"GET /api/v1/slurm/clusters/{uuid}/setup":         true,
+	"GET /api/v1/slurm/clusters/{uuid}/script":        true,
+	"GET /api/v1/nodes/{uuid}/terminal":               true,
+	"GET /api/v1/nodes/{uuid}/install-command":        true,
+	"GET /api/v1/platform/nodes/{uuid}/host-terminal": true,
 }
 
 // platformReachingReads are GET routes that change nothing here but reach

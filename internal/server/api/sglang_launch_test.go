@@ -19,7 +19,7 @@ func TestSGLangLaunchPreparationVisibleInPreviewAndInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/preview", Revision: "main", Name: "Preview", WeightBytes: 1 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/preview", Revision: "main", Name: "Preview", WeightBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,6 +27,7 @@ func TestSGLangLaunchPreparationVisibleInPreviewAndInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{Sys: proto.SysInfo{Hostname: "preview", GPUVendor: "nvidia", Framework: "cuda"}, GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", MemoryTotalBytes: 80 << 30, Healthy: true}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +35,7 @@ func TestSGLangLaunchPreparationVisibleInPreviewAndInstance(t *testing.T) {
 	for _, nodeJSON := range []string{"", `,"node_uuid":"sglang-preview"`} {
 		rec := httptest.NewRecorder()
 		body := fmt.Sprintf(`{"model_id":%d,"engine":"sglang","image":"lmsysorg/sglang:v0.5.14","extra_args":"--log-level error","container_overrides":{"command_mode":"engine"}%s}`, model.ID, nodeJSON)
-		handlers.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		handlers.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("evaluate: %d %s", rec.Code, rec.Body.String())
 		}

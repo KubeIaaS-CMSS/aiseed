@@ -24,12 +24,19 @@ func legacyDeployment() *store.Deployment {
 	if err != nil {
 		panic(err)
 	}
-	return &store.Deployment{
+	return &store.Deployment{TenantID: 1,
 		Name: "legacy", ServedName: "legacy", Engine: "vllm", State: store.DeployActive,
 		QuickParams:              `{"max_model_len":4096}`,
 		ExtraArgs:                "--max-model-len 8192 --chat-template /model/chat.jinja",
 		CatalogSelectionSnapshot: string(snapshot),
 	}
+}
+
+func legacyDeploymentForStore(t *testing.T, st *store.Store) *store.Deployment {
+	t.Helper()
+	dep := legacyDeployment()
+	dep.TenantID = appDefaultTenantID(t, st)
+	return dep
 }
 
 func openStoreWithLegacyRow(t *testing.T, dbPath string) (*store.Store, uint) {
@@ -38,7 +45,7 @@ func openStoreWithLegacyRow(t *testing.T, dbPath string) (*store.Store, uint) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(legacyDeployment())
+	dep, err := st.CreateDeployment(legacyDeploymentForStore(t, st))
 	if err != nil {
 		_ = st.Close()
 		t.Fatal(err)
@@ -182,7 +189,7 @@ func TestNormalizeLaunchConfigsRejectsAnUnreadableStoredConfiguration(t *testing
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	if _, err := st.CreateDeployment(&store.Deployment{
-		Name: "broken", ServedName: "broken", Engine: "vllm", State: store.DeployActive,
+		TenantID: appDefaultTenantID(t, st), Name: "broken", ServedName: "broken", Engine: "vllm", State: store.DeployActive,
 		QuickParams: `{"max_model_len":`,
 	}); err != nil {
 		t.Fatal(err)

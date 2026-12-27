@@ -27,6 +27,13 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 	if err != nil || len(nodes) != 1 {
 		t.Fatalf("fixture nodes=%d err=%v", len(nodes), err)
 	}
+	var tenant store.Tenant
+	if err := st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, nodes[0].ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "zstackai/qwen3-4b-fake", Revision: "main", Name: "owner-model", Arch: "qwen3", WeightBytes: 1 << 30,
 		Operations: `[{"type":"openai.chat","endpoint":"/v1/chat/completions"}]`,
 		Meta:       `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size":256,"num_attention_heads":8,"num_key_value_heads":8,"max_position_embeddings":2048}`})
@@ -60,7 +67,7 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 		}
 		return false
 	})
-	otherDep, err := st.CreateDeployment(&store.Deployment{Name: "other-model", ServedName: "other-model"})
+	otherDep, err := st.CreateDeployment(&store.Deployment{TenantID: tenant.ID, Name: "other-model", ServedName: "other-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +94,7 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 	}
 	var output string
 	env.Eventually(t, 10*time.Second, func() bool {
-		row, err := st.GetBatch(created.ID)
+		row, err := st.GetBatchForTenant(created.ID, tenant.ID)
 		if err == nil && row.Status == store.BatchCompleted {
 			output = row.OutputFileID
 			return output != ""
@@ -135,7 +142,7 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 	}
 	var errorFile string
 	env.Eventually(t, 10*time.Second, func() bool {
-		row, err := st.GetBatch(restrictedBatch.ID)
+		row, err := st.GetBatchForTenant(restrictedBatch.ID, tenant.ID)
 		if err == nil && row.Status == store.BatchCompleted && row.Failed == 1 {
 			errorFile = row.ErrorFileID
 			return errorFile != ""
@@ -150,19 +157,33 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 	if err := st.DB().Create(&other).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := st.EnsureDefaultMembership(&other); err != nil {
+		t.Fatal(err)
+	}
+	adminUser, err := st.AuthenticateUser("admin", testenv.AdminPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateTenantMember(tenant.ID, other.ID, store.TenantRoleAdmin, "", adminUser.ID); err != nil {
+		t.Fatal(err)
+	}
 	otherClient := ownershipLogin(t, admin, other.Username)
 	otherKey := ownershipHTTPKey(t, otherClient, `{"name":"other-user-key"}`)
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, token := range []string{otherKey, ""} {
+		want, wantList := http.StatusNotFound, http.StatusOK
+		if token == "" {
+			want, wantList = http.StatusUnauthorized, http.StatusUnauthorized
+		}
 		client := &testenv.APIClient{Client: admin.Client, BaseURL: admin.BaseURL, Token: token}
 		for _, path := range []string{"/v1/batches/" + created.ID, "/v1/files/" + created.Input, "/v1/files/" + output + "/content"} {
-			if code, raw := ownershipGet(t, client, path); code != http.StatusNotFound {
+			if code, raw := ownershipGet(t, client, path); code != want {
 				t.Errorf("other/anonymous GET %s=%d %s", path, code, raw)
 			}
 		}
-		if _, raw := ownershipGet(t, client, "/v1/batches"); bytes.Contains(raw, []byte(created.ID)) {
+		if code, raw := ownershipGet(t, client, "/v1/batches"); code != wantList || bytes.Contains(raw, []byte(created.ID)) {
 			t.Errorf("other/anonymous lists private batch: %s", raw)
 		}
 	}

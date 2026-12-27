@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -69,6 +70,13 @@ func (e *BenchmarkConflictError) Error() string {
 // A run whose State the caller already set is a recorded run (a fixture, a
 // restored row): it is inserted as it is, neither admitted nor queued.
 func (s *Store) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
+	if run.TenantID == 0 {
+		tenant, err := ensureDefaultTenant(s.db)
+		if err != nil {
+			return nil, err
+		}
+		run.TenantID = tenant.ID
+	}
 	if !policy.Valid() {
 		return nil, fmt.Errorf("unknown benchmark conflict policy %q", policy)
 	}
@@ -81,6 +89,8 @@ func (s *Store) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConflictPo
 	recorded := run.State != ""
 	given := *run
 	var err error
+	auditChainMu.Lock()
+	defer auditChainMu.Unlock()
 	for attempt := 1; attempt <= benchmarkCreateAttempts; attempt++ {
 		// What a transaction that did not commit decided, and the id its
 		// insert took, belong to it.
@@ -94,7 +104,19 @@ func (s *Store) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConflictPo
 					return err
 				}
 			}
-			return tx.Create(run).Error
+			if err := tx.Create(run).Error; err != nil {
+				return err
+			}
+			if BenchmarkRunOpen(run.State) {
+				state := QuotaReservationRunning
+				if run.State == "queued" || run.State == "pending" {
+					state = QuotaReservationReserved
+				}
+				if err := reserveTenantResourcesTxState(tx, run.TenantID, "benchmark", run.ID, benchmarkQuotaAmounts(run.NumGPUs), time.Now().UTC(), state); err != nil {
+					return err
+				}
+			}
+			return appendAuditEventTx(tx, &AuditEvent{TenantID: run.TenantID, ActorTenantID: run.TenantID, Action: "benchmark.create", ResourceType: "benchmark", ResourceID: fmt.Sprint(run.ID), ResultCode: "OK", Details: auditDetails(map[string]any{"gpu_count": run.NumGPUs, "state": run.State})})
 		})
 		if err == nil || !s.writerBusy(err) {
 			break
@@ -296,6 +318,36 @@ func (s *Store) AdmitBenchmarkRuns(round BenchmarkAdmissionRound) (BenchmarkAdmi
 			if admission.InstanceUUID != "" {
 				updates["instance_uuid"] = admission.InstanceUUID
 			}
+			activeRun := byID[admission.RunID]
+			var runRow BenchmarkRun
+			if err := tx.First(&runRow, admission.RunID).Error; err != nil {
+				return err
+			}
+			if admission.NumGPUs != nil && *admission.NumGPUs != runRow.NumGPUs {
+				amounts := benchmarkQuotaAmounts(*admission.NumGPUs)
+				if err := reserveTenantResourcesTxState(tx, runRow.TenantID, "benchmark", runRow.ID, amounts, now, QuotaReservationReserved); err != nil {
+					var exceeded *QuotaExceededError
+					if errors.As(err, &exceeded) {
+						failed := map[string]any{
+							"state": "failed", "error": "QUOTA_EXCEEDED", "verdict": string(mustJSON(BenchmarkVerdict{Kind: "failed"})),
+							"ended_at": now, "updated_at": now,
+							"progress": string(mustJSON(proto.BenchmarkStatus{ID: runRow.ID, State: "failed", Code: "QUOTA_EXCEEDED"})),
+						}
+						result := tx.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", runRow.ID, "queued").Updates(failed)
+						if result.Error != nil {
+							return result.Error
+						}
+						if result.RowsAffected > 0 {
+							if err := releaseTenantReservationsTx(tx, runRow.TenantID, "benchmark", runRow.ID, now); err != nil {
+								return err
+							}
+							out.Failed = append(out.Failed, runRow.ID)
+						}
+						continue
+					}
+					return err
+				}
+			}
 			result := tx.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", admission.RunID, "queued").Updates(updates)
 			if result.Error != nil {
 				return result.Error
@@ -306,9 +358,8 @@ func (s *Store) AdmitBenchmarkRuns(round BenchmarkAdmissionRound) (BenchmarkAdmi
 			if err := (&Store{db: tx}).mergeBenchmarkWarnings(admission.RunID, admission.Warnings); err != nil {
 				return err
 			}
-			run := byID[admission.RunID]
-			run.State = "pending"
-			out.Admitted = append(out.Admitted, run)
+			activeRun.State = "pending"
+			out.Admitted = append(out.Admitted, activeRun)
 		}
 		return nil
 	})
@@ -337,5 +388,11 @@ func endQueuedBenchmarkRun(tx *gorm.DB, id uint, state string, now time.Time, co
 		updates["verdict"] = string(mustJSON(BenchmarkVerdict{Kind: "failed"}))
 	}
 	result := tx.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", id, "queued").Updates(updates)
-	return result.RowsAffected > 0, result.Error
+	if result.Error != nil || result.RowsAffected == 0 {
+		return result.RowsAffected > 0, result.Error
+	}
+	if err := transitionBenchmarkQuotaTx(tx, id, now, false); err != nil {
+		return false, err
+	}
+	return true, nil
 }

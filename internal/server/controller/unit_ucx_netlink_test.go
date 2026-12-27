@@ -49,7 +49,7 @@ func (s ucxSpares) decodeNodes(t *testing.T) []string {
 func (s ucxSpares) takeDecodeCard(t *testing.T) {
 	t.Helper()
 	decode := s.f.nodes["n2"]
-	other, err := createTestDeployment(t, s.f.st, &store.Deployment{Name: "ucx-other", ModelID: s.f.dep.ModelID, NodeID: decode.ID, ServedName: "ucx-other", Engine: "vllm", State: "active", Replicas: 1})
+	other, err := createTestDeployment(t, s.f.st, &store.Deployment{TenantID: 1, Name: "ucx-other", ModelID: s.f.dep.ModelID, NodeID: decode.ID, ServedName: "ucx-other", Engine: "vllm", State: "active", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

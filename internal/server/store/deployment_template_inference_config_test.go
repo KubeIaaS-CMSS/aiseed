@@ -27,7 +27,7 @@ func TestCreateDeploymentWithTemplateInferenceConfigRollsBackThenCommits(t *test
 	}
 	reqs := nodelabel.Requirements{"pool": {"b", "a", "b"}}
 	_, err = st.CreateDeploymentFromTemplate(
-		&Deployment{Name: "atomic", ServedName: "atomic", ModelID: model.ID}, reqs, model.ID,
+		&Deployment{TenantID: testTenantID(t, st), Name: "atomic", ServedName: "atomic", ModelID: model.ID}, reqs, model.ID,
 		`[{"type":"openai.embeddings"}]`, `["text"]`,
 	)
 	if err == nil || !strings.Contains(err.Error(), "injected template modalities failure") {
@@ -57,7 +57,7 @@ func TestCreateDeploymentWithTemplateInferenceConfigRollsBackThenCommits(t *test
 		t.Fatal(err)
 	}
 	created, err := st.CreateDeploymentFromTemplate(
-		&Deployment{Name: "atomic", ServedName: "atomic", ModelID: model.ID}, reqs, model.ID,
+		&Deployment{TenantID: testTenantID(t, st), Name: "atomic", ServedName: "atomic", ModelID: model.ID}, reqs, model.ID,
 		`[{"type":"openai.embeddings"}]`, `["text"]`,
 	)
 	if err != nil {
@@ -116,7 +116,7 @@ func TestCreateDeploymentWithTemplateInferenceConfigKeepsUserEdit(t *testing.T) 
 	sub := st.Bus.Subscribe(4, "model", "deployment")
 	defer sub.Close()
 	created, err := st.CreateDeploymentFromTemplate(
-		&Deployment{Name: "edited", ServedName: "edited", ModelID: model.ID}, nil, model.ID,
+		&Deployment{TenantID: testTenantID(t, st), Name: "edited", ServedName: "edited", ModelID: model.ID}, nil, model.ID,
 		`[{"type":"openai.embeddings"}]`, `["image"]`,
 	)
 	if err != nil {

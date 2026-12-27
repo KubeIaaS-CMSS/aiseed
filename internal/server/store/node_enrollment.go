@@ -91,6 +91,8 @@ func (s *Store) insertNodeTx(tx *gorm.DB, n *Node) error {
 			return err
 		}
 	}
+	// Enrollment creates a platform resource. Tenant access is granted
+	// explicitly after enrollment, including for the default tenant (ADR 0103).
 	return tx.Create(n).Error
 }
 

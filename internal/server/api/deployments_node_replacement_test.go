@@ -30,8 +30,8 @@ func newReplacementRig(t *testing.T) *replacementRig {
 	}
 	return &replacementRig{
 		tokenRig: rig,
-		plain:    create(&store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm", Replicas: 1}),
-		multi:    create(&store.Deployment{Name: "multi", ServedName: "multi", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1}),
+		plain:    create(&store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm", Replicas: 1}),
+		multi:    create(&store.Deployment{TenantID: 1, Name: "multi", ServedName: "multi", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1}),
 	}
 }
 

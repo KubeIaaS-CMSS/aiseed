@@ -22,6 +22,10 @@ func (a *apiHandlers) installAgentOnInstance(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusServiceUnavailable, errNoProviders)
 		return
 	}
+	if _, err := a.d.Store.GetProviderForTenant(parseUint(chi.URLParam(r, "id")), requestTenantID(r.Context())); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	var req struct {
 		ExternalID        string `json:"external_id"`
 		ServerURL         string `json:"server_url"`

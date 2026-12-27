@@ -33,13 +33,13 @@ type APIKey struct {
 }
 
 type APIKeyActions struct {
-	EditScope    bool               `json:"edit_scope"`
-	EditPriority bool               `json:"edit_priority"`
-	EditAdmission bool              `json:"edit_admission"`
-	Revoke       bool               `json:"revoke"`
-	Suspend      bool               `json:"suspend"`
-	Resume       bool               `json:"resume"`
-	RenewExpiry  *APIKeyRenewExpiry `json:"renew_expiry,omitempty"`
+	EditScope     bool               `json:"edit_scope"`
+	EditPriority  bool               `json:"edit_priority"`
+	EditAdmission bool               `json:"edit_admission"`
+	Revoke        bool               `json:"revoke"`
+	Suspend       bool               `json:"suspend"`
+	Resume        bool               `json:"resume"`
+	RenewExpiry   *APIKeyRenewExpiry `json:"renew_expiry,omitempty"`
 }
 
 type APIKeyRenewExpiry struct {

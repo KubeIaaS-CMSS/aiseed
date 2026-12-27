@@ -67,6 +67,7 @@ func newOverviewRig(t *testing.T) *overviewRig {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, base.st, n)
 		if labels != "" {
 			if _, err := base.st.SetNodeLabels(uuid, map[string]string{"zone": labels}); err != nil {
 				t.Fatal(err)
@@ -87,7 +88,7 @@ func newOverviewRig(t *testing.T) *overviewRig {
 	c := node("gpu-c", "", held, store.GPU{Index: 1, Name: "H100", MemoryTotal: 80 * gib}, store.GPU{Index: 2, Name: "H100", MemoryTotal: 80 * gib})
 
 	mk := func(name, level string) *store.Deployment {
-		dep, err := base.st.CreateDeployment(presetDeployment(&store.Deployment{ModelID: 1, NodeID: a.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
+		dep, err := base.st.CreateDeployment(presetDeployment(&store.Deployment{TenantID: 1, ModelID: 1, NodeID: a.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -472,7 +473,7 @@ func TestSchedulingBoardQueuesOnly(t *testing.T) {
 	rig.st.AddDeploymentEventCode(rig.batch.ID, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{"scheduler": map[string]any{"code": "pool_empty"}})
 	// A refusal is pending only while a replica is unplaced: ask for one
 	// more replica than the instances fill.
-	if err := rig.st.DB().Model(&store.Deployment{}).Where("id = ?", rig.batch.ID).Update("replicas", 9).Error; err != nil {
+	if err := rig.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", rig.batch.ID).Update("replicas", 9).Error; err != nil {
 		t.Fatal(err)
 	}
 	rec := rig.do(rig.session, http.MethodGet, "/api/v1/scheduling/board?queues=1", "")

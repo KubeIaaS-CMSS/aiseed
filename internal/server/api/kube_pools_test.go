@@ -17,8 +17,8 @@ import (
 func (rig *kubeSourceRig) createFromPools(name string, pools ...string) (uuid, token string) {
 	rig.t.Helper()
 	ids, _ := json.Marshal(pools)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		fmt.Sprintf(`{"name":%q,"server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":%s}`, name, rig.provider, ids))
+	rec := withPlatformResourceGrant(rig.t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		fmt.Sprintf(`{"name":%q,"server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":%s}`, name, rig.provider, ids)))
 	if rec.Code != http.StatusCreated {
 		rig.t.Fatalf("create %s = %d %s", name, rec.Code, rec.Body)
 	}
@@ -80,7 +80,7 @@ func TestAnEntryHoldsSeveralPoolsAndTheManifestSelectsThem(t *testing.T) {
 		t.Fatalf("admin manifest differs from the token's")
 	}
 	// An entry made by hand keeps its free-form selector and has no pools.
-	hand := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"hand","server_url":"https://gw.example","node_selector":"gpu=a"}`)
+	hand := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"hand","server_url":"https://gw.example","node_selector":"gpu=a"}`))
 	body := decodeKube[map[string]any](t, hand)
 	if !strings.Contains(hand.Body.String(), `"pool_ids":[]`) || body["node_selector"] != "gpu=a" {
 		t.Fatalf("an entry by hand = %s", hand.Body)
@@ -97,8 +97,8 @@ func TestAnEntryHoldsSeveralPoolsAndTheManifestSelectsThem(t *testing.T) {
 // else, on create and on edit.
 func TestAnEntryHoldsPoolsOfSeveralVendors(t *testing.T) {
 	rig := newKubeSourceRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		fmt.Sprintf(`{"name":"mixed","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1","np-ppu"]}`, rig.provider))
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		fmt.Sprintf(`{"name":"mixed","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1","np-ppu"]}`, rig.provider)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("mixed create = %d %s", rec.Code, rec.Body)
 	}
@@ -206,7 +206,7 @@ func TestEditingTheNodePoolsOfAnEntry(t *testing.T) {
 	if rec := rig.do(viewer, http.MethodPut, path, `{"provider_pool_ids":["np-1"]}`); rec.Code != http.StatusForbidden {
 		t.Fatalf("a non-admin's edit = %d", rec.Code)
 	}
-	hand := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"hand","server_url":"https://gw.example"}`))
+	hand := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"hand","server_url":"https://gw.example"}`)))
 	if rec := rig.do(rig.session, http.MethodPut, "/api/v1/kube/clusters/"+hand["uuid"].(string)+"/pools", `{"provider_pool_ids":["np-1"]}`); rec.Code != http.StatusConflict ||
 		!strings.Contains(rec.Body.String(), ErrorKubeClusterNoSource) {
 		t.Fatalf("pools of an entry made by hand = %d %s", rec.Code, rec.Body)
@@ -242,6 +242,7 @@ func TestEditingThePoolsOfAnEntryWithALegacySelectorReplacesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, rig.st, store.ResourceTypeKubeCluster, c.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if m := rig.manifest(c.Token); !strings.Contains(m, "nodeSelector:") || strings.Contains(m, "nodeAffinity") {
 		t.Fatalf("a legacy entry selects by its selector:\n%s", m)
 	}

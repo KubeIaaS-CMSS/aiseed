@@ -72,6 +72,34 @@ func LoadUnitSuggestFacts(st *store.Store, resolve func([]store.Node) (netplan.R
 	return UnitSuggestFactsOn(st, nodes, resolve, dep, reqs, listed, online, ucxHang, ranks, perRank)
 }
 
+// LoadUnitSuggestFactsForTenant is the tenant-scoped form used by placement
+// and scaling requests. The candidate set is restricted to nodes for which the
+// tenant currently has node.use; a read-only inventory grant is insufficient
+// to place a workload.
+func LoadUnitSuggestFactsForTenant(st *store.Store, resolve func([]store.Node) (netplan.Resolution, error), dep *store.Deployment, tenantID uint, reqs nodelabel.Requirements, listed []ListedRank, online func(string) bool, ucxHang UCXNetlinkHangOf, ranks, perRank int) (UnitSuggestFacts, error) {
+	if tenantID == 0 {
+		return UnitSuggestFacts{}, store.ErrTenantContextRequired
+	}
+	nodes, err := st.FreshFleetNodesForTenantAction(tenantID, store.GrantActionUse)
+	if err != nil {
+		return UnitSuggestFacts{}, err
+	}
+	held, err := HeldGPUs(st, dep.YieldPolicy)
+	if err != nil {
+		return UnitSuggestFacts{}, err
+	}
+	files, err := st.ModelFilesForModelForTenant(dep.ModelID, tenantID)
+	if err != nil {
+		return UnitSuggestFacts{}, err
+	}
+	facts := LoadNodeFacts(st, nil, nodes, reqs)
+	instances, err := st.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return UnitSuggestFacts{}, err
+	}
+	return UnitSuggestFactsFromRows(nodes, held, files, facts, instances, resolve, dep, reqs, listed, online, ucxHang, ranks, perRank)
+}
+
 // LoadUnitSuggestFactsFromSnapshot is LoadUnitSuggestFacts on the server's
 // node snapshot (store.FleetNodes), for the controller's reconciles: a
 // reconcile a status batch enqueued plans on that batch (the controller
@@ -85,11 +113,11 @@ func LoadUnitSuggestFactsFromSnapshot(st *store.Store, resolve func([]store.Node
 	return UnitSuggestFactsOn(st, nodes, resolve, dep, reqs, listed, online, ucxHang, ranks, perRank)
 }
 
+// LoadUnitSuggestFactsFromSnapshotForTenant is the controller form of
+// LoadUnitSuggestFactsForTenant. It preserves the controller's shared fleet
+// snapshot while applying the tenant's current node.use and GPU grants.
 // UnitSuggestFactsOn is LoadUnitSuggestFacts over nodes already read.
 func UnitSuggestFactsOn(st *store.Store, nodes []store.Node, resolve func([]store.Node) (netplan.Resolution, error), dep *store.Deployment, reqs nodelabel.Requirements, listed []ListedRank, online func(string) bool, ucxHang UCXNetlinkHangOf, ranks, perRank int) (UnitSuggestFacts, error) {
-	if online == nil {
-		online = StoredOnline(nodes)
-	}
 	held, err := HeldGPUs(st, dep.YieldPolicy)
 	if err != nil {
 		return UnitSuggestFacts{}, err
@@ -98,23 +126,34 @@ func UnitSuggestFactsOn(st *store.Store, nodes []store.Node, resolve func([]stor
 	if err != nil {
 		return UnitSuggestFacts{}, err
 	}
+	facts := LoadNodeFacts(st, nil, nodes, reqs)
+	instances, err := st.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return UnitSuggestFacts{}, err
+	}
+	return UnitSuggestFactsFromRows(nodes, held, files, facts, instances, resolve, dep, reqs, listed, online, ucxHang, ranks, perRank)
+}
+
+// UnitSuggestFactsFromRows derives placement facts from rows loaded by the
+// caller. Keeping this part independent of store lets controllers reuse their
+// tenant-filtered fleet snapshot without introducing another store coupling in
+// planning.
+func UnitSuggestFactsFromRows(nodes []store.Node, held map[uint]map[int]bool, files []store.ModelFile, facts NodeFacts, insts []store.Instance, resolve func([]store.Node) (netplan.Resolution, error), dep *store.Deployment, reqs nodelabel.Requirements, listed []ListedRank, online func(string) bool, ucxHang UCXNetlinkHangOf, ranks, perRank int) (UnitSuggestFacts, error) {
+	if online == nil {
+		online = StoredOnline(nodes)
+	}
 	resolved, err := resolve(nodes)
 	if err != nil {
 		return UnitSuggestFacts{}, err
 	}
 	// Groups follow compute networks, so the networks are always resolved;
 	// the storages only when a requirement names one.
-	facts := LoadNodeFacts(st, nil, nodes, reqs)
 	facts.Networks = resolved
 	// A rank this deployment already runs holds its cards in held; one it
 	// does not - a replica only listed so far, or any replica of a stopped
 	// deployment - takes them when it starts. Counting per node, not per
 	// replica, keeps a new replica that shares a node with a running one
 	// honest.
-	insts, err := st.InstancesForDeployment(dep.ID)
-	if err != nil {
-		return UnitSuggestFacts{}, err
-	}
 	uuidByID := make(map[uint]string, len(nodes))
 	for i := range nodes {
 		uuidByID[nodes[i].ID] = nodes[i].UUID

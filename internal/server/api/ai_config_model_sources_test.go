@@ -8,8 +8,18 @@ import (
 	"testing"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+func requestTestTenantID(t *testing.T, st *store.Store) uint {
+	t.Helper()
+	var tenant store.Tenant
+	if err := st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	return tenant.ID
+}
 
 func TestAIConfigModelSourceWireAndFieldExclusivity(t *testing.T) {
 	trig := newAIConfigRig(t)
@@ -83,7 +93,7 @@ func seedAIChatDeployment(t *testing.T, st *store.Store, name, modalities string
 		t.Fatal(err)
 	}
 	dep, err := st.CreateDeployment(&store.Deployment{
-		Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name + "-served", State: store.DeployActive,
+		TenantID: requestTestTenantID(t, st), Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name + "-served", State: store.DeployActive,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +113,7 @@ func TestAIDeploymentCandidatesFilterCapabilityAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ := trig.store.RegisterNode("embed-node", store.HashToken("embed-token"), "embed-node")
-	noChat, _ := trig.store.CreateDeployment(&store.Deployment{Name: "embed", ModelID: noChatModel.ID, NodeID: node.ID, ServedName: "embed-served", State: store.DeployActive})
+	noChat, _ := trig.store.CreateDeployment(&store.Deployment{TenantID: trig.tenantID, Name: "embed", ModelID: noChatModel.ID, NodeID: node.ID, ServedName: "embed-served", State: store.DeployActive})
 	_, _ = trig.store.CreateInstance(&store.Instance{UUID: "embed-instance", DeploymentID: noChat.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 31103})
 
 	rec := trig.do(t, http.MethodGet, "/api/v1/ai/deployments", "")
@@ -142,7 +152,7 @@ func TestAIInferenceServiceSaveRequiresAvailableDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sleepy, err := trig.store.CreateDeployment(&store.Deployment{Name: "sleep", ModelID: model.ID, NodeID: node.ID, ServedName: "sleep-served", State: store.DeployActive, Sleepable: true})
+	sleepy, err := trig.store.CreateDeployment(&store.Deployment{TenantID: trig.tenantID, Name: "sleep", ModelID: model.ID, NodeID: node.ID, ServedName: "sleep-served", State: store.DeployActive, Sleepable: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,4 +169,64 @@ func TestAIInferenceServiceSaveRequiresAvailableDeployment(t *testing.T) {
 	if rec := trig.do(t, http.MethodPost, "/api/v1/ai/configs", fmt.Sprintf(`{"name":"held","source":"inference_service","deployment_id":%d}`, sleepy.ID)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"deployment_id"`) {
 		t.Fatalf("held sleep save = %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func TestAIInferenceServiceBindingAfterServedNameTakeover(t *testing.T) {
+	rig := newAIConfigRig(t)
+	rig.router = Router(Deps{Store: rig.store, AuthSigner: rig.signer, AISecretbox: rig.box, AI: &fakeAI{available: true}})
+	node, err := rig.store.RegisterNode("assistant-takeover", store.HashToken("assistant-takeover"), "assistant-takeover")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantTestNode(t, rig.store, node)
+	if err := rig.store.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
+		t.Fatal(err)
+	}
+	model, err := rig.store.UpsertModel(&store.Model{TenantID: rig.tenantID, Source: "local", SourceID: "test/assistant-takeover",
+		Name: "assistant-takeover", Operations: `[{"type":"openai.chat"}]`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := makeServing(t, rig.store, node, model, "old-deployment", "old-model-name", 1)
+	to := makeServing(t, rig.store, node, model, "target-deployment", "temporary-model-name", 1)
+	addConfig := func(dep *store.Deployment) uint {
+		return rig.create(t, fmt.Sprintf(`{"name":%q,"source":"inference_service","deployment_id":%d}`, dep.Name, dep.ID))
+	}
+	fromConfig, toConfig := addConfig(from), addConfig(to)
+	assertBinding := func(id uint, dep *store.Deployment, wantName string, available bool) {
+		t.Helper()
+		rec := rig.do(t, http.MethodGet, "/api/v1/ai/configs", "")
+		var rows []dto.AIConfigView
+		if err := unmarshalList(rec.Body.Bytes(), &rows); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("config list = %d %s (decode: %v)", rec.Code, rec.Body.String(), err)
+		}
+		found := false
+		for _, row := range rows {
+			if row.ID == id {
+				found = true
+				if row.Source != "inference_service" || row.DeploymentID == nil || *row.DeploymentID != dep.ID ||
+					row.DeploymentName != dep.Name || row.DeploymentServedName != wantName {
+					t.Fatalf("config %d changed binding or returned stale names: %+v", id, row)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("config %d missing from %s", id, rec.Body.String())
+		}
+		rec = rig.do(t, http.MethodGet, fmt.Sprintf("/api/v1/ai/available?config_id=%d", id), "")
+		var got dto.AIAvailability
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil ||
+			got.Available != available || got.Source != "inference_service" || got.BackendName != dep.Name {
+			t.Fatalf("config %d availability = %d %s (decode: %v)", id, rec.Code, rec.Body.String(), err)
+		}
+	}
+	assertBinding(fromConfig, from, "old-model-name", true)
+	assertBinding(toConfig, to, "temporary-model-name", true)
+	rec := rig.do(t, http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/takeover", to.ID),
+		fmt.Sprintf(`{"from_deployment_id":%d}`, from.ID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("takeover = %d %s", rec.Code, rec.Body.String())
+	}
+	assertBinding(toConfig, to, "old-model-name", true)
+	assertBinding(fromConfig, from, "", false)
 }

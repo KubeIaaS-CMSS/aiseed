@@ -32,6 +32,10 @@ func (s *Store) UpdateKubeCluster(c KubeCluster) (*KubeCluster, error) {
 // cordons nothing. Events are published after the commit. It returns the
 // instances asked to stop.
 func (s *Store) UpdateKubeClusterLeaving(c KubeCluster, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
+	return s.updateKubeClusterLeaving(c, leave, nil)
+}
+
+func (s *Store) updateKubeClusterLeaving(c KubeCluster, leave KubeLeave, tenantID *uint) (*KubeCluster, []StoppedInstance, error) {
 	var out KubeCluster
 	var rows []Instance
 	var stopped []StoppedInstance
@@ -41,6 +45,11 @@ func (s *Store) UpdateKubeClusterLeaving(c KubeCluster, leave KubeLeave) (*KubeC
 				return ErrNotFound
 			}
 			return err
+		}
+		if tenantID != nil {
+			if err := requireClusterManageTx(tx, *tenantID, ResourceTypeKubeCluster, out.ID); err != nil {
+				return err
+			}
 		}
 		var n int64
 		if err := tx.Model(&KubeCluster{}).Where("name = ? AND id <> ?", c.Name, out.ID).Count(&n).Error; err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -43,7 +44,7 @@ const chatModelOps = `[{"type":"openai.chat","endpoint":"/v1/chat/completions"},
 // modelOf adds a model row with the operations (a JSON []inferenceapi.Operation).
 func modelOf(t *testing.T, st *store.Store, name, operations string) uint {
 	t.Helper()
-	m := &store.Model{Source: "local", SourceID: name, Name: name, Operations: operations}
+	m := &store.Model{TenantID: appDefaultTenantID(t, st), Source: "local", SourceID: name, Name: name, Operations: operations}
 	if err := st.DB().Create(m).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func onlineNode(t *testing.T, st *store.Store, uuid string) *store.Node {
 // operator's held sleep when held. A stopped one has none.
 func addDeployment(t *testing.T, st *store.Store, served string, state store.DeploymentState, held bool) {
 	t.Helper()
-	d, err := st.CreateDeployment(&store.Deployment{Name: served + "-dep", ServedName: served, State: state, Sleepable: true, ModelID: modelOf(t, st, served, chatModelOps)})
+	d, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: served + "-dep", ServedName: served, State: state, Sleepable: true, ModelID: modelOf(t, st, served, chatModelOps)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +89,18 @@ func addDeployment(t *testing.T, st *store.Store, served string, state store.Dep
 // A served name is running when an active deployment's replica is awake, held
 // when every such deployment's sleep is held, stopped when only a stopped
 // deployment serves it, and unknown when none does.
+func TestBatchModelsRequireTenantWhenScoped(t *testing.T) {
+	st, _ := modelStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply { return batch.Reply{Status: 500} }})
+	addDeployment(t, st, "tenant-one", store.DeployActive, false)
+	m := batchModels{st: st}
+	if _, err := m.LookupForTenant(0, "tenant-one"); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Errorf("lookup: %v", err)
+	}
+	if _, err := m.ListForTenant(0); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Errorf("list: %v", err)
+	}
+}
+
 func TestBatchModelsLookup(t *testing.T) {
 	st, _ := modelStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply { return batch.Reply{Status: 200} }})
 	addDeployment(t, st, "serving", store.DeployActive, false)
@@ -96,7 +109,7 @@ func TestBatchModelsLookup(t *testing.T) {
 	// A replacement beside the old deployment of the same name: the store
 	// refuses a second active one, so it is renamed after creation.
 	addDeployment(t, st, "rolling-new", store.DeployActive, false)
-	if err := st.DB().Model(&store.Deployment{}).Where("served_name = ?", "rolling-new").Update("served_name", "rolling").Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("served_name = ?", "rolling-new").Update("served_name", "rolling").Error; err != nil {
 		t.Fatal(err)
 	}
 	addDeployment(t, st, "stopped-one", store.DeployStopped, false)
@@ -105,7 +118,7 @@ func TestBatchModelsLookup(t *testing.T) {
 		"serving": batch.ModelRunning, "held-only": batch.ModelSleepHeld, "rolling": batch.ModelRunning,
 		"stopped-one": batch.ModelStopped, "ghost": batch.ModelUnknown,
 	} {
-		if got, err := m.Lookup(name); err != nil || got.State != want {
+		if got, err := m.LookupForTenant(appDefaultTenantID(t, st), name); err != nil || got.State != want {
 			t.Errorf("%s = %v err=%v, want %v", name, got, err, want)
 		}
 	}
@@ -123,7 +136,7 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 	addDeployment(t, st, "napping", store.DeployActive, true)
 	addDeployment(t, st, "stopped-one", store.DeployStopped, false)
 	addDeployment(t, st, "m", store.DeployActive, false) // the model the lines of twoLines name
-	caller := api.BatchCaller{UserID: 2, All: true}
+	caller := api.BatchCaller{TenantID: appDefaultTenantID(t, st), UserID: 2, All: true}
 	form := func(fields map[string]string) *multipart.Reader {
 		var buf bytes.Buffer
 		mw := multipart.NewWriter(&buf)
@@ -143,7 +156,7 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 	if err != nil || created.Model != "serving" || len(created.Warnings) != 0 {
 		t.Fatalf("created = %+v err=%v", created, err)
 	}
-	row, err := st.GetBatch(created.ID)
+	row, err := st.GetBatchForTenant(created.ID, appDefaultTenantID(t, st))
 	if err != nil || row.ModelOverride != "serving" {
 		t.Fatalf("row = %+v err=%v", row, err)
 	}
@@ -185,7 +198,7 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 	if err != nil || timed.CompletionWindow != "6h" || timed.ExpiresAt.Sub(timed.CreatedAt) != 6*time.Hour {
 		t.Fatalf("a 6h window = %+v err=%v", timed, err)
 	}
-	if row, _ := st.GetBatch(timed.ID); row == nil || row.CompletionWindow != "6h" || row.ExpiresAt.Sub(row.CreatedAt) != 6*time.Hour {
+	if row, _ := st.GetBatchForTenant(timed.ID, appDefaultTenantID(t, st)); row == nil || row.CompletionWindow != "6h" || row.ExpiresAt.Sub(row.CreatedAt) != 6*time.Hour {
 		t.Fatalf("stored 6h batch = %+v", row)
 	}
 	_, err = console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "completion_window": "73h"}))
@@ -239,7 +252,7 @@ func TestBatchConsoleChecksTheModelsOfTheFile(t *testing.T) {
 	addDeployment(t, st, "serving", store.DeployActive, false)
 	addDeployment(t, st, "napping", store.DeployActive, true)
 	addDeployment(t, st, "stopped-one", store.DeployStopped, false)
-	caller := api.BatchCaller{UserID: 2, All: true}
+	caller := api.BatchCaller{TenantID: appDefaultTenantID(t, st), UserID: 2, All: true}
 	file := func(models ...string) string {
 		var b strings.Builder
 		for i, m := range models {
@@ -333,13 +346,13 @@ func TestBatchModelsListAgreesWithLookup(t *testing.T) {
 	// sleep holds it, x when it failed, o when its node is disconnected.
 	deploy := func(served string, sleepable bool, model uint, replicas ...string) {
 		t.Helper()
-		d, err := st.CreateDeployment(&store.Deployment{Name: fmt.Sprintf("%s-%d", served, seq), ServedName: fmt.Sprintf("%s-%d", served, seq), State: store.DeployActive, Sleepable: sleepable, ModelID: model})
+		d, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: fmt.Sprintf("%s-%d", served, seq), ServedName: fmt.Sprintf("%s-%d", served, seq), State: store.DeployActive, Sleepable: sleepable, ModelID: model})
 		if err != nil {
 			t.Fatal(err)
 		}
 		// The store refuses a second active deployment of a name; a rollout's
 		// pair is renamed after creation.
-		if err := st.DB().Model(&store.Deployment{}).Where("id = ?", d.ID).Update("served_name", served).Error; err != nil {
+		if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", d.ID).Update("served_name", served).Error; err != nil {
 			t.Fatal(err)
 		}
 		for i, replica := range replicas {
@@ -374,7 +387,7 @@ func TestBatchModelsListAgreesWithLookup(t *testing.T) {
 	addDeployment(t, st, "stopped-one", store.DeployStopped, false)
 
 	m := batchModels{st: st}
-	list, err := m.List()
+	list, err := m.ListForTenant(appDefaultTenantID(t, st))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,15 +416,15 @@ func TestBatchModelsListAgreesWithLookup(t *testing.T) {
 		t.Fatalf("list = %v\nwant %v", got, want)
 	}
 	for _, entry := range list {
-		if got, err := m.Lookup(entry.Name); err != nil || fmt.Sprint(got) != fmt.Sprint(entry) {
+		if got, err := m.LookupForTenant(appDefaultTenantID(t, st), entry.Name); err != nil || fmt.Sprint(got) != fmt.Sprint(entry) {
 			t.Errorf("Lookup(%s) = %v %v, the list says %v", entry.Name, got, err, entry)
 		}
 	}
-	if got, _ := m.Lookup("ghost"); got.State != batch.ModelUnknown || got.Endpoints != nil {
+	if got, _ := m.LookupForTenant(appDefaultTenantID(t, st), "ghost"); got.State != batch.ModelUnknown || got.Endpoints != nil {
 		t.Errorf("an unknown name = %+v", got)
 	}
 
-	d, err := console.Dictionary()
+	d, err := console.DictionaryForTenant(api.BatchCaller{TenantID: appDefaultTenantID(t, st)})
 	if err != nil {
 		t.Fatal(err)
 	}

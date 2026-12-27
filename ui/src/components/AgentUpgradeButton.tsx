@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import type { UpgradePhase } from "../agentUpgrade";
+import { PlatformReasonField } from "./PlatformReasonField";
 
 export default function AgentUpgradeButton({
   nodeUUID, online, eligibility, phase, onUpgrade,
@@ -11,25 +12,26 @@ export default function AgentUpgradeButton({
   online: boolean;
   eligibility?: string;
   phase?: UpgradePhase;
-  onUpgrade: () => void;
+  onUpgrade: (reason: string) => void;
 }) {
   const { t } = useTranslation("nodes");
   const [checked, setChecked] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [reason, setReason] = useState("");
   const generation = useRef(0);
   const active = useRef(false);
   useEffect(() => {
     generation.current++;
     active.current = false;
-    setChecked(undefined); setChecking(false); setError(""); setNotice("");
+    setChecked(undefined); setChecking(false); setError(""); setNotice(""); setReason("");
     return () => { generation.current++; };
   }, [nodeUUID, eligibility, online, phase]);
   const status = checked ?? eligibility;
   const unavailable = !!status && status !== "eligible";
   const upgrade = async () => {
-    if (active.current || !online || phase || unavailable) return;
+    if (active.current || !online || phase || unavailable || !reason.trim()) return;
     active.current = true; setChecking(true); setError(""); setNotice("");
     const current = generation.current;
     try {
@@ -50,7 +52,7 @@ export default function AgentUpgradeButton({
           defaultValue: candidate?.reason || t(`batchUpgrade.reason.${next}`, { defaultValue: t("batchUpgrade.eligibility.unavailable") }),
         }));
       }
-      if (next === "eligible" && !preview.blocked_by_item) onUpgrade();
+      if (next === "eligible" && !preview.blocked_by_item) onUpgrade(reason.trim());
     } catch (e) {
       if (current === generation.current) setError((e as Error).message);
     } finally {
@@ -58,8 +60,9 @@ export default function AgentUpgradeButton({
     }
   };
   return <>
+    {online && !phase && !unavailable && <PlatformReasonField value={reason} onChange={setReason} disabled={checking} />}
     <Button size="xs" variant="primary"
-      disabled={!online || !!phase || checking || unavailable}
+      disabled={!online || !!phase || checking || unavailable || !reason.trim()}
       loading={!!phase || checking}
       aria-busy={!!phase || checking}
       title={unavailable ? t(`batchUpgrade.reason.${status}`, { defaultValue: t("batchUpgrade.eligibility.unavailable") }) : undefined}

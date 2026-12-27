@@ -71,6 +71,45 @@ func TestResetPasswordWithDataDir(t *testing.T) {
 	}
 }
 
+func TestResetPasswordForTenantAccountPreservesPlatformCredentials(t *testing.T) {
+	data := t.TempDir()
+	db := seedAdmin(t, data)
+	st, err := store.Open(db, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, ok := st.VerifyUser("admin", "old-admin-password-2026")
+	if !ok {
+		t.Fatal("bootstrap credentials were not seeded")
+	}
+	actor := auth.Principal{UserID: admin.ID, TenantID: 1, TenantRole: auth.TenantRoleAdmin,
+		MembershipVersion: 1, CredentialKind: "management_session"}
+	const oldTenantPassword, newTenantPassword = "cloud glass northern field", "rain river quiet forest"
+	if _, err := st.CreateTenantLocalAccount(actor, "admin", oldTenantPassword, auth.TenantRoleViewer, "test-reset"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Options{}).resetPassword(discardLog(), []string{"--data", data, "--user", "admin", "--tenant", "default", "--password", newTenantPassword}); err != nil {
+		t.Fatal(err)
+	}
+	st, err = store.Open(db, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, ok := st.VerifyUser("admin", "old-admin-password-2026"); !ok {
+		t.Fatal("tenant reset changed platform password")
+	}
+	if _, err := st.AuthenticateTenantLocalUser("default", "admin", newTenantPassword); err != nil {
+		t.Fatal("tenant reset did not change the scoped password")
+	}
+	if _, err := st.AuthenticateTenantLocalUser("default", "admin", oldTenantPassword); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("old tenant password still works: %v", err)
+	}
+}
+
 func TestResetPasswordUsesTheDriversPersistentDSNPath(t *testing.T) {
 	for _, format := range []string{"plain-query", "file-uri"} {
 		t.Run(format, func(t *testing.T) {

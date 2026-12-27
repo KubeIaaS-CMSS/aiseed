@@ -23,6 +23,7 @@ func TestModelHTTPDownloadsKeepDefaultAndExplicitRevisionPathsSeparate(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, r.st, node)
 	models := make([]*store.Model, 0, 2)
 	for _, revision := range []string{"", "main"} {
 		created := r.do(r.session, http.MethodPost, "/api/v1/models", fmt.Sprintf(`{"source":"huggingface","source_id":"org/revision-model","revision":%q}`, revision))
@@ -73,6 +74,7 @@ func TestModelHTTPDownloadRejectsOccupiedAllocatedDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, r.st, node)
 	var models []*store.Model
 	for _, revision := range []string{"", "main", "other"} {
 		model, err := r.st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/occupied", Revision: revision})
@@ -128,6 +130,16 @@ func TestModelHTTPSyncReportsAllocatedDirectoryConflict(t *testing.T) {
 		}}
 	})
 	t.Cleanup(func() { _ = r.st.Close() })
+	if _, err := r.st.UpsertModel(&store.Model{ID: 42, TenantID: 1, Source: "huggingface", SourceID: "org/sync", Revision: "main", Name: "sync"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, uuid := range []string{"target", "source"} {
+		node, err := r.st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grantTestNode(t, r.st, node)
+	}
 	response := r.do(r.session, http.MethodPost, "/api/v1/models/42/nodes/target/sync", `{"source_node":"source"}`)
 	var body struct {
 		Code   string         `json:"code"`

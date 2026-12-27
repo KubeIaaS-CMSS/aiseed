@@ -24,9 +24,11 @@ func newInstanceNotesAPI(t *testing.T) *acceleratorAPI {
 	signer, token := roleTestToken(t, st, "admin")
 	a := &acceleratorAPI{t: t, st: st, token: token}
 	a.router = Router(Deps{Store: st, AuthSigner: signer})
-	if _, err := st.RegisterNode("notes-node", store.HashToken("notes-node"), "notes-node"); err != nil {
+	grantedNode691, err := st.RegisterNode("notes-node", store.HashToken("notes-node"), "notes-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode691)
 	return a
 }
 
@@ -51,7 +53,7 @@ func TestInstanceNotesOnTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := a.st.CreateDeployment(&store.Deployment{Name: "notes", ServedName: "notes", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active", Replicas: 2})
+	dep, err := a.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "notes", ServedName: "notes", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active", Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

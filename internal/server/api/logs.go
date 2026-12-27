@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -13,14 +14,22 @@ import (
 // sourced from the agent's logtail yamux stream via the hub.
 func (a *apiHandlers) instanceLogs(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	inst, err := a.d.Store.InstanceByUUID(uuid)
+	inst, err := a.instanceForRequest(r.Context(), uuid)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	node, err := a.d.Store.NodeByID(inst.NodeID)
+	node, err := a.nodeForTenantIDByID(inst.NodeID, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	// A stream must prove the node grant before opening the agent tunnel. The
+	// periodic re-check below closes an already-open stream after revocation;
+	// this initial check prevents a revoked or never-granted node from leaking
+	// even the first log frame during the interval before that ticker fires.
+	if !a.tenantNodeReadAllowed(r.Context(), node.ID) {
+		writeErr(w, http.StatusNotFound, tenantNotFoundError())
 		return
 	}
 	if a.d.NodeStreams == nil {
@@ -33,26 +42,36 @@ func (a *apiHandlers) instanceLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := a.d.NodeStreams.OpenLogtail(r.Context(), node.UUID, uuid)
+	ctx, stop, allowed := a.watchManagementCall(r.Context(), r, func() bool {
+		current, err := a.instanceForRequest(r.Context(), uuid)
+		return err == nil && current.NodeID == node.ID && current.DeploymentID == inst.DeploymentID && a.tenantNodeReadAllowed(r.Context(), node.ID)
+	}, "tenant-grant")
+	defer stop()
+	if ctx.Err() != nil {
+		writeErr(w, http.StatusNotFound, tenantNotFoundError())
+		return
+	}
+	conn, err := a.d.NodeStreams.OpenLogtail(ctx, node.UUID, uuid)
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err)
 		return
 	}
 	defer conn.Close()
+	// Cancel a blocked scanner even when the agent is silent.
+	detach := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer detach()
+	if !allowed() {
+		writeErr(w, http.StatusNotFound, tenantNotFoundError())
+		return
+	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	// Close the tunnel when the browser disconnects.
-	go func() {
-		<-r.Context().Done()
-		_ = conn.Close()
-	}()
-
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
+	for sc.Scan() && ctx.Err() == nil {
 		if err := writeSSELogLine(w, sc.Text()); err != nil {
 			return
 		}

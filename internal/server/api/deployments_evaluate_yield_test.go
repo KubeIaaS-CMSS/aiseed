@@ -36,6 +36,7 @@ func newYieldEvaluate(t *testing.T) *yieldEvaluate {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus("yield-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "yield-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true}},
@@ -43,11 +44,11 @@ func newYieldEvaluate(t *testing.T) *yieldEvaluate {
 		t.Fatal(err)
 	}
 	deploy.SetDefaultImage("vllm", "example/vllm:test")
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/yield", Revision: "main", Name: "yield", WeightBytes: 20 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/yield", Revision: "main", Name: "yield", WeightBytes: 20 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch, err := st.CreateDeployment(&store.Deployment{Name: "batch", ModelID: model.ID, NodeID: node.ID, ServedName: "batch", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
+	batch, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "batch", ModelID: model.ID, NodeID: node.ID, ServedName: "batch", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func newYieldEvaluate(t *testing.T) *yieldEvaluate {
 	raw := func(body string) []byte {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("evaluate status = %d body = %s", rec.Code, rec.Body.String())
 		}

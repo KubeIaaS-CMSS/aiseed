@@ -39,6 +39,13 @@ func (c *Controller) pinnedGPUsRefusal(dep *store.Deployment, node *store.Node, 
 			if !ok {
 				name = fmt.Sprintf("deployment %d", inst.DeploymentID)
 				if other, err := c.store.GetDeployment(inst.DeploymentID); err == nil {
+					// A placement refusal is returned to the active tenant. Do not
+					// disclose the name of a deployment owned by another tenant in
+					// that diagnostic; the node is a shared platform fact, while
+					// deployment identity remains tenant-owned.
+					if dep != nil && dep.TenantID != 0 && other.TenantID != dep.TenantID {
+						continue
+					}
 					name = other.Name
 				}
 				names[inst.DeploymentID] = name

@@ -40,6 +40,14 @@ func TestNodeReconnectionDoesNotDuplicateSurvivingContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := env.Store().DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Store().GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := env.Store().SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}

@@ -56,7 +56,7 @@ func (a *apiHandlers) testSavedProviderConnection(w http.ResponseWriter, r *http
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
-	if _, err := a.d.Store.GetProvider(id); err != nil {
+	if _, err := a.d.Store.GetProviderForTenant(id, requestTenantID(r.Context())); err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}

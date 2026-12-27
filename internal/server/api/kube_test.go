@@ -20,7 +20,7 @@ const kubeCreateBody = `{"name":"prod","server_url":"https://gw.example:8800/","
 
 func TestKubeClusterLifecycleOverTheWire(t *testing.T) {
 	rig := newTokenRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -138,18 +138,18 @@ func TestKubeClusterValidation(t *testing.T) {
 		{`{"name":"a","server_url":"https://gw","containerd_socket":"run/x.sock"}`, "manifest"},
 		{`{"name":"a","server_url":"https://gw","api_server":"http://10.0.0.5:6443"}`, "manifest"},
 	} {
-		rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", tc.body)
+		rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", tc.body))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrorKubeClusterInvalid) || !strings.Contains(rec.Body.String(), `"field":"`+tc.field+`"`) {
 			t.Fatalf("%s: %d %s", tc.body, rec.Code, rec.Body)
 		}
 	}
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody); rec.Code != http.StatusCreated {
+	if rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)); rec.Code != http.StatusCreated {
 		t.Fatal(rec.Body)
 	}
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorKubeClusterNameTaken) {
+	if rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorKubeClusterNameTaken) {
 		t.Fatalf("duplicate = %d %s", rec.Code, rec.Body)
 	}
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"b","server_url":"https://gw","runtime_class":"nvidia","image_pull_secret":"regcred","idle_return_seconds":-1}`)
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"b","server_url":"https://gw","runtime_class":"nvidia","image_pull_secret":"regcred","idle_return_seconds":-1}`))
 	var b map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &b)
 	if rec.Code != http.StatusCreated || b["runtime_class"] != "nvidia" || b["image_pull_secret"] != "regcred" || b["idle_return_seconds"] != float64(-1) {
@@ -166,13 +166,13 @@ func TestKubeClusterValidation(t *testing.T) {
 			t.Fatalf("manifest carries %s:\n%s", banned, manifest)
 		}
 	}
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"c","server_url":"https://gw","image_pull_secret":"Reg Cred"}`); rec.Code != http.StatusBadRequest ||
+	if rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"c","server_url":"https://gw","image_pull_secret":"Reg Cred"}`)); rec.Code != http.StatusBadRequest ||
 		!strings.Contains(rec.Body.String(), ErrorKubeClusterInvalid) || !strings.Contains(rec.Body.String(), "image_pull_secret") {
 		t.Fatalf("bad pull secret = %d %s", rec.Code, rec.Body)
 	}
 	// A k3s cluster's own state directory, socket and API server reach the
 	// agents; no vendor's driver tree is mounted, whatever the nodes have.
-	rec = rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"npu","server_url":"https://gw","state_dir":"/opt/aiseed-kube","containerd_socket":"/run/k3s/containerd/containerd.sock","api_server":"https://10.0.0.5:6443"}`)
+	rec = withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"npu","server_url":"https://gw","state_dir":"/opt/aiseed-kube","containerd_socket":"/run/k3s/containerd/containerd.sock","api_server":"https://10.0.0.5:6443"}`))
 	var npu map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &npu)
 	if rec.Code != http.StatusCreated || npu["runtime_class"] != "" || npu["state_dir"] != "/opt/aiseed-kube" ||
@@ -209,7 +209,7 @@ func TestKubeClusterAccess(t *testing.T) {
 	if rec := rig.do(user, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody); rec.Code != http.StatusForbidden {
 		t.Fatalf("user create = %d", rec.Code)
 	}
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody); rec.Code != http.StatusCreated {
+	if rec := withPlatformResourceGrant(t, rig.st, store.ResourceTypeKubeCluster, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)); rec.Code != http.StatusCreated {
 		t.Fatal(rec.Body)
 	}
 	rec := rig.do(user, http.MethodGet, "/api/v1/kube/clusters", "")
@@ -231,6 +231,7 @@ func TestKubeNodeDeleteNeedsNoSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, node)
 	rec := rig.do(rig.session, http.MethodDelete, "/api/v1/nodes/"+node.UUID, "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"deleted"`) {
 		t.Fatalf("delete kube node = %d %s", rec.Code, rec.Body)
@@ -249,6 +250,7 @@ func TestKubeNodeOnTheStateDirectoryIsUpgradedInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, node)
 	var methods []string
 	signer, err := auth.NewTokenSigner("platform-token-test-secret", time.Hour)
 	if err != nil {
@@ -260,7 +262,9 @@ func TestKubeNodeOnTheStateDirectoryIsUpgradedInPlace(t *testing.T) {
 			methods = append(methods, method)
 			return json.RawMessage(`{}`), nil
 		}})
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/nodes/"+node.UUID+"/upgrade", "")
+	const reason = "upgrade the test daemonset node"
+	proof := platformTestNodeCapability(t, rig.h, rig.session, auth.PlatformNodeUpgrade, node.UUID, reason)
+	rec := platformTestRequest(rig.h, rig.session, proof, http.MethodPost, "/api/v1/nodes/"+node.UUID+"/upgrade", "", reason)
 	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"status":"upgrading"`) {
 		t.Fatalf("upgrade = %d %s", rec.Code, rec.Body)
 	}
@@ -274,7 +278,7 @@ func TestKubeNodeOnTheStateDirectoryIsUpgradedInPlace(t *testing.T) {
 // command for the UI and omits it for the assistant's reader.
 func TestAssistantReadOfKubeClustersOmitsTheEnrollmentToken(t *testing.T) {
 	rig := newTokenRig(t)
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody); rec.Code != http.StatusCreated {
+	if rec := withPlatformResourceGrant(t, rig.st, store.ResourceTypeKubeCluster, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)); rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
 	if rec := rig.do(rig.session, http.MethodGet, "/api/v1/kube/clusters", ""); !strings.Contains(rec.Body.String(), `"apply_command":"kubectl apply -f`) {
@@ -315,10 +319,12 @@ func TestKubeNodeOffersNoRuntimeChoiceAndRefusesTheSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, node)
 	plain, _, err := rig.st.CreateNodePending("plain")
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, plain)
 	called := false
 	signer, err := auth.NewTokenSigner("platform-token-test-secret", time.Hour)
 	if err != nil {

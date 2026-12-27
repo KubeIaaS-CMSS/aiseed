@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -33,6 +34,10 @@ CONTRACT = "aiseed/terminal/host-pty-lifecycle"
 CASE = "终端 / 宿主机 PTY / 真实命令回显、退出结束、管理员开关禁用与恢复"
 NODES = "/api/v1/nodes"
 SETTINGS_TERMINAL = "/api/v1/settings/terminal"
+EXPERIENCE = "/api/v1/experience"
+CAPABILITIES = "/api/v1/platform/capabilities"
+HOST_ACTION = "node.host_terminal.open"
+HOST_REASON = "verify approved host terminal in browser"
 
 
 def strings(locale):
@@ -42,10 +47,30 @@ def strings(locale):
     return nodes, settings, auth
 
 
+def grant_host_fixture_node(server, token, node_uuid, artifacts):
+    status, active = http(server.base, "GET", "/api/v1/auth/tenants", token)
+    check(status == 200 and active["active_tenant_id"] > 0, "host fixture has no active tenant")
+    tenant = active["active_tenant_id"]
+    reason = "allow the isolated tenant to view and clean up its terminal test nodes"
+    headers = {"X-Aiseed-Access-Reason": reason, "X-Correlation-ID": "host-fixture-" + node_uuid}
+    status, issued = http(server.base, "POST", CAPABILITIES, token, {
+        "action": "tenant.grants.write", "target_tenant_id": tenant, "reason": reason,
+    }, extra_headers=headers)
+    check(status == 201 and issued.get("capability"), f"host fixture grant capability HTTP {status}")
+    proof = issued["capability"]
+    artifacts.remember(proof)
+    status, saved = http(server.base, "PUT", f"/api/v1/platform/tenants/{tenant}/grants", token, {
+        "resource_type": "node", "resource_uuid": node_uuid, "actions": ["manage"],
+    }, extra_headers={**headers, "X-Aiseed-Platform-Capability": proof})
+    check(status == 200 and saved.get("tenant_id") == tenant and saved.get("resource_type") == "node",
+          f"host fixture node grant HTTP {status}")
+
+
 def wait_online(base, token, node_uuid, agent):
     deadline = time.time() + 40
     while time.time() < deadline:
         status, node = http(base, "GET", NODES + f"/{node_uuid}", token=token)
+        check(status == 200, f"host fixture cannot read the enrolled node (HTTP {status})")
         if status == 200 and node.get("state") == "online":
             return node
         if agent.poll() is not None:
@@ -74,8 +99,14 @@ def open_terminal(page, row, nodes):
     terminal = popup.value
     terminal.wait_for_load_state()
     terminal.set_default_timeout(15000)
+    request_host_terminal(terminal)
     expect(terminal.locator(".xterm")).to_be_visible(timeout=20000)
     return terminal
+
+
+def request_host_terminal(terminal):
+    terminal.locator("#host-terminal-reason").fill(HOST_REASON)
+    terminal.locator("form").get_by_role("button").click()
 
 
 def terminal_row(page, name):
@@ -187,21 +218,36 @@ def test_terminal_host(page, context, server, artifacts, report, locale, node,
     marker = f"e2e-{report['run_id']}-terminal-executed"
     command = (f"printf 'e2e-%s-%s\\n' \"{report['run_id']}\" \"terminal-executed\"")
     page_errors, console_errors, bad_responses, settings_puts, preflights = [], [], [], [], []
+    experience_missing, experience_console = [], []
     report["browser_errors"] = {"page": page_errors, "console": console_errors,
                                 "http": bad_responses}
+    report["experience_unavailable"] = experience_missing
     # Register before opening a popup so initial script/network errors are observed.
     context.on("page", lambda target: monitor_terminal_popup(target, report["browser_errors"]))
     authenticated = False
     page.on("pageerror", lambda error: page_errors.append(str(error)))
-    context.on("response", lambda response: preflights.append({
-        "status": response.status, "path": urlsplit(response.url).path})
-        if urlsplit(response.url).path == NODES + f"/{node['uuid']}/terminal/settings" else None)
+    def record_preflight(response):
+        request = response.request
+        if urlsplit(response.url).path != CAPABILITIES or request.method != "POST":
+            return
+        args = request.post_data_json
+        if args.get("action") == HOST_ACTION:
+            body = response.json()
+            if response.status == 201:
+                artifacts.remember(body["capability"])
+            preflights.append({"status": response.status, "action": args["action"], "reason": args.get("reason"),
+                               "node": args.get("target_node_uuid"), "can_open": body.get("terminal", {}).get("can_open")})
+    context.on("response", record_preflight)
 
     def console_seen(message):
         if message.type == "error":
+            path = urlsplit(message.location.get("url", "")).path
             if (not authenticated
-                    and urlsplit(message.location.get("url", "")).path == "/api/v1/auth/me"
+                    and path == "/api/v1/auth/me"
                     and "401" in message.text):
+                return
+            if path == EXPERIENCE and re.search(r"\b404\b", message.text):
+                experience_console.append(message.text)
                 return
             console_errors.append(message.text)
 
@@ -210,8 +256,17 @@ def test_terminal_host(page, context, server, artifacts, report, locale, node,
         if response.status >= 400:
             if not authenticated and path == "/api/v1/auth/me" and response.status == 401:
                 return
-            bad_responses.append({"method": response.request.method, "path": path,
-                                  "status": response.status})
+            item = {"method": response.request.method, "path": path, "status": response.status}
+            # The standalone fixture does not configure an experience subprocess.
+            if item == {"method": "GET", "path": EXPERIENCE, "status": 404}:
+                try:
+                    body = response.json()
+                except ValueError:
+                    body = None
+                if isinstance(body, dict) and body.get("code") == "EXPERIENCE_UNAVAILABLE":
+                    experience_missing.append({**item, "code": body["code"]})
+                    return
+            bad_responses.append(item)
 
     def request_seen(request):
         if urlsplit(request.url).path == SETTINGS_TERMINAL and request.method == "PUT":
@@ -305,11 +360,25 @@ def test_terminal_host(page, context, server, artifacts, report, locale, node,
             page, server, nodes, settings, auth, node, open_terminal, terminal_row)
         report["last_step"] = "localization"
 
-    check(len([item for item in preflights if item["status"] == 200]) >= 3,
-          f"terminal preflights differ: {preflights}")
+    check(len(preflights) >= 3 and all(
+        item["status"] == 201 and item["node"] == node["uuid"] and item["reason"] == HOST_REASON
+        for item in preflights
+    ) and [item["can_open"] for item in preflights[:3]] == [True, False, True],
+          f"host capability requests differ: {preflights}")
+    with sqlite3.connect(server.work / "server-data/aiseed.db") as db:
+        admissions = db.execute(
+            "SELECT tenant_id, principal_kind, reason, result_code FROM audit_events "
+            "WHERE action = 'platform.host_terminal.admit' AND resource_id = ? ORDER BY id",
+            (node["uuid"],),
+        ).fetchall()
+    check(len(admissions) == sum(item["can_open"] for item in preflights)
+          and all(row == (0, "platform_capability", HOST_REASON, "OK") for row in admissions),
+          "actual host connections do not match platform audit records")
     check([item.get("enabled") for item in settings_puts] == [False, True],
           f"terminal settings PUTs differ: {settings_puts}")
     check(bad_responses == [], "unexpected browser HTTP errors: " + str(bad_responses))
+    if len(experience_console) > len(experience_missing):
+        console_errors.extend(experience_console[len(experience_missing):])
     check(not page_errors and not console_errors,
           f"browser errors: {page_errors}, {console_errors}")
     report["last_step"] = "browser-errors-clear"
@@ -322,7 +391,7 @@ def test_terminal_host(page, context, server, artifacts, report, locale, node,
          "restored": nodes["terminalView"]["status"]["open"]},
         {"layer": "request", "preflights": preflights, "settings_puts": settings_puts},
         {"layer": "persistence", "disabled_settings": disabled_settings,
-         "restored_settings": restored},
+         "restored_settings": restored, "platform_host_admissions": len(admissions)},
         {"layer": "execution", "agent_pid": agent.pid, "marker": marker,
          "command": command, "session_ended": True, "host_pty": True},
     ])
@@ -391,6 +460,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
     parser.add_argument("--agent-bin", type=Path, default=ROOT / "bin/aiseed-agent")
+    parser.add_argument("--victoria-bin-dir", type=Path)
     parser.add_argument("--artifact-dir", type=Path)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
     parser.add_argument("--inject-close-failure", action="store_true",
@@ -432,7 +502,7 @@ def main():
             'terminal_host_sessions.py', 'terminal_host_gates.py')))
     report['host_gate_source_hashes'] = {name: digest(ROOT / name) for name in host_gate_inputs}
     report['host_agent_driver'] = 'none'
-    server = LocalServer(args.server_bin, artifacts.private)
+    server = LocalServer(args.server_bin, artifacts.private, victoria_bin_dir=args.victoria_bin_dir)
     agent = None
     agent_log = None
     admin_token = ""
@@ -454,6 +524,7 @@ def main():
         node, node_token = created["node"], created["token"]
         artifacts.remember(node_token)
         report["owned_node_uuid"] = node["uuid"]
+        grant_host_fixture_node(server, admin_token, node["uuid"], artifacts)
         state = artifacts.private / "agent-state"
         state.mkdir()
         agent_log = (artifacts.private / "agent.log").open("w")

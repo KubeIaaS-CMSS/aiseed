@@ -52,6 +52,9 @@ function fakeServer(routes: { findings?: Route; fit?: Route; ask?: Route }) {
   const facts: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url === "/api/v1/auth/me") return json({id:7,username:"alice",role:"admin"});
+    if (url === "/api/v1/auth/tenants") return json({active_tenant_id:11,memberships:[]});
+    if (url === "/api/v1/ai/available") return json({available:true,source:"external",backend_name:"primary",image_input:false});
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (url.endsWith("/findings") || url.endsWith("/fit")) facts.push(url);
     if (url.endsWith("/findings") && routes.findings) return routes.findings(body, init);
@@ -539,7 +542,7 @@ test("review leaving a confirming conversation must retain an unknown final outc
  fireEvent.click(await screen.findByRole("button",{name:"Confirm"}));
  await waitFor(()=>assert.equal((state!.turns[0].answer as any).live.changes[0].status,"running"));
  const oldThread=state!.threadID!;
- await waitFor(async()=>assert.equal((await db.list(0))[0].turns[0].changes?.[0].status,"running"));
+ await waitFor(async()=>assert.equal((await db.list(7,11))[0].turns[0].changes?.[0].status,"running"));
  await act(async()=>{state!.reset();});
  await act(async()=>{state!.openThread(oldThread);});
  await waitFor(()=>assert.equal(state!.turns.length,1));
@@ -555,7 +558,7 @@ for (const leave of ["switch", "unmount", "streaming reset"] as const) test(`a $
  const {act}=await import("@testing-library/react");
  const db=memoryThreadDB(); let state:ReturnType<typeof useAssistant>|undefined;
  function Probe(){state=useAssistant();return null;}
- const other={id:"other",userID:0,title:"Other conversation",createdAt:1,updatedAt:1,turns:[]};
+ const other={id:"other",userID:7,tenantID:11,title:"Other conversation",createdAt:1,updatedAt:1,turns:[]};
  await db.put(other);
  const card={id:"leaving-"+leave,status:"pending",expires_at:new Date(Date.now()+60000).toISOString(),actions:[{method:"POST",path:"/api/v1/deployments/1/start",pattern:"/api/v1/deployments/{id}/start",impact:"reversible",reason:"requested start",body_json:"{}"}]};
  const stream=liveStream();
@@ -575,7 +578,7 @@ for (const leave of ["switch", "unmount", "streaming reset"] as const) test(`a $
   else await act(async()=>state!.reset());
   let owner="";
   await waitFor(async()=>{
-   const saved=(await db.list(0)).find((thread)=>thread.id!=="other");
+   const saved=(await db.list(7,11)).find((thread)=>thread.id!=="other");
    assert.ok(saved); owner=saved.id;
    assert.equal(saved.turns[0].changes?.[0].status,"unknown");
   });
@@ -595,7 +598,7 @@ test("refresh restoration finalizes previously persisted running cards as unknow
  const db=memoryThreadDB();let state:ReturnType<typeof useAssistant>|undefined;
  function Probe(){state=useAssistant();return null;}
  const card={id:"interrupted-refresh",status:"running",expires_at:"2000-01-01T00:00:00Z",actions:[],results:[{status:"done",http_status:200}]};
- await db.put({id:"restore",userID:0,title:"Previous action",createdAt:1,updatedAt:1,turns:[{task:"ask",status:"done",text:"",reasoning:"",steps:[],changes:[card],done:{type:"done",...done,changes:[card]}}]});
+ await db.put({id:"restore",userID:7,tenantID:11,title:"Previous action",createdAt:1,updatedAt:1,turns:[{task:"ask",status:"done",text:"",reasoning:"",steps:[],changes:[card],done:{type:"done",...done,changes:[card]}}]});
  fakeServer({}); const original=api.aiChangeDecision;let calls=0;
  api.aiChangeDecision=async()=>{calls++;throw new Error("must not replay");};
  try {
@@ -606,103 +609,64 @@ test("refresh restoration finalizes previously persisted running cards as unknow
   assert.equal(answer.live.changes[0].status,"unknown");
   assert.equal(answer.done.changes[0].status,"unknown");
   assert.deepEqual(answer.live.changes[0].results,[{status:"done",http_status:200}]);
-  assert.equal((await db.list(0))[0].turns[0].changes?.[0].status,"unknown");
+  assert.equal((await db.list(7,11))[0].turns[0].changes?.[0].status,"unknown");
   assert.equal(calls,0);
  } finally {api.aiChangeDecision=original;}
 });
 
-// The panel's model picker sends the picked service's id with each ask,
-// so a question answered by a chosen model really reaches that model.
-test("picking a model service sends its config_id with the ask", async () => {
-  const asked: { body: Record<string, unknown>; accept: string }[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (url === "/api/v1/ai/configs") return json({ items: [
-      { id: 1, name: "Primary", preset: "deepseek", base_url: "https://api.deepseek.com/v1", model: "deepseek-flash", is_default: true, proxy_mode: "management", image_input: false },
-      { id: 7, name: "Local", preset: "custom", base_url: "https://example.test/v1", model: "served-32b", is_default: false, proxy_mode: "direct", image_input: false },
-    ], total: 2 });
-    if (url === "/api/v1/playground/models") return json({ models: [] });
-    if (url.startsWith("/api/v1/ai/available")) return json({ available: true, image_input: false });
-    if (url === "/api/v1/ai/ask") {
-      asked.push({ body: JSON.parse(String(init?.body)), accept: String((init?.headers as Record<string, string>)?.Accept ?? "") });
-      return sse(frame("done", { calls: 0, usage: { prompt_tokens: 0, completion_tokens: 0 }, first_text_ms: 0, total_ms: 0 }));
-    }
-    return json({ error: `unexpected ${url}` }, 500);
-  }) as typeof fetch;
+for (const source of ["external", "inference_service"]) test("panel displays the saved backend: " + source, async () => {
+  const asked = fakeServer({ask: () => sse(frame("done",done))});
+  const serve = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push(String(input));
+    if (String(input) === "/api/v1/ai/available") return json({available:true, source, backend_name:"saved-chat", image_input:false});
+    return serve(input,init);
+  };
   shell(<AIAssistant task="ask" buttonText="Ask" />);
-  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
-  const panel = await screen.findByRole("dialog", { name: /AI Assistant/ });
-  // Wait for the service list to arrive (the picker appears only when there
-  // is something to pick), then choose the second service. antd renders
-  // dropdown options in a portal outside the drawer.
-  const picker = await within(panel).findByRole("combobox", { name: "Model" });
-  fireEvent.mouseDown(picker);
-  const options = await screen.findAllByText("Local · served-32b");
-  fireEvent.click(options[options.length - 1]);
-  const question = within(panel).getByRole("textbox", { name: "Question" });
-  fireEvent.change(question, { target: { value: "hello" } });
-  fireEvent.keyDown(question, { key: "Enter" });
-  await waitFor(() => assert.equal(asked.length, 1));
-  assert.equal(asked[0].body.config_id, 7);
-  assert.equal(asked[0].body.platform_model, undefined);
+  fireEvent.keyDown(window, {key:"i",ctrlKey:true});
+  const panel = within(await screen.findByRole("dialog", {name:/AI Assistant/}));
+  await panel.findByText("saved-chat");
+  panel.getByText(source === "external" ? "External model" : "Inference service");
+  assert.equal(panel.queryByRole("combobox",{name:"Model"}),null);
+  assert.equal(panel.getByRole("link",{name:"Integration settings"}).getAttribute("href"),"/settings#integrations");
+  const question = panel.getByRole("textbox",{name:"Question"});
+  fireEvent.change(question,{target:{value:"hello"}});
+  fireEvent.keyDown(question,{key:"Enter"});
+  await waitFor(()=>assert.equal(asked.length,1));
+  assert.equal(asked[0].body.config_id,undefined);
+  assert.equal(asked[0].body.platform_model,undefined);
+  assert.ok(!requests.some(path=>path.includes("playground/models") || path.includes("ai/configs")));
 });
 
-// A model this platform serves is answered by the platform itself: the ask
-// names the served model, and no service, address or key is involved.
-test("picking a model this platform serves sends platform_model with the ask", async () => {
-  const asked: { body: Record<string, unknown> }[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (url === "/api/v1/ai/configs") return json({ items: [
-      { id: 1, name: "Primary", preset: "deepseek", base_url: "https://api.deepseek.com/v1", model: "deepseek-flash", is_default: true, proxy_mode: "management", image_input: false },
-    ], total: 1 });
-    if (url === "/api/v1/playground/models") return json({ models: [
-      { id: "served-32b", operations: [{ type: "openai.chat" }] },
-      { id: "embedder", operations: [{ type: "openai.embeddings" }] },
-    ] });
-    if (url.startsWith("/api/v1/ai/available")) return json({ available: true, image_input: false });
-    if (url === "/api/v1/ai/ask") {
-      asked.push({ body: JSON.parse(String(init?.body)) });
-      return sse(frame("done", { calls: 0, usage: { prompt_tokens: 0, completion_tokens: 0 }, first_text_ms: 0, total_ms: 0 }));
-    }
-    return json({ error: `unexpected ${url}` }, 500);
-  }) as typeof fetch;
-  shell(<AIAssistant task="ask" buttonText="Ask" />);
-  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
-  const panel = await screen.findByRole("dialog", { name: /AI Assistant/ });
-  const picker = await within(panel).findByRole("combobox", { name: "Model" });
-  fireEvent.mouseDown(picker);
-  const options = await screen.findAllByText("served-32b");
-  fireEvent.click(options[options.length - 1]);
-  const question = within(panel).getByRole("textbox", { name: "Question" });
-  fireEvent.change(question, { target: { value: "hello" } });
-  fireEvent.keyDown(question, { key: "Enter" });
-  await waitFor(() => assert.equal(asked.length, 1));
-  assert.equal(asked[0].body.platform_model, "served-32b");
-  assert.equal(asked[0].body.config_id, undefined);
+test("an unavailable deployment stays visible without a model fallback", async () => {
+  fakeServer({});
+  const serve = globalThis.fetch;
+  globalThis.fetch = async (input, init) => String(input)==="/api/v1/ai/available"
+    ? json({available:false,source:"inference_service",backend_name:"stopped-chat",image_input:false}) : serve(input,init);
+  shell(null);
+  fireEvent.keyDown(window,{key:"i",ctrlKey:true});
+  await screen.findByText("stopped-chat");
+  screen.getByText(/Service unavailable/);
 });
 
-// With no AI service configured at all, the assistant still answers with a
-// model this platform serves - no configuration step stands in the way.
-test("without any AI service the assistant uses a model this platform serves", async () => {
-  const asked: { body: Record<string, unknown> }[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (url === "/api/v1/ai/configs") return json({ items: [], total: 0 });
-    if (url === "/api/v1/playground/models") return json({ models: [{ id: "served-7b", operations: [{ type: "openai.chat" }] }] });
-    if (url.startsWith("/api/v1/ai/available")) return json({ available: true, image_input: false });
-    if (url === "/api/v1/ai/ask") {
-      asked.push({ body: JSON.parse(String(init?.body)) });
-      return sse(frame("done", { calls: 0, usage: { prompt_tokens: 0, completion_tokens: 0 }, first_text_ms: 0, total_ms: 0 }));
-    }
-    return json({ error: `unexpected ${url}` }, 500);
-  }) as typeof fetch;
-  shell(<AIAssistant task="ask" buttonText="Ask" />);
-  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
-  const panel = await screen.findByRole("dialog", { name: /AI Assistant/ });
-  const question = within(panel).getByRole("textbox", { name: "Question" });
-  fireEvent.change(question, { target: { value: "hello" } });
-  fireEvent.keyDown(question, { key: "Enter" });
-  await waitFor(() => assert.equal(asked.length, 1));
-  assert.equal(asked[0].body.platform_model, "served-7b");
+test("tenant change aborts the old answer and clears the draft", async () => {
+  const {act}=await import("@testing-library/react");
+  const {notifyTenantChanged}=await import("../src/session.ts");
+  const live=liveStream();
+  let signal: AbortSignal | null | undefined;
+  fakeServer({ask:(body,init)=>{signal=init?.signal;return live.respond(body,init);}});
+  shell(null);
+  fireEvent.keyDown(window,{key:"i",ctrlKey:true});
+  const question=await screen.findByRole("textbox",{name:"Question"});
+  fireEvent.change(question,{target:{value:"tenant A question"}});
+  fireEvent.keyDown(question,{key:"Enter"});
+  await waitFor(()=>assert.ok(signal));
+  fireEvent.change(question,{target:{value:"private draft"}});
+  act(()=>notifyTenantChanged(12));
+  await waitFor(()=>assert.equal(signal?.aborted,true));
+  fireEvent.keyDown(window,{key:"i",ctrlKey:true});
+  const next=await screen.findByRole("textbox",{name:"Question"});
+  assert.equal((next as HTMLTextAreaElement).value,"");
+  assert.equal(screen.queryByText("tenant A question"),null);
 });

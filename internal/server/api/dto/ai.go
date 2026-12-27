@@ -12,17 +12,15 @@ type AIAskRequest struct {
 	PermissionMode string `json:"permission_mode,omitempty"`
 	Task           string `json:"task"`
 	// ConfigID names the AI service to answer this ask. Zero means the default service.
-	ConfigID uint `json:"config_id,omitempty"`
-	// PlatformModel names a model this platform serves.
-	PlatformModel string      `json:"platform_model,omitempty"`
-	InstanceUUID  string      `json:"instance_uuid,omitempty"`
-	ModelID       uint        `json:"model_id,omitempty"`
-	DeploymentID  uint        `json:"deployment_id,omitempty"`
-	NodeUUID      string      `json:"node_uuid,omitempty"`
-	Question      string      `json:"question,omitempty"`
-	Images        []string    `json:"images,omitempty"`
-	History       []AIMessage `json:"history,omitempty"`
-	Locale        string      `json:"locale,omitempty"`
+	ConfigID     uint        `json:"config_id,omitempty"`
+	InstanceUUID string      `json:"instance_uuid,omitempty"`
+	ModelID      uint        `json:"model_id,omitempty"`
+	DeploymentID uint        `json:"deployment_id,omitempty"`
+	NodeUUID     string      `json:"node_uuid,omitempty"`
+	Question     string      `json:"question,omitempty"`
+	Images       []string    `json:"images,omitempty"`
+	History      []AIMessage `json:"history,omitempty"`
+	Locale       string      `json:"locale,omitempty"`
 }
 
 // AIMessage is one earlier turn of a thread.

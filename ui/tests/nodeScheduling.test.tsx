@@ -24,7 +24,7 @@ Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub,
 const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/en/${ns}.json`, import.meta.url), "utf8"));
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
-  lng: "en", fallbackLng: "en", resources: { en: { nodes: read("nodes"), common: read("common"), deploy: read("deploy") } },
+  lng: "en", fallbackLng: "en", resources: { en: { nodes: read("nodes"), common: read("common"), deploy: read("deploy"), tenant: read("tenant") } },
   defaultNS: "nodes", interpolation: { escapeValue: false },
 });
 const sched = i18n.getResourceBundle("en", "nodes").scheduling;
@@ -119,7 +119,7 @@ test("draining lists what a drain moves and warns about what it leaves; evicting
     scheduling = next;
     return { ...(node as object), scheduling: next };
   };
-  apiAny.evictNode = async () => { evicted++; return { evicted: ["pool-instance-1", "pinned-instance", "rank-instance-1"] }; };
+  apiAny.evictNode = async (uuid: string, reason: string) => { assert.equal(uuid, "n-1"); assert.equal(reason, "drain for maintenance"); evicted++; return { evicted: ["pool-instance-1", "pinned-instance", "rank-instance-1"] }; };
   const changed: unknown[] = [];
   const user = userEvent.setup({ document: dom.window.document });
   show((n) => changed.push(n));
@@ -135,7 +135,10 @@ test("draining lists what a drain moves and warns about what it leaves; evicting
   await user.click(screen.getByRole("button", { name: sched.action.evict }));
   const confirm = await screen.findByText(sched.action.evictConfirm);
   const popover = confirm.closest(".ant-popover") as HTMLElement;
-  await user.click(within(popover).getByRole("button", { name: sched.action.evict }));
+  const submit = within(popover).getByRole("button", { name: sched.action.evict }) as HTMLButtonElement;
+  assert.ok(submit.disabled);
+  await user.type(within(popover).getByRole("textbox", { name: i18n.t("tenant:management.accessReason") }), "drain for maintenance");
+  await user.click(submit);
   await waitFor(() => assert.equal(evicted, 1));
 
   // The buttons show a spinner while the eviction's reload runs; jsdom never

@@ -32,9 +32,11 @@ func TestSearchNetworkTargets(t *testing.T) {
 			t.Errorf("%s %s: got %v want %v", tc.kind, tc.q, got, tc.want)
 		}
 	}
-	if _, err := n.store.RegisterNode("gpu-direct", store.HashToken("local"), "gpu-direct"); err != nil {
+	grantedNode1004, err := n.store.RegisterNode("gpu-direct", store.HashToken("local"), "gpu-direct")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode1004)
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks/1/attachments", `{"node_uuid":"gpu-direct"}`, http.StatusCreated)
 	for _, tc := range []struct {
 		params string

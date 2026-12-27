@@ -18,9 +18,11 @@ import (
 // state the hardware its expectation is about.
 func cardDefaultNode(t *testing.T, st *store.Store, uuid string, gpus ...proto.GPUInfo) {
 	t.Helper()
-	if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+	node, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0"},
 		GPUs: gpus,
@@ -69,7 +71,7 @@ func TestEvaluateAndCreateAgreeOnTheCardDerivedShare(t *testing.T) {
 			body := fmt.Sprintf(`{"name":"card-share","model_id":%d,"node_uuid":"card-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{"max_model_len":512}}`, model.ID)
 
 			rec := httptest.NewRecorder()
-			handler.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			handler.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d: %s", rec.Code, rec.Body.String())
 			}
@@ -90,7 +92,7 @@ func TestEvaluateAndCreateAgreeOnTheCardDerivedShare(t *testing.T) {
 			}
 
 			created := httptest.NewRecorder()
-			handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 			}
@@ -151,7 +153,7 @@ func TestPinnedGPUsDecideTheShareOnAMixedNode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := fmt.Sprintf(`{"name":"mixed","model_id":%d,"node_uuid":"mixed-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{"max_model_len":512}%s}`, model.ID, tc.placement)
 			rec := httptest.NewRecorder()
-			handler.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			handler.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d: %s", rec.Code, rec.Body.String())
 			}

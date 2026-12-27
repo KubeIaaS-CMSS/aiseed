@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -29,7 +30,7 @@ const (
 // and reads no node. It only reads.
 func (a *apiHandlers) schedulingBoard(w http.ResponseWriter, r *http.Request) {
 	if uuid := strings.TrimSpace(r.URL.Query().Get("node")); uuid != "" {
-		a.schedulingBoardNode(w, uuid)
+		a.schedulingBoardNode(w, r.Context(), uuid)
 		return
 	}
 	query, err := parseListQuery(r, nil)
@@ -37,7 +38,7 @@ func (a *apiHandlers) schedulingBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	nameOf, levelOf := a.deploymentLabels()
+	nameOf, levelOf := a.deploymentLabels(r.Context())
 	board := dto.SchedulingBoard{
 		Nodes:   dto.ListPage[dto.BoardNode]{Items: []dto.BoardNode{}, Page: query.page, PageSize: query.pageSize},
 		Pending: []dto.BoardPending{}, WaitingWakes: []dto.BoardWaitingWake{}, Upcoming: []dto.BoardUpcomingAction{},
@@ -45,7 +46,12 @@ func (a *apiHandlers) schedulingBoard(w http.ResponseWriter, r *http.Request) {
 	// queues=1 asks for the fleet-wide lists alone, which is what the
 	// overview page reads beside its heatmap: no node is read for it.
 	if r.URL.Query().Get("queues") != "1" {
-		nodes, err := a.d.Store.FleetNodes()
+		var nodes []store.Node
+		if tenantID := requestTenantID(r.Context()); tenantID != 0 {
+			nodes, err = a.d.Store.FleetNodesForTenant(tenantID)
+		} else {
+			nodes, err = a.d.Store.FleetNodes()
+		}
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -67,15 +73,15 @@ func (a *apiHandlers) schedulingBoard(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	now := time.Now().UTC()
-	if board.Pending, err = a.boardPending(now, nameOf); err != nil {
+	if board.Pending, err = a.boardPending(r.Context(), now, nameOf); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if board.WaitingWakes, err = a.boardWaitingWakes(nameOf); err != nil {
+	if board.WaitingWakes, err = a.boardWaitingWakes(r.Context(), nameOf); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if board.Upcoming, err = a.boardUpcoming(now, nameOf); err != nil {
+	if board.Upcoming, err = a.boardUpcoming(r.Context(), now, nameOf); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -84,7 +90,7 @@ func (a *apiHandlers) schedulingBoard(w http.ResponseWriter, r *http.Request) {
 
 // deploymentLabels name a deployment and give its yield policy, each
 // deployment read once however often it is asked for.
-func (a *apiHandlers) deploymentLabels() (nameOf func(uint) string, levelOf func(uint) string) {
+func (a *apiHandlers) deploymentLabels(ctx context.Context) (nameOf func(uint) string, levelOf func(uint) string) {
 	type labelled struct{ name, level string }
 	deployments := map[uint]labelled{}
 	lookup := func(id uint) labelled {
@@ -92,7 +98,7 @@ func (a *apiHandlers) deploymentLabels() (nameOf func(uint) string, levelOf func
 			return known
 		}
 		known := labelled{level: yieldpolicy.Never}
-		if dep, err := a.d.Store.GetDeployment(id); err == nil {
+		if dep, err := a.deploymentForRequest(ctx, id); err == nil {
 			known = labelled{name: dep.Name, level: dep.Policy().Yield}
 		}
 		deployments[id] = known
@@ -136,8 +142,8 @@ func (a *apiHandlers) boardNode(node *store.Node, online bool, nameOf func(uint)
 
 // boardPending is every active deployment whose latest scheduling note is a
 // recent refusal to place it.
-func (a *apiHandlers) boardPending(now time.Time, nameOf func(uint) string) ([]dto.BoardPending, error) {
-	latest, err := a.d.Store.RecentLatestScheduleEvents(now.Add(-boardPendingWindow))
+func (a *apiHandlers) boardPending(ctx context.Context, now time.Time, nameOf func(uint) string) ([]dto.BoardPending, error) {
+	latest, err := a.d.Store.RecentLatestScheduleEventsForTenant(now.Add(-boardPendingWindow), requestTenantID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +152,7 @@ func (a *apiHandlers) boardPending(now time.Time, nameOf func(uint) string) ([]d
 		if ev.Code != store.EventDeploymentUnschedulable || now.Sub(ev.CreatedAt) > boardPendingWindow {
 			continue
 		}
-		dep, err := a.d.Store.GetDeployment(depID)
+		dep, err := a.deploymentForRequest(ctx, depID)
 		if err != nil || dep.State != store.DeployActive {
 			continue
 		}
@@ -172,7 +178,7 @@ func (a *apiHandlers) boardPending(now time.Time, nameOf func(uint) string) ([]d
 // hasUnfilledReplica says some replica (or unit) of the deployment has no
 // instance filling it: what still waits to be placed.
 func (a *apiHandlers) hasUnfilledReplica(dep *store.Deployment) (bool, error) {
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		return false, err
 	}
@@ -183,14 +189,17 @@ func (a *apiHandlers) hasUnfilledReplica(dep *store.Deployment) (bool, error) {
 	return match.Unfilled(), nil
 }
 
-func (a *apiHandlers) boardWaitingWakes(nameOf func(uint) string) ([]dto.BoardWaitingWake, error) {
-	insts, err := a.d.Store.InstancesWakeWaiting()
+func (a *apiHandlers) boardWaitingWakes(ctx context.Context, nameOf func(uint) string) ([]dto.BoardWaitingWake, error) {
+	insts, err := a.d.Store.InstancesWakeWaitingForTenant(requestTenantID(ctx))
 	if err != nil {
 		return nil, err
 	}
 	out := []dto.BoardWaitingWake{}
 	at := map[uint]int{}
 	for _, in := range insts {
+		if _, err := a.deploymentForRequest(ctx, in.DeploymentID); err != nil {
+			continue
+		}
 		index, ok := at[in.DeploymentID]
 		if !ok {
 			at[in.DeploymentID] = len(out)
@@ -202,13 +211,16 @@ func (a *apiHandlers) boardWaitingWakes(nameOf func(uint) string) ([]dto.BoardWa
 	return out, nil
 }
 
-func (a *apiHandlers) boardUpcoming(now time.Time, nameOf func(uint) string) ([]dto.BoardUpcomingAction, error) {
-	rows, err := a.d.Store.EnabledLifecycleSchedules()
+func (a *apiHandlers) boardUpcoming(ctx context.Context, now time.Time, nameOf func(uint) string) ([]dto.BoardUpcomingAction, error) {
+	rows, err := a.d.Store.EnabledLifecycleSchedulesForTenant(requestTenantID(ctx))
 	if err != nil {
 		return nil, err
 	}
 	out := []dto.BoardUpcomingAction{}
 	for _, row := range rows {
+		if _, err := a.deploymentForRequest(ctx, row.DeploymentID); err != nil {
+			continue
+		}
 		for _, at := range automationSchedule(row).Occurrences(now, now.Add(boardUpcomingWindow)) {
 			item := dto.BoardUpcomingAction{
 				DeploymentID: row.DeploymentID, Deployment: nameOf(row.DeploymentID), ScheduleID: row.ID, Action: row.Action,

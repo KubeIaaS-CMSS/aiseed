@@ -11,7 +11,7 @@ const { act, cleanup, render, screen } = await import("@testing-library/react");
 const { useEvents, useEventPayload } = await import("../src/api.ts");
 const { getPlaygroundCatalog, streamChat } = await import("../src/pages/playground/api.ts");
 const { terminalPreflight } = await import("../src/terminal.ts");
-const { notifySessionExpired, notifySessionAuthenticated, subscribeSessionChanges } = await import("../src/session.ts");
+const { notifySessionExpired, notifySessionAuthenticated, notifyTenantChanged, subscribeSessionChanges } = await import("../src/session.ts");
 
 class EventSourceFixture extends dom.window.EventTarget {
   static sources: EventSourceFixture[] = [];
@@ -39,6 +39,7 @@ afterEach(() => {
   cleanup();
   globalThis.fetch = originalFetch;
   notifySessionAuthenticated();
+  window.localStorage.removeItem("aiseed.tenant");
   EventSourceFixture.sources = [];
 });
 
@@ -274,6 +275,27 @@ test("a new login switches active worker subscriptions without an intervening ex
     stream.close();
     if (original) Object.defineProperty(globalThis, "SharedWorker", original);
     else Reflect.deleteProperty(globalThis, "SharedWorker");
+  }
+});
+
+test("tenant generation is part of the shared worker name", async (t) => {
+  const { openChangeStream } = await import("../src/events/changeStream.ts");
+  class WorkerFixture {
+    static all: WorkerFixture[] = [];
+    port = { onmessage: null as ((event: { data: unknown }) => void) | null, postMessage() {}, close() {} };
+    constructor(_url: URL, readonly options: { name: string }) { WorkerFixture.all.push(this); }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, "SharedWorker");
+  Object.defineProperty(globalThis, "SharedWorker", { configurable: true, value: WorkerFixture });
+  try {
+    notifyTenantChanged(77);
+    const stream = openChangeStream(() => {});
+    stream.addEventListener("node", () => {});
+    assert.match(WorkerFixture.all[0].options.name, /aiseed-changes:.*\"tenantID\":77/);
+    stream.close();
+  } finally {
+    if (original) Object.defineProperty(globalThis, "SharedWorker", original);
+    else delete (globalThis as { SharedWorker?: unknown }).SharedWorker;
   }
 });
 

@@ -21,7 +21,7 @@ func TestSharedModelPathConflict(t *testing.T) {
 		t.Run(entry, func(t *testing.T) {
 			r := newSaveToRig(t)
 			r.nfsState(t, proto.StorageStateReady, true)
-			owner, err := r.st.UpsertModel(&store.Model{Source: "modelscope", SourceID: r.model.SourceID, Revision: "main"})
+			owner, err := r.st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: r.model.SourceID, Revision: "main"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -37,7 +37,7 @@ func TestSharedModelPathConflict(t *testing.T) {
 			rec := httptest.NewRecorder()
 			switch entry {
 			case "download":
-				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"storage_id":%d}`, r.nfs.ID)))
+				req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"storage_id":%d}`, r.nfs.ID)))
 				ctx := chi.NewRouteContext()
 				ctx.URLParams.Add("id", fmt.Sprint(r.model.ID))
 				r.h.downloadModel(rec, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, ctx)))
@@ -51,7 +51,7 @@ func TestSharedModelPathConflict(t *testing.T) {
 				r.h.d.ModelTransfers = &fakeTransfers{copy: func(modelID uint, _, dst store.FileRef, _ int) (*store.ModelFile, error) {
 					return r.st.PrepareModelCopy(store.FileRef{ModelID: modelID, StorageID: dst.StorageID}, path)
 				}}
-				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"source":{"storage_id":%d},"target":{"storage_id":%d}}`, r.st.DefaultLocalStorageID(), r.nfs.ID)))
+				req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"source":{"storage_id":%d},"target":{"storage_id":%d}}`, r.st.DefaultLocalStorageID(), r.nfs.ID)))
 				ctx := chi.NewRouteContext()
 				ctx.URLParams.Add("id", fmt.Sprint(r.model.ID))
 				r.h.copyModel(rec, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, ctx)))

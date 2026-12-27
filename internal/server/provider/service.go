@@ -96,7 +96,7 @@ func (s *Service) Add(ctx context.Context, kind, name string, creds Credentials)
 	if err := drv.ValidateCredentials(ctx, creds); err != nil {
 		return nil, fmt.Errorf("credential validation failed: %w", err)
 	}
-	p, err := s.create(kind, name, creds)
+	p, err := s.createForTenant(tenantIDFromContext(ctx), kind, name, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (s *Service) Add(ctx context.Context, kind, name string, creds Credentials)
 // Update validates and replaces a provider's credentials while keeping its
 // provider kind fixed.
 func (s *Service) Update(ctx context.Context, providerID uint, name string, creds Credentials) (*store.Provider, error) {
-	p, err := s.store.GetProvider(providerID)
+	p, err := s.providerForContext(ctx, providerID)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,12 @@ func (s *Service) Update(ctx context.Context, providerID uint, name string, cred
 	if err != nil {
 		return nil, err
 	}
-	updated, err := s.store.UpdateProvider(providerID, name, cipher, "valid")
+	var updated *store.Provider
+	if tenantID := tenantIDFromContext(ctx); tenantID != 0 {
+		updated, err = s.store.UpdateProviderForTenant(providerID, tenantID, name, cipher, "valid")
+	} else {
+		updated, err = s.store.UpdateProvider(providerID, name, cipher, "valid")
+	}
 	if err == nil {
 		// What was listed with the old credentials says nothing about the new ones.
 		s.ForgetAccount(providerID)
@@ -212,7 +217,11 @@ func (s *Service) creds(p *store.Provider) (Credentials, error) {
 }
 
 func (s *Service) driverCreds(providerID uint) (*store.Provider, Driver, Credentials, error) {
-	p, err := s.store.GetProvider(providerID)
+	return s.driverCredsContext(context.Background(), providerID)
+}
+
+func (s *Service) driverCredsContext(ctx context.Context, providerID uint) (*store.Provider, Driver, Credentials, error) {
+	p, err := s.providerForContext(ctx, providerID)
 	if err != nil {
 		return nil, nil, Credentials{}, err
 	}
@@ -229,7 +238,7 @@ func (s *Service) driverCreds(providerID uint) (*store.Provider, Driver, Credent
 
 // Power toggles one provider instance using the provider's native API.
 func (s *Service) Power(ctx context.Context, providerID uint, externalID string, on bool) error {
-	_, drv, creds, err := s.driverCreds(providerID)
+	_, drv, creds, err := s.driverCredsContext(ctx, providerID)
 	if err != nil {
 		return err
 	}
@@ -247,7 +256,7 @@ func (s *Service) Power(ctx context.Context, providerID uint, externalID string,
 
 // CreateInstance asks a provider to rent/create a new instance.
 func (s *Service) CreateInstance(ctx context.Context, providerID uint, req CreateInstanceRequest) (Instance, error) {
-	_, drv, creds, err := s.driverCreds(providerID)
+	_, drv, creds, err := s.driverCredsContext(ctx, providerID)
 	if err != nil {
 		return Instance{}, err
 	}
@@ -259,7 +268,7 @@ func (s *Service) CreateInstance(ctx context.Context, providerID uint, req Creat
 // vendor confirmed it, drops the instance's row. A failed vendor call leaves
 // the row as it was.
 func (s *Service) DeleteInstance(ctx context.Context, providerID uint, externalID string) error {
-	_, drv, creds, err := s.driverCreds(providerID)
+	_, drv, creds, err := s.driverCredsContext(ctx, providerID)
 	if err != nil {
 		return err
 	}
@@ -280,7 +289,7 @@ func (s *Service) DeleteInstance(ctx context.Context, providerID uint, externalI
 
 // ResizeInstance asks a provider to resize one provider instance.
 func (s *Service) ResizeInstance(ctx context.Context, providerID uint, externalID string, req ResizeInstanceRequest) error {
-	_, drv, creds, err := s.driverCreds(providerID)
+	_, drv, creds, err := s.driverCredsContext(ctx, providerID)
 	if err != nil {
 		return err
 	}
@@ -298,7 +307,7 @@ func (s *Service) ResizeInstance(ctx context.Context, providerID uint, externalI
 // removed. A failed listing changes no rows. This relies on drivers returning
 // either their complete listing or an error.
 func (s *Service) Sync(ctx context.Context, providerID uint) ([]Instance, error) {
-	p, err := s.store.GetProvider(providerID)
+	p, err := s.providerForContext(ctx, providerID)
 	if err != nil {
 		return nil, err
 	}
@@ -494,7 +503,7 @@ func (s *Service) Install(ctx context.Context, providerID uint, externalID, serv
 }
 
 func (s *Service) installTarget(ctx context.Context, providerID uint, externalID string) (*store.Provider, Driver, Credentials, *Instance, error) {
-	p, err := s.store.GetProvider(providerID)
+	p, err := s.providerForContext(ctx, providerID)
 	if err != nil {
 		return nil, nil, Credentials{}, nil, err
 	}
@@ -560,74 +569,3 @@ func (s *Service) detailUntilSSH(ctx context.Context, getter InstanceGetter, cre
 
 // stoppedInstanceError explains an instance without an SSH endpoint that the
 // provider reports stopped.
-func stoppedInstanceError(target Instance) error {
-	return fmt.Errorf("instance %q is stopped at the provider, so it has no SSH endpoint; start it there, then install again", target.ExternalID)
-}
-
-// hasInstallableSSH reports whether any listed connection supports a
-// one-click install.
-func hasInstallableSSH(inst Instance) bool {
-	for _, connection := range inst.SSHConnections {
-		if connection.InstallSupported {
-			return true
-		}
-	}
-	return false
-}
-
-func mergeInstanceDetail(listed, detailed Instance) Instance {
-	if detailed.ExternalID == "" {
-		detailed.ExternalID = listed.ExternalID
-	}
-	if detailed.Name == "" {
-		detailed.Name = listed.Name
-	}
-	if detailed.GPUModel == "" {
-		detailed.GPUModel = listed.GPUModel
-	}
-	if detailed.GPUCount == 0 {
-		detailed.GPUCount = listed.GPUCount
-	}
-	if detailed.Power == "" {
-		detailed.Power = listed.Power
-	}
-	if detailed.PricePerHr == 0 {
-		detailed.PricePerHr = listed.PricePerHr
-	}
-	if detailed.Region == "" {
-		detailed.Region = listed.Region
-	}
-	if detailed.Zone == "" {
-		detailed.Zone = listed.Zone
-	}
-	if detailed.Kind == "" {
-		detailed.Kind = listed.Kind
-	}
-	return detailed
-}
-
-func normalizeInstallConnectMode(mode string) string {
-	if mode == "server_dial" {
-		return "server_dial"
-	}
-	return "agent_dial"
-}
-
-func normalizeServerDialListen(listen string) string {
-	listen = strings.TrimSpace(listen)
-	if listen == "" {
-		return provision.DefaultServerDialListen
-	}
-	return listen
-}
-
-// providerServerDialAddress is where the server dials an instance's agent:
-// the address the operator gave, else the instance's public IP, with the
-// listen port when the address names none (provision.ServerDialAddress).
-func providerServerDialAddress(inst Instance, hostAddress, listen string) string {
-	address := strings.TrimSpace(hostAddress)
-	if address == "" {
-		address = strings.TrimSpace(inst.PublicIP)
-	}
-	return provision.ServerDialAddress(address, normalizeServerDialListen(listen))
-}

@@ -26,6 +26,36 @@ func (c *Controller) copyModelWithRelayRetry(ctx context.Context, key string, ru
 	// remounts counts the attempts in a row a side refused for a remount.
 	remounts := 0
 	for {
+		if err := ctx.Err(); err != nil {
+			return proto.ModelSyncCopyResult{}, err
+		}
+		current, err := c.modelFileByIDForCopy(file.ID, run.tenantID)
+		if err != nil {
+			return proto.ModelSyncCopyResult{}, err
+		}
+		if current.ModelID != file.ModelID || c.syncs.current(key) != run {
+			return proto.ModelSyncCopyResult{}, errModelSyncOwnerChanged
+		}
+		freshTarget, err := c.nodeByIDForTransfer(target.ID, run.tenantID)
+		if err != nil {
+			return proto.ModelSyncCopyResult{}, err
+		}
+		if _, err := c.storageForCopy(current.StorageID, run.tenantID); err != nil {
+			return proto.ModelSyncCopyResult{}, err
+		}
+		sources, err := c.peerSourcesForTenant(file.ModelID, target.ID, src.node.ID, run.tenantID)
+		if err != nil {
+			return proto.ModelSyncCopyResult{}, err
+		}
+		if len(sources) == 0 || !c.hub.Online(freshTarget.UUID) {
+			return proto.ModelSyncCopyResult{}, errors.New("selected peer is no longer available")
+		}
+		src.node, src.path, src.sizeBytes = sources[0].node, sources[0].path, sources[0].sizeBytes
+		target = freshTarget
+		path, err = c.storagePath(src.node, target)
+		if err != nil {
+			return proto.ModelSyncCopyResult{}, err
+		}
 		result, err := c.hub.CopyModelPath(ctx, proto.ModelSyncCopyRequest{
 			TransferID: run.transferID, Key: key, SourceNodeUUID: src.node.UUID, SourcePath: src.path,
 			TargetNodeUUID: target.UUID, TargetPath: file.Path, TargetStorageID: file.StorageID,
@@ -61,23 +91,7 @@ func (c *Controller) copyModelWithRelayRetry(ctx context.Context, key string, ru
 			return result, ctx.Err()
 		case <-timer.C:
 		}
-		sources, checkErr := c.peerSources(file.ModelID, target.ID, src.node.ID)
-		if checkErr != nil {
-			return result, checkErr
-		}
-		if len(sources) == 0 || !c.hub.Online(target.UUID) {
-			return result, errors.New("selected peer is no longer available")
-		}
-		freshTarget, checkErr := c.store.NodeByID(target.ID)
-		if checkErr != nil {
-			return result, checkErr
-		}
-		src.node, src.path, src.sizeBytes = sources[0].node, sources[0].path, sources[0].sizeBytes
-		target = freshTarget
-		path, checkErr = c.storagePath(src.node, target)
-		if checkErr != nil {
-			return result, checkErr
-		}
+		var checkErr error
 		nextID := auth.NewUUID()
 		c.syncs.mu.Lock()
 		if c.syncs.byKey[key] != run || run.canceled.Load() || ctx.Err() != nil {

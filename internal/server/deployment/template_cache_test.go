@@ -31,7 +31,7 @@ func TestTemplateAutomaticModelScopesCachedCopiesToTarget(t *testing.T) {
 			if tc.owner != "" {
 				owner := f.node.ID
 				if tc.owner == "other" {
-					other, err := st.RegisterNode("other", store.HashToken("other-cache"), "other")
+					other, err := registerNodeForTest(t, st, "other", store.HashToken("other-cache"), "other")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -69,7 +69,7 @@ func TestTemplateAutomaticModelScopesCachedCopiesToTarget(t *testing.T) {
 func TestTemplateAutomaticModelPreservesLocalPeerCopy(t *testing.T) {
 	f := newTemplateStorageFixture(t, proto.StorageNFSCache, true, true, false, false)
 	st := f.h.d.Store
-	other, err := st.RegisterNode("peer", store.HashToken("local-peer"), "peer")
+	other, err := registerNodeForTest(t, st, "peer", store.HashToken("local-peer"), "peer")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,12 +17,15 @@ var (
 
 // Claims identifies an authenticated management user.
 type Claims struct {
-	UserID    uint   `json:"sub"`
-	Username  string `json:"username"`
-	Role      string `json:"role"`
-	SessionID string `json:"sid,omitempty"`
-	IssuedAt  int64  `json:"iat"`
-	Expires   int64  `json:"exp"`
+	UserID            uint   `json:"sub"`
+	Username          string `json:"username"`
+	Role              string `json:"role"`
+	TenantRole        string `json:"tenant_role,omitempty"`
+	TenantID          uint   `json:"tenant_id,omitempty"`
+	MembershipVersion uint64 `json:"membership_version,omitempty"`
+	SessionID         string `json:"sid,omitempty"`
+	IssuedAt          int64  `json:"iat"`
+	Expires           int64  `json:"exp"`
 	// LocalAdmin is the effective break-glass floor of the plugin host
 	// (ADR 0071, decision 11): the user's stored flag while the user is an
 	// administrator signed in with a login session. The server fills it

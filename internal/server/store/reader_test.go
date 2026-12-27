@@ -156,7 +156,7 @@ func storeReaderFixture(t *testing.T) (*Store, *Node, *Instance) {
 	if err != nil {
 		t.Fatalf("register node: %v", err)
 	}
-	dep, err := s.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, State: "active"})
+	dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), ModelID: 1, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatalf("create deployment: %v", err)
 	}

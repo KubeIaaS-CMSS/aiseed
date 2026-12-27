@@ -16,7 +16,7 @@ import (
 
 func service(t *testing.T, w fixtures.World, afterPick func(string)) *deployment.Service {
 	t.Helper()
-	return deployment.New(deployment.Deps{Store: w.Store, Online: func(string) bool { return true }, AfterAutomaticPick: afterPick,
+	return deployment.New(deployment.Deps{Store: w.Store, TenantID: func(context.Context) uint { return w.TenantID }, Online: func(string) bool { return true }, AfterAutomaticPick: afterPick,
 		ImageExists: func(context.Context, string, string) (bool, error) { return true, nil },
 		FetchModelMeta: func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
 			t.Error("allocation with a complete local model attempted a remote metadata read")

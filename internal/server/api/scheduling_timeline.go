@@ -88,7 +88,7 @@ func (a *apiHandlers) schedulingTimeline(w http.ResponseWriter, r *http.Request)
 			invalid("sharing", "is 1, and is asked for without node")
 			return
 		}
-		out, err := a.cachedSharingTimeline(now, rng.win)
+		out, err := a.cachedSharingTimelineForTenant(r.Context(), now, rng.win)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -100,7 +100,29 @@ func (a *apiHandlers) schedulingTimeline(w http.ResponseWriter, r *http.Request)
 		invalid("node", "names between 1 and "+strconv.Itoa(timelineMaxNodes)+" nodes")
 		return
 	}
-	out, err := a.cachedResidencyTimeline(uuids, rng, now)
+	if tenantID := requestTenantID(r.Context()); tenantID != 0 {
+		visible := uuids[:0]
+		for _, uuid := range uuids {
+			if _, err := a.nodeForContext(r.Context(), uuid, store.GrantActionRead); err == nil {
+				visible = append(visible, uuid)
+				continue
+			}
+			// Preserve the established behaviour for a node that disappeared
+			// between the board read and this request: residencyTimeline skips
+			// unknown UUIDs and returns an empty 200 when they are the only
+			// names.  A node that still exists but lacks this tenant's grant is
+			// omitted instead, so its residency cannot be inferred or exposed.
+			if _, err := a.d.Store.NodeByUUID(uuid); errors.Is(err, store.ErrNotFound) {
+				visible = append(visible, uuid)
+			}
+		}
+		uuids = visible
+		if len(uuids) == 0 {
+			writeErr(w, http.StatusNotFound, store.ErrNotFound)
+			return
+		}
+	}
+	out, err := a.cachedResidencyTimelineForTenant(requestTenantID(r.Context()), uuids, rng, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

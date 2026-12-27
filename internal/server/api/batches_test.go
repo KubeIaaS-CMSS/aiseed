@@ -32,7 +32,7 @@ type fakeBatches struct {
 	err        error
 }
 
-func (f *fakeBatches) Dictionary() (dto.BatchDictionary, error) {
+func (f *fakeBatches) DictionaryForTenant(BatchCaller) (dto.BatchDictionary, error) {
 	if f.err != nil {
 		return dto.BatchDictionary{}, f.err
 	}
@@ -158,7 +158,7 @@ func TestBatchWritesNeedAnAdministratorAndReadTokensOnlyRead(t *testing.T) {
 		name, method, path string
 	}{{"cancel", "POST", "/api/v1/batches/batch_1/cancel"}} {
 		rec := r.do(r.user, tc.method, tc.path, "")
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"ADMINISTRATOR_REQUIRED"`) {
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"TENANT_ROLE_REQUIRED"`) {
 			t.Errorf("%s as a plain user = %d %s", tc.name, rec.Code, rec.Body)
 		}
 	}
@@ -195,6 +195,21 @@ func TestBatchListWireQueryAndScope(t *testing.T) {
 	adminID := r.fake.caller.UserID
 	if rec = r.do(r.user, "GET", "/api/v1/batches", ""); rec.Code != http.StatusOK || r.fake.caller.All || r.fake.caller.UserID == 0 || r.fake.caller.UserID == adminID {
 		t.Fatalf("a plain user's list = %d %+v", rec.Code, r.fake.caller)
+	}
+	// A platform account role does not grant tenant-wide batch visibility;
+	// that boundary is controlled by the active membership role.
+	signer, err := auth.NewTokenSigner("platform-token-test-secret", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	platformViewer, err := managementSessionTestToken(t, r.st, signer, auth.Claims{
+		Username: "platform-viewer", Role: "admin", TenantRole: auth.TenantRoleViewer,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec = r.do(platformViewer, "GET", "/api/v1/batches", ""); rec.Code != http.StatusOK || r.fake.caller.All {
+		t.Fatalf("platform admin with viewer membership = %d %+v", rec.Code, r.fake.caller)
 	}
 	for path, code := range map[string]string{
 		"/api/v1/batches?page=0":         "LIST_PAGE_INVALID",

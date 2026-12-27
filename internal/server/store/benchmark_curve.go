@@ -122,6 +122,18 @@ func (s *Store) AddBenchmarkWarning(id uint, warning string) error {
 	return nil
 }
 
+// AddBenchmarkWarningForTenant is the request-path form of warning updates.
+// The warning belongs to the run's tenant even though it is stored on the run.
+func (s *Store) AddBenchmarkWarningForTenant(id uint, warning string, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	if _, err := s.GetBenchmarkRunForTenant(id, tenantID); err != nil {
+		return err
+	}
+	return s.AddBenchmarkWarning(id, warning)
+}
+
 // mergeBenchmarkWarnings appends the warnings run id does not hold yet. Call
 // it in a transaction: it reads and writes the column there, so concurrent
 // merges keep each other's codes.

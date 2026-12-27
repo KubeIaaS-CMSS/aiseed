@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { Alert, Button, Drawer, Empty, Input, Select, Space, Spin, Tag, Tooltip, Typography } from "antd";
+import { Alert, Button, Drawer, Empty, Input, Space, Spin, Tag, Tooltip, Typography } from "antd";
 import { CloseOutlined, PlusOutlined, RobotOutlined, SendOutlined, WarningOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import MarkdownContent from "../components/MarkdownContent";
@@ -29,9 +29,14 @@ const followUps: Record<AssistantTask, string[]> = {
 // attention; in a thread, each answer ends with follow-up suggestions and
 // the box below continues the thread.
 export default function AssistantPanel() {
+  const { generation } = useAssistant();
+  return <ScopedAssistantPanel key={generation} />;
+}
+
+function ScopedAssistantPanel() {
   const { t } = useTranslation("ai");
   const assistant = useAssistant();
-  const { open, setOpen, turns, pageSubjects, imageLimit, services, platformModels, model, setModel } = assistant;
+  const { open, setOpen, turns, pageSubjects, imageLimit, backend } = assistant;
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [imageNote, setImageNote] = useState("");
@@ -127,33 +132,18 @@ export default function AssistantPanel() {
         </Space>
       }
     >
-      {(platformModels.length > 0 || services.length > 0) && (
-        // A plain flex row, not Space: Space wraps each child in an item that
-        // does not grow, so the picker's flex:1 would size nothing and both
-        // the picker and its popup would collapse to the shortest model name.
-        <div style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid rgba(0,0,0,0.06)", padding: "8px 12px" }}>
-          <Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{t("panel.model")}</Text>
-          <Select
-            size="small"
-            value={model ? (model.kind === "platform" ? `platform:${model.model}` : `service:${model.id}`) : "default"}
-            onChange={(value: string) => {
-              if (value.startsWith("platform:")) return setModel({ kind: "platform", model: value.slice("platform:".length) });
-              if (value.startsWith("service:")) return setModel({ kind: "service", id: Number(value.slice("service:".length)) });
-              setModel(null);
-            }}
-            style={{ flex: 1, minWidth: 0 }}
-            aria-label={t("panel.model")}
-            options={[
-              ...(platformModels.length
-                ? [{ label: t("panel.platformModels"), options: platformModels.map((m) => ({ value: `platform:${m.id}`, label: m.id })) }]
-                : []),
-              ...(services.length
-                ? [{ label: t("panel.aiServices"), options: [{ value: "default", label: t("panel.serviceDefault") }, ...services.map((s) => ({ value: `service:${s.id}`, label: `${s.name} · ${s.model}` }))] }]
-                : []),
-            ]}
-          />
+      <div className="flex items-center gap-2 border-b px-3 py-2 text-xs">
+        <div className="min-w-0 flex-1" role="status">
+          {typeof backend === "string" ? t(`panel.backend.${backend}`) : (
+            <>
+              {backend.source && <Tag>{t(`panel.backend.${backend.source}`)}</Tag>}
+              {backend.backend_name && <Text ellipsis={{ tooltip: backend.backend_name }}>{backend.backend_name}</Text>}
+              {!backend.available && <div>{t(backend.source ? "panel.backend.unavailable" : "panel.backend.empty")}</div>}
+            </>
+          )}
         </div>
-      )}
+        <a className="shrink-0 underline" href="/settings#integrations">{t("panel.backend.settings")}</a>
+      </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
         {showThreads ? (
           <ThreadList

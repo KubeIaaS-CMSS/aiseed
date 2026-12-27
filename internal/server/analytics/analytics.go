@@ -61,6 +61,22 @@ func queryError(code, field, detail string) error {
 type Query struct {
 	FromMS, ToMS int64
 	Granularity  string
+	TenantID     uint
+}
+
+func (s *Service) tenantDeploymentIDs(tenantID uint) (map[uint]bool, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	rows, err := s.Store.ListDeploymentsForTenant(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[uint]bool, len(rows))
+	for _, row := range rows {
+		ids[row.ID] = true
+	}
+	return ids, nil
 }
 
 // span is a resolved range.

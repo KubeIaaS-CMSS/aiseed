@@ -172,7 +172,12 @@ func (s Scaling) ApplyPDUpdate(dep *store.Deployment, current *PDPlacement, upda
 	nodes := map[string]*store.Node{}
 	var nodeIDs []uint
 	for _, uuid := range next.NodeUUIDs(applied.Mode) {
-		node, err := s.Store.NodeWithGPUs(uuid)
+		var node *store.Node
+		if dep.TenantID != 0 {
+			node, err = s.Store.NodeWithGPUsForTenant(uuid, dep.TenantID, store.GrantActionUse)
+		} else {
+			node, err = s.Store.NodeWithGPUs(uuid)
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			continue // ValidatePDNodes names the missing node
 		}
@@ -242,7 +247,12 @@ func (s Scaling) AutoPDRoles(dep *store.Deployment, current *PDPlacement, roles 
 	if err != nil {
 		return err
 	}
-	facts, err := LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, ListedPDRanks(current, fixed), s.Online, s.UCXNetlinkHang, 1, 1)
+	var facts UnitSuggestFacts
+	if dep.TenantID != 0 {
+		facts, err = LoadUnitSuggestFactsForTenant(s.Store, s.Resolve, dep, dep.TenantID, reqs, ListedPDRanks(current, fixed), s.Online, s.UCXNetlinkHang, 1, 1)
+	} else {
+		facts, err = LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, ListedPDRanks(current, fixed), s.Online, s.UCXNetlinkHang, 1, 1)
+	}
 	if err != nil {
 		return err
 	}

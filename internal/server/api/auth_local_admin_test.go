@@ -21,10 +21,10 @@ import (
 
 // handSigned is a session token for userID signed with the rig's secret
 // over a payload the test writes, the way only the server could sign one.
-func handSigned(userID uint, sid, extra string) string {
+func handSigned(userID uint, sid string, tenantID uint, membershipVersion uint64, extra string) string {
 	enc := base64.RawURLEncoding.EncodeToString
 	body := enc([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." +
-		enc([]byte(fmt.Sprintf(`{"sub":%d,"username":"ops","role":"admin","sid":%q,"exp":%d%s}`, userID, sid, time.Now().Add(time.Hour).Unix(), extra)))
+		enc([]byte(fmt.Sprintf(`{"sub":%d,"username":"ops","role":"admin","tenant_id":%d,"membership_version":%d,"sid":%q,"exp":%d%s}`, userID, tenantID, membershipVersion, sid, time.Now().Add(time.Hour).Unix(), extra)))
 	m := hmac.New(sha256.New, []byte("platform-token-test-secret"))
 	m.Write([]byte(body))
 	return body + "." + enc(m.Sum(nil))
@@ -78,7 +78,7 @@ func TestMeReportsTheEffectiveLocalAdministratorFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forged := handSigned(opsClaims.UserID, opsClaims.SessionID, `,"local_admin":true`)
+	forged := handSigned(opsClaims.UserID, opsClaims.SessionID, opsClaims.TenantID, opsClaims.MembershipVersion, `,"local_admin":true`)
 	if got := meWire(t, rig, forged); got["local_admin"] != false {
 		t.Fatalf("me with a token claiming local_admin = %v", got)
 	}

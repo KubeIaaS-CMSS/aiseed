@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/aihelper"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/mcp"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/version"
@@ -70,18 +72,34 @@ func (a *apiHandlers) mcpServer(r *http.Request) mcp.Server {
 			if a.d.AI == nil {
 				return "the assistant's tools are not available on this server", true
 			}
-			if !a.mcpCalls.acquire(claims.Username) {
+			key := mcpCallKey(claims)
+			if !a.mcpCalls.acquire(key) {
 				return "too many tool calls in flight; wait for one to finish", true
 			}
-			defer a.mcpCalls.release(claims.Username)
+			defer a.mcpCalls.release(key)
+			ctx, stop, allowed := a.watchManagementCall(ctx, r, a.mcpEnabled)
+			defer stop()
+			if ctx.Err() != nil {
+				return "the tool call is no longer authorized", true
+			}
 			start := time.Now().UTC()
 			result, errText := tool.Run(ctx, a.d.AI.ToolEnv(a.apiReaderFor(r)), args)
+			if !allowed() {
+				return "the tool call is no longer authorized", true
+			}
 			if a.d.Log != nil {
-				a.d.Log.Info("mcp tool call", "user", claims.Username, "token", prefix, "tool", name, "ms", time.Since(start).Milliseconds(), "error", errText)
+				a.d.Log.Info("mcp tool call", "user", claims.Username, "token", prefix, "tool", name, "ms", time.Since(start).Milliseconds(), "error", errText != "")
 			}
 			return result, errText != ""
 		},
 	}
+}
+
+func mcpCallKey(claims auth.Claims) string {
+	if claims.UserID != 0 {
+		return tenantUserInFlightKey(claims.TenantID, claims.UserID)
+	}
+	return fmt.Sprintf("tenant:%d:user:%s", claims.TenantID, claims.Username)
 }
 
 // mcpStatus says whether MCP serves and how to reach it.

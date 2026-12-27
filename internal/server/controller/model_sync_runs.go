@@ -8,6 +8,7 @@ import (
 
 type modelSyncRun struct {
 	transferID string
+	tenantID   uint
 	cancel     context.CancelFunc
 	// automatic marks a copy whose source the controller chose itself. Its
 	// failure is no one's recorded choice, so the model falls back to the
@@ -34,6 +35,13 @@ func (r *modelSyncRuns) put(key string, run *modelSyncRun) {
 		r.byKey = map[string]*modelSyncRun{}
 	}
 	r.byKey[key] = run
+}
+
+// current is the run registered under key, nil when there is none.
+func (r *modelSyncRuns) current(key string) *modelSyncRun {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.byKey[key]
 }
 
 // cancelAll cancels every run; their own cleanup removes them.

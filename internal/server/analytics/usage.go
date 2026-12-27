@@ -161,6 +161,23 @@ func (s *Service) Usage(ctx context.Context, q Query, f UsageFilter) (dto.UsageA
 	if err != nil {
 		return dto.UsageAnalytics{}, err
 	}
+	if q.TenantID != 0 {
+		ids, err := s.tenantDeploymentIDs(q.TenantID)
+		if err != nil {
+			return dto.UsageAnalytics{}, err
+		}
+		if f.DeploymentID != 0 {
+			if !ids[f.DeploymentID] {
+				f.DeploymentID = 0
+				f.DeploymentIDs = []uint{}
+			}
+		} else {
+			f.DeploymentIDs = make([]uint, 0, len(ids))
+			for id := range ids {
+				f.DeploymentIDs = append(f.DeploymentIDs, id)
+			}
+		}
+	}
 	data, err := s.usageData(ctx, sp, f)
 	if err != nil {
 		return dto.UsageAnalytics{}, err
@@ -239,6 +256,13 @@ func sourceName(source uint8) string {
 
 // KeyUsage is every key's tokens today and over the last 7 days.
 func (s *Service) KeyUsage(ctx context.Context) (dto.KeyUsageList, error) {
+	return dto.KeyUsageList{}, store.ErrTenantContextRequired
+}
+
+func (s *Service) KeyUsageForTenant(ctx context.Context, tenantID uint) (dto.KeyUsageList, error) {
+	if tenantID == 0 {
+		return dto.KeyUsageList{}, store.ErrTenantContextRequired
+	}
 	loc, err := s.Retention().Location()
 	if err != nil {
 		loc = time.UTC
@@ -281,7 +305,7 @@ func (s *Service) KeyUsage(ctx context.Context) (dto.KeyUsageList, error) {
 		addCounts(&cur, c)
 		week[id] = cur
 	}
-	keys, err := s.Store.ListAPIKeys()
+	keys, err := s.Store.ListAPIKeysForTenant(tenantID)
 	if err != nil {
 		return dto.KeyUsageList{}, err
 	}

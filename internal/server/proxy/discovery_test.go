@@ -34,14 +34,14 @@ func TestPlaygroundRealtimeStripsControlPlaneOriginBeforeUpstreamHandshake(t *te
 	defer st.Close()
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "test/realtime", Name: "realtime", Operations: `[{"type":"openai.realtime"}]`})
 	node, _ := st.RegisterNode("realtime-node", store.HashToken("node"), "realtime-node")
-	dep, _ := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "realtime", Engine: "vllm", State: "active"})
+	dep, _ := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "realtime", Engine: "vllm", State: "active"}))
 	desired, _ := json.Marshal(proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{APIContract: json.RawMessage(`{"operations":[{"type":"openai.realtime"}]}`)}})
 	if _, err := st.CreateInstance(&store.Instance{UUID: "realtime", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, DesiredStateJSON: string(desired)}); err != nil {
 		t.Fatal(err)
 	}
 	p := New(storeplane.New(st), storeNetworks(st), dialTestHub{addr: strings.TrimPrefix(upstream.URL, "http://")}, nil, 0)
 	defer p.Close()
-	proxyServer := httptest.NewServer(p.PlaygroundHandler(nil))
+	proxyServer := httptest.NewServer(playgroundTestHandler(t, st, p.PlaygroundHandler(nil)))
 	defer proxyServer.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -81,7 +81,7 @@ func TestPlaygroundDiscoveryForwardsUnmodifiedSchemaAndRejectsWrites(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: op, Engine: "vllm", State: "active"})
+		dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: op, Engine: "vllm", State: "active"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,7 +92,7 @@ func TestPlaygroundDiscoveryForwardsUnmodifiedSchemaAndRejectsWrites(t *testing.
 	}
 	p := New(storeplane.New(st), storeNetworks(st), dialTestHub{addr: strings.TrimPrefix(upstream.URL, "http://")}, nil, 0)
 	defer p.Close()
-	handler := p.PlaygroundHandler(nil)
+	handler := playgroundTestHandler(t, st, p.PlaygroundHandler(nil))
 	for _, tc := range []struct {
 		method, path, model string
 		status              int
@@ -109,7 +109,7 @@ func TestPlaygroundDiscoveryForwardsUnmodifiedSchemaAndRejectsWrites(t *testing.
 		before := len(received)
 		r := httptest.NewRequest(tc.method, "/api/v1/playground"+tc.path+"?model="+tc.model+"&variant=preview", nil)
 		w := httptest.NewRecorder()
-		handler(w, r)
+		handler(w, playgroundTestRequest(t, st, r))
 		if w.Code != tc.status {
 			t.Fatalf("%s %s model=%s status=%d body=%s", tc.method, tc.path, tc.model, w.Code, w.Body)
 		}

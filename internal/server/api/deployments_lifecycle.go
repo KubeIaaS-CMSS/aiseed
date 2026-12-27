@@ -25,7 +25,7 @@ type restartRequest struct {
 func (a *apiHandlers) restartDeployment(w http.ResponseWriter, r *http.Request) {
 	// Keep the existing single-resource contract: lookup precedes body validation.
 	id := parseUint(chi.URLParam(r, "id"))
-	if _, err := a.d.Store.GetDeployment(id); err != nil {
+	if _, err := a.deploymentForRequest(r.Context(), id); err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}

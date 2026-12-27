@@ -26,11 +26,27 @@ type LaunchYield struct {
 	GPUIndexes []int
 }
 
-// HolderInstances are the awake instances the launch waits for.
+// HolderInstances are the awake instances the controller waits for. They keep
+// the internal UUID even when the holder belongs to another tenant; refusal
+// parameters use VisibleHolderInstances below for the tenant-safe view.
 func (y *LaunchYield) HolderInstances() []string {
 	out := make([]string, 0, len(y.Holders))
 	for _, h := range y.Holders {
-		out = append(out, h.Instance)
+		if h.Instance != "" {
+			out = append(out, h.Instance)
+		}
+	}
+	return out
+}
+
+// VisibleHolderInstances returns instance UUIDs that may be included in a
+// refusal shown to the launching tenant.
+func (y *LaunchYield) VisibleHolderInstances() []string {
+	out := make([]string, 0, len(y.Holders))
+	for _, h := range y.Holders {
+		if !h.Redacted && h.Instance != "" {
+			out = append(out, h.Instance)
+		}
 	}
 	return out
 }
@@ -41,6 +57,7 @@ type YieldHolder struct {
 	Deployment   string
 	Policy       yieldpolicy.Policy
 	Instance     string
+	Redacted     bool
 }
 
 // InstanceStarting says the instance has not started serving yet: it is
@@ -103,7 +120,7 @@ func instancesOnCards(candidates []*store.Instance, plan *scheduler.Plan) []*sto
 // replica. The launching deployment's own instances (launching, zero for a
 // newcomer) give way to nothing of their own: a replica never waits for its
 // sibling, so they are neither holders nor counted asleep.
-func launchYield(st *store.Store, node *store.Node, insts []store.Instance, launching uint, policy string, req scheduler.Request, dtypeOK bool, dtypeReason string, view ledgerView) *LaunchYield {
+func launchYield(st *store.Store, node *store.Node, insts []store.Instance, launching, tenantID uint, policy string, req scheduler.Request, dtypeOK bool, dtypeReason string, view ledgerView) *LaunchYield {
 	if policy == "" || policy == yieldpolicy.Never {
 		return nil
 	}
@@ -142,7 +159,16 @@ func launchYield(st *store.Store, node *store.Node, insts []store.Instance, laun
 	out := &LaunchYield{NodeID: node.ID, GPUIndexes: result.Plan.GPUIndexes}
 	for _, in := range instancesOnCards(awake, result.Plan) {
 		dep := shares[in.DeploymentID]
-		out.Holders = append(out.Holders, YieldHolder{DeploymentID: dep.ID, Deployment: dep.Name, Policy: dep.Policy(), Instance: in.UUID})
+		visible := tenantID == 0 || (dep != nil && dep.TenantID != 0 && dep.TenantID == tenantID)
+		name, id, instance := "another tenant workload", uint(0), in.UUID
+		var holderPolicy yieldpolicy.Policy
+		if dep != nil {
+			holderPolicy = dep.Policy()
+		}
+		if visible && dep != nil {
+			name, id = dep.Name, dep.ID
+		}
+		out.Holders = append(out.Holders, YieldHolder{DeploymentID: id, Deployment: name, Policy: holderPolicy, Instance: instance, Redacted: !visible})
 	}
 	return out
 }
@@ -154,18 +180,18 @@ func launchYield(st *store.Store, node *store.Node, insts []store.Instance, laun
 // itself (LaunchPlan.YieldWait).
 func YieldRefusal(node *store.Node, policy yieldpolicy.Policy, yield *LaunchYield) scheduler.Reason {
 	holders := []map[string]any{}
-	seen := map[uint]bool{}
+	seen := map[string]bool{}
 	for _, h := range yield.Holders {
-		if seen[h.DeploymentID] {
+		if seen[h.Deployment] {
 			continue
 		}
-		seen[h.DeploymentID] = true
+		seen[h.Deployment] = true
 		entry := map[string]any{"deployment": h.Deployment}
 		addTerms(entry, yieldpolicy.TermsOf(h.Policy, policy))
 		holders = append(holders, entry)
 	}
 	return scheduler.Reason{Code: scheduler.ReasonWaitingForYield, Params: map[string]any{
-		"node": node.DisplayName(), "holders": holders, "instances": yield.HolderInstances(),
+		"node": node.DisplayName(), "holders": holders, "instances": yield.VisibleHolderInstances(),
 	}}
 }
 

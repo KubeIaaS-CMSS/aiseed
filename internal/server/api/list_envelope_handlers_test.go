@@ -25,6 +25,7 @@ func TestNodesUnpagedAnswersListEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, node)
 	stored := `{"GPUs":[{"Index":0,"CPUAffinity":"0-23","NUMANode":0}],"Matrix":[[{"Raw":"X","Class":7,"NVLinkBonds":0}]],"NVLinkCliques":[[0]],"NUMAGroups":{"0":[0]}}`
 	if err := n.store.DB().Model(&store.Node{}).Where("id = ?", node.ID).Update("topo_json", stored).Error; err != nil {
 		t.Fatal(err)

@@ -36,7 +36,7 @@ func TestNodeSSHProbeUsesPersistedNodeIdentity(t *testing.T) {
 	}
 	installer := &fakeKeyInstaller{}
 	h := apiHandlers{d: Deps{Store: st, NodeInstaller: installer}}
-	req := withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(
+	req := withNodeRecoveryURLParam(tenantHTTPRequest(http.MethodPut, "/", strings.NewReader(
 		`{"host":"gpu.example","user":"root","auth_mode":"platform_key","probe":true}`)), "uuid", node.UUID)
 	rec := httptest.NewRecorder()
 	h.putNodeSSH(rec, req)
@@ -71,9 +71,10 @@ func TestNodeSSHAPIIsWriteOnlyForSecretMaterial(t *testing.T) {
 	}
 	h := apiHandlers{d: Deps{Store: st}}
 
+	grantTestNode(t, st, node)
 	secret := "must-never-be-returned"
 	body := `{"host":"gpu.example","port":2222,"user":"ubuntu","password":"` + secret + `"}`
-	put := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+node.UUID+"/ssh", bytes.NewBufferString(body))
+	put := tenantHTTPRequest(http.MethodPut, "/api/v1/nodes/"+node.UUID+"/ssh", bytes.NewBufferString(body))
 	put = withNodeRecoveryURLParam(put, "uuid", node.UUID)
 	putRec := httptest.NewRecorder()
 	h.putNodeSSH(putRec, put)
@@ -82,7 +83,7 @@ func TestNodeSSHAPIIsWriteOnlyForSecretMaterial(t *testing.T) {
 	}
 	assertSanitizedSSHResponse(t, putRec.Body.String(), secret)
 
-	get := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+node.UUID+"/ssh", nil)
+	get := tenantHTTPRequest(http.MethodGet, "/api/v1/nodes/"+node.UUID+"/ssh", nil)
 	get = withNodeRecoveryURLParam(get, "uuid", node.UUID)
 	getRec := httptest.NewRecorder()
 	h.getNodeSSH(getRec, get)
@@ -98,7 +99,7 @@ func TestNodeSSHAPIIsWriteOnlyForSecretMaterial(t *testing.T) {
 		t.Fatalf("response=%v", response)
 	}
 
-	del := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/"+node.UUID+"/ssh", nil)
+	del := tenantHTTPRequest(http.MethodDelete, "/api/v1/nodes/"+node.UUID+"/ssh", nil)
 	del = withNodeRecoveryURLParam(del, "uuid", node.UUID)
 	delRec := httptest.NewRecorder()
 	h.deleteNodeSSH(delRec, del)
@@ -117,7 +118,7 @@ func TestManualNodeRecoveryProbeReturnsTriggerOutcome(t *testing.T) {
 		NodeUUID: "node-1", Action: "restart", Phase: store.RecoveryPhaseRestarting, Recovered: true,
 	}}
 	h := apiHandlers{d: Deps{Recovery: trigger}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/node-1/recovery/probe", nil)
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/nodes/node-1/recovery/probe", nil)
 	req = withNodeRecoveryURLParam(req, "uuid", "node-1")
 	rec := httptest.NewRecorder()
 	h.probeNodeRecovery(rec, req)

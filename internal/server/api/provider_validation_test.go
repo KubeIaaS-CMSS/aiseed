@@ -45,7 +45,7 @@ func TestZStackProviderValidationErrorsPreserveStorageAndWireContract(t *testing
 	h := apiHandlers{d: Deps{Store: st, Providers: provider.NewService(st, box)}}
 	request := func(method, path, name string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"kind": "zstack", "name": name, "endpoint": remote.URL, "public_key": "private-ak", "private_key": "private-sk"})
-		r := httptest.NewRequest(method, path, bytes.NewReader(body))
+		r := tenantHTTPRequest(method, path, bytes.NewReader(body))
 		w := httptest.NewRecorder()
 		if method == http.MethodPost {
 			h.addProvider(w, r)

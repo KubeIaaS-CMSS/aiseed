@@ -30,7 +30,8 @@ func gpuCandidatesFixture(t *testing.T, state, phase, policy string) (*store.Sto
 		{Index: 0, UUID: "choices-gpu-0", Vendor: "nvidia", ComputeCapability: "8.0", MemoryTotal: 64 << 30},
 		{Index: 1, UUID: "choices-gpu-1", Vendor: "nvidia", ComputeCapability: "8.0", MemoryTotal: 64 << 30},
 	}
-	dep := &store.Deployment{Name: "holder", ServedName: "holder", ModelID: 1, NodeID: node.ID, Engine: "vllm", Sleepable: true, State: "active"}
+	dep := &store.Deployment{TenantID: 1, Name: "holder", ServedName: "holder", ModelID: 1, NodeID: node.ID, Engine: "vllm", Sleepable: true, State: "active"}
+	dep.TenantID = planningTestTenant(t, st)
 	p, violation := yieldpolicy.Parse(policy, yieldpolicy.Overrides{})
 	if violation != nil {
 		t.Fatal(violation)

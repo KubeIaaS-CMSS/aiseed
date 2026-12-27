@@ -27,20 +27,23 @@ type batchModels struct {
 	lists *deployment.Lists
 }
 
-func (m batchModels) Lookup(name string) (batch.ModelEntry, error) {
-	rows, err := m.st.DeploymentsServingName(name)
+func (m batchModels) LookupForTenant(tenantID uint, name string) (batch.ModelEntry, error) {
+	if tenantID == 0 {
+		return batch.ModelEntry{}, store.ErrTenantContextRequired
+	}
+	rows, err := m.st.DeploymentsServingNameForTenant(name, tenantID)
 	if err != nil || len(rows) == 0 {
 		return batch.ModelEntry{Name: name}, err
 	}
 	var insts []store.Instance
 	for _, d := range rows {
-		own, err := m.st.InstancesForDeployment(d.ID)
+		own, err := m.st.InstancesForDeploymentForTenant(d.ID, tenantID)
 		if err != nil {
 			return batch.ModelEntry{Name: name}, err
 		}
 		insts = append(insts, own...)
 	}
-	models, err := m.modelsOf(rows)
+	models, err := m.modelsOfTenant(rows, tenantID)
 	if err != nil {
 		return batch.ModelEntry{Name: name}, err
 	}
@@ -51,10 +54,10 @@ func (m batchModels) Lookup(name string) (batch.ModelEntry, error) {
 	return entries[0], nil
 }
 
-// List is every served name of a deployment that is not being deleted, with
-// its state: the deployments, their instances and their models are each read
-// once, as the monitor's inventory reads them.
-func (m batchModels) List() ([]batch.ModelEntry, error) {
+func (m batchModels) ListForTenant(tenantID uint) ([]batch.ModelEntry, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
 	var rows *deployment.ListRows
 	var err error
 	if m.lists != nil {
@@ -65,6 +68,7 @@ func (m batchModels) List() ([]batch.ModelEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	rows = rows.ForTenant(tenantID)
 	deployments, instances := rows.Deployments(), rows.AllInstances()
 	byID := make(map[uint]*store.Model)
 	for i := range deployments {
@@ -85,14 +89,13 @@ func (m batchModels) List() ([]batch.ModelEntry, error) {
 	return entries, nil
 }
 
-// modelsOf reads the models of rows, for their API contracts.
-func (m batchModels) modelsOf(rows []store.Deployment) (map[uint]*store.Model, error) {
+func (m batchModels) modelsOfTenant(rows []store.Deployment, tenantID uint) (map[uint]*store.Model, error) {
 	out := map[uint]*store.Model{}
 	for _, d := range rows {
 		if d.ModelID == 0 || out[d.ModelID] != nil {
 			continue
 		}
-		model, err := m.st.GetModel(d.ModelID)
+		model, err := m.st.GetModelForTenant(d.ModelID, tenantID)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}

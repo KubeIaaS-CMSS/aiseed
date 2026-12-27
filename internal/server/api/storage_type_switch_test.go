@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/bus"
@@ -69,6 +70,27 @@ func newSwitchAPI(t *testing.T) *switchAPI {
 		}
 		a.online[node.UUID] = false
 		*n = node
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}
+	if _, err := st.GrantTenantResource(tenant.ID, a.cache.ID, 0, store.ResourceTypeStorage, actions, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Cache entries are tenant-scoped through their model owner. Seed the two
+	// model identities used by the cases so the new ADR 0103 projection sees
+	// the same files the test creates below.
+	for _, id := range []uint{1, 2} {
+		if err := st.DB().Create(&store.Model{ID: id, TenantID: tenant.ID, Source: "local", SourceID: fmt.Sprintf("cache-model-%d", id), Name: fmt.Sprintf("cache-model-%d", id)}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, node := range []*store.Node{a.nodeA, a.nodeB} {
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, actions, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return a
 }

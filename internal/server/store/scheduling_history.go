@@ -140,6 +140,8 @@ func ValidSchedulingCategory(c SchedulingCategory) bool {
 // SchedulingHistoryFilter selects a page of the history. Zero values select
 // everything: all deployments, all categories, all times, from the newest.
 type SchedulingHistoryFilter struct {
+	// TenantID is required, including for history of deleted deployments.
+	TenantID     uint
 	DeploymentID uint
 	Categories   []SchedulingCategory
 	Since, Until time.Time
@@ -157,6 +159,9 @@ type SchedulingHistoryFilter struct {
 // through the created_at index, so a window long past is read as a bounded
 // range rather than by walking every newer row of the kind.
 func (s *Store) SchedulingHistory(f SchedulingHistoryFilter) ([]InstanceEvent, error) {
+	if f.TenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	limit := NormalizeEventTimelineLimit(f.Limit)
 	ids, empty, err := s.historyIDRange(f.Since, f.Until)
 	if err != nil || empty {
@@ -188,6 +193,7 @@ func (s *Store) SchedulingHistory(f SchedulingHistoryFilter) ([]InstanceEvent, e
 // by id, within the filter.
 func (s *Store) historyKindQuery(f SchedulingHistoryFilter, ids eventIDRange, kind string, codes []string, limit int) *gorm.DB {
 	query := s.reader().Where("kind = ? AND code IN ?", kind, codes)
+	query = query.Where("(deployment_id IN (SELECT id FROM deployments WHERE tenant_id = ?) OR deployment_id IN (SELECT id FROM deleted_deployments WHERE tenant_id = ?))", f.TenantID, f.TenantID)
 	if f.DeploymentID != 0 {
 		query = query.Where("deployment_id = ?", f.DeploymentID)
 	}

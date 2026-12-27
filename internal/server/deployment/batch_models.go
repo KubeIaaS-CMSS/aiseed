@@ -27,10 +27,18 @@ func modelRemovalError(id uint, err error) error {
 }
 
 // CheckModelRegistrationDeletion returns the model and current refusal for a
-// preview. Removal repeats these guards inside Store.DeleteModel's transaction.
-func (s *Service) CheckModelRegistrationDeletion(id uint) (*store.Model, error) {
-	model, _ := s.d.Store.GetModel(id)
-	return model, modelRemovalError(id, s.d.Store.CheckDeleteModel(id))
+// preview. Removal repeats these guards inside Store.DeleteModelForTenant's
+// transaction.
+func (s *Service) CheckModelRegistrationDeletion(ctx context.Context, id uint) (*store.Model, error) {
+	tenantID := s.tenantID(ctx)
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	model, err := s.d.Store.GetModelForTenant(id, tenantID)
+	if err != nil {
+		return nil, modelRemovalError(id, err)
+	}
+	return model, modelRemovalError(id, s.d.Store.CheckDeleteModelForTenant(id, tenantID))
 }
 
 // DeleteModelRegistration removes only control-plane registration and derived
@@ -42,7 +50,11 @@ func (s *Service) DeleteModelRegistration(ctx context.Context, id uint) error {
 	if id == 0 {
 		return modelRemovalError(id, nil)
 	}
-	return modelRemovalError(id, s.d.Store.DeleteModel(id))
+	tenantID := s.tenantID(ctx)
+	if tenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
+	return modelRemovalError(id, s.d.Store.DeleteModelForTenant(id, tenantID))
 }
 
 func (s *Service) BatchDeleteModelRegistrations(ctx context.Context, ids []uint) ([]resourcebatch.Outcome, error) {

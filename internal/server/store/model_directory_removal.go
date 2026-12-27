@@ -1,6 +1,8 @@
 package store
 
 import (
+	"path/filepath"
+
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/modelmeta"
 )
@@ -10,8 +12,16 @@ import (
 // protocol runner never sees entities, a database handle or a generic updater.
 func (s *Store) DirectoryRemoval(row ModelFile) (modelmeta.DirectoryRemoval, error) {
 	var op modelmeta.DirectoryRemoval
-	if row.State != proto.MFDeleting || row.TransferID == "" || !row.AdoptedDirectory() {
+	if !row.HasDirectoryDeletionIntent() {
 		return op, ErrStateChanged
+	}
+	var storage *Storage
+	if row.NodeID == 0 {
+		var err error
+		storage, err = s.StorageByID(row.StorageID)
+		if err != nil {
+			return op, err
+		}
 	}
 	caches, err := s.DirectoryDeletionCaches(row)
 	if err != nil {
@@ -22,7 +32,21 @@ func (s *Store) DirectoryRemoval(row ModelFile) (modelmeta.DirectoryRemoval, err
 		if err != nil {
 			return op, err
 		}
-		op.Caches = append(op.Caches, modelmeta.DirectoryCacheRemoval{NodeUUID: node.UUID, Path: cache.Path, EvictionID: cache.TransferID, Complete: func() error { return s.CompleteCacheDeletion(&cache) }})
+		cachePath := cache.Path
+		if !filepath.IsAbs(cachePath) {
+			// Before the first agent report, a cache row names a path
+			// relative to this node's cache root, not its models root.
+			eff, applies, err := s.EffectiveStorageForNode(storage, node)
+			if err != nil {
+				return op, err
+			}
+			var valid bool
+			cachePath, valid = SharedHostPath(eff.CachePath, cachePath)
+			if !applies || !valid || !filepath.IsAbs(cachePath) {
+				return op, ErrStateChanged
+			}
+		}
+		op.Caches = append(op.Caches, modelmeta.DirectoryCacheRemoval{NodeUUID: node.UUID, Path: cachePath, EvictionID: cache.TransferID, Complete: func() error { return s.CompleteCacheDeletion(&cache) }})
 	}
 	executor := row.NodeID
 	if executor == 0 {
@@ -35,8 +59,7 @@ func (s *Store) DirectoryRemoval(row ModelFile) (modelmeta.DirectoryRemoval, err
 	op.NodeUUID = node.UUID
 	op.Params = proto.DirectoryRemoveParams{DeletionID: row.TransferID, Path: row.Path}
 	if row.NodeID == 0 {
-		storage, err := s.StorageByID(row.StorageID)
-		if err != nil {
+		if err := s.CheckSharedModelRemovalPaths(row); err != nil {
 			return op, err
 		}
 		eff, applies, err := s.EffectiveStorageForNode(storage, node)

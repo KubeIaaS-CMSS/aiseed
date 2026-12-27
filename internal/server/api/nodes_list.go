@@ -8,8 +8,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/distribution"
 	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -58,7 +62,7 @@ func (a *apiHandlers) listNodes(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	nodes, err := a.d.Store.FreshFleetNodes()
+	nodes, err := a.d.Store.FreshFleetNodesForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -118,7 +122,7 @@ func (a *apiHandlers) listNodes(w http.ResponseWriter, r *http.Request) {
 	var summary *dto.AgentFleetSummary
 	var statuses map[string]nodeAgentStatus
 	if mode != "" {
-		// The summary is the whole fleet's, as the label choices and the total are.
+		// Counts describe the grant-filtered fleet, not the current page.
 		summary, statuses, err = a.nodeAgentSummary(r, fleet)
 		if mode != "all" {
 			if err != nil {
@@ -258,7 +262,10 @@ func (a *apiHandlers) nodeAgentSummary(r *http.Request, nodes []store.Node) (*dt
 	if err != nil {
 		return nil, nil, err
 	}
-	summary := &dto.AgentFleetSummary{Target: fleet.Target, RunID: fleet.RunID}
+	summary := &dto.AgentFleetSummary{Target: fleet.Target}
+	if p, ok := requestPrincipal(r); ok && auth.IsPlatformAdmin(p.Role) {
+		summary.RunID = fleet.RunID
+	}
 	statuses := make(map[string]nodeAgentStatus, len(nodes))
 	for _, n := range nodes {
 		state := fleet.Eligibility[n.UUID]
@@ -403,4 +410,46 @@ func nodeSourceOptions(fleet []store.Node, sources map[uint]store.NodeSource) []
 		out = append(out, dto.NodeSourceOption{Value: nodeSourceManual, Nodes: manual})
 	}
 	return out
+}
+
+// nodeGrant is attached to individual routes so chi has already resolved the
+// same UUID the handler will use, and each route declares its required action.
+func (a *apiHandlers) nodeGrant(action string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tenantID := requestTenantID(r.Context())
+			if tenantID == 0 {
+				writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+				return
+			}
+			uuid := chi.URLParam(r, "uuid")
+			if uuid == "" {
+				writeErr(w, http.StatusNotFound, store.ErrNotFound)
+				return
+			}
+			node, err := a.d.Store.NodeByUUID(uuid)
+			if err != nil {
+				writeStoreErr(w, err)
+				return
+			}
+			ok, err := a.d.Store.TenantHasResourceAction(tenantID, store.ResourceTypeNode, node.ID, action, time.Now().UTC())
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			if !ok {
+				writeErr(w, http.StatusNotFound, store.ErrNotFound)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// nodeForRequest returns a node only when the active tenant has the requested
+// action. It is used by routes outside /nodes/{uuid} (model operations,
+// terminal helpers and storage overrides) that still name a node in a body or
+// query parameter.
+func (a *apiHandlers) nodeForRequest(r *http.Request, uuid, action string) (*store.Node, error) {
+	return a.nodeForContext(r.Context(), uuid, action)
 }

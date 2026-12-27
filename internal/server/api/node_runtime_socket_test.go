@@ -28,9 +28,11 @@ func TestANodeSaysWhichSocketItsAgentMayNotOpenOnTheWire(t *testing.T) {
 	n := newNetworkAPI(t)
 	ok := true
 	for _, uuid := range []string{"denied", "unread", "not-ready"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode833, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode833)
 	}
 	denied := proto.RuntimeSocketDenial{Socket: "/var/run/docker.sock", Group: "docker", GID: 999, Account: "gpusvc",
 		SameNameGID: 1002, Supervisor: proto.AgentSupervisorNohup, StateDir: "/home/gpusvc/aiseed"}

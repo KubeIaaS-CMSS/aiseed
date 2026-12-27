@@ -233,9 +233,9 @@ def _scope_bindings(function):
             bound.update(alias.asname or alias.name.split(".", 1)[0] for alias in node.names)
         elif isinstance(node, ast.ExceptHandler) and node.name:
             bound.add(node.name)
-        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+        elif _MATCH_BINDING_NODES and isinstance(node, _MATCH_BINDING_NODES) and node.name:
             bound.add(node.name)
-        elif isinstance(node, ast.MatchMapping) and node.rest:
+        elif _MATCH_MAPPING_NODE is not None and isinstance(node, _MATCH_MAPPING_NODE) and node.rest:
             bound.add(node.rest)
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
             bound.update(node.names)
@@ -258,9 +258,9 @@ def _module_rebound(tree):
                 rebound.update(alias.asname or alias.name.split(".", 1)[0] for alias in child.names)
             elif isinstance(child, ast.ExceptHandler) and child.name:
                 rebound.add(child.name)
-            elif isinstance(child, (ast.MatchAs, ast.MatchStar)) and child.name:
+            elif _MATCH_BINDING_NODES and isinstance(child, _MATCH_BINDING_NODES) and child.name:
                 rebound.add(child.name)
-            elif isinstance(child, ast.MatchMapping) and child.rest:
+            elif _MATCH_MAPPING_NODE is not None and isinstance(child, _MATCH_MAPPING_NODE) and child.rest:
                 rebound.add(child.rest)
     for function in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
         declared = {name for child in ast.walk(function) if isinstance(child, ast.Global) for name in child.names}
@@ -404,3 +404,9 @@ def value_rows(root, data, metric):
             row["unknown"].append("冻结分母无效、源码快照已变化或声明冲突；保留未知，不缩减分母")
         rows.append(row)
     return rows
+_MATCH_BINDING_NODES = tuple(
+    node
+    for node in (getattr(ast, "MatchAs", None), getattr(ast, "MatchStar", None))
+    if node is not None
+)
+_MATCH_MAPPING_NODE = getattr(ast, "MatchMapping", None)

@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"context"
 	"fmt"
 
 	"aiseed.ai/aiseed/internal/server/provider"
@@ -31,9 +32,21 @@ func (d *Driver) InferenceNodeLifecycleFor(nodeUUID string) (provider.InferenceN
 	return d.resourceClaims, nil
 }
 
+// RecoverStartup reconciles Cloud resource mutations that were left
+// unresolved by a timeout or process restart. Unresolved leases remain
+// protected when the provider cannot be reached; the provider service logs the
+// error and retries on a later startup.
+func (d *Driver) RecoverStartup(ctx context.Context) error {
+	if d.resourceClaims == nil {
+		return nil
+	}
+	return d.resourceClaims.ReconcileCloudResourceLeases(ctx)
+}
+
 var (
 	_ provider.DriverFactory                  = (*Driver)(nil)
 	_ provider.InferenceNodeLifecycleProvider = (*Driver)(nil)
+	_ provider.StartupRecoverer               = (*Driver)(nil)
 	_ resourceclaim.HostResourceQuerier       = (*Driver)(nil)
 	_ resourceclaim.ResourceMutator           = (*Driver)(nil)
 	_ resourceclaim.ResourceInspector         = (*Driver)(nil)

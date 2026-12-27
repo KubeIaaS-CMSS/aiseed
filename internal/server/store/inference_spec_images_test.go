@@ -59,7 +59,7 @@ func TestTemplateSpecImagesReadsManySpecsInOneQuery(t *testing.T) {
 func TestSetDeploymentCatalogSelectionWritesOnlyOverTheSnapshotItRead(t *testing.T) {
 	st := openObservationStore(t)
 	const read = `{"template_id":3,"spec_name":"general","image_sources":["a"]}`
-	dep, err := st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", Engine: "vllm", State: DeployActive, CatalogSelectionSnapshot: read})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "d", ServedName: "d", Engine: "vllm", State: DeployActive, CatalogSelectionSnapshot: read})
 	if err != nil {
 		t.Fatal(err)
 	}

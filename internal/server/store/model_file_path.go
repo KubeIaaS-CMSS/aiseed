@@ -132,7 +132,7 @@ func sharedModelPathConflict(db *gorm.DB, ref FileRef, path string) error {
 	var owner ModelFile
 	err := db.Select("model_id").Where("storage_id = ? AND node_id = 0 AND path = ? AND model_id <> ?", ref.StorageID, path, ref.ModelID).First(&owner).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
+		return checkPendingSharedRemoval(db, ref, path)
 	}
 	if err != nil {
 		return err

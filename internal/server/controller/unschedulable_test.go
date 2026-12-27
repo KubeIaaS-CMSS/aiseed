@@ -22,7 +22,7 @@ func unschedulableFixture(t *testing.T) (*Controller, *store.Store, *store.Deplo
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	dep, err := createTestDeployment(t, st, &store.Deployment{Name: "blocked", NodeID: 1, State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "blocked", NodeID: 1, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

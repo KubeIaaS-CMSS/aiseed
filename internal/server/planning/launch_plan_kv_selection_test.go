@@ -176,7 +176,7 @@ func TestPlanLaunchUsesSelectedCatalogKVForPreviewAndController(t *testing.T) {
 	node.GPUVendor = "nvidia"
 	node.GPUs = []store.GPU{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotal: 80 << 30}}
 
-	dep := &store.Deployment{ID: 5, Image: "registry.example/app:v1"}
+	dep := &store.Deployment{TenantID: 1, ID: 5, Image: "registry.example/app:v1"}
 	source := LaunchSourceFromDeployment(dep)
 	request := LaunchRequest{
 		Engine: "vllm", Model: model, Node: node, Selection: selectionForKV(selected, "vllm"),

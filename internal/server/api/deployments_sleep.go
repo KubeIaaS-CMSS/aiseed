@@ -45,7 +45,7 @@ func (a *apiHandlers) sleepDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 	role := r.URL.Query().Get("role")
 	if role == "" {
-		insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+		insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, requestTenantID(r.Context()))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -171,7 +171,7 @@ func (a *apiHandlers) wakeDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	role := r.URL.Query().Get("role")
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -234,7 +234,7 @@ func (a *apiHandlers) refuseUnsupportedSleepTargets(w http.ResponseWriter, engin
 // refuses the order when the deployment cannot sleep at all. It writes the
 // response on refusal.
 func (a *apiHandlers) sleepEligibleDeployment(w http.ResponseWriter, r *http.Request) (*store.Deployment, bool) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return nil, false
@@ -254,7 +254,7 @@ func (a *apiHandlers) roleSleepTargets(w http.ResponseWriter, dep *store.Deploym
 		writeSleepRefusal(w, http.StatusBadRequest, refusal)
 		return nil, false
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return nil, false

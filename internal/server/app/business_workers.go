@@ -54,7 +54,9 @@ func (a *App) startBusinessWorkers(ctx context.Context) *businessWorkers {
 		goBG(func() { run(ctx) }) // Background: health checks, card records, usage report, notices, extension services.
 	}
 	// Background: the batches in progress, resumed from their checkpoints.
-	if err := a.batches.Start(ctx); err != nil {
+	if err := a.store.EnsureBatchQuotaReservations(); err != nil {
+		a.log.Error("batch quota reservations not recovered", "err", err)
+	} else if err := a.batches.Start(ctx); err != nil {
 		a.log.Error("batch executor not started", "err", err)
 	} else {
 		goBG(func() { <-ctx.Done(); a.batches.Wait() })

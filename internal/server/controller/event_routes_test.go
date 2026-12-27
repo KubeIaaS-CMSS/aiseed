@@ -39,11 +39,19 @@ func newRouteFleet(t *testing.T, name string, nodes, deps int) *routeFleet {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, n.ID)
 		f.nodes = append(f.nodes, n)
 	}
 	rows := make([]store.Deployment, deps)
+	models := make([]store.Model, deps)
+	for i := range models {
+		models[i] = store.Model{ID: uint(i + 1), TenantID: 1, Source: "fixture", SourceID: fmt.Sprintf("%s-model-%d", name, i), Revision: "main"}
+	}
+	if err := st.DB().CreateInBatches(&models, 500).Error; err != nil {
+		t.Fatal(err)
+	}
 	for i := range rows {
-		rows[i] = store.Deployment{Name: fmt.Sprintf("%s-%d", name, i), ModelID: uint(i + 1), NodeID: f.nodes[i%nodes].ID, State: store.DeployActive, Replicas: 1}
+		rows[i] = store.Deployment{TenantID: 1, Name: fmt.Sprintf("%s-%d", name, i), ModelID: uint(i + 1), NodeID: f.nodes[i%nodes].ID, State: store.DeployActive, Replicas: 1}
 	}
 	if err := st.DB().CreateInBatches(&rows, 500).Error; err != nil {
 		t.Fatal(err)
@@ -92,7 +100,7 @@ func countQueries(t *testing.T, st *store.Store) *atomic.Int64 {
 func TestNodeEventReconcilesOnlyItsReplicasAndUnsettled(t *testing.T) {
 	f := newRouteFleet(t, "node_scope", 3, 6)
 	// deps[5] waits for a second replica: unsettled, so any node may unblock it.
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.deps[5]).Update("replicas", 2).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.deps[5]).Update("replicas", 2).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, reason := range []string{"state:online", "registered", "agent_info", "labels", "name", store.NodeChangeScheduling} {
@@ -148,7 +156,7 @@ func TestModelFileEventReconcilesItsDependents(t *testing.T) {
 // a node's storage turning ready reaches only those still waiting.
 func TestStorageAndPullSettingsEventsRouting(t *testing.T) {
 	f := newRouteFleet(t, "storage_scope", 2, 4)
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.deps[2]).Update("replicas", 3).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.deps[2]).Update("replicas", 3).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, ev := range []bus.Event{
@@ -178,7 +186,7 @@ func TestStorageAndPullSettingsEventsRouting(t *testing.T) {
 func TestReconnectStormCostsReadsPerTickNotPerEvent(t *testing.T) {
 	f := newRouteFleet(t, "storm", 50, 1000)
 	waiting := f.deps[7]
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", waiting).Update("replicas", 2).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", waiting).Update("replicas", 2).Error; err != nil {
 		t.Fatal(err)
 	}
 	// Only nodes[0] and nodes[1] actually reconnect; the rest of the storm is
@@ -275,6 +283,9 @@ func TestFailedRouteReadIsRetriedNextTick(t *testing.T) {
 // cache is still refreshed, once however many events named it.
 func TestModelFileEventWithoutDependentsRefreshesItsCacheOnce(t *testing.T) {
 	f := newRouteFleet(t, "model_none", 2, 3)
+	if err := f.st.DB().Create(&store.Model{ID: 99, TenantID: 1, Source: "fixture", SourceID: "model-none", Revision: "main"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	mf, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: 99, NodeID: f.nodes[0].ID, State: proto.MFPresent})
 	if err != nil {
 		t.Fatal(err)
@@ -312,6 +323,9 @@ func TestModelFileEventWithoutDependentsRefreshesItsCacheOnce(t *testing.T) {
 // was built is found at the next tick.
 func TestModelFileRoutingSeesDeploymentsCreatedSince(t *testing.T) {
 	f := newRouteFleet(t, "model_fresh", 1, 2)
+	if err := f.st.DB().Create(&store.Model{ID: 77, TenantID: 1, Source: "fixture", SourceID: "model-fresh", Revision: "main"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	mf, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: 77, NodeID: f.nodes[0].ID, State: proto.MFPresent})
 	if err != nil {
 		t.Fatal(err)
@@ -319,7 +333,7 @@ func TestModelFileRoutingSeesDeploymentsCreatedSince(t *testing.T) {
 	f.c.onEvent(bus.Event{Topic: "modelfile", Key: store.ModelFileKey(mf.ID), Reason: proto.MFPresent})
 	f.c.flushEventRoutes() // builds the index without model 77's user
 	drainQueue(f.c)
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "model_fresh-late", ModelID: 77, NodeID: f.nodes[0].ID, State: store.DeployActive, Replicas: 1})
+	dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "model_fresh-late", ModelID: 77, NodeID: f.nodes[0].ID, State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +351,7 @@ func TestModelFileRoutingSeesDeploymentsCreatedSince(t *testing.T) {
 // every model event instead of making each of them reconcile the fleet.
 func TestModelFileRoutingKeepsWorkingPastAnUndecodableDeployment(t *testing.T) {
 	f := newRouteFleet(t, "model_broken", 1, 4)
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.deps[3]).Update("template_snapshot", "{not json").Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.deps[3]).Update("template_snapshot", "{not json").Error; err != nil {
 		t.Fatal(err)
 	}
 	mf, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: 1, NodeID: f.nodes[0].ID, State: proto.MFPresent})
@@ -351,7 +365,42 @@ func TestModelFileRoutingKeepsWorkingPastAnUndecodableDeployment(t *testing.T) {
 		t.Fatalf("queued %v, want model 1's user and the undecodable one %v", got, want)
 	}
 	// Handing a download to a successor still refuses to guess.
-	if _, err := f.c.downloadDependents([]uint{1}); err == nil {
+	if _, err := f.c.downloadDependentsForTenant([]uint{1}, 1); err == nil {
 		t.Fatal("downloadDependents ignored an undecodable deployment")
+	}
+}
+
+// A malformed deployment in one tenant must not block a download handoff in
+// another tenant. Missing tenant context is rejected.
+func TestDownloadDependentsScopesUndecodableDeploymentErrorsByTenant(t *testing.T) {
+	f := newRouteFleet(t, "model_broken_tenant_scope", 1, 1)
+	other, err := f.st.CreateTenant("broken-download-tenant", "Broken download tenant", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.DB().Create(&store.Deployment{
+		TenantID:                 other.ID,
+		Name:                     "broken-foreign-deployment",
+		ModelID:                  1,
+		NodeID:                   f.nodes[0].ID,
+		State:                    store.DeployActive,
+		Replicas:                 1,
+		CatalogSelectionSnapshot: "{not json",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	deps, err := f.c.downloadDependentsForTenant([]uint{1}, 1)
+	if err != nil {
+		t.Fatalf("foreign malformed deployment blocked tenant 1: %v", err)
+	}
+	if len(deps) != 1 || deps[0].TenantID != 1 {
+		t.Fatalf("tenant 1 dependents = %+v", deps)
+	}
+	if _, err := f.c.downloadDependentsForTenant([]uint{1}, other.ID); err == nil {
+		t.Fatal("tenant with malformed deployment was allowed to guess dependents")
+	}
+	if _, err := f.c.downloadDependentsForTenant([]uint{1}, 0); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("missing tenant context: %v", err)
 	}
 }

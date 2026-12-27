@@ -17,6 +17,10 @@ func (s *Service) GPUTime(ctx context.Context, q Query, deploymentID uint) (dto.
 	if err != nil {
 		return dto.GPUTimeAnalytics{}, err
 	}
+	allowed, err := s.tenantDeploymentIDs(q.TenantID)
+	if err != nil {
+		return dto.GPUTimeAnalytics{}, err
+	}
 	parts, keys, err := s.statsParts(ctx, sp)
 	if err != nil {
 		return dto.GPUTimeAnalytics{}, err
@@ -35,6 +39,9 @@ func (s *Service) GPUTime(ctx context.Context, q Query, deploymentID uint) (dto.
 			return dto.GPUTimeAnalytics{}, err
 		}
 		for _, t := range times {
+			if allowed != nil && !allowed[t.DeploymentID] {
+				continue
+			}
 			k := depModel{t.DeploymentID, t.GPUModel}
 			cur := rows[k]
 			if cur == nil {
@@ -68,7 +75,14 @@ func (s *Service) GPUTime(ctx context.Context, q Query, deploymentID uint) (dto.
 		}
 	}
 	// The deployments' tokens over the same span.
-	tokens, err := s.usageByDeployment(ctx, sp, UsageFilter{DeploymentID: deploymentID})
+	tokensFilter := UsageFilter{DeploymentID: deploymentID}
+	if q.TenantID != 0 && deploymentID == 0 {
+		tokensFilter.DeploymentIDs = make([]uint, 0, len(allowed))
+		for id := range allowed {
+			tokensFilter.DeploymentIDs = append(tokensFilter.DeploymentIDs, id)
+		}
+	}
+	tokens, err := s.usageByDeployment(ctx, sp, tokensFilter)
 	if err != nil {
 		return dto.GPUTimeAnalytics{}, err
 	}

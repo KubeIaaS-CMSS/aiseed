@@ -60,7 +60,7 @@ func TestOwnAddressBindsModelBeforeEngineAliasRewrite(t *testing.T) {
 					if alias != "" {
 						desired = `{"launch":{"entrypoint":["vllm"],"argv":["serve","/model","--served-model-name","` + alias + `"]}}`
 					}
-					p, _, key, _, closeUpstream := newAccountingProxyWithLaunch(t, upstream, &store.Deployment{Engine: "vllm"}, desired)
+					p, _, key, _, closeUpstream := newAccountingProxyWithLaunch(t, upstream, &store.Deployment{TenantID: 1, Engine: "vllm"}, desired)
 					defer closeUpstream()
 					body := new(bytes.Buffer)
 					contentType, path := "application/json", "/v1/embeddings"
@@ -99,7 +99,7 @@ func TestOwnAddressBindsModelBeforeEngineAliasRewrite(t *testing.T) {
 func TestOwnAddressLeavesEmptyAndOpaqueBodiesAlone(t *testing.T) {
 	p, _, key, _, closeUpstream := newAccountingProxyFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}), &store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+	}), &store.Deployment{TenantID: 1, Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 	for _, target := range []string{"/serve/omni/v1/models", "/serve/omni/api/v4/bianque-threshold"} {
 		rec := callGateway(p, key, http.MethodGet, target, "", nil)

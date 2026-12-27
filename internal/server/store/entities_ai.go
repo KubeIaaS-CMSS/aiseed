@@ -5,7 +5,7 @@ import "time"
 // AIConfig is an OpenAI-compatible LLM endpoint for the AI helper (plan §14).
 // The product is 100% usable without any configured — AI features simply hide.
 //
-// While at least one row is stored, exactly one of them is IsDefault, and that
+// Within each tenant, exactly one stored row is IsDefault, and that
 // is the service the assistant sends to. The invariant is kept in three places
 // on purpose: the store's create, update and delete keep it inside the same
 // transaction as the write; migration 179 repairs a database an older build left
@@ -17,9 +17,12 @@ import "time"
 // those transactions safe on SQLite; the index is the backstop that does not
 // depend on it.
 type AIConfig struct {
-	ID     uint   `gorm:"primaryKey"`
-	Name   string `gorm:"size:64"`
-	Preset string `gorm:"size:32"` // deepseek|bailian|siliconflow|openrouter|custom
+	ID uint `gorm:"primaryKey"`
+	// TenantID scopes external credentials and the assistant's default service.
+	// Zero is unassigned and must never be exposed through tenant-scoped reads.
+	TenantID uint   `gorm:"index:idx_ai_config_tenant_default,priority:1;not null;default:0"`
+	Name     string `gorm:"size:64"`
+	Preset   string `gorm:"size:32"` // deepseek|bailian|siliconflow|openrouter|custom
 	// Source selects the assistant backend shape. Empty legacy rows are treated
 	// as external by the read and write paths until migration 265 has run.
 	Source       string `gorm:"size:32;not null;default:external"`
@@ -27,7 +30,7 @@ type AIConfig struct {
 	BaseURL      string `gorm:"size:255"` // e.g. https://api.deepseek.com/v1
 	APIKey       string `gorm:"size:512"` // enc:v1:<base64>; legacy plaintext is migrated on read
 	Model        string `gorm:"size:64"`
-	IsDefault    bool
+	IsDefault    bool   `gorm:"index:idx_ai_config_tenant_default,priority:2"`
 	// ProxyMode is how calls to the service leave the server
 	// (aihelper.ProxyMode): management, direct or custom. Rows stored before
 	// the choice existed were migrated to management.

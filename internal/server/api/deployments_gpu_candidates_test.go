@@ -111,7 +111,7 @@ func TestEvaluateGPUCandidatesFollowWholeAndSharedAllocations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := h.d.Store.CreateDeployment(&store.Deployment{Name: "holder", ServedName: "holder", Engine: "vllm", NodeID: node.ID, ModelID: modelID, State: "active"})
+			dep, err := h.d.Store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "holder", ServedName: "holder", Engine: "vllm", NodeID: node.ID, ModelID: modelID, State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/planning"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -28,6 +30,10 @@ func schedulingFixture(t *testing.T) (*apiHandlers, *store.Store, map[string]*st
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/drain", Revision: "main", Name: "drain"})
 	if err != nil {
 		t.Fatal(err)
@@ -38,12 +44,20 @@ func schedulingFixture(t *testing.T) (*apiHandlers, *store.Store, map[string]*st
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+			store.GrantActionRead,
+			store.GrantActionUse,
+			store.GrantActionManage,
+			store.GrantActionTerminal,
+		}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
 		nodes[uuid] = node
 	}
 	a, b := nodes["drain-a"], nodes["drain-b"]
 	deps := map[string]*store.Deployment{}
 	create := func(name string, d store.Deployment, reqs map[string][]string) *store.Deployment {
-		d.Name, d.ModelID, d.Engine, d.State = name, model.ID, "vllm", store.DeployActive
+		d.Name, d.TenantID, d.ModelID, d.Engine, d.State = name, tenant.ID, model.ID, "vllm", store.DeployActive
 		dep, err := st.CreateDeploymentWithRequirements(&d, reqs)
 		if err != nil {
 			t.Fatal(err)
@@ -78,6 +92,7 @@ func callNode(t *testing.T, handler http.HandlerFunc, method, uuid, path, body s
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("uuid", uuid)
 	req := httptest.NewRequest(method, "/api/v1/nodes/"+uuid+path, strings.NewReader(body))
+	req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{TenantID: 1}))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	handler(rec, req)
@@ -184,7 +199,7 @@ func TestEvaluateSkipsACordonedNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
 	var got struct {
 		SelectedNode *struct {
 			UUID string `json:"uuid"`

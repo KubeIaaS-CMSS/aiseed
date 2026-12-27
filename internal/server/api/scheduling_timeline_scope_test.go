@@ -24,6 +24,7 @@ func TestNodeTimelineCountsOnlyThatNodesReplicas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, r.st, nodeB)
 	if err := r.st.DB().Create(&store.GPU{NodeID: nodeB.ID, Ident: "b0", Index: 0, Name: "RTX 8000", MemoryTotal: 48 << 30}).Error; err != nil {
 		t.Fatal(err)
 	}

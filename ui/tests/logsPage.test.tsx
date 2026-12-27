@@ -119,10 +119,11 @@ test("log console: chips combine, results color and highlight, filters reach the
 	assert.ok(!rows[0].textContent!.includes("6f9a1c2daaaabbbb"), "full UUID must not be shown raw");
 	assert.equal(screen.getAllByTestId("log-level")[0].textContent, "error");
 
-	// The default head search: every source (source=, the API's unset default
-	// is instance-only) and a newest-first page request.
+	// The default head search omits source so the API applies its instance-log
+	// default. An explicit empty source asks for the platform-wide source union
+	// and is forbidden for tenant principals.
 	const head = searchCalls[0];
-	assert.ok(head.includes("source=&"), `expected all sources by default: ${head}`);
+	assert.ok(!head.includes("source="), `default source must be omitted: ${head}`);
 	assert.ok(!head.includes("source=instance"), `instance must not be the default filter: ${head}`);
 
 	// Chips toggle and combine: one click ORs the signature into the query.

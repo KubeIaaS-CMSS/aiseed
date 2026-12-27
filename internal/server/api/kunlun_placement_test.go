@@ -27,9 +27,11 @@ func TestKunlunDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 		if index == 9 {
 			driver = "docker"
 		}
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		grantedNode799, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode799)
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 			Sys:  proto.SysInfo{Hostname: uuid, OS: "linux", Arch: "amd64", RuntimeDriver: driver, GPUVendor: "kunlunxin", Framework: "xre"},
 			GPUs: []proto.GPUInfo{{Index: 0, Name: "P800 PCIe", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true}},
@@ -37,7 +39,7 @@ func TestKunlunDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-0.6B", Name: "Qwen3-0.6B", WeightBytes: 1519182438,
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-0.6B", Name: "Qwen3-0.6B", WeightBytes: 1519182438,
 		Meta: `{"model_type":"qwen3","num_hidden_layers":28,"hidden_size":1024,"num_attention_heads":16,"num_key_value_heads":8,"max_position_embeddings":40960}`})
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +47,7 @@ func TestKunlunDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st}}
 	body := fmt.Sprintf(`{"name":"p800-default","model_id":%d,"engine":"sglang","target_vendor":"kunlunxin","image":"example/kunlun:sglang","placement_mode":"auto","quick_params":{}}`, model.ID)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var result dto.EvaluateResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
@@ -74,7 +76,7 @@ func TestKunlunDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 	request["node_uuid"] = result.SelectedNode.UUID
 	raw, _ := json.Marshal(request)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create after default evaluation=%d %s", created.Code, created.Body.String())
 	}

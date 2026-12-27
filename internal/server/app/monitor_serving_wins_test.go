@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -80,10 +79,11 @@ func TestServingReplicaWinsOnEverySurface(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantMonitorNode(t, st, node)
 			if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "d", Engine: "vllm", NodeID: node.ID, Replicas: tc.replicas, NNodes: max(tc.nnodes, 1), State: store.DeployActive, Sleepable: true})
+			dep, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: "d", ServedName: "d", Engine: "vllm", NodeID: node.ID, Replicas: tc.replicas, NNodes: max(tc.nnodes, 1), State: store.DeployActive, Sleepable: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,14 +100,14 @@ func TestServingReplicaWinsOnEverySurface(t *testing.T) {
 			if got := rows.States()[dep.ID]; got != tc.wantList {
 				t.Errorf("list (and dashboard) state = %q, want %q", got, tc.wantList)
 			}
-			overview, err := newMonitorAPIService(st, ts, time.Now, nil, nil, nil).Overview(context.Background(), time.Hour)
+			overview, err := newMonitorAPIService(st, ts, time.Now, nil, nil, nil).Overview(monitorTenantContext(t.Context()), time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(overview.Services) != 1 || overview.Services[0].State != tc.wantMonitor {
 				t.Errorf("monitor services = %+v, want one in state %q", overview.Services, tc.wantMonitor)
 			}
-			entries, err := batchModels{st: st}.List()
+			entries, err := batchModels{st: st}.ListForTenant(appDefaultTenantID(t, st))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -58,7 +58,59 @@ func Login(base, user, password string) (*Client, error) {
 		return nil, fmt.Errorf("login returned no token")
 	}
 	client.token = out.Token
+	if err := client.ensureActiveTenant(); err != nil {
+		return nil, err
+	}
 	return client, nil
+}
+
+func (c *Client) ensureActiveTenant() error {
+	resp, err := c.do(http.MethodGet, "/api/v1/auth/tenants", nil)
+	if err != nil {
+		return err
+	}
+	var raw struct {
+		ActiveTenantID uint `json:"active_tenant_id"`
+		Memberships    []struct {
+			TenantID uint `json:"tenant_id"`
+		} `json:"memberships"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		resp.Body.Close()
+		return err
+	}
+	status := resp.StatusCode
+	resp.Body.Close()
+	if status != http.StatusOK {
+		return fmt.Errorf("list tenants: status %d", status)
+	}
+	if raw.ActiveTenantID != 0 {
+		return nil
+	}
+	if len(raw.Memberships) == 0 || raw.Memberships[0].TenantID == 0 {
+		return fmt.Errorf("login returned no selectable tenant membership")
+	}
+	body, _ := json.Marshal(map[string]uint{"tenant_id": raw.Memberships[0].TenantID})
+	resp, err = c.do(http.MethodPost, "/api/v1/auth/tenant/switch", body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		payload, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<12))
+		return fmt.Errorf("switch tenant: status %d: %s", resp.StatusCode, strings.TrimSpace(string(payload)))
+	}
+	var switched struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&switched); err != nil {
+		return err
+	}
+	if switched.Token == "" {
+		return fmt.Errorf("tenant switch returned no token")
+	}
+	c.token = switched.Token
+	return nil
 }
 
 // BaseURL is the control plane this client talks to.
@@ -182,7 +234,73 @@ func (c *Client) CreateNode(name string) (NodeIdentity, error) {
 	if out.Node.UUID == "" || out.Token == "" {
 		return NodeIdentity{}, fmt.Errorf("create node %q returned no identity", name)
 	}
+	if err := c.grantNode(out.Node.UUID); err != nil {
+		return NodeIdentity{}, err
+	}
 	return NodeIdentity{Name: name, UUID: out.Node.UUID, Token: out.Token}, nil
+}
+
+func (c *Client) grantNode(uuid string) error {
+	var tenants struct {
+		ActiveTenantID uint `json:"active_tenant_id"`
+	}
+	if err := c.GetJSON("/api/v1/auth/tenants", &tenants); err != nil {
+		return err
+	}
+	if tenants.ActiveTenantID == 0 {
+		return fmt.Errorf("node grant has no active tenant")
+	}
+	reason := "L2 fleet resource fixture allocation"
+	capBody, _ := json.Marshal(map[string]any{"action": "tenant.grants.write", "target_tenant_id": tenants.ActiveTenantID, "reason": reason})
+	resp, err := c.do(http.MethodPost, "/api/v1/platform/capabilities", capBody)
+	if err != nil {
+		return err
+	}
+	var capability struct {
+		Capability string `json:"capability"`
+	}
+	status := resp.StatusCode
+	if err := json.NewDecoder(resp.Body).Decode(&capability); err != nil {
+		resp.Body.Close()
+		return err
+	}
+	resp.Body.Close()
+	if status != http.StatusCreated || capability.Capability == "" {
+		return fmt.Errorf("issue node grant capability: status %d", status)
+	}
+	for candidate := uint64(1); candidate <= 256; candidate++ {
+		body, _ := json.Marshal(map[string]any{"resource_type": "node", "resource_id": candidate, "actions": []string{"read", "use", "manage", "terminal"}})
+		req, err := http.NewRequest(http.MethodPut, c.base+fmt.Sprintf("/api/v1/platform/tenants/%d/grants", tenants.ActiveTenantID), bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Aiseed-Access-Reason", reason)
+		req.Header.Set("X-Aiseed-Platform-Capability", capability.Capability)
+		grantResp, err := c.http.Do(req)
+		if err != nil {
+			return err
+		}
+		grantResp.Body.Close()
+		if grantResp.StatusCode != http.StatusOK {
+			continue
+		}
+		var nodes struct {
+			Items []struct {
+				UUID string `json:"uuid"`
+			} `json:"items"`
+		}
+		if err := c.GetJSON("/api/v1/nodes", &nodes); err != nil {
+			continue
+		}
+		for _, node := range nodes.Items {
+			if node.UUID == uuid {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("could not grant node %q through platform API", uuid)
 }
 
 // RegisterLocalModel records weights that are already on a node as a model the

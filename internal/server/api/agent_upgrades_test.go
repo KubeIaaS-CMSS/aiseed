@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/agentupgrade"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -50,9 +52,11 @@ func newAgentUpgradeAPIRigForTarget(t *testing.T, target string) (*imageManifest
 	r := newImageManifestRun(t)
 	tr := &upgradeAPITransport{connections: map[string]agentupgrade.Connection{}}
 	for _, uuid := range []string{"upgrade-a", "upgrade-b", "upgrade-offline"} {
-		if _, err := r.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		node, err := r.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, r.store, node)
 		if err := r.store.SetNodeAgentInfo(uuid, "old-build", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -94,6 +98,28 @@ func previewUpgradeRequest(t *testing.T, r *imageManifestRun) (dto.AgentUpgradeP
 	return p, string(b)
 }
 
+const testBatchUpgradeReason = "upgrade during the maintenance window"
+
+func authorizedUpgradeCreate(t *testing.T, r *imageManifestRun, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	var req dto.AgentUpgradeCreateRequest
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatal(err)
+	}
+	proof := issueTestPlatformCapability(t, r.router, r.admin, map[string]any{
+		"action": auth.PlatformAgentUpgradeCreate, "target_upgrade_snapshot": agentUpgradeSnapshot(req), "reason": testBatchUpgradeReason,
+	})
+	return platformTestRequest(r.router, r.admin, proof, http.MethodPost, "/api/v1/agent-upgrades", body, "")
+}
+
+func authorizedUpgradeStop(t *testing.T, r *imageManifestRun, id uint) *httptest.ResponseRecorder {
+	t.Helper()
+	proof := issueTestPlatformCapability(t, r.router, r.admin, map[string]any{
+		"action": auth.PlatformAgentUpgradeStop, "target_upgrade_run_id": id, "reason": testBatchUpgradeReason,
+	})
+	return platformTestRequest(r.router, r.admin, proof, http.MethodPost, fmt.Sprintf("/api/v1/agent-upgrades/%d/stop", id), "", "")
+}
+
 func TestAgentUpgradePreviewCreateWireAndIdempotency(t *testing.T) {
 	r, _ := newAgentUpgradeAPIRig(t)
 	p, body := previewUpgradeRequest(t, r)
@@ -109,7 +135,7 @@ func TestAgentUpgradePreviewCreateWireAndIdempotency(t *testing.T) {
 	if len(again.NodeUUIDs) != 3 {
 		t.Fatalf("all scope leaked current page: %s", filtered.Body)
 	}
-	create := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body)
+	create := authorizedUpgradeCreate(t, r, body)
 	if create.Code != http.StatusAccepted {
 		t.Fatalf("create %d %s", create.Code, create.Body)
 	}
@@ -125,14 +151,14 @@ func TestAgentUpgradePreviewCreateWireAndIdempotency(t *testing.T) {
 			t.Fatalf("internal field leaked: %s", create.Body)
 		}
 	}
-	replay := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body)
+	replay := authorizedUpgradeCreate(t, r, body)
 	var replayRun dto.AgentUpgradeRun
 	_ = json.Unmarshal(replay.Body.Bytes(), &replayRun)
 	if replay.Code != http.StatusAccepted || replayRun.ID != run.ID {
 		t.Fatalf("replay %d %s", replay.Code, replay.Body)
 	}
 	changed := strings.Replace(body, "target-build", "other-build", 1)
-	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", changed); rec.Code != http.StatusConflict {
+	if rec := authorizedUpgradeCreate(t, r, changed); rec.Code != http.StatusConflict {
 		t.Fatalf("changed replay %d %s", rec.Code, rec.Body)
 	}
 	list := r.do(http.MethodGet, "/api/v1/agent-upgrades?page=1&page_size=1", "", "")
@@ -151,13 +177,13 @@ func TestAgentUpgradePreviewCreateWireAndIdempotency(t *testing.T) {
 	if items.Code != 200 || ip.Total != 2 || len(ip.Items) != 1 || ip.Items[0].Phase != "queued" || ip.Items[0].CurrentVersion != "old-build" || ip.Items[0].TargetVersion != "target-build" {
 		t.Fatalf("items %d %s", items.Code, items.Body)
 	}
-	stop := r.do(http.MethodPost, fmt.Sprintf("/api/v1/agent-upgrades/%d/stop", run.ID), "", "")
+	stop := authorizedUpgradeStop(t, r, run.ID)
 	var stopped dto.AgentUpgradeRun
 	_ = json.Unmarshal(stop.Body.Bytes(), &stopped)
 	if stop.Code != 202 || stopped.Counts.Cancelled != 2 || stopped.Counts.Skipped != 1 || stopped.Counts.Processed != 3 {
 		t.Fatalf("stop %d %s", stop.Code, stop.Body)
 	}
-	stopAgain := r.do(http.MethodPost, fmt.Sprintf("/api/v1/agent-upgrades/%d/stop", run.ID), "", "")
+	stopAgain := authorizedUpgradeStop(t, r, run.ID)
 	if stopAgain.Code != 202 {
 		t.Fatalf("repeat stop %d %s", stopAgain.Code, stopAgain.Body)
 	}
@@ -185,18 +211,12 @@ func TestAgentUpgradeRoutesAuthAndValidation(t *testing.T) {
 		}
 	}
 	_, viewer := roleTestToken(t, r.store, "user")
-	for _, tc := range routes {
-		if tc.method == "POST" {
-			r.admin = viewer
-			rec := r.do(tc.method, tc.path, "application/json", tc.body)
-			if rec.Code != 403 {
-				t.Fatalf("viewer %s=%d %s", tc.path, rec.Code, rec.Body)
-			}
-		}
-	}
 	r.admin = viewer
-	if rec := r.do("GET", "/api/v1/agent-upgrades/summary", "", ""); rec.Code != http.StatusOK {
-		t.Fatalf("viewer summary: %d", rec.Code)
+	for _, tc := range routes {
+		rec := r.do(tc.method, tc.path, "application/json", tc.body)
+		if rec.Code != 403 {
+			t.Fatalf("viewer %s %s=%d %s", tc.method, tc.path, rec.Code, rec.Body)
+		}
 	}
 	r.admin = admin
 	for _, tc := range []struct {
@@ -215,7 +235,7 @@ func TestAgentUpgradeRoutesAuthAndValidation(t *testing.T) {
 		// The stage a node drains in is a phase like any other: the filter
 		// takes it (the run is missing, so 404, not a rejected value).
 		{"GET", "/api/v1/agent-upgrades/999999/items?state=draining", "", 404},
-		{"POST", "/api/v1/agent-upgrades/999999/stop", "", 404},
+		{"POST", "/api/v1/agent-upgrades/999999/stop", "", 403},
 		{"DELETE", "/api/v1/agent-upgrades", "", 405},
 	} {
 		rec := r.do(tc.method, tc.path, "application/json", tc.body)
@@ -227,7 +247,9 @@ func TestAgentUpgradeRoutesAuthAndValidation(t *testing.T) {
 
 func TestSingleAgentUpgradeUsesSharedBatchSlot(t *testing.T) {
 	r, _ := newAgentUpgradeAPIRig(t)
-	rec := r.do(http.MethodPost, "/api/v1/nodes/upgrade-a/upgrade", "", "")
+	const reason = "upgrade the test node"
+	proof := platformTestNodeCapability(t, r.router, r.admin, auth.PlatformNodeUpgrade, "upgrade-a", reason)
+	rec := platformTestRequest(r.router, r.admin, proof, http.MethodPost, "/api/v1/nodes/upgrade-a/upgrade", "", reason)
 	var out struct {
 		Status string `json:"status"`
 		RunID  uint   `json:"run_id"`
@@ -237,7 +259,7 @@ func TestSingleAgentUpgradeUsesSharedBatchSlot(t *testing.T) {
 		t.Fatalf("single %d %s", rec.Code, rec.Body)
 	}
 	_, body := previewUpgradeRequest(t, r)
-	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); rec.Code != 409 {
+	if rec := authorizedUpgradeCreate(t, r, body); rec.Code != 409 {
 		t.Fatalf("single slot bypassed %d %s", rec.Code, rec.Body)
 	}
 }
@@ -267,7 +289,7 @@ func TestServerUpgradeUsesAgentUpgradeGate(t *testing.T) {
 	t.Run("active task blocks installation", func(t *testing.T) {
 		r, _ := newAgentUpgradeAPIRig(t)
 		_, body := previewUpgradeRequest(t, r)
-		if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); rec.Code != 202 {
+		if rec := authorizedUpgradeCreate(t, r, body); rec.Code != 202 {
 			t.Fatalf("create %d %s", rec.Code, rec.Body)
 		}
 		server := &upgradingServer{}
@@ -288,7 +310,7 @@ func TestServerUpgradeUsesAgentUpgradeGate(t *testing.T) {
 			t.Fatal("bad archive accepted")
 		}
 		_, body := previewUpgradeRequest(t, r)
-		if got := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); got.Code != 202 {
+		if got := authorizedUpgradeCreate(t, r, body); got.Code != 202 {
 			t.Fatalf("maintenance not released: %d %s", got.Code, got.Body)
 		}
 	})
@@ -300,7 +322,7 @@ func TestServerUpgradeUsesAgentUpgradeGate(t *testing.T) {
 		if rec := r.do(http.MethodPost, "/api/v1/updates/server/upload", "application/octet-stream", "archive"); rec.Code != 202 {
 			t.Fatalf("server %d %s", rec.Code, rec.Body)
 		}
-		if got := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); got.Code != 409 {
+		if got := authorizedUpgradeCreate(t, r, body); got.Code != 409 {
 			t.Fatalf("new task during server restart=%d %s", got.Code, got.Body)
 		}
 	})
@@ -333,7 +355,7 @@ func TestNodeAgentFleetCountsBeforeFilteringAndPaging(t *testing.T) {
 		t.Fatalf("offline view lost fleet counts: %+v", p)
 	}
 	_, body := previewUpgradeRequest(t, r)
-	rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body)
+	rec := authorizedUpgradeCreate(t, r, body)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("create: %s", rec.Body)
 	}
@@ -404,7 +426,7 @@ func TestAgentUpgradeRunAndItemsWireSlotsAndWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := r.store.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: a.ID, ServedName: "shared", Engine: "vllm", State: "active"})
+	d, err := r.store.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: a.ID, ServedName: "shared", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +436,7 @@ func TestAgentUpgradeRunAndItemsWireSlotsAndWaits(t *testing.T) {
 		}
 	}
 	_, body := previewUpgradeRequest(t, r)
-	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); rec.Code != 202 {
+	if rec := authorizedUpgradeCreate(t, r, body); rec.Code != 202 {
 		t.Fatalf("create %d %s", rec.Code, rec.Body)
 	}
 	held, err := r.store.AgentUpgradeItem(1, "upgrade-a")
@@ -491,7 +513,7 @@ func TestAgentUpgradeRunAndItemsWireSlotsAndWaits(t *testing.T) {
 func TestServerUpgradeSlotRefusalWireNamesCountAndBound(t *testing.T) {
 	r, _ := newAgentUpgradeAPIRig(t)
 	_, body := previewUpgradeRequest(t, r)
-	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades", "application/json", body); rec.Code != http.StatusAccepted {
+	if rec := authorizedUpgradeCreate(t, r, body); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Code)
 	}
 	items, err := r.store.AgentUpgradeItems(1)
@@ -511,7 +533,7 @@ func TestServerUpgradeSlotRefusalWireNamesCountAndBound(t *testing.T) {
 	if claimed, err := r.store.ClaimAgentUpgrade(chosen.ID, "old-upgrade-a", now, now.Add(17*time.Minute), store.AgentUpgradeSlots{Limit: agentupgrade.DefaultSlots, RunLimit: 1, HeldSince: now.Add(-5 * time.Minute)}); err != nil || !claimed {
 		t.Fatalf("claim=%v err=%v", claimed, err)
 	}
-	if rec := r.do(http.MethodPost, "/api/v1/agent-upgrades/1/stop", "application/json", `{}`); rec.Code != http.StatusAccepted {
+	if rec := authorizedUpgradeStop(t, r, 1); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Code)
 	}
 	server := &upgradingServer{}

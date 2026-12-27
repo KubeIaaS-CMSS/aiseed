@@ -15,7 +15,7 @@ func TestReplicaMasterIsTheReplicasOwnLeader(t *testing.T) {
 	first := &store.Node{ID: 1, UUID: "first"}
 	other := &store.Node{ID: 3, UUID: "other"}
 	group := netplan.Group{Ranks: map[uint]netplan.Resolved{1: {IP: "10.0.0.1"}, 3: {IP: "10.0.0.3"}}}
-	dep := &store.Deployment{ID: 7, NodeID: 1, MasterAddr: "192.168.9.1"}
+	dep := &store.Deployment{TenantID: 1, ID: 7, NodeID: 1, MasterAddr: "192.168.9.1"}
 
 	if got, err := replicaMaster(dep, first, group); err != nil || got != "192.168.9.1" {
 		t.Fatalf("first replica master = %q %v, want the stored override", got, err)
@@ -25,7 +25,7 @@ func TestReplicaMasterIsTheReplicasOwnLeader(t *testing.T) {
 	}
 	// The list now leads the first replica from node 3; the store cleared the
 	// address stored for node 1.
-	moved := &store.Deployment{ID: 7, NodeID: 3}
+	moved := &store.Deployment{TenantID: 1, ID: 7, NodeID: 3}
 	if got, err := replicaMaster(moved, other, group); err != nil || got != "10.0.0.3" {
 		t.Fatalf("moved first replica's master = %q %v, want its new leader", got, err)
 	}

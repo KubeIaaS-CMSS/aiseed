@@ -25,9 +25,11 @@ func twoCardFixture(t *testing.T) (*apiHandlers, *store.Store, uint) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("two-card", store.HashToken("token"), "two-card"); err != nil {
+	grantedNode714, err := st.RegisterNode("two-card", store.HashToken("token"), "two-card")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode714)
 	card := func(index int) proto.GPUInfo {
 		return proto.GPUInfo{Index: index, Name: "NVIDIA RTX 4090", Vendor: "nvidia", ArchID: "sm_89", ComputeCapability: "8.9", MemoryTotalBytes: 24 << 30, Healthy: true}
 	}
@@ -50,14 +52,14 @@ func twoCardFixture(t *testing.T) (*apiHandlers, *store.Store, uint) {
 func createOnTwoCards(t *testing.T, h *apiHandlers, body string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	return rec.Code, rec.Body.String()
 }
 
 func cloneOf(t *testing.T, h *apiHandlers, id uint) dto.Deployment {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", id), strings.NewReader(`{}`)), id))
+	h.cloneDeployment(rec, withID(tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", id), strings.NewReader(`{}`)), id))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("clone = %d %s", rec.Code, rec.Body)
 	}
@@ -269,7 +271,7 @@ func TestCreateAndEvaluateRefuseAManualScriptThatLeavesAssignedGPUsIdle(t *testi
 	}
 
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(request)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(request)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("evaluate = %d %s", rec.Code, rec.Body)
 	}

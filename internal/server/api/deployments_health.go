@@ -11,6 +11,31 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
+// ensureTenantDeployment is the API boundary for monitor routes that name a
+// deployment. The monitor service receives a numeric ID, so ownership is
+// checked before invoking it.
+func (a *apiHandlers) ensureTenantDeployment(w http.ResponseWriter, r *http.Request, id uint) bool {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return false
+	}
+	if a.d.Store == nil {
+		writeErr(w, http.StatusNotFound, tenantNotFoundError())
+		return false
+	}
+	if _, err := a.d.Store.GetDeploymentForTenant(id, tenantID); err != nil {
+		if isStoreNotFound(err) {
+			if _, err := a.d.Store.DeletedDeploymentForTenant(id, tenantID); err == nil {
+				return true
+			}
+		}
+		writeErr(w, http.StatusNotFound, tenantNotFoundError())
+		return false
+	}
+	return true
+}
+
 // A deployment's health check (internal/server/healthcheck) is a setting of
 // the deployment: on or off and how long a check waits. Changing it restarts
 // nothing; the next round of checks follows it.
@@ -18,7 +43,7 @@ import (
 // setHealthCheck answers PUT /deployments/{id}/health-check.
 func (a *apiHandlers) setHealthCheck(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	dep, err := a.d.Store.GetDeployment(id)
+	dep, err := a.deploymentForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -37,7 +62,7 @@ func (a *apiHandlers) setHealthCheck(w http.ResponseWriter, r *http.Request) {
 		threshold = body.ThresholdSec
 	}
 	if body.Enabled {
-		model, _ := a.d.Store.GetModel(dep.ModelID)
+		model, _ := a.modelForRequest(r.Context(), dep.ModelID)
 		if !deployment.HealthCheckable(model) {
 			writeErr(w, http.StatusBadRequest, deployment.HealthUncheckableError())
 			return

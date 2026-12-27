@@ -86,6 +86,20 @@ func TestPicoLikeTemplateResolvesEachRanksLaunch(t *testing.T) {
 	}
 	for _, node := range nodes {
 		env.WaitNodeOnline(t, node.Name)
+		usage, err := json.Marshal([]proto.PathUsage{{
+			Kind: proto.PathKindManagedDirs, Path: "/var/lib/aiseed/runtime-mounts/managed-dir",
+			TotalBytes: 64 << 30, AvailableBytes: 64 << 30,
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// This integration test exercises rank-specific launch assembly, not
+		// host disk capacity. Report a deterministic managed-dir filesystem so
+		// the real admission rule does not depend on the test host's free space.
+		if err := env.Store().DB().Model(&store.Node{}).Where("uuid = ?", node.UUID).
+			Updates(map[string]any{"path_usage": string(usage), "path_usage_observed_at": time.Now().UTC()}).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// Each rank's part is already on its own node, as a recipe's operator

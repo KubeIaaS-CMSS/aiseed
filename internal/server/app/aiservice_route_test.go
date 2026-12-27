@@ -56,7 +56,7 @@ func TestAIServiceRouteFollowsTheStoredChoice(t *testing.T) {
 		ProxyMode: string(aihelper.ProxyCustom), ProxyURL: "enc:v1:not-a-sealed-value"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi"}); !errors.Is(err, errNoAI) {
+	if _, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "hi"}); !errors.Is(err, errNoAI) {
 		t.Fatalf("unsealable proxy = %v, want errNoAI", err)
 	}
 }

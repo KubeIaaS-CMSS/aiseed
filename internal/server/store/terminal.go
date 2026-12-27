@@ -161,3 +161,18 @@ func (s *Store) TerminalSessions(limit int) ([]TerminalSession, error) {
 	err := s.db.Order("started_at desc").Limit(limit).Find(&out).Error
 	return out, err
 }
+
+// TerminalSessionsForTenant returns only terminal audit rows captured under
+// the active tenant. A session keeps its admission tenant even after a node
+// grant changes, so historical records cannot cross tenant boundaries.
+func (s *Store) TerminalSessionsForTenant(tenantID uint, limit int) ([]TerminalSession, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	var out []TerminalSession
+	err := s.db.Where("tenant_id = ?", tenantID).Order("started_at desc").Limit(limit).Find(&out).Error
+	return out, err
+}

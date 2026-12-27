@@ -50,6 +50,7 @@ type Sessions interface {
 
 // Request describes a session an operator is asking for.
 type Request struct {
+	TenantID uint
 	UserID   uint
 	Username string
 	NodeUUID string
@@ -125,6 +126,7 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 	m.mu.Unlock()
 
 	rec, err := m.sessions.CreateTerminalSession(&store.TerminalSession{
+		TenantID: req.TenantID,
 		UserID:   req.UserID,
 		Username: req.Username,
 		NodeUUID: req.NodeUUID,

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/monitor"
 	"aiseed.ai/aiseed/internal/server/tsdb"
 )
 
@@ -29,6 +30,47 @@ func TestGroupSeriesByAggregations(t *testing.T) {
 	counter := []tsdb.Series{{Points: []tsdb.Point{{TimeMS: 0, Value: 0}, {TimeMS: 1000, Value: 10}}}}
 	if rate := groupSeriesBy(counter, "", "rate"); len(rate) != 1 || len(rate[0].Points) != 1 || rate[0].Points[0].Value != 10 {
 		t.Fatalf("rate = %+v, want 10/s over the 1s gap", rate)
+	}
+}
+
+func TestBuildSeriesFiltersTenantScopedMetrics(t *testing.T) {
+	store := newTestStore(t)
+	for _, sample := range []struct {
+		labels map[string]string
+		value  float64
+	}{
+		{map[string]string{"deployment": "1", "node": "n1"}, 10},
+		// Control-plane metrics such as proxy accounting use the synthetic
+		// server node label; the deployment still establishes tenant ownership.
+		{map[string]string{"deployment": "1", "node": "server"}, 5},
+		{map[string]string{"deployment": "2", "node": "n2"}, 20},
+		{map[string]string{"node": "n1", "gpu": "0"}, 30},
+		{map[string]string{"node": "n2", "gpu": "0"}, 40},
+		{map[string]string{"gpu": "9"}, 50},
+		{map[string]string{"node": "n1", "gpu": "1"}, 60},
+		{map[string]string{"node": "n1", "gpu": "0", "gpu_uuid": "other"}, 70},
+		{map[string]string{"node": "n1", "tenant_id": "2"}, 80},
+		{map[string]string{"node": "n1", "benchmark": "2"}, 90},
+	} {
+		writeSample(t, store, "aiseed_gpu_utilization", sample.labels, sample.value, baseTime)
+	}
+	svc := New(Deps{
+		TSDB:     store,
+		TenantID: func(context.Context) uint { return 1 },
+		Inventory: inventoryFunc(monitor.Inventory{
+			Deployments: []monitor.DeploymentRef{{ID: 1}},
+			Instances:   []monitor.InstanceRef{{UUID: "i1", DeploymentID: 1}},
+			Nodes:       []monitor.NodeRef{{UUID: "n1"}},
+			GPUs:        []monitor.GPURef{{NodeUUID: "n1", Index: 0, UUID: "visible"}},
+		}),
+		Now: func() time.Time { return baseTime.Add(time.Second) },
+	})
+	out, err := svc.buildSeries(context.Background(), "aiseed_gpu_utilization", "", "sum", time.Hour, 30*time.Second)
+	if err != nil {
+		t.Fatalf("buildSeries: %v", err)
+	}
+	if len(out) != 1 || len(out[0].Points) != 1 || out[0].Points[0][1] != 45 {
+		t.Fatalf("tenant series = %+v, want deployment 1 + node n1 + synthetic server = 45", out)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 func TestGPUDescriptionLimitRejectsReservationWithoutChangingCloud(t *testing.T) {
 	_, svc, fixture := newCloudRuntimeFixture(t)
 	fixture.description.Store(strings.Repeat("原", 2048))
-	err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "too-long", GPUIndexes: []int{0}})
+	err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "too-long", GPUIndexes: []int{0}})
 	if err == nil || !strings.Contains(err.Error(), "description") || fixture.writes.Load() != 0 || fixture.gpu.Load() {
 		t.Fatalf("oversized description must fail before a Cloud mutation: err=%v writes=%d", err, fixture.writes.Load())
 	}
@@ -24,7 +24,7 @@ func TestGPUOwnershipRequiresAnEnrolledServerAddress(t *testing.T) {
 	if err := st.SetNodeServerURL("cloud-node", ""); err != nil {
 		t.Fatal(err)
 	}
-	err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "no-address", GPUIndexes: []int{0}})
+	err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "no-address", GPUIndexes: []int{0}})
 	if err == nil || fixture.writes.Load() != 0 {
 		t.Fatalf("missing server address must not produce an anonymous reservation: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestInterruptedGPUReservationRequiresStateAndDescription(t *testing.T) {
 	st, svc, fixture := newCloudRuntimeFixture(t)
 	fixture.reserveFailureStatus.Store(http.StatusGatewayTimeout)
 	fixture.reserveBeforeTimeout.Store(true)
-	request := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "interrupted-description", GPUIndexes: []int{0}}
+	request := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "interrupted-description", GPUIndexes: []int{0}}
 	if err := svc.BeforeCreate(t.Context(), request); err == nil {
 		t.Fatal("fixture must interrupt the reservation response")
 	}

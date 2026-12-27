@@ -20,6 +20,11 @@ import (
 // deployment.TemplateWeightMatchesModel, the rule the create path enforces (a rank-scoped source offers only rank 0's
 // artifact, the deployment's own model).
 func (a *apiHandlers) listTemplateWeightModels(w http.ResponseWriter, r *http.Request) {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return
+	}
 	query := r.URL.Query()
 	templateID, err := strconv.ParseUint(strings.TrimSpace(query.Get("template_id")), 10, 64)
 	specSource, specName := strings.TrimSpace(query.Get("spec_source")), strings.TrimSpace(query.Get("spec_name"))
@@ -41,7 +46,8 @@ func (a *apiHandlers) listTemplateWeightModels(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	candidates, err := a.d.Store.ModelArtifactsBySourceIDs(deployment.WeightSourceRepoIDs(sources)...)
+	var candidates []store.Model
+	candidates, err = a.d.Store.ModelArtifactsBySourceIDsForTenant(tenantID, deployment.WeightSourceRepoIDs(sources)...)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -66,7 +72,7 @@ func (a *apiHandlers) listTemplateWeightModels(w http.ResponseWriter, r *http.Re
 		if !serving[candidates[i].ID] {
 			continue
 		}
-		model, err := a.d.Store.GetModel(candidates[i].ID)
+		model, err := a.modelForRequest(r.Context(), candidates[i].ID)
 		if err != nil {
 			continue // deleted since the lookup
 		}

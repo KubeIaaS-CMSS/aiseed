@@ -75,6 +75,7 @@ export default function AICard() {
   const columns: ColumnsType<AIConfig> = [
     { title: t("ai.name"), dataIndex: "name" },
     { title: t("ai.source"), dataIndex: "source", width: 180, render: (source: AIConfig["source"]) => source === "inference_service" ? t("ai.sourceInferenceService") : t("ai.sourceExternal") },
+    { title: t("ai.preset"), dataIndex: "preset", render: (preset: string, c: AIConfig) => c.source === "inference_service" ? "—" : t(`ai.presetName.${preset}`, { defaultValue: preset || "—" }) },
     {
       title: t("ai.baseUrl"),
       dataIndex: "base_url",

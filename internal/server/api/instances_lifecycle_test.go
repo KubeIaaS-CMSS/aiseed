@@ -16,7 +16,7 @@ import (
 )
 
 func instanceRequest(h http.HandlerFunc, uuid, query string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/"+query, nil)
+	req := tenantHTTPRequest(http.MethodPost, "/"+query, nil)
 	routeCtx := chi.NewRouteContext()
 	routeCtx.URLParams.Add("uuid", uuid)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
@@ -32,11 +32,11 @@ func replicaFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 	h, st, _ := createPDForOps(t)
 	nodeA, _ := st.NodeByUUID("pd-a")
 	nodeB, _ := st.NodeByUUID("pd-b")
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: nodeA.ID, Replicas: 2})
+	plain, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", State: "active", NodeID: nodeA.ID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	multi, err := st.CreateDeployment(&store.Deployment{Name: "multi", ServedName: "multi", State: "active", NodeID: nodeA.ID, NodeIDs: fmt.Sprintf("[%d,%d]", nodeA.ID, nodeB.ID), NNodes: 2, Replicas: 1, Placement: `{"tp":2,"pp":1}`})
+	multi, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "multi", ServedName: "multi", State: "active", NodeID: nodeA.ID, NodeIDs: fmt.Sprintf("[%d,%d]", nodeA.ID, nodeB.ID), NNodes: 2, Replicas: 1, Placement: `{"tp":2,"pp":1}`})
 	if err != nil {
 		t.Fatal(err)
 	}

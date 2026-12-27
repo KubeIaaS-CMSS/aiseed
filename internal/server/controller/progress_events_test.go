@@ -37,7 +37,7 @@ func TestProgressNotificationsDoNotQueueReconciles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: 1, NodeID: node.ID, State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, ModelID: 1, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

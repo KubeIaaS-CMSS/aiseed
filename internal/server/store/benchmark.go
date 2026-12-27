@@ -47,9 +47,29 @@ func (s *Store) GetBenchmarkRun(id uint) (*BenchmarkRun, error) {
 	return &r, err
 }
 
+func (s *Store) GetBenchmarkRunForTenant(id, tenantID uint) (*BenchmarkRun, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var r BenchmarkRun
+	err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&r).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
 func (s *Store) ListBenchmarkRuns() ([]BenchmarkRun, error) {
 	var out []BenchmarkRun
 	return out, s.db.Order("id desc").Find(&out).Error
+}
+
+func (s *Store) ListBenchmarkRunsForTenant(tenantID uint) ([]BenchmarkRun, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var out []BenchmarkRun
+	return out, s.db.Where("tenant_id = ?", tenantID).Order("id desc").Find(&out).Error
 }
 
 // CountActiveBenchmarkRuns counts the runs admitted and not yet finished;
@@ -64,9 +84,30 @@ func (s *Store) ListBenchmarkPoints(runID uint) ([]BenchmarkPoint, error) {
 	return out, s.db.Where("run_id = ?", runID).Order("seq asc").Find(&out).Error
 }
 
+func (s *Store) ListBenchmarkPointsForTenant(runID, tenantID uint) ([]BenchmarkPoint, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var out []BenchmarkPoint
+	err := s.db.Where("run_id = ? AND run_id IN (SELECT id FROM benchmark_runs WHERE tenant_id = ?)", runID, tenantID).Order("seq asc").Find(&out).Error
+	return out, err
+}
+
 func (s *Store) GetBenchmarkPoint(runID uint, seq int) (*BenchmarkPoint, error) {
 	var point BenchmarkPoint
 	err := s.db.Where("run_id = ? AND seq = ?", runID, seq).First(&point).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &point, err
+}
+
+func (s *Store) GetBenchmarkPointForTenant(runID uint, seq int, tenantID uint) (*BenchmarkPoint, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var point BenchmarkPoint
+	err := s.db.Where("run_id = ? AND seq = ? AND run_id IN (SELECT id FROM benchmark_runs WHERE tenant_id = ?)", runID, seq, tenantID).First(&point).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -90,13 +131,59 @@ func (s *Store) UpsertBenchmarkPoint(p *BenchmarkPoint) error {
 	return s.db.Save(p).Error
 }
 
+// UpsertBenchmarkPointForTenant writes a point only when its parent run is
+// owned by tenantID. The point deliberately does not duplicate TenantID; the
+// run is its ownership boundary.
+func (s *Store) UpsertBenchmarkPointForTenant(p *BenchmarkPoint, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	if _, err := s.GetBenchmarkRunForTenant(p.RunID, tenantID); err != nil {
+		return err
+	}
+	return s.UpsertBenchmarkPoint(p)
+}
+
 func (s *Store) SetBenchmarkPointDetail(runID uint, seq int, path string) error {
 	return s.db.Model(&BenchmarkPoint{}).Where("run_id = ? AND seq = ?", runID, seq).Update("detail_path", path).Error
+}
+
+// SetBenchmarkPointDetailForTenant keeps retained detail inside the run's
+// tenant scope. Detail paths are derived from the run and must not be changed
+// through an unrelated tenant's request or callback.
+func (s *Store) SetBenchmarkPointDetailForTenant(runID uint, seq int, path string, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	result := s.db.Model(&BenchmarkPoint{}).
+		Where("run_id = ? AND seq = ? AND run_id IN (SELECT id FROM benchmark_runs WHERE tenant_id = ?)", runID, seq, tenantID).
+		Update("detail_path", path)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) CancelBenchmarkRun(id uint, reason string) error {
 	_, err := s.CancelBenchmarkRunAndCheckExecution(id, reason)
 	return err
+}
+
+// CancelBenchmarkRunForTenant is the request-path form of cancellation. A
+// caller must identify the active tenant; a zero tenant is never treated as a
+// wildcard here.
+func (s *Store) CancelBenchmarkRunForTenant(id, tenantID uint, reason string) (bool, error) {
+	if tenantID == 0 {
+		return false, ErrTenantContextRequired
+	}
+	run, err := s.GetBenchmarkRunForTenant(id, tenantID)
+	if err != nil {
+		return false, err
+	}
+	return s.cancelBenchmarkRun(run, reason, tenantID)
 }
 
 // CancelBenchmarkRunAndCheckExecution commits cancellation and says whether an
@@ -107,6 +194,11 @@ func (s *Store) CancelBenchmarkRunAndCheckExecution(id uint, reason string) (boo
 	if err != nil {
 		return false, err
 	}
+	return s.cancelBenchmarkRun(run, reason, 0)
+}
+
+func (s *Store) cancelBenchmarkRun(run *BenchmarkRun, reason string, tenantID uint) (bool, error) {
+	id := run.ID
 	if terminalBenchmarkState(run.State) {
 		return run.State == "canceled", nil
 	}
@@ -117,21 +209,58 @@ func (s *Store) CancelBenchmarkRunAndCheckExecution(id uint, reason string) (boo
 			s.Bus.PublishChange("benchmark", fmt.Sprint(id), "canceled")
 		}
 	}
-	if run.State == "queued" {
-		result := s.db.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", id, "queued").Updates(updates)
-		if result.Error != nil {
-			return false, result.Error
+	where := func(db *gorm.DB) *gorm.DB {
+		q := db.Where("id = ?", id)
+		if tenantID != 0 {
+			q = q.Where("tenant_id = ?", tenantID)
 		}
-		if result.RowsAffected > 0 {
+		return q
+	}
+	auditChainMu.Lock()
+	defer auditChainMu.Unlock()
+	if run.State == "queued" {
+		changed := false
+		err := s.db.Transaction(func(tx *gorm.DB) error {
+			result := where(tx.Model(&BenchmarkRun{})).Where("state = ?", "queued").Updates(updates)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return nil
+			}
+			changed = true
+			if err := releaseTenantReservationsTx(tx, run.TenantID, "benchmark", id, now); err != nil {
+				return err
+			}
+			return appendAuditEventTx(tx, &AuditEvent{TenantID: run.TenantID, ActorTenantID: run.TenantID, Action: "benchmark.cancel", ResourceType: "benchmark", ResourceID: fmt.Sprint(id), ResultCode: "OK"})
+		})
+		if err != nil {
+			return false, err
+		}
+		if changed {
 			publish()
 			return false, nil
 		}
 	}
-	result := s.db.Model(&BenchmarkRun{}).Where("id = ? AND state IN ?", id, []string{"", "pending", "running"}).Updates(updates)
-	if result.Error != nil {
-		return false, result.Error
+	changed := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := where(tx.Model(&BenchmarkRun{})).Where("state IN ?", []string{"", "pending", "running"}).Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		changed = true
+		if err := releaseTenantReservationsTx(tx, run.TenantID, "benchmark", id, now); err != nil {
+			return err
+		}
+		return appendAuditEventTx(tx, &AuditEvent{TenantID: run.TenantID, ActorTenantID: run.TenantID, Action: "benchmark.cancel", ResourceType: "benchmark", ResourceID: fmt.Sprint(id), ResultCode: "OK"})
+	})
+	if err != nil {
+		return false, err
 	}
-	if result.RowsAffected > 0 {
+	if changed {
 		publish()
 		return true, nil
 	}
@@ -147,14 +276,43 @@ func (s *Store) DeleteBenchmarkRun(id uint) error {
 	if err != nil {
 		return err
 	}
+	return s.deleteBenchmarkRun(run, 0)
+}
+
+// DeleteBenchmarkRunForTenant deletes only a terminal run owned by tenantID.
+func (s *Store) DeleteBenchmarkRunForTenant(id, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	run, err := s.GetBenchmarkRunForTenant(id, tenantID)
+	if err != nil {
+		return err
+	}
+	return s.deleteBenchmarkRun(run, tenantID)
+}
+
+func (s *Store) deleteBenchmarkRun(run *BenchmarkRun, tenantID uint) error {
+	id := run.ID
 	if BenchmarkRunOpen(run.State) {
 		return ErrBenchmarkActive
 	}
+	auditChainMu.Lock()
+	defer auditChainMu.Unlock()
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := releaseTenantReservationsTx(tx, run.TenantID, "benchmark", id, time.Now().UTC()); err != nil {
+			return err
+		}
 		if err := tx.Where("run_id = ?", id).Delete(&BenchmarkPoint{}).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&BenchmarkRun{}, id).Error
+		q := tx.Where("id = ?", id)
+		if tenantID != 0 {
+			q = q.Where("tenant_id = ?", tenantID)
+		}
+		if err := q.Delete(&BenchmarkRun{}).Error; err != nil {
+			return err
+		}
+		return appendAuditEventTx(tx, &AuditEvent{TenantID: run.TenantID, ActorTenantID: run.TenantID, Action: "benchmark.delete", ResourceType: "benchmark", ResourceID: fmt.Sprint(id), ResultCode: "OK"})
 	}); err != nil {
 		return err
 	}
@@ -260,14 +418,26 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 				}
 			}
 		}
+		if st.State == "running" {
+			if err := promoteTenantReservationsTx(tx, run.TenantID, "benchmark", st.ID, now); err != nil {
+				return err
+			}
+		}
 		if st.State == "done" || st.State == "failed" {
 			points, err := scoped.ListBenchmarkPoints(st.ID)
 			if err != nil {
 				return err
 			}
 			if verdict, ok := computeBenchmarkVerdict(run, points, st); ok {
-				return tx.Model(&BenchmarkRun{}).Where("id = ?", st.ID).
-					Update("verdict", string(mustJSON(verdict))).Error
+				if err := tx.Model(&BenchmarkRun{}).Where("id = ?", st.ID).
+					Update("verdict", string(mustJSON(verdict))).Error; err != nil {
+					return err
+				}
+			}
+		}
+		if st.State == "done" || st.State == "failed" || st.State == "canceled" {
+			if err := releaseTenantReservationsTx(tx, run.TenantID, "benchmark", st.ID, now); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -409,24 +579,4 @@ func decodeBenchmarkPoint(raw []byte) (BenchmarkPoint, bool) {
 		p.LongTail = string(w.LongTail)
 	}
 	return p, true
-}
-func terminalBenchmarkState(s string) bool { return s == "done" || s == "failed" || s == "canceled" }
-
-func validBenchmarkTransition(from, to string) bool {
-	if to == "" {
-		return false
-	}
-	if from == "queued" {
-		// Admission, cancellation, the wait limit and a vanished target
-		// (ADR 0097); executor reports never move a queued run, see
-		// ApplyBenchmarkStatus.
-		return to == "pending" || to == "failed" || to == "canceled"
-	}
-	if from == "" || from == "pending" {
-		return to == "pending" || to == "running" || terminalBenchmarkState(to)
-	}
-	if from == "running" {
-		return to == "running" || terminalBenchmarkState(to)
-	}
-	return false
 }

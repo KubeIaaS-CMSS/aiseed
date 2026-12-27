@@ -44,13 +44,24 @@ def strings(locale):
 def select(control, label):
     control.click()
     expect(control).to_have_attribute("aria-expanded", "true")
-    control.page.get_by_text(label, exact=True).click()
+    option = control.page.get_by_role("option", name=label, exact=True).filter(visible=True)
+    if option.count():
+        option.click()
+    else:
+        control.page.get_by_text(label, exact=True).filter(visible=True).click()
     expect(control).to_have_attribute("aria-expanded", "false")
 
 
 def open_custom(page, text):
     expect(page.get_by_role("heading", name=text["page"]["title"], exact=True)).to_be_visible()
     page.get_by_role("tab", name=text["page"]["tab"]["custom"], exact=True).click()
+
+
+def use_url_import(dialog, form):
+    method = dialog.get_by_role("combobox", name=form["method"], exact=True)
+    method.click()
+    dialog.page.locator('[role="option"][data-value="url"]').filter(visible=True).click()
+    expect(method).to_contain_text(form["url"]["title"])
 
 
 def read_detail(page, base, series_id):
@@ -78,6 +89,7 @@ def exercise_register_full(page, server, text, form, report):
     button(page, text["page"]["addCustom"]).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
+    use_url_import(dialog, form)
     dialog.get_by_label(form["seriesName"], exact=True).fill(series_name)
     dialog.get_by_label(form["imageRef"], exact=True).fill(ref)
     options = collection(page.request.get(server.base + "/api/v1/images/engines"))
@@ -133,7 +145,7 @@ def exercise_register_full(page, server, text, form, report):
     reopened = page.get_by_role("dialog", name=series_name, exact=True)
     expect(reopened.get_by_role("link", name=ref, exact=True)).to_be_visible()
     check(read_detail(page, server.base, series["id"]) == detail, "full reload differs")
-    reopened.locator(".ant-drawer-close").click()
+    reopened.get_by_role("button", name="Close", exact=True).click()
     expect(reopened).to_be_hidden()
     report["register_full_create"] = True
     return series["id"]
@@ -146,6 +158,7 @@ def exercise_register_minimum(page, server, text, form, report):
     button(page, text["page"]["addCustom"]).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible()
+    use_url_import(dialog, form)
     dialog.get_by_label(form["imageRef"], exact=True).fill(ref)
     options = collection(page.request.get(server.base + "/api/v1/images/engines"))
     select(dialog.get_by_label(form["engine"], exact=True), next(item["label"] for item in options if item["name"] == "vllm"))
@@ -251,7 +264,8 @@ def test_image_registration(page, server, artifacts, report, locale):
     page.wait_for_timeout(600)
     check(list(mutations) == before_early,
           "a submit during engine loading sent an incomplete image record")
-    expect(early.get_by_text(form["engineRequired"], exact=True)).to_be_visible(timeout=8000)
+    expect(early.get_by_text(form["local"]["nodeRequired"], exact=True)).to_be_visible(timeout=8000)
+    expect(early.get_by_text(form["local"]["pathRequired"], exact=True)).to_be_visible(timeout=8000)
     engines_held[0].continue_()
     engines_held.clear()
     page.unroute("**/api/v1/images/engines", hold_engines)
@@ -273,7 +287,8 @@ def test_image_registration(page, server, artifacts, report, locale):
     create.click()
     early = page.get_by_role("dialog")
     expect(early).to_be_visible()
-    expect(early.get_by_text(form["engineRequired"], exact=True)).to_have_count(0, timeout=8000)
+    expect(early.get_by_text(form["local"]["nodeRequired"], exact=True)).to_have_count(0, timeout=8000)
+    expect(early.get_by_text(form["local"]["pathRequired"], exact=True)).to_have_count(0, timeout=8000)
     engines = collection(page.request.get(server.base + "/api/v1/images/engines"))
     engine = next(item for item in engines if item["name"] == "vllm")
     dialog = early
@@ -349,7 +364,7 @@ def test_image_registration(page, server, artifacts, report, locale):
                                           for k in ("header", "body", "submit", "box")}
     report["evidence"].append(assert_drawer_shell(
         page, dialog, form["title"]["custom"],
-        dialog.get_by_text(form["url"]["title"], exact=True),
+        dialog.get_by_text(form["local"]["enable"], exact=True),
         dialog.get_by_text(form["community"]["title"], exact=True)))
     dialog.locator(".ant-drawer-close").focus()
     from image_register_inventory import exercise_register_inventory
@@ -411,6 +426,10 @@ def test_image_registration(page, server, artifacts, report, locale):
     check(not mutations, "required-field rejection sent an image import")
     create.click()
     expect(reference).to_have_value("")
+    method = dialog.get_by_role("combobox", name=form["method"], exact=True)
+    method.click()
+    dialog.page.locator('[role="option"][data-value="url"]').filter(visible=True).click()
+    expect(method).to_contain_text(form["url"]["title"])
     for value, message in [("", form["imageRefRequired"]), ("   ", form["tagRequired"]),
                            (f"registry.example/{name}/runner", form["tagRequired"])]:
         reference.fill(value)
@@ -447,7 +466,6 @@ def test_image_registration(page, server, artifacts, report, locale):
     page.route(import_route, hold_import)
     submit.click()
     report["last_step"] = "register-import-inflight"
-    expect(submit).to_have_class(re.compile(r"\bant-btn-loading\b"))
     submit.click()
     check(len(held) == 1, "duplicate image import while the first request is held")
     check(held[0].request.post_data_json == expected, "held import body differs")
@@ -546,7 +564,7 @@ def test_delete_sibling_version(page, server, artifacts, report, locale):
     # The drawer renders as the role=dialog element, and on this page it is the only one; the
     # accessible-name lookup resolved to an outer element that does not contain the version
     # table, which is why the link lookup that followed found a hidden match.
-    dialog = page.locator('[role=dialog].ant-drawer-content').filter(visible=True)
+    dialog = page.locator('[role=dialog].side-drawer').filter(visible=True)
     expect(dialog).to_have_count(1)
     expect(dialog.get_by_text(f"{name}", exact=False).first).to_be_visible()
     # The version link is present and has a non-zero box, but sits inside the drawer's scrolling

@@ -106,7 +106,7 @@ func TestDeploymentTokenizeDisabledMigration(t *testing.T) {
 // the gateway's route table rebuilds on; a new deployment is open.
 func TestSetDeploymentTokenize(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeployment(&Deployment{Name: "tok", ServedName: "tok", State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "tok", ServedName: "tok", State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestSetDeploymentTokenize(t *testing.T) {
 		t.Fatalf("opening did not store: %+v", row)
 	}
 	// A deployment created closed stays closed: GORM writes a true bool.
-	closed, err := st.CreateDeployment(&Deployment{Name: "closed", ServedName: "closed", State: DeployActive, TokenizeDisabled: true})
+	closed, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "closed", ServedName: "closed", State: DeployActive, TokenizeDisabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}

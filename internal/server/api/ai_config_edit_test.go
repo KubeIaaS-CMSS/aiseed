@@ -18,17 +18,22 @@ import (
 // aiConfigRig is a router over an in-memory store with a real secretbox, so a
 // key is encrypted the way production encrypts it, plus a token to call it.
 type aiConfigRig struct {
-	router http.Handler
-	store  *store.Store
-	box    *auth.Secretbox
-	signer *auth.TokenSigner
-	token  string
+	router   http.Handler
+	store    *store.Store
+	tenantID uint
+	box      *auth.Secretbox
+	signer   *auth.TokenSigner
+	token    string
 }
 
 func newAIConfigRig(t *testing.T, allowPrivateHosts ...string) *aiConfigRig {
 	t.Helper()
 	st, err := store.Open(":memory:", bus.New())
 	if err != nil {
+		t.Fatal(err)
+	}
+	var tenant store.Tenant
+	if err := st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
@@ -44,7 +49,7 @@ func newAIConfigRig(t *testing.T, allowPrivateHosts ...string) *aiConfigRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig := &aiConfigRig{store: st, box: box, signer: signer, token: token}
+	rig := &aiConfigRig{store: st, tenantID: tenant.ID, box: box, signer: signer, token: token}
 	rig.router = rig.routerAllowing(append([]string{"127.0.0.1"}, allowPrivateHosts...))
 	return rig
 }

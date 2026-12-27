@@ -53,13 +53,19 @@ func newTimelineRig(t *testing.T) *timelineRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// HTTP scheduling reads run with the default tenant selected by the
+	// management-session fixture.  Give that tenant the same read grant a
+	// production node would have; otherwise the tenant boundary correctly
+	// hides the node and the wire tests would exercise a 404 instead of the
+	// timeline contract.
+	grantTestNode(t, rig.st, node)
 	for i := 0; i < 2; i++ {
 		if err := rig.st.DB().Create(&store.GPU{NodeID: node.ID, Ident: fmt.Sprintf("g%d", i), Index: i, Name: "RTX 8000", MemoryTotal: 48 << 30}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	mk := func(name, level string) *store.Deployment {
-		dep, err := rig.st.CreateDeployment(presetDeployment(&store.Deployment{ModelID: 1, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
+		dep, err := rig.st.CreateDeployment(presetDeployment(&store.Deployment{TenantID: 1, ModelID: 1, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
 		if err != nil {
 			t.Fatal(err)
 		}

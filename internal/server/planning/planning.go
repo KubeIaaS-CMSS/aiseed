@@ -110,6 +110,10 @@ type Input struct {
 	// DeploymentID is the launching deployment's, zero for one not created
 	// yet: its own instances never give up their cards to it (launchYield).
 	DeploymentID uint
+	// TenantID scopes diagnostic identities. Capacity accounting still includes
+	// every tenant on a shared node, but holder names and instance UUIDs from a
+	// different tenant must not be written into this tenant's refusal event.
+	TenantID uint
 	// YieldPolicy is the launching deployment's (yieldpolicy.Never, Idle, ...):
 	// a sleeping deployment that does not share its cards with that policy
 	// keeps its whole claim on them (yieldpolicy.SharesCardsWith), so the
@@ -363,12 +367,18 @@ func (in Input) Evaluate(st *store.Store) Output {
 		shares := in.YieldPolicy != "" && in.YieldPolicy != yieldpolicy.Never
 		if !in.Unloaded && st != nil && (shares || view.reserved != nil || in.ExplainHolders) {
 			if insts, err := st.InstancesForNode(in.Node.ID); err == nil {
-				out.Yield = launchYield(st, in.Node, insts, in.DeploymentID, in.YieldPolicy, req, dtypeOK, dtypeReason, view)
+				tenantID := in.TenantID
+				if tenantID == 0 && in.DeploymentID != 0 {
+					if dep, err := st.GetDeployment(in.DeploymentID); err == nil {
+						tenantID = dep.TenantID
+					}
+				}
+				out.Yield = launchYield(st, in.Node, insts, in.DeploymentID, tenantID, in.YieldPolicy, req, dtypeOK, dtypeReason, view)
 				if out.Yield == nil {
-					out.Reserved = launchReserved(st, in.Node, insts, req, dtypeOK, dtypeReason, view)
+					out.Reserved = launchReserved(st, in.Node, insts, tenantID, req, dtypeOK, dtypeReason, view)
 				}
 				if out.Yield == nil && out.Reserved == nil && in.ExplainHolders {
-					out.Held = launchHeld(st, in.Node, insts, in.DeploymentID, in.YieldPolicy, req, dtypeOK, dtypeReason, view)
+					out.Held = launchHeld(st, in.Node, insts, in.DeploymentID, tenantID, in.YieldPolicy, req, dtypeOK, dtypeReason, view)
 				}
 			}
 		}

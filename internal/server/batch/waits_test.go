@@ -21,17 +21,17 @@ func (m *switchModels) set(name string, state ModelState) {
 	m.states[name] = state
 }
 
-func (m *switchModels) Lookup(name string) (ModelEntry, error) {
+func (m *switchModels) LookupForTenant(tenantID uint, name string) (ModelEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.lookups++
 	return fakeModels{states: m.states}.entry(name), nil
 }
 
-func (m *switchModels) List() ([]ModelEntry, error) {
+func (m *switchModels) ListForTenant(tenantID uint) ([]ModelEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return fakeModels{states: m.states}.List()
+	return fakeModels{states: m.states}.ListForTenant(tenantID)
 }
 
 func (m *switchModels) lookupCount() int {
@@ -102,7 +102,7 @@ type overlapModels struct {
 	max int
 }
 
-func (m *overlapModels) Lookup(name string) (ModelEntry, error) {
+func (m *overlapModels) LookupForTenant(tenantID uint, name string) (ModelEntry, error) {
 	m.mu.Lock()
 	m.in++
 	if m.in > m.max {
@@ -113,7 +113,7 @@ func (m *overlapModels) Lookup(name string) (ModelEntry, error) {
 	m.mu.Lock()
 	m.in--
 	m.mu.Unlock()
-	return m.fakeModels.Lookup(name)
+	return m.fakeModels.LookupForTenant(tenantID, name)
 }
 
 func (m *overlapModels) maxInFlight() int {

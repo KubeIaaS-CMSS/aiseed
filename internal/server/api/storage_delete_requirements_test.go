@@ -59,7 +59,7 @@ func TestStorageDeleteRequirements(t *testing.T) {
 			if err != nil || len(files) != 1 {
 				t.Fatalf("prepare model files: %+v, %v", files, err)
 			}
-			dep, err := f.st.CreateDeployment(&store.Deployment{Name: "reader", ServedName: "reader", ModelID: m.ID, State: store.DeployActive})
+			dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "reader", ServedName: "reader", ModelID: m.ID, State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +78,7 @@ func TestStorageDeleteRequirements(t *testing.T) {
 	t.Run("explicit_storage_requirement_blocks_delete", func(t *testing.T) {
 		f := newStorageDeleteFixture(t)
 		m := f.model("pinned", f.target)
-		dep, err := f.st.CreateDeploymentWithRequirements(&store.Deployment{Name: "pinned", ServedName: "pinned", ModelID: m.ID},
+		dep, err := f.st.CreateDeploymentWithRequirements(&store.Deployment{TenantID: 1, Name: "pinned", ServedName: "pinned", ModelID: m.ID},
 			nodelabel.Requirements{nodelabel.KeyStorage: {fmt.Sprint(f.target.ID)}})
 		if err != nil {
 			t.Fatal(err)
@@ -127,6 +127,7 @@ func newStorageDeleteFixture(t *testing.T, configure ...func(*Deps)) *storageDel
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	signer, token := roleTestToken(t, st, "admin")
 	f := &storageDeleteFixture{t: t, st: st, token: token, node: node}
 	d := Deps{Store: st, AuthSigner: signer, Online: func(string) bool { return true },
@@ -151,6 +152,7 @@ func (f *storageDeleteFixture) storage(name string) *store.Storage {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	grantStorageTestResource(f.t, f.st, store.ResourceTypeStorage, row.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	f.statuses = append(f.statuses, proto.StorageStatus{ID: row.ID, State: proto.StorageStateReady, Path: row.Path, Writable: true})
 	err = f.st.ApplyStorageStatus(f.node.ID, proto.StorageStatusReport{Storages: f.statuses})
 	if err != nil {

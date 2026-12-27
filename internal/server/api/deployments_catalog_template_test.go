@@ -27,7 +27,7 @@ type fakeCatalogTemplates struct {
 	calls []string
 }
 
-func (f *fakeCatalogTemplates) Export(_ context.Context, id uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
+func (f *fakeCatalogTemplates) Export(_ context.Context, _ uint, id uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
 	f.calls = append(f.calls, fmt.Sprintf("%d %v", id, includeEnv))
 	return f.out, f.err
 }

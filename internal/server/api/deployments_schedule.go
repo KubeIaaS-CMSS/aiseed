@@ -31,7 +31,7 @@ const (
 )
 
 func (a *apiHandlers) listSchedule(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -49,7 +49,7 @@ func (a *apiHandlers) listSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) createSchedule(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -66,7 +66,7 @@ func (a *apiHandlers) createSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) updateSchedule(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -93,7 +93,7 @@ func (a *apiHandlers) updateSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) deleteSchedule(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -237,13 +237,13 @@ func scheduleDTO(row store.LifecycleSchedule, now time.Time) dto.LifecycleSchedu
 
 // endWakeWaiting withdraws every wake of the deployment that waits for room.
 func (a *apiHandlers) endWakeWaiting(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	defer a.orders().Lock()()
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

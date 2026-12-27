@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,10 +46,10 @@ func newYieldPolicyRig(t *testing.T) *yieldPolicyRig {
 	return &yieldPolicyRig{
 		tokenRig: rig,
 		node:     node,
-		plain:    create(&store.Deployment{Name: "plain", Engine: "vllm", Replicas: 1}),
-		sleepy:   create(&store.Deployment{Name: "sleepy", Engine: "vllm", Sleepable: true, Replicas: 1}),
-		multi:    create(&store.Deployment{Name: "multi", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1}),
-		sglang:   create(&store.Deployment{Name: "sgl", Engine: "sglang", Replicas: 1}),
+		plain:    create(&store.Deployment{TenantID: 1, Name: "plain", Engine: "vllm", Replicas: 1}),
+		sleepy:   create(&store.Deployment{TenantID: 1, Name: "sleepy", Engine: "vllm", Sleepable: true, Replicas: 1}),
+		multi:    create(&store.Deployment{TenantID: 1, Name: "multi", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1}),
+		sglang:   create(&store.Deployment{TenantID: 1, Name: "sgl", Engine: "sglang", Replicas: 1}),
 	}
 }
 
@@ -85,6 +86,53 @@ func TestYieldPolicyRouteAuthAndTarget(t *testing.T) {
 		if rec := rig.do(rig.session, method, path, "{}"); rec.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("%s = %d, want 405", method, rec.Code)
 		}
+	}
+}
+
+func TestYieldPolicyNeighboursStayWithinTheDeploymentTenant(t *testing.T) {
+	rig := newYieldPolicyRig(t)
+	if err := rig.st.SetDeploymentYieldPolicy(rig.sleepy.ID, yieldpolicy.Policy{Yield: yieldpolicy.Idle}); err != nil {
+		t.Fatal(err)
+	}
+	rig.place(t, rig.sleepy, "tenant-a-instance", "[0]")
+	otherTenant := store.Tenant{Slug: "yield-other", Name: "Other Yield Tenant", Status: store.TenantStatusActive}
+	if err := rig.st.DB().Create(&otherTenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := rig.st.CreateDeployment(&store.Deployment{TenantID: otherTenant.ID, Name: "foreign-neighbour", ServedName: "foreign-neighbour", State: store.DeployActive, Sleepable: true, YieldPolicy: yieldpolicy.Idle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.place(t, foreign, "tenant-b-instance", "[0]")
+	got, err := (&apiHandlers{d: Deps{Store: rig.st}}).idleNeighbours(rig.sleepy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(got, foreign.Name) {
+		t.Fatalf("foreign tenant neighbour leaked: %v", got)
+	}
+}
+
+func TestYieldPolicyCannotUpdateAnotherTenant(t *testing.T) {
+	rig := newYieldPolicyRig(t)
+	other := store.Tenant{Slug: "yield-write-other", Name: "Other Write Tenant", Status: store.TenantStatusActive}
+	if err := rig.st.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := rig.st.CreateDeployment(&store.Deployment{TenantID: other.ID, Name: "foreign-policy", ServedName: "foreign-policy", State: store.DeployActive, Sleepable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := rig.do(rig.session, http.MethodPut, schedPath(foreign, "yield-policy"), `{"policy":"idle"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("foreign policy update status=%d body=%s", rec.Code, rec.Body)
+	}
+	row, err := rig.st.GetDeployment(foreign.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.YieldPolicy != foreign.YieldPolicy {
+		t.Fatalf("foreign policy changed to %q", row.YieldPolicy)
 	}
 }
 
@@ -215,7 +263,7 @@ func TestYieldPolicySetting(t *testing.T) {
 // operator is warned that neither gives way to the other while busy.
 func TestTwoIdleDeploymentsOnACardAreNamed(t *testing.T) {
 	rig := newYieldPolicyRig(t)
-	other, err := rig.st.CreateDeployment(&store.Deployment{Name: "other", ServedName: "other", Engine: "vllm", Sleepable: true, Replicas: 1, State: store.DeployActive})
+	other, err := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "other", ServedName: "other", Engine: "vllm", Sleepable: true, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

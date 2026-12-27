@@ -14,7 +14,7 @@ import (
 // reconcileStorageCache persists a fixed set of requests before returning.
 // The controller consumes the store event; no HTTP request owns node RPCs.
 func (a *apiHandlers) reconcileStorageCache(w http.ResponseWriter, r *http.Request) {
-	storage, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	storage, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeStoreErr(w, err)
 		return

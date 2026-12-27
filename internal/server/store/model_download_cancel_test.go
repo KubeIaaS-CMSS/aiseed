@@ -1,10 +1,41 @@
 package store
 
 import (
+	"errors"
 	"testing"
 
 	"aiseed.ai/aiseed/internal/proto"
 )
+
+func TestDownloadsForDeploymentForTenantScopesRows(t *testing.T) {
+	st, model, _, ref := downloadTransferFixture(t)
+	dep, err := st.CreateDeployment(&Deployment{TenantID: model.TenantID, Name: "download-owner", ServedName: "download-owner", State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := st.PrepareModelDownload(ref, "Qwen/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDownloadDeployment(row.ID, row.TransferID, dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DownloadsForDeploymentForTenant(dep.ID, 0); !errors.Is(err, ErrTenantContextRequired) {
+		t.Fatalf("zero tenant error = %v", err)
+	}
+	rows, err := st.DownloadsForDeploymentForTenant(dep.ID, model.TenantID)
+	if err != nil || len(rows) != 1 || rows[0].ID != row.ID {
+		t.Fatalf("owner rows = %+v, err=%v", rows, err)
+	}
+	other, err := st.CreateTenant("download-other", "Other", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err = st.DownloadsForDeploymentForTenant(dep.ID, other.ID)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("foreign rows = %+v, err=%v", rows, err)
+	}
+}
 
 func TestCanceledDownloadNeverResumesOnReconnectOrLateReport(t *testing.T) {
 	st, model, node, ref := downloadTransferFixture(t)

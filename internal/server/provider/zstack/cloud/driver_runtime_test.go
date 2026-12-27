@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/auth"
@@ -20,6 +21,7 @@ import (
 )
 
 type cloudRuntimeFixture struct {
+	deploymentID         uint
 	memory               atomic.Int64
 	description          atomic.Value
 	pendingDescription   atomic.Value
@@ -205,6 +207,18 @@ func newCloudRuntimeFixtureWithProtocol(t *testing.T, legacy bool) (*store.Store
 	}); err != nil {
 		t.Fatal(err)
 	}
+	dep, err := st.CreateDeployment(&store.Deployment{Name: "cloud", TenantID: p.TenantID, Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.deploymentID = dep.ID
+	node, err := st.NodeByUUID("cloud-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(dep.TenantID, node.ID, 1, store.ResourceTypeNode, []string{store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 	return st, svc, fixture
 }
 
@@ -217,7 +231,7 @@ func TestCloudRuntimeReservesAndReleasesOnlyAssignedGPUs(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%s/createFailed=%v", tc.protocol, tc.createFailed), func(t *testing.T) {
 			st, svc, fixture := newCloudRuntimeFixtureForGPUProtocol(t, tc.protocol)
-			req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+			req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 			ordinary := req
 			ordinary.NodeUUID = "ordinary-node"
 			if err := svc.BeforeCreate(t.Context(), ordinary); err != nil || fixture.writes.Load() != 0 {
@@ -242,9 +256,7 @@ func TestCloudRuntimeReservesAndReleasesOnlyAssignedGPUs(t *testing.T) {
 				if tc.createFailed {
 					err = svc.OnCreateFailed(t.Context(), req)
 				} else {
-					err = svc.AfterInstanceTerminal(t.Context(), provider.InferenceNodeStopRequest{
-						NodeUUID: req.NodeUUID, InstanceUUID: req.InstanceUUID, State: "stopped",
-					})
+					err = svc.AfterInstanceTerminal(t.Context(), provider.InferenceNodeStopRequest{DeploymentID: req.DeploymentID, NodeUUID: req.NodeUUID, InstanceUUID: req.InstanceUUID, State: "stopped"})
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -255,6 +267,56 @@ func TestCloudRuntimeReservesAndReleasesOnlyAssignedGPUs(t *testing.T) {
 				t.Fatalf("release must restore baseline exactly once: leases=%+v err=%v", leases, err)
 			}
 		})
+	}
+}
+
+func TestCloudRuntimeLeaseCarriesTenantAndQuota(t *testing.T) {
+	st, svc, fixture := newCloudRuntimeFixture(t)
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetTenantQuota(tenant.ID, store.QuotaGPUCards, 2, 1); err != nil {
+		t.Fatal(err)
+	}
+	req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+	if err := svc.BeforeCreate(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := cloudstore.New(st.DB()).CloudResourceLeaseByOperation("inference/0")
+	if err != nil || lease.TenantID != tenant.ID || lease.DeploymentID != fixture.deploymentID {
+		t.Fatalf("lease tenant=%+v err=%v", lease, err)
+	}
+	_, usage, err := st.TenantQuota(tenant.ID, store.QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 1 {
+		t.Fatalf("planned GPU must not be charged twice: %+v err=%v", usage, err)
+	}
+	// The controller persists the instance only after provider admission.
+	if _, err := st.CreateInstance(&store.Instance{UUID: req.InstanceUUID, DeploymentID: lease.DeploymentID, NodeID: 1, State: proto.InstPending}); err != nil {
+		t.Fatal(err)
+	}
+	extra := req
+	extra.InstanceUUID = "additional"
+	if err := svc.BeforeCreate(t.Context(), extra); err != nil {
+		t.Fatal(err)
+	}
+	_, usage, err = st.TenantQuota(tenant.ID, store.QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 2 {
+		t.Fatalf("additional device usage=%+v err=%v", usage, err)
+	}
+	if err := svc.OnCreateFailed(t.Context(), extra); err != nil {
+		t.Fatal(err)
+	}
+	_, usage, err = st.TenantQuota(tenant.ID, store.QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 1 || !fixture.gpu.Load() {
+		t.Fatalf("extra compensation usage=%+v err=%v", usage, err)
+	}
+	if err := svc.AfterInstanceTerminal(t.Context(), provider.InferenceNodeStopRequest{DeploymentID: req.DeploymentID, NodeUUID: req.NodeUUID, InstanceUUID: req.InstanceUUID, State: proto.InstStopped}); err != nil {
+		t.Fatal(err)
+	}
+	_, usage, err = st.TenantQuota(tenant.ID, store.QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 1 || fixture.gpu.Load() {
+		t.Fatalf("released cloud lease quota=%+v gpu_disabled=%v err=%v", usage, fixture.gpu.Load(), err)
 	}
 }
 
@@ -269,7 +331,7 @@ func TestCloudRuntimeRetriesGPUReleaseAfterCloudFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st, svc, fixture := newCloudRuntimeFixture(t)
-			req := provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
+			req := provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference", GPUIndexes: []int{0}}
 			if err := svc.BeforeCreate(t.Context(), req); err != nil {
 				t.Fatal(err)
 			}
@@ -279,7 +341,7 @@ func TestCloudRuntimeRetriesGPUReleaseAfterCloudFailure(t *testing.T) {
 				t.Fatalf("reservation ledger = %+v, err=%v", leases, err)
 			}
 			leaseID := leases[0].ID
-			stop := provider.InferenceNodeStopRequest{NodeUUID: req.NodeUUID, InstanceUUID: req.InstanceUUID, State: proto.InstStopped}
+			stop := provider.InferenceNodeStopRequest{DeploymentID: req.DeploymentID, NodeUUID: req.NodeUUID, InstanceUUID: req.InstanceUUID, State: proto.InstStopped}
 			fixture.releaseFailureStatus.Store(int32(tc.status))
 			for attempt := int64(1); attempt <= 2; attempt++ {
 				err := svc.AfterInstanceTerminal(t.Context(), stop)
@@ -325,7 +387,7 @@ func TestCloudRuntimeOwnershipLookupFailsClosed(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "inference"}); err == nil {
+	if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "inference"}); err == nil {
 		t.Fatal("failed ownership lookup was mistaken for an unmanaged node")
 	}
 	if fixture.writes.Load() != 0 {

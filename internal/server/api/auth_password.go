@@ -41,7 +41,7 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		loginThrottled(w, wait)
 		return
 	}
-	_, err := a.d.Store.AuthenticateUser(claims.Username, req.CurrentPassword)
+	verified, err := a.d.Store.AuthenticateUserByID(claims.UserID, req.CurrentPassword)
 	finish(err == nil, time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		var params map[string]any
@@ -66,7 +66,7 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorPasswordUnchanged, "the new password is the current password", nil)
 		return
 	}
-	if err := a.d.Store.SetUserPassword(claims.Username, req.NewPassword); err != nil {
+	if err := a.d.Store.ChangeVerifiedUserPassword(verified, req.NewPassword); err != nil {
 		if errors.Is(err, auth.ErrPasswordPolicy) {
 			writePasswordPolicyError(w, err)
 			return
@@ -75,7 +75,7 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The install-time record now holds a password that no longer works.
-	if a.d.ForgetInitialCredentials != nil {
+	if a.d.ForgetInitialCredentials != nil && verified.LoginTenantID == 0 {
 		if err := a.d.ForgetInitialCredentials(claims.Username); err != nil && a.d.Log != nil {
 			a.d.Log.Warn("initial admin credentials file not removed after a password change; delete it by hand", "err", err)
 		}

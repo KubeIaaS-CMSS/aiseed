@@ -32,6 +32,7 @@ func TestStorageNodeRowsCarryTheMountOptionsCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, n)
 		if online {
 			if err := st.SetNodeState(n.UUID, store.NodeStateOnline); err != nil {
 				t.Fatal(err)
@@ -47,21 +48,25 @@ func TestStorageNodeRowsCarryTheMountOptionsCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, archive.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	plain, err := st.CreateStorage(&store.Storage{Name: "plain", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/plain", Export: "nas.example:/plain"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, plain.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	// Saved before the options were limited to 255 characters.
 	legacy, err := st.CreateStorage(&store.Storage{Name: "legacy", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/legacy", Export: "nas.example:/legacy", MountOptions: longOptions(storagerules.MaxMountOptionsLen + 1)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, legacy.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	dir, err := st.CreateStorage(&store.Storage{Name: "dir", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/shared"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, dir.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	report := func(n *store.Node, archiveState, archiveOptions string) {
 		t.Helper()
 		if err := st.ApplyStorageStatus(n.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{

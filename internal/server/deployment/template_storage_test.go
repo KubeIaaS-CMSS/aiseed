@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -25,9 +26,9 @@ type templateStorageFixture struct {
 func newTemplateStorageFixture(t *testing.T, storageType string, scoped, mounted, complete, cached bool) *templateStorageFixture {
 	t.Helper()
 	st := newAcquisitionStore(t)
-	f := &templateStorageFixture{h: New(Deps{Store: st})}
+	f := &templateStorageFixture{h: New(Deps{Store: st, TenantID: testTenantIDContext(st)})}
 	var err error
-	f.node, err = st.RegisterNode("target", store.HashToken("template-storage"), "target")
+	f.node, err = registerNodeForTest(t, st, "target", store.HashToken("template-storage"), "target")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +43,9 @@ func newTemplateStorageFixture(t *testing.T, storageType string, scoped, mounted
 	f.nfs, err = st.CreateStorage(&store.Storage{Name: "team-models", Type: storageType, Enabled: true, AllNodes: scoped,
 		Path: "/mnt/models", Export: "nfs.example.internal:/models", CachePath: "/cache/models"}, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(testTenantIDContext(st)(context.Background()), f.nfs.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	state := proto.MFMissing

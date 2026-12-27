@@ -26,6 +26,11 @@ func enrolledSlurmNode(t *testing.T, rig *tokenRig, names ...string) (uuid strin
 			t.Fatalf("enroll %s = %d %s", name, rec.Code, rec.Body)
 		}
 		tokens[name] = decodeMap(t, rec.Body.Bytes())["node_token"].(string)
+		node, err := rig.st.NodeByUUID(decodeMap(t, rec.Body.Bytes())["node_uuid"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		grantTestNode(t, rig.st, node)
 	}
 	return uuid, tokens
 }
@@ -171,9 +176,11 @@ func TestSlurmGPUNodeReportValidation(t *testing.T) {
 	_, tokens := enrolledSlurmNode(t, rig, "gpu-1")
 	// Only an enrolled Slurm node reports: no token, a made-up one, an
 	// administrator's session, and a node that joined any other way are refused.
-	if _, err := rig.st.RegisterNode("uuid-hand", store.HashToken("hand-token"), "hand"); err != nil {
+	grantedNode8657, err := rig.st.RegisterNode("uuid-hand", store.HashToken("hand-token"), "hand")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, grantedNode8657)
 	for _, token := range []string{"", "nope", rig.session, "hand-token"} {
 		if rec := rig.do(token, http.MethodPost, "/api/v1/slurm/gpu-nodes", `{"digest":"d"}`); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("token %.8q = %d, want 401", token, rec.Code)

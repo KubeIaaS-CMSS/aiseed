@@ -301,6 +301,7 @@ type Sampling struct {
 // that authenticated the request puts it on the request context; the gateway
 // reads it back when it writes the request's record.
 type Caller struct {
+	TenantID uint
 	APIKeyID uint
 	UserID   uint
 	Source   Source

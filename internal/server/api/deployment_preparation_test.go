@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/deployment"
@@ -21,12 +22,15 @@ func TestDeploymentPreparationUsesActualNodeComponentsAndChosenStorage(t *testin
 	if err := st.SetNodeState(actual.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}
-	component, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "component", Name: "component"})
+	component, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "component", Name: "component"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	storage, err := st.CreateStorage(&store.Storage{Name: "chosen", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/chosen"}, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(1, storage.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Ready copies on the default storage must not hide the pinned dependency.
@@ -48,7 +52,7 @@ func TestDeploymentPreparationUsesActualNodeComponentsAndChosenStorage(t *testin
 	if err := st.UpdateModelFileStatus(actual.ID, report); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "dependency", ModelID: primary.ID, NodeID: legacy.ID, CatalogSelectionSnapshot: fmt.Sprintf(`{"components":[{"name":"encoder","store_model_id":%d}]}`, component.ID)})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "dependency", ModelID: primary.ID, NodeID: legacy.ID, CatalogSelectionSnapshot: fmt.Sprintf(`{"components":[{"name":"encoder","store_model_id":%d}]}`, component.ID)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +100,7 @@ func TestDeploymentPreparationUsesActualNodeComponentsAndChosenStorage(t *testin
 func TestDeploymentProgressWithoutRowsLeavesRuntimeStateToScheduling(t *testing.T) {
 	st := modelEvictionStore(t, "preparation-no-rows")
 	model, node := modelEvictionFixture(t, st)
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "unrecorded", ModelID: model.ID, NodeID: node.ID})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "unrecorded", ModelID: model.ID, NodeID: node.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

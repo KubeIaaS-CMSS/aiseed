@@ -40,7 +40,8 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 	if !ok {
 		return dto.MonitorDeployment{}, s.deps.NotFound
 	}
-	deps := s.depsFor(inv, now)
+	scoped := scopedTSDB(s.deps.TSDB, inv, s.deps.tenantID(ctx))
+	deps := s.depsFor(inv, now, scoped)
 	snap, err := monitor.BuildService(ctx, deps, id, rng)
 	if err != nil {
 		return dto.MonitorDeployment{}, err

@@ -27,13 +27,34 @@ type RelatedDeploymentDeletion struct {
 }
 
 func (s *Store) ModelDeletionPlan(id uint) ([]RelatedDeploymentDeletion, error) {
+	return s.modelDeletionPlan(id, 0)
+}
+
+// ModelDeletionPlanForTenant limits the preview to deployments owned by the
+// selected tenant. The model itself must also belong to that tenant.
+func (s *Store) ModelDeletionPlanForTenant(id, tenantID uint) ([]RelatedDeploymentDeletion, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return s.modelDeletionPlan(id, tenantID)
+}
+
+func (s *Store) modelDeletionPlan(id, tenantID uint) ([]RelatedDeploymentDeletion, error) {
 	var out []RelatedDeploymentDeletion
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Select("id").First(&Model{}, id).Error; err != nil {
+		modelQuery := tx.Select("id").Where("id = ?", id)
+		if tenantID != 0 {
+			modelQuery = modelQuery.Where("tenant_id = ?", tenantID)
+		}
+		if err := modelQuery.First(&Model{}).Error; err != nil {
 			return missingRow(err)
 		}
 		var deps []Deployment
-		if err := tx.Select("id", "name", "desired_state").Where("model_id = ?", id).Order("id").Find(&deps).Error; err != nil {
+		depQuery := tx.Select("id", "name", "desired_state").Where("model_id = ?", id)
+		if tenantID != 0 {
+			depQuery = depQuery.Where("tenant_id = ?", tenantID)
+		}
+		if err := depQuery.Order("id").Find(&deps).Error; err != nil {
 			return err
 		}
 		var err error
@@ -43,14 +64,19 @@ func (s *Store) ModelDeletionPlan(id uint) ([]RelatedDeploymentDeletion, error) 
 	return out, err
 }
 
-func (s *Store) NodeDeletionPlan(uuid string) ([]RelatedDeploymentDeletion, error) {
+// NodeDeletionPlanForTenant exposes only the tenant's own deployment rows,
+// even when more than one tenant has a grant for the node.
+func (s *Store) NodeDeletionPlanForTenant(uuid string, tenantID uint) ([]RelatedDeploymentDeletion, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	var out []RelatedDeploymentDeletion
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var node Node
 		if err := tx.Select("id", "uuid").Where("uuid = ?", uuid).First(&node).Error; err != nil {
 			return missingRow(err)
 		}
-		deps, err := nodeRelatedDeployments(tx, &node)
+		deps, err := nodeRelatedDeployments(tx, &node, tenantID)
 		if err != nil {
 			return err
 		}
@@ -95,13 +121,22 @@ func relatedDeletionRows(tx *gorm.DB, deps []Deployment) ([]RelatedDeploymentDel
 
 // nodeRelatedDeployments asks indexed explicit references first. Only legacy
 // multi-node lists need decoding; malformed lists fail closed during deletion.
-func nodeRelatedDeployments(tx *gorm.DB, node *Node) ([]Deployment, error) {
+func nodeRelatedDeployments(tx *gorm.DB, node *Node, tenantID uint) ([]Deployment, error) {
 	var deps []Deployment
-	if err := tx.Select("id", "name", "desired_state", "node_id", "node_ids").Where(`node_id = ? OR id IN (SELECT deployment_id FROM deployment_node_requirements WHERE key = ? AND value = ?) OR id IN (SELECT deployment_id FROM instances WHERE node_id = ?) OR (node_ids NOT IN ('', 'null', '[]') AND node_ids <> '[' || node_id || ']')`, node.ID, nodelabel.KeyNode, node.UUID, node.ID).Order("id").Find(&deps).Error; err != nil {
+	if err := tx.Select("id", "name", "desired_state", "node_id", "node_ids").Where("tenant_id = ?", tenantID).
+		Where(`(node_id = ? OR id IN (SELECT deployment_id FROM deployment_node_requirements WHERE key = ? AND value = ?) OR id IN (SELECT deployment_id FROM instances WHERE node_id = ?) OR (node_ids NOT IN ('', 'null', '[]') AND node_ids <> '[' || node_id || ']'))`, node.ID, nodelabel.KeyNode, node.UUID, node.ID).
+		Order("id").Find(&deps).Error; err != nil {
 		return nil, err
 	}
+	if len(deps) == 0 {
+		return deps, nil
+	}
+	deploymentIDs := make([]uint, 0, len(deps))
+	for _, dep := range deps {
+		deploymentIDs = append(deploymentIDs, dep.ID)
+	}
 	var explicit []DeploymentNodeRequirement
-	if err := tx.Where("key = ? AND value = ?", nodelabel.KeyNode, node.UUID).Find(&explicit).Error; err != nil {
+	if err := tx.Where("key = ? AND value = ? AND deployment_id IN ?", nodelabel.KeyNode, node.UUID, deploymentIDs).Find(&explicit).Error; err != nil {
 		return nil, err
 	}
 	named := map[uint]bool{}
@@ -109,7 +144,7 @@ func nodeRelatedDeployments(tx *gorm.DB, node *Node) ([]Deployment, error) {
 		named[r.DeploymentID] = true
 	}
 	var placed []struct{ DeploymentID uint }
-	if err := tx.Model(&Instance{}).Select("DISTINCT deployment_id").Where("node_id = ?", node.ID).Scan(&placed).Error; err != nil {
+	if err := tx.Model(&Instance{}).Select("DISTINCT deployment_id").Where("node_id = ? AND deployment_id IN ?", node.ID, deploymentIDs).Scan(&placed).Error; err != nil {
 		return nil, err
 	}
 	for _, r := range placed {
@@ -145,7 +180,7 @@ func validateRelatedDeletion(tx *gorm.DB, plan []RelatedDeploymentDeletion, ids 
 		}
 		seen[id] = true
 		var dep Deployment
-		if err := tx.Select("id", "name", "served_name", "desired_state").First(&dep, id).Error; err != nil {
+		if err := tx.Select("id", "tenant_id", "name", "served_name", "desired_state").First(&dep, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, ErrStateChanged
 			}
@@ -156,17 +191,20 @@ func validateRelatedDeletion(tx *gorm.DB, plan []RelatedDeploymentDeletion, ids 
 	return deps, nil
 }
 
-// CheckNodeRelatedDeletion performs the same no-write preflight used before
+// CheckNodeRelatedDeletionForTenant performs the no-write preflight before
 // SSH uninstall. The write transaction always checks it again afterwards.
-func (s *Store) CheckNodeRelatedDeletion(uuid string, ids []uint) error {
-	return s.db.Transaction(func(tx *gorm.DB) error { _, err := nodeDeletionSelection(tx, uuid, ids); return err })
+func (s *Store) CheckNodeRelatedDeletionForTenant(uuid string, ids []uint, tenantID uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error { _, err := nodeDeletionSelection(tx, uuid, ids, tenantID); return err })
 }
-func nodeDeletionSelection(tx *gorm.DB, uuid string, ids []uint) ([]Deployment, error) {
+func nodeDeletionSelection(tx *gorm.DB, uuid string, ids []uint, tenantID uint) ([]Deployment, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	var n Node
 	if err := tx.Where("uuid = ?", uuid).First(&n).Error; err != nil {
 		return nil, missingRow(err)
 	}
-	deps, err := nodeRelatedDeployments(tx, &n)
+	deps, err := nodeRelatedDeployments(tx, &n, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -212,6 +250,39 @@ func (s *Store) DeleteModelWithStoppedDeployments(id uint, ids []uint) error {
 	return nil
 }
 
+// DeleteModelForTenant removes an unused model only when it belongs to the
+// caller's tenant.  It is the tenant-scoped counterpart used by API batch
+// deletion; the legacy method above remains for internal migration fixtures.
+func (s *Store) DeleteModelForTenant(id, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := checkDeleteModelForTenant(tx, id, tenantID); err != nil {
+			return err
+		}
+		if err := tx.Where("model_id = ?", id).Delete(&ModelFile{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("model_id = ?", id).Delete(&Profile{}).Error; err != nil {
+			return err
+		}
+		result := tx.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&Model{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.Bus.PublishChange("model", uintKey(id), "deleted")
+	return nil
+}
+
 func deleteModelTx(tx *gorm.DB, id uint) error {
 	if err := checkDeleteModel(tx, id); err != nil {
 		return err
@@ -232,13 +303,20 @@ func deleteModelTx(tx *gorm.DB, id uint) error {
 	return nil
 }
 
-func (s *Store) DeleteNodeWithStoppedDeployments(uuid string, ids []uint) error {
+func (s *Store) DeleteNodeWithStoppedDeploymentsForTenant(uuid string, ids []uint, tenantID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	return s.deleteNodeWithStoppedDeployments(uuid, ids, tenantID)
+}
+
+func (s *Store) deleteNodeWithStoppedDeployments(uuid string, ids []uint, tenantID uint) error {
 	var node *Node
 	var removals []InstanceEvent
 	var scopedKeys []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if len(ids) > 0 {
-			selected, err := nodeDeletionSelection(tx, uuid, ids)
+			selected, err := nodeDeletionSelection(tx, uuid, ids, tenantID)
 			if err != nil {
 				return err
 			}
@@ -267,7 +345,17 @@ func (s *Store) DeleteNodeWithStoppedDeployments(uuid string, ids []uint) error 
 }
 
 func deleteDeploymentRecordsTx(tx *gorm.DB, dep *Deployment) ([]string, error) {
-	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&DeletedDeployment{ID: dep.ID, Name: dep.Name, ServedName: dep.ServedName, DeletedAt: time.Now().UTC()}).Error; err != nil {
+	held, err := deploymentCloudCardsTx(tx, dep)
+	if err != nil {
+		return nil, err
+	}
+	if held > 0 {
+		return nil, ErrStateChanged
+	}
+	if err := releaseTenantReservationsTx(tx, dep.TenantID, "deployment", dep.ID, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&DeletedDeployment{ID: dep.ID, TenantID: dep.TenantID, Name: dep.Name, ServedName: dep.ServedName, DeletedAt: time.Now().UTC()}).Error; err != nil {
 		return nil, err
 	}
 	if err := tx.Where("deployment_id = ?", dep.ID).Delete(&DeploymentNodeRequirement{}).Error; err != nil {

@@ -91,7 +91,7 @@ func TestRollingRestartRequestAndFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, State: "active", Replicas: 2})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, State: "active", Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestRestartDeploymentNowRetiresEveryInstanceAtOnce(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	node, _ := st.RegisterNode("now-node", HashToken("now-token"), "now")
-	dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, State: "active", Replicas: 2})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, State: "active", Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestStartDeploymentOnlyStartsAStoppedDeployment(t *testing.T) {
 		{DeployActive, DeployActive},
 		{DeployDeleting, DeployDeleting},
 	} {
-		dep, err := st.CreateDeployment(&Deployment{ModelID: 1, NodeID: 1, State: tc.from})
+		dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: 1, State: tc.from})
 		if err != nil {
 			t.Fatal(err)
 		}

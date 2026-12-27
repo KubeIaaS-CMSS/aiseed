@@ -106,10 +106,10 @@ func TestManagedDirRefusalStatesItsFigures(t *testing.T) {
 // and creation second; a row never stored names none.
 func TestLaunchSourceNamesTheDeploymentsManagedDirGroup(t *testing.T) {
 	created := time.Unix(1_700_000_000, 0).UTC()
-	if got := LaunchSourceFromDeployment(&store.Deployment{ID: 7, CreatedAt: created}).ManagedDirGroup; got != "7-1700000000" {
+	if got := LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 7, CreatedAt: created}).ManagedDirGroup; got != "7-1700000000" {
 		t.Fatalf("group = %q", got)
 	}
-	if got := LaunchSourceFromDeployment(&store.Deployment{ID: 7}).ManagedDirGroup; got != "" {
+	if got := LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 7}).ManagedDirGroup; got != "" {
 		t.Fatalf("unstored row group = %q", got)
 	}
 }

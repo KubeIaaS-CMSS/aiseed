@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect
 from local_browser_fixture import ROOT
 from terminal_host_oracles import Frames, TEXT, audit_contract, require, socket_contract
+from terminal_host import CAPABILITIES, HOST_ACTION, HOST_REASON, request_host_terminal
 
 
 def poll(page, read, label, timeout=25):
@@ -69,7 +70,7 @@ class Sessions:
         page.on('console', lambda m: self.console_errors.append({'url': m.location.get('url', ''), 'text': m.text}) if m.type == 'error' else None)
         def response(response):
             path = urlsplit(response.url).path
-            if path.endswith('/terminal/settings'):
+            if path == CAPABILITIES and response.request.method == 'POST':
                 record['preflights'].append(response)
             if response.status >= 400:
                 self.http_errors.append((path, response.status, response.request.method))
@@ -82,6 +83,7 @@ class Sessions:
         record = self.observe(page, node)
         record['entry'] = 'deep'
         page.goto(self.owner.server.base + '/nodes/' + node['uuid'] + '/terminal?target=host')
+        request_host_terminal(page)
         return record
 
     def popup(self, parent, row, label, node, context=None):
@@ -96,6 +98,7 @@ class Sessions:
             record = records[opened.value]
             opened.value.wait_for_load_state()
             require(opened.value.evaluate('window.opener === null'), 'host terminal popup has an opener')
+            request_host_terminal(opened.value)
             record['noopener'] = True
             return record
         finally:
@@ -120,7 +123,11 @@ class Sessions:
                 and bool(info.get('shell')) and bool(info.get('cwd')), 'host identity control differs from local agent account')
         poll(page, lambda: len(record['preflights']) == 1, 'one actual preflight')
         pre = record['preflights'][0]
-        require(pre.status == 200 and pre.request.method == 'GET' and pre.json()['can_open'] is True,
+        capability = pre.json()
+        self.owner.artifacts.remember(capability['capability'])
+        require(pre.status == 201 and pre.request.post_data_json == {
+            'action': HOST_ACTION, 'target_node_uuid': node['uuid'], 'reason': HOST_REASON
+        } and capability['terminal']['can_open'] is True,
                 'host UI preflight failed')
         def active():
             rows = [r for r in self.owner.audits() if r['id'] not in record['prior']]
@@ -139,7 +146,7 @@ class Sessions:
         require(stem.with_suffix('.size').read_text().split() == [str(geometry[k]) for k in ('rows', 'cols')],
                 'actual host stty size differs from browser geometry')
         self.owner.report.setdefault('connections', []).append({'path': urlsplit(page.url).path,
-            'title': page.title(), 'websocket': frames.urls[0], 'preflight': pre.json(), 'info': info,
+            'title': page.title(), 'websocket': frames.urls[0], 'preflight': capability['terminal'], 'info': info,
             'audit_id': record['audit']['id'], 'noopener': record.get('noopener'), 'entry': record['entry']})
         return record
 
@@ -224,31 +231,45 @@ class Sessions:
             'actual_split_after_byte': 1, 'batches': [1, 2, 3], 'rows': changed['rows'], 'cols': changed['cols'],
             'sigwinch': True, 'real_host_pid': record['process'][0]}
 
-    def denied(self, record, reason, status=200):
+    def denied(self, record, reason, status=201):
         page = record['page']
         expect(page.get_by_text(self.text['error'], exact=True)).to_be_visible(timeout=20000)
         # The server states the reason in English and the UI localizes it, so the
         # sentence on screen is the translated one; the raw text is checked
         # against the preflight payload below instead.
-        expect(page.get_by_text(self.shown.get(reason, reason), exact=False)).to_be_visible()
+        if reason is not None:
+            expect(page.get_by_text(self.shown.get(reason, reason), exact=False)).to_be_visible()
         poll(page, lambda: len(record['preflights']) == 1, 'denied actual preflight')
         pre = record['preflights'][0]
-        require(pre.status == status and pre.request.method == 'GET'
-                and urlsplit(pre.url).path == '/api/v1/nodes/' + record['node']['uuid'] + '/terminal/settings'
+        require(pre.status == status and pre.request.method == 'POST'
+                and urlsplit(pre.url).path == CAPABILITIES
+                and pre.request.post_data_json['target_node_uuid'] == record['node']['uuid']
                 and urlsplit(pre.url).query == '', 'denied preflight method/path/query/status differs')
-        if status == 200:
-            require(pre.json()['can_open'] is False and pre.json()['reason'] == reason, 'denied preflight reason differs')
-        else:
+        if status == 201:
+            self.owner.artifacts.remember(pre.json()['capability'])
+            terminal = pre.json()['terminal']
+            require(terminal['can_open'] is False and terminal['reason'] == reason, 'denied preflight reason differs')
+        elif status == 403:
             require(pre.json()['code'] == 'ADMINISTRATOR_REQUIRED', 'permission error code differs')
         record['expected_sockets'] = 0
         require(record['frames'].urls == [], 'denied UI opened a websocket')
         require({r['id'] for r in self.owner.audits()} == record['prior'], 'denied UI created audit/session')
 
     def upgrade_denied(self, context, node, status, reason=None):
-        path = '/api/v1/nodes/' + node + '/terminal'
-        response = context.request.get(self.owner.server.base + path + '?target=host&rows=24&cols=80', headers={
+        path = '/api/v1/platform/nodes/' + node + '/host-terminal'
+        headers = {
             'Connection': 'Upgrade', 'Upgrade': 'websocket', 'Sec-WebSocket-Version': '13',
-            'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Origin': self.owner.server.base})
+            'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Origin': self.owner.server.base
+        }
+        if reason is not None:
+            response = context.request.post(self.owner.server.base + CAPABILITIES, data={
+                'action': HOST_ACTION, 'target_node_uuid': node, 'reason': HOST_REASON
+            })
+            require(response.status == 201, 'same-session host capability for direct admission was refused')
+            proof = response.json()['capability']
+            self.owner.artifacts.remember(proof)
+            headers['Sec-WebSocket-Protocol'] = 'aiseed.host-terminal.v1, ' + proof
+        response = context.request.get(self.owner.server.base + path + '?target=host&rows=24&cols=80', headers=headers)
         require(response.status == status, 'direct real WS admission status differs')
         value = response.json()
         require(value.get('error') == reason if reason else value.get('code') == 'ADMINISTRATOR_REQUIRED',
@@ -264,7 +285,8 @@ class Sessions:
     def verify_errors(self):
         self.verify_socket_counts()
         require(not self.page_errors, 'host gate pageerror')
-        require(all((path, status) in self.expected_http and method == 'GET' for path, status, method in self.http_errors), 'unexpected host gate HTTP error')
+        require(all((path, status) in self.expected_http and method == ('POST' if path == CAPABILITIES else 'GET')
+                    for path, status, method in self.http_errors), 'unexpected host gate HTTP error')
         for error in self.console_errors:
             path = urlsplit(error['url']).path
             require(any(p == path and str(code) in error['text'] for p, code in self.expected_http),

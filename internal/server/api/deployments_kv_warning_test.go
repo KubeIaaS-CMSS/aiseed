@@ -38,9 +38,11 @@ func TestKVContextWarningAllowsEvaluateCreateAndStoredLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			const nodeUUID = "kv-warning-node"
-			if _, err := st.RegisterNode(nodeUUID, store.HashToken("token"), nodeUUID); err != nil {
+			grantedNode1655, err := st.RegisterNode(nodeUUID, store.HashToken("token"), nodeUUID)
+			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, grantedNode1655)
 			if err := st.UpdateNodeStatus(nodeUUID, proto.NodeStatus{
 				Sys:  proto.SysInfo{Hostname: nodeUUID, GPUVendor: "nvidia", Framework: "cuda"},
 				GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA A100", Vendor: "nvidia", MemoryTotalBytes: 24 << 30, Healthy: true}},
@@ -56,7 +58,7 @@ func TestKVContextWarningAllowsEvaluateCreateAndStoredLaunch(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":%q,"engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":%s}`, model.ID, nodeUUID, quickParams)
 			preview := httptest.NewRecorder()
-			h.evaluate(preview, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(preview, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if preview.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d %s", preview.Code, preview.Body.String())
 			}
@@ -114,7 +116,7 @@ func TestKVContextWarningAllowsEvaluateCreateAndStoredLaunch(t *testing.T) {
 			}
 			assertContext(wire.Argv)
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create refused after a warning: %d %s", created.Code, created.Body.String())
 			}
@@ -157,7 +159,7 @@ func TestKVContextWarningFromPDPrefillKeepsEveryUnitPlaceable(t *testing.T) {
 	}
 	body := strings.Replace(pdBody(modelID, pdOneEach, ""), `"max_model_len":4096`, `"max_model_len":100000`, 1)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PD evaluate=%d %s", rec.Code, rec.Body.String())
 	}
@@ -226,7 +228,7 @@ func TestKVContextWarningFromDistributedFollowerSurvivesRankAggregation(t *testi
 		t.Helper()
 		body := fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"vllm/vllm-openai:v0.25.1","nnodes":2,"node_uuids":%s,"placement":{"tp":1,"pp":2},"quick_params":{"max_model_len":100000}}`, modelID, nodes)
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("distributed evaluate=%d %s", rec.Code, rec.Body.String())
 		}

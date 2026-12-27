@@ -33,10 +33,11 @@ func TestPartitionFrameworkMigrationFromVersion49IsIdempotent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Exercise the partition SQL steps directly, not unsupported old-file startup.
 	st := &Store{db: gdb, Bus: bus.New()}
 	assertMigrated := func() {
 		t.Helper()
-		if err := st.migrate(); err != nil {
+		if err := migrateDB(st.db, []migration{migrationByVersion(t, 50), migrationByVersion(t, 51), migrationByVersion(t, 57)}); err != nil {
 			t.Fatal(err)
 		}
 		if st.db.Migrator().HasColumn("nodes", "partition_mode") || st.db.Migrator().HasColumn("gpus", "partition_mode") {
@@ -87,8 +88,9 @@ func TestPartitionProbeMigrationReconcilesOccupiedVersion51And52(t *testing.T) {
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
+	// Exercise the partition SQL steps directly, not unsupported old-file startup.
 	st := &Store{db: gdb, Bus: bus.New()}
-	if err := st.migrate(); err != nil {
+	if err := migrateDB(st.db, []migration{migrationByVersion(t, 50), migrationByVersion(t, 51), migrationByVersion(t, 57)}); err != nil {
 		t.Fatal(err)
 	}
 	if !st.db.Migrator().HasColumn(&Node{}, "PartitionProbes") {
@@ -101,11 +103,11 @@ func TestPartitionProbeMigrationReconcilesOccupiedVersion51And52(t *testing.T) {
 	if err := st.db.First(&deployment, 1).Error; err != nil || deployment.PartitionBackend != "nvidia-dgpu" {
 		t.Fatalf("version-occupied deployment backfill = %+v, err=%v", deployment, err)
 	}
-	var migration SchemaMigration
-	if err := st.db.First(&migration, 57).Error; err != nil || migration.Name != "node_partition_probes_reconcile" {
-		t.Fatalf("reconcile migration = %+v, err=%v", migration, err)
+	var marker SchemaMigration
+	if err := st.db.First(&marker, 57).Error; err != nil || marker.Name != "node_partition_probes_reconcile" {
+		t.Fatalf("reconcile migration = %+v, err=%v", marker, err)
 	}
-	if err := st.migrate(); err != nil {
+	if err := migrateDB(st.db, []migration{migrationByVersion(t, 50), migrationByVersion(t, 51), migrationByVersion(t, 57)}); err != nil {
 		t.Fatalf("reconcile migration is not idempotent: %v", err)
 	}
 }

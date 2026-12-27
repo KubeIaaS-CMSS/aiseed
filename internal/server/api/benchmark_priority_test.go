@@ -29,7 +29,8 @@ func TestBenchmarkPriorityClassNeedsTheGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "chat", ModelID: benchmarkChatModel(t, st, "chat").ID, ServedName: "chat-model", State: "active"})
+	grantTestNode(t, st, node)
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "chat", ModelID: benchmarkChatModel(t, st, "chat").ID, ServedName: "chat-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestBenchmarkPriorityClassNeedsTheGateway(t *testing.T) {
 	}
 	createAs = func(bearer, target string) (int, map[string]any) {
 		body := `{"name":"prio",` + target + `,"dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":1},"allow_conflict":true}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		rec := httptest.NewRecorder()
 		h.createBenchmark(rec, req)

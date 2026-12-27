@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 )
 
 // BatchService is the Batch API as the console uses it: the batches of
@@ -26,8 +27,8 @@ type BatchService interface {
 	// and optionally an "endpoint" (inferred from the file when absent),
 	// validates the file while saving it and starts the batch.
 	CreateFromUpload(c BatchCaller, form *multipart.Reader) (dto.Batch, error)
-	// Dictionary is what a batch can be created with (dto.BatchDictionary).
-	Dictionary() (dto.BatchDictionary, error)
+	// DictionaryForTenant is what a batch can be created with (dto.BatchDictionary).
+	DictionaryForTenant(BatchCaller) (dto.BatchDictionary, error)
 	// Download opens the input, output or error file of a batch (kind "input",
 	// "output" or "error").
 	Download(c BatchCaller, id, kind string) (BatchDownload, error)
@@ -35,7 +36,8 @@ type BatchService interface {
 
 // BatchCaller is who a console request acts for.
 type BatchCaller struct {
-	UserID uint
+	TenantID uint
+	UserID   uint
 	// All: the caller sees every user's batches.
 	All bool
 }
@@ -64,7 +66,8 @@ var batchStates = []string{"validating", "in_progress", "finalizing", "completed
 
 func (a *apiHandlers) batchCaller(r *http.Request) BatchCaller {
 	claims, _ := a.claimsFromRequest(r)
-	return BatchCaller{UserID: claims.UserID, All: claims.Role == "admin"}
+	return BatchCaller{TenantID: claims.TenantID, UserID: claims.UserID,
+		All: auth.TenantRoleAllows(claims.TenantRole, auth.TenantRoleAdmin)}
 }
 
 func (a *apiHandlers) writeBatchError(w http.ResponseWriter, err error) {
@@ -112,7 +115,7 @@ func (a *apiHandlers) batchDictionary(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errBatchesUnavailable)
 		return
 	}
-	d, err := a.d.Batches.Dictionary()
+	d, err := a.d.Batches.DictionaryForTenant(a.batchCaller(r))
 	if err != nil {
 		a.writeBatchError(w, err)
 		return

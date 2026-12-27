@@ -117,6 +117,9 @@ func (c *Controller) releaseTerminalModelSync(key string) {
 		return
 	}
 	mf, err := c.store.ResolveModelFileKey(key)
+	if err == nil {
+		mf, err = c.store.ModelFileByIDForTenant(mf.ID, run.tenantID)
+	}
 	if err != nil || mf.State == proto.MFSyncing || mf.State == proto.MFPending || mf.State == proto.MFDownloading || mf.TransferID != run.transferID {
 		// Admission registers its run before BeginModelSync changes pending to
 		// syncing. Neither a preparation event nor another attempt's terminal

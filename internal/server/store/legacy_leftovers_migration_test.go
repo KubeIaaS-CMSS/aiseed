@@ -11,8 +11,6 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-
-	"aiseed.ai/aiseed/internal/server/bus"
 )
 
 // Rows the leftovers migration must carry over: a stopped deployment whose
@@ -96,16 +94,20 @@ func openSQLiteFile(t *testing.T, path string) *gorm.DB {
 	return db
 }
 
-// A v40 database of either historical lineage, upgraded straight to the
-// current version, must end with exactly the schema of a fresh database:
+// The historical SQL repair chain must converge on its own fresh schema.
+// This is an isolated migration-engine test; startup rejects these files:
 // deployments.state, instances.run_spec_snapshot and the stale definitions
 // of idx_deployments_state and idx_model_lookup used to survive.
-func TestLineageV40UpgradeMatchesFreshSchema(t *testing.T) {
-	fresh := schemaOf(t, newTestStore(t).db)
+func TestHistoricalLineageSQLMatchesFreshSchema(t *testing.T) {
+	freshStore, err := openHistoricalSQLStore(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := schemaOf(t, freshStore.db)
 	for _, fixture := range []string{"benchmark_lineage_v40.sql", "image_lineage_v40.sql"} {
 		t.Run(strings.TrimSuffix(fixture, ".sql"), func(t *testing.T) {
 			path := historicalLineageDB(t, fixture, legacyLeftoverRows...)
-			st, err := Open(path, bus.New())
+			st, err := openHistoricalSQLStore(t, path)
 			if err != nil {
 				t.Fatalf("open: %v", err)
 			}
@@ -141,7 +143,7 @@ func TestLineageV40UpgradeMatchesFreshSchema(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			again, err := Open(path, bus.New())
+			again, err := openHistoricalSQLStore(t, path)
 			if err != nil {
 				t.Fatalf("second start: %v", err)
 			}

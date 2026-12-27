@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -33,6 +35,10 @@ func newListFixture(t *testing.T, extraDeployments int) listFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -43,6 +49,13 @@ func newListFixture(t *testing.T, extraDeployments int) listFixture {
 		n, err := st.RegisterNode(name, store.HashToken(name), name)
 		must(err)
 		must(st.SetNodeState(n.UUID, store.NodeStateOnline))
+		_, err = st.GrantTenantResource(tenant.ID, n.ID, 0, store.ResourceTypeNode, []string{
+			store.GrantActionRead,
+			store.GrantActionUse,
+			store.GrantActionManage,
+			store.GrantActionTerminal,
+		}, time.Time{}, nil)
+		must(err)
 		return n
 	}
 	a, b, gone := node("list-a"), node("list-b"), node("list-gone")
@@ -59,6 +72,7 @@ func newListFixture(t *testing.T, extraDeployments int) listFixture {
 	must(err)
 
 	deployment := func(d store.Deployment) *store.Deployment {
+		d.TenantID = tenant.ID
 		created, err := st.CreateDeployment(&d)
 		must(err)
 		return created
@@ -100,7 +114,9 @@ func newListFixture(t *testing.T, extraDeployments int) listFixture {
 func (f listFixture) get(t *testing.T, serve http.HandlerFunc, path string) []byte {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	serve(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req = req.WithContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: 1}))
+	serve(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body.String())
 	}

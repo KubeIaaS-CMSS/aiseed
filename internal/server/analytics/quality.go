@@ -59,6 +59,10 @@ func (s *Service) Quality(ctx context.Context, q Query, deploymentID uint) (dto.
 	if err != nil {
 		return dto.QualityAnalytics{}, err
 	}
+	allowed, err := s.tenantDeploymentIDs(q.TenantID)
+	if err != nil {
+		return dto.QualityAnalytics{}, err
+	}
 	parts, keys, err := s.statsParts(ctx, sp)
 	if err != nil {
 		return dto.QualityAnalytics{}, err
@@ -73,6 +77,9 @@ func (s *Service) Quality(ctx context.Context, q Query, deploymentID uint) (dto.
 			return dto.QualityAnalytics{}, err
 		}
 		for _, row := range rows {
+			if allowed != nil && !allowed[row.DeploymentID] {
+				continue
+			}
 			key := row.Bucket
 			if keys[i] >= 0 {
 				key = keys[i]

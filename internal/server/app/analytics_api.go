@@ -28,12 +28,12 @@ func newAnalyticsAPI(ops *opsStats, st *store.Store, obs *observability, dataDir
 	return &analyticsAPI{ops: ops, store: st, obs: obs, dataDir: dataDir, queries: &analytics.Service{
 		Store: st, Stats: ops.stats, Retention: ops.Retention, LiveSinceMS: ops.liveSinceMS,
 		UXStore: ux,
-		Now: func() time.Time { return ops.now() },
+		Now:     func() time.Time { return ops.now() },
 	}}
 }
 
 func analyticsQuery(q api.AnalyticsQuery) analytics.Query {
-	return analytics.Query{FromMS: q.FromMS, ToMS: q.ToMS, Granularity: q.Granularity}
+	return analytics.Query{FromMS: q.FromMS, ToMS: q.ToMS, Granularity: q.Granularity, TenantID: q.TenantID}
 }
 
 func (a *analyticsAPI) Usage(ctx context.Context, q api.AnalyticsQuery) (dto.UsageAnalytics, error) {
@@ -68,8 +68,16 @@ func (a *analyticsAPI) KeyUsage(ctx context.Context) (dto.KeyUsageList, error) {
 	return a.queries.KeyUsage(ctx)
 }
 
+func (a *analyticsAPI) KeyUsageForTenant(ctx context.Context, tenantID uint) (dto.KeyUsageList, error) {
+	return a.queries.KeyUsageForTenant(ctx, tenantID)
+}
+
 func (a *analyticsAPI) KeyQuality(ctx context.Context) (dto.KeyQualityList, error) {
 	return a.queries.KeyQuality(ctx)
+}
+
+func (a *analyticsAPI) KeyQualityForTenant(ctx context.Context, tenantID uint) (dto.KeyQualityList, error) {
+	return a.queries.KeyQualityForTenant(ctx, tenantID)
 }
 
 func retentionDTO(r store.DataRetention) dto.DataRetention {
@@ -77,7 +85,7 @@ func retentionDTO(r store.DataRetention) dto.DataRetention {
 		MetricsHours: r.MetricsHours, LogsHours: r.LogsHours,
 		VMRetentionDays: r.VMRetentionDays, VLRetentionDays: r.VLRetentionDays,
 		MinFreeDiskSpaceMB: r.MinFreeDiskSpaceMB,
-		RequestLogDays: r.RequestLogDays, RequestLogMaxMB: r.RequestLogMaxMB,
+		RequestLogDays:     r.RequestLogDays, RequestLogMaxMB: r.RequestLogMaxMB,
 		UsageHourlyDays: r.UsageHourlyDays, UsageDailyDays: r.UsageDailyDays,
 		StatsHourlyDays: r.StatsHourlyDays, StatsDailyDays: r.StatsDailyDays,
 		Quality: r.Quality, GPU: r.GPU, GPUTime: r.GPUTime, TimeZone: r.TimeZone,
@@ -97,7 +105,7 @@ func (a *analyticsAPI) SetRetention(in dto.DataRetention) (dto.DataRetentionView
 		MetricsHours: in.MetricsHours, LogsHours: in.LogsHours,
 		VMRetentionDays: in.VMRetentionDays, VLRetentionDays: in.VLRetentionDays,
 		MinFreeDiskSpaceMB: in.MinFreeDiskSpaceMB,
-		RequestLogDays: in.RequestLogDays, RequestLogMaxMB: in.RequestLogMaxMB,
+		RequestLogDays:     in.RequestLogDays, RequestLogMaxMB: in.RequestLogMaxMB,
 		UsageHourlyDays: in.UsageHourlyDays, UsageDailyDays: in.UsageDailyDays,
 		StatsHourlyDays: in.StatsHourlyDays, StatsDailyDays: in.StatsDailyDays,
 		Quality: in.Quality, GPU: in.GPU, GPUTime: in.GPUTime, TimeZone: in.TimeZone,
@@ -144,9 +152,9 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	}
 	out.Stores = append(out.Stores,
 		dto.DataRetentionStore{Kind: "metrics", File: "VictoriaMetrics", FileBytes: nil,
-			EarliestMS: ptrTo(now.Add(-time.Duration(vmDays)*24*time.Hour).UnixMilli())},
+			EarliestMS: ptrTo(now.Add(-time.Duration(vmDays) * 24 * time.Hour).UnixMilli())},
 		dto.DataRetentionStore{Kind: "logs", File: "VictoriaLogs", FileBytes: nil,
-			EarliestMS: ptrTo(now.Add(-time.Duration(vlDays)*24*time.Hour).UnixMilli())},
+			EarliestMS: ptrTo(now.Add(-time.Duration(vlDays) * 24 * time.Hour).UnixMilli())},
 	)
 	requests := dto.DataRetentionStore{Kind: "requests", File: "ux.db", FileBytes: fileSize(filepath.Join(a.dataDir, "ux.db"))}
 	if a.obs != nil && a.obs.UX() != nil {

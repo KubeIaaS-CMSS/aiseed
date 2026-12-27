@@ -79,6 +79,7 @@ func (r *pullRig) node(uuid string, online bool, labels map[string]string) *stor
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	grantTestNode(r.t, r.st, node)
 	if len(labels) > 0 {
 		if _, err := r.st.SetNodeLabels(uuid, labels); err != nil {
 			r.t.Fatal(err)

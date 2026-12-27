@@ -101,7 +101,7 @@ func TestRejectsOutOfRangeUtilizationAtTheWriteBoundary(t *testing.T) {
 				strings.ReplaceAll(name, " ", "-"), model.ID, util)
 			for endpoint, call := range map[string]func(http.ResponseWriter, *http.Request){"evaluate": handler.evaluate, "create": handler.createDeployment} {
 				rec := httptest.NewRecorder()
-				call(rec, httptest.NewRequest(http.MethodPost, "/api/v1/"+endpoint, strings.NewReader(body)))
+				call(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/"+endpoint, strings.NewReader(body)))
 				if endpoint == "evaluate" {
 					// Evaluation keeps the draft: the bound violation is a
 					// field error on a 200/ok=false response.
@@ -136,7 +136,7 @@ func TestRejectsOutOfRangeUtilizationAtTheWriteBoundary(t *testing.T) {
 	for name, util := range map[string]string{"generous": "0.92", "frugal": "0.3", "the floor itself": "0.01"} {
 		t.Run("accepts a "+name+" share", func(t *testing.T) {
 			ok := httptest.NewRecorder()
-			handler.createDeployment(ok, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(
+			handler.createDeployment(ok, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(
 				fmt.Sprintf(`{"name":"util-ok-%[1]s","served_name":"util-ok-%[1]s","model_id":%[2]d,"node_uuid":"util-range-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{"gpu_memory_utilization":%[3]s}}`,
 					strings.ReplaceAll(name, " ", "-"), model.ID, util))))
 			// The floor is accepted as a share; a 4 GiB model then cannot fit

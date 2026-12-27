@@ -85,15 +85,21 @@ type Lookups interface {
 	ResolveAPIKey(presented string) (store.APIKeyIdentity, bool)
 	APIKeyScopeByID(id uint) (store.APIKeyIdentity, error)
 	InferenceOpenAccess() (bool, error)
+	InferenceOpenAccessAllowed() (bool, error)
 	PriorityClassGeneration() uint64
 	PriorityClassTable() (priority.Table, error)
 
 	DeploymentsByServedName(name string) ([]store.Deployment, error)
+	DeploymentsByServedNameForTenant(name string, tenantID uint) ([]store.Deployment, error)
 	GetDeployment(id uint) (*store.Deployment, error)
+	GetDeploymentForTenant(id, tenantID uint) (*store.Deployment, error)
 	InstancesForDeployment(deploymentID uint) ([]store.Instance, error)
+	InstancesForDeploymentForTenant(deploymentID, tenantID uint) ([]store.Instance, error)
 	InstanceByUUID(uuid string) (*store.Instance, error)
+	InstanceByUUIDForTenant(uuid string, tenantID uint) (*store.Instance, error)
 	NodeByID(id uint) (*store.Node, error)
 	GetModel(id uint) (*store.Model, error)
+	GetModelForTenant(id, tenantID uint) (*store.Model, error)
 	TemplateSpecAPIContracts(keys []store.TemplateSpecKey) (map[store.TemplateSpecKey]string, error)
 }
 
@@ -109,7 +115,7 @@ type Reports interface {
 // its external model configurations with their keys.
 type ControlPlane interface {
 	DeploymentContract(deployment *store.Deployment) inferenceapi.Contract
-	ListAIConfigs() ([]store.AIConfig, error)
+	AIConfigByIDForTenant(id, tenantID uint) (*store.AIConfig, error)
 	DecryptAIKey(box *auth.Secretbox, sealed string) (string, error)
 }
 

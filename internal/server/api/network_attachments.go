@@ -74,7 +74,7 @@ func (a *apiHandlers) deleteNetworkAttachment(w http.ResponseWriter, r *http.Req
 
 // getNodeNetworks reports the networks a node loaded and its inventory.
 func (a *apiHandlers) getNodeNetworks(w http.ResponseWriter, r *http.Request) {
-	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionRead)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return

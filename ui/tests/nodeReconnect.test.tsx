@@ -4,8 +4,8 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./helpers/dom.ts";
 
-const { i18n } = await createI18n(["nodes", "common"], "zh");
-const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+const { i18n } = await createI18n(["nodes", "common", "tenant"], "zh");
+const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { NodeReconnectButton } = await import("../src/components/NodeReconnectButton.tsx");
 const { api } = await import("../src/api.ts");
@@ -24,6 +24,16 @@ const node = (over: Partial<NodeT>): NodeT => ({
 
 const show = (n: NodeT) =>
   render(<I18nextProvider i18n={i18n}><NodeReconnectButton node={n} onUpdated={() => {}} /></I18nextProvider>);
+
+async function confirmRecovery(user: ReturnType<typeof userEvent.setup>, reason: string) {
+  await user.click(screen.getByRole("button", { name: /重\s*连/ }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const confirm = dialog.getByRole("button", { name: /确\s*认/ }) as HTMLButtonElement;
+  assert.ok(confirm.disabled, "recovery needs an access reason");
+  await user.type(dialog.getByRole("textbox", { name: "访问原因" }), reason);
+  await user.click(confirm);
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+}
 
 test("a connected node offers nothing to reconnect", () => {
   const { container } = show(node({ state: "online" }));
@@ -66,15 +76,15 @@ test("a node whose instance was destroyed cannot be reconnected, and says why", 
 // With an SSH credential the platform does it itself.
 test("reconnect over SSH runs the recovery probe", async () => {
   const user = userEvent.setup();
-  const calls: string[] = [];
+  const calls: Array<[string, string]> = [];
   const origProbe = api.probeNodeRecovery;
   const origNode = api.node;
-  api.probeNodeRecovery = (async (uuid: string) => { calls.push(uuid); return { node_uuid: uuid, action: "probe", recovered: true, probe: {} }; }) as never;
+  api.probeNodeRecovery = (async (uuid: string, reason: string) => { calls.push([uuid, reason]); return { node_uuid: uuid, action: "probe", recovered: true, probe: {} }; }) as never;
   api.node = (async () => node({ has_ssh_credential: true })) as never;
   try {
     show(node({ has_ssh_credential: true }));
-    await user.click(screen.getByRole("button", { name: /重\s*连/ }));
-    await waitFor(() => assert.deepEqual(calls, ["n1"]));
+    await confirmRecovery(user, "  investigate agent status  ");
+    assert.deepEqual(calls, [["n1", "investigate agent status"]]);
   } finally {
     api.probeNodeRecovery = origProbe;
     api.node = origNode;
@@ -93,7 +103,7 @@ test("a failed recovery probe leaves the reconnect action available", async (t) 
   try {
     // The outcome is reported as a toast, which the app's feedback host shows.
     const view = render(<I18nextProvider i18n={i18n}><NodeReconnectButton node={failed} onUpdated={(n) => { updated = n; }} /><FeedbackHost /></I18nextProvider>);
-    await user.click(screen.getByRole("button", { name: /重\s*连/ }));
+    await confirmRecovery(user, "retry connection");
     await waitFor(() => assert.equal(updated?.state, "offline"));
     view.rerender(<I18nextProvider i18n={i18n}><NodeReconnectButton node={updated!} onUpdated={() => {}} /><FeedbackHost /></I18nextProvider>);
     assert.ok(screen.getByRole("button", { name: /重\s*连/ }));
@@ -110,18 +120,23 @@ test("a failed recovery probe leaves the reconnect action available", async (t) 
 test("reconnect without an SSH credential hands over the install command", async () => {
   const user = userEvent.setup();
   let probed = false;
+  const commands: Array<[string, string]> = [];
   const origProbe = api.probeNodeRecovery;
-  const origNode = api.node;
+  const origCommand = api.nodeInstallCommand;
   api.probeNodeRecovery = (async () => { probed = true; return {} as never; }) as never;
-  api.node = (async () => node({ install_command: "curl -fsSL 'https://gw/install.sh' | sh -s -- --token 'abc'" })) as never;
+  api.nodeInstallCommand = (async (uuid: string, reason: string) => {
+    commands.push([uuid, reason]);
+    return { install_command: "curl -fsSL 'https://gw/install.sh' | sh -s -- --token 'abc'" };
+  }) as never;
   try {
     show(node({}));
-    await user.click(screen.getByRole("button", { name: /重\s*连/ }));
+    await confirmRecovery(user, "manually restore the offline node");
     await screen.findByText(/curl -fsSL 'https:\/\/gw\/install.sh'/);
     assert.equal(probed, false, "a node with no credential is never probed over SSH");
+    assert.deepEqual(commands, [["n1", "manually restore the offline node"]]);
   } finally {
     api.probeNodeRecovery = origProbe;
-    api.node = origNode;
+    api.nodeInstallCommand = origCommand;
   }
 });
 

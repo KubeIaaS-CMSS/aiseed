@@ -62,7 +62,7 @@ func TestRouteTableBuildKeepsOnlyReadyServingCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: store.DeployActive, RoutingPolicy: "least_request"})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: store.DeployActive, RoutingPolicy: "least_request"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestRouteTableSnapshotRecordsRunningInstances(t *testing.T) {
 	defer st.Close()
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/m", Revision: "main", Name: "m"})
 	node, _ := st.RegisterNode("route-running", store.HashToken("route-running"), "route-running")
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "m", Engine: "vllm", State: store.DeployActive})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "m", Engine: "vllm", State: store.DeployActive}))
 	if err != nil {
 		t.Fatal(err)
 	}

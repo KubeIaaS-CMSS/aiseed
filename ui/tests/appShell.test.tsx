@@ -96,6 +96,9 @@ let unexpected: string[] = [];
 // The frame's own reads, answered the way the server does for a signed-in administrator.
 const frameRoutes: Record<string, Route> = {
   "/api/v1/auth/me": () => Response.json({ id: 1, username: "admin", role: "admin" }),
+  // The shell loads the active tenant context alongside the session. Keep the
+  // fixture explicit so frame tests exercise only the reads they intend to.
+  "/api/v1/auth/tenants": () => Response.json({ active_tenant_id: 1, memberships: [{ tenant_id: 1, slug: "default", name: "Default", tenant_state: "active", role: "admin", status: "active", version: 1 }] }),
   "/api/v1/branding": () => Response.json({ product_name: "", console_title: "", login_description: "", logo: "" }),
   "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
   "/api/v1/console/manifest": () => Response.json({ edition: "community", features: [], nav: [], banners: [] }),

@@ -246,6 +246,10 @@ type ObservedEvent struct {
 	ID           uint
 	At           time.Time
 	DeploymentID uint
+	// TenantID is derived from the persisted deployment at observation time.
+	// Zero means the historical row has no tenant owner (for example, a
+	// deployment deleted before the tenant migration).
+	TenantID     uint
 	InstanceUUID string
 	// Reason and Counted: the reason the activity counts it under.
 	Reason  ActivityReason
@@ -335,6 +339,15 @@ func (s *Store) observe(row InstanceEvent, cards []EventCard) {
 		return
 	}
 	if ev, ok := observedEvent(row, cards); ok {
+		if ev.DeploymentID != 0 {
+			if deployment, err := s.GetDeployment(ev.DeploymentID); err == nil {
+				ev.TenantID = deployment.TenantID
+			} else if deleted, err := s.DeletedDeployments([]uint{ev.DeploymentID}); err == nil {
+				if row, ok := deleted[ev.DeploymentID]; ok {
+					ev.TenantID = row.TenantID
+				}
+			}
+		}
 		(*fn)(ev)
 	}
 }

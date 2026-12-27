@@ -17,6 +17,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/agentbin"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 )
 
 const upgradeTargetVersion = "v0.6.0-l2-target"
@@ -87,7 +88,7 @@ func buildUpgradeBinary(t *testing.T, pkg, version string) string {
 	return out
 }
 
-func upgradeJSON(t *testing.T, base, token, method, path string, body any, want int, result any) {
+func upgradeJSON(t *testing.T, base, token, method, path string, body any, want int, result any, capability ...string) {
 	t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -103,6 +104,9 @@ func upgradeJSON(t *testing.T, base, token, method, path string, body any, want 
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	if len(capability) == 1 {
+		req.Header.Set("X-Aiseed-Platform-Capability", capability[0])
+	}
 	resp, err := processHTTPClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -190,8 +194,15 @@ func TestAgentBatchUpgradeConfirmsBothReplacementProcesses(t *testing.T) {
 	if preview.Counts["eligible"] != 2 || len(preview.NodeUUIDs) != 2 || preview.TargetVersion != upgradeTargetVersion {
 		t.Fatalf("preview=%+v", preview)
 	}
+	var proof struct {
+		Capability string `json:"capability"`
+	}
+	upgradeJSON(t, base, token, http.MethodPost, "/platform/capabilities", map[string]string{
+		"action": auth.PlatformAgentUpgradeCreate, "target_upgrade_snapshot": preview.CapabilitySnapshot,
+		"reason": "verify a two-node upgrade across processes",
+	}, http.StatusCreated, &proof)
 	var run dto.AgentUpgradeRun
-	upgradeJSON(t, base, token, http.MethodPost, "/agent-upgrades", dto.AgentUpgradeCreateRequest{NodeUUIDs: preview.NodeUUIDs, ExpectedTargetVersion: preview.TargetVersion, ExpectedManifestFingerprint: preview.ManifestFingerprint, IdempotencyKey: "two-real-processes"}, http.StatusAccepted, &run)
+	upgradeJSON(t, base, token, http.MethodPost, "/agent-upgrades", dto.AgentUpgradeCreateRequest{NodeUUIDs: preview.NodeUUIDs, ExpectedTargetVersion: preview.TargetVersion, ExpectedManifestFingerprint: preview.ManifestFingerprint, IdempotencyKey: "two-real-processes"}, http.StatusAccepted, &run, proof.Capability)
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		upgradeJSON(t, base, token, http.MethodGet, fmt.Sprintf("/agent-upgrades/%d", run.ID), nil, http.StatusOK, &run)

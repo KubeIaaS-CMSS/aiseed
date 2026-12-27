@@ -172,7 +172,7 @@ func (c *Cached[T]) GetAt(ctx context.Context, kind, id, rng string, compute fun
 		if !c.expiredLocked(existing, now) {
 			existing.lastRead = now
 			if existing.err == nil && now.Sub(existing.at) >= c.ttl {
-				c.refreshLocked(key, existing, compute, now)
+				c.refreshLocked(ctx, key, existing, compute, now)
 			}
 			c.mu.Unlock()
 			return existing.value, existing.at, existing.err
@@ -211,21 +211,21 @@ func (c *Cached[T]) GetAt(ctx context.Context, kind, id, rng string, compute fun
 // refreshLocked starts the background computation that replaces entry, unless
 // one is already running for it or a failed one asked to wait. Callers must
 // hold c.mu.
-func (c *Cached[T]) refreshLocked(key cacheKey, entry *cacheEntry[T], compute func(ctx context.Context) (T, error), now time.Time) {
+func (c *Cached[T]) refreshLocked(ctx context.Context, key cacheKey, entry *cacheEntry[T], compute func(ctx context.Context) (T, error), now time.Time) {
 	if entry.refreshing || now.Before(entry.retryAt) {
 		return
 	}
 	entry.refreshing = true
-	go c.refresh(key, entry, compute)
+	go c.refresh(context.WithoutCancel(ctx), key, entry, compute)
 }
 
-// refresh computes a new value for key under a context of its own (no
-// request's) and swaps it in for old. A failure, a context error or a panic
+// refresh retains request values (notably tenant scope), but has its own
+// deadline and cancellation. It swaps a successful result in for old. A failure, a context error or a panic
 // leaves old in place, to be retried by a read after negativeTTL; so does the
 // entry having been dropped or replaced meanwhile, whose result is then not
 // wanted.
-func (c *Cached[T]) refresh(key cacheKey, old *cacheEntry[T], compute func(ctx context.Context) (T, error)) {
-	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
+func (c *Cached[T]) refresh(parent context.Context, key cacheKey, old *cacheEntry[T], compute func(ctx context.Context) (T, error)) {
+	ctx, cancel := context.WithTimeout(parent, refreshTimeout)
 	defer cancel()
 	value, err := guardedCompute(ctx, key, compute)
 

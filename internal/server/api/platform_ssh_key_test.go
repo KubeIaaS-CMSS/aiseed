@@ -211,10 +211,11 @@ func TestSavingAPasswordAuthorizesThePlatformKeyInstead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			installer := &fakeKeyInstaller{authorized: tc.authorized}
 			h := apiHandlers{d: Deps{Store: st, NodeInstaller: installer}}
 			body := `{"host":"gpu.example","port":2222,"user":"root","auth_mode":` + jsonString(tc.mode) + `,"password":"pw-123","private_key_pem":"ignored","probe":true}`
-			req := withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body)), "uuid", node.UUID)
+			req := withNodeRecoveryURLParam(tenantHTTPRequest(http.MethodPut, "/", strings.NewReader(body)), "uuid", node.UUID)
 			rec := httptest.NewRecorder()
 			h.putNodeSSH(rec, req)
 			if rec.Code != http.StatusOK {
@@ -250,7 +251,7 @@ func TestSavingAPasswordAuthorizesThePlatformKeyInstead(t *testing.T) {
 			// A GET reports the stored credential type, not the protocol used
 			// during the one-off authorize/probe. It never returns the secret.
 			get := httptest.NewRecorder()
-			getReq := withNodeRecoveryURLParam(httptest.NewRequest(http.MethodGet, "/", nil), "uuid", node.UUID)
+			getReq := withNodeRecoveryURLParam(tenantHTTPRequest(http.MethodGet, "/", nil), "uuid", node.UUID)
 			h.getNodeSSH(get, getReq)
 			if get.Code != http.StatusOK {
 				t.Fatalf("GET status=%d body=%s", get.Code, get.Body.String())
@@ -281,7 +282,7 @@ func TestSavingThePlatformKeyModeStoresNoSecret(t *testing.T) {
 	}
 	installer := &fakeKeyInstaller{}
 	h := apiHandlers{d: Deps{Store: st, NodeInstaller: installer}}
-	req := withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"host":"gpu.example","user":"root","auth_mode":"platform_key","password":"stale"}`)), "uuid", node.UUID)
+	req := withNodeRecoveryURLParam(tenantHTTPRequest(http.MethodPut, "/", strings.NewReader(`{"host":"gpu.example","user":"root","auth_mode":"platform_key","password":"stale"}`)), "uuid", node.UUID)
 	rec := httptest.NewRecorder()
 	h.putNodeSSH(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"auth_mode":"platform_key"`) || strings.Contains(rec.Body.String(), `"platform_key":{`) {
@@ -298,7 +299,7 @@ func TestSavingThePlatformKeyModeStoresNoSecret(t *testing.T) {
 	bare, _ := platformKeyAPIStore(t, false)
 	other, _, _ := bare.CreateNodePending("ssh-node-2", "agent_dial")
 	h = apiHandlers{d: Deps{Store: bare}}
-	req = withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"host":"gpu.example","user":"root","auth_mode":"platform_key"}`)), "uuid", other.UUID)
+	req = withNodeRecoveryURLParam(tenantHTTPRequest(http.MethodPut, "/", strings.NewReader(`{"host":"gpu.example","user":"root","auth_mode":"platform_key"}`)), "uuid", other.UUID)
 	rec = httptest.NewRecorder()
 	h.putNodeSSH(rec, req)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "platform SSH key is not available") {

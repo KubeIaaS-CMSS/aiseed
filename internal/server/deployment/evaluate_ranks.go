@@ -94,7 +94,7 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 			MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
 			VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 			RuntimeImageCached: nodeImageCached, APIContract: rankSelection.APIContract,
-			ModelRules: store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, rankNode)},
+			ModelRules: store.SourceRules{TenantID: model.TenantID, Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, rankNode)},
 		})
 		if planErr != nil {
 			var readFailure *planning.ImageCatalogReadError

@@ -91,7 +91,7 @@ func TestMultiComponentDeploymentWaitsThenMountsEveryArtifact(t *testing.T) {
 			{"name": "verifier", "role": "verifier", "store_model_id": models["verifier"].ID, "mount_path": "/models/verifier"},
 		},
 	})
-	dep, err := createTestDeployment(t, st, &store.Deployment{Name: "components", ModelID: models["target"].ID, NodeID: node.ID, ServedName: "components", Engine: "vllm", Image: image.ImageRef, QuickParams: `{"max_model_len":512}`, CatalogSelectionSnapshot: string(snapshot), State: "active"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "components", ModelID: models["target"].ID, NodeID: node.ID, ServedName: "components", Engine: "vllm", Image: image.ImageRef, QuickParams: `{"max_model_len":512}`, CatalogSelectionSnapshot: string(snapshot), State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func schedulePlacementResolverFixture(t *testing.T, selected string) proto.Insta
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{Name: "placement", ModelID: model.ID, NodeID: node.ID, ServedName: "placement", Engine: "sglang", Image: image.ImageRef, Placement: selected, QuickParams: `{"max_model_len":512}`, CatalogSelectionSnapshot: string(snapshot)})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "placement", ModelID: model.ID, NodeID: node.ID, ServedName: "placement", Engine: "sglang", Image: image.ImageRef, Placement: selected, QuickParams: `{"max_model_len":512}`, CatalogSelectionSnapshot: string(snapshot)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func scheduleFlatSpecFixture(t *testing.T, snapshot map[string]any) proto.Instan
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "flat-spec", ModelID: model.ID, NodeID: node.ID, ServedName: "flat-spec", Engine: "vllm", Image: image.ImageRef,
 		QuickParams: `{"max_model_len":512}`, CatalogSelectionSnapshot: string(rawSnapshot),
 	})

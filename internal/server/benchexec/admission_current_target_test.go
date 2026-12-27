@@ -5,6 +5,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -49,7 +50,7 @@ func TestGatewayAdmissionRefreshesRetainedLeaderAndCurrentGPUCount(t *testing.T)
 			if err != nil || len(open) != 1 || open[0].TargetNodeID != node.ID {
 				t.Fatalf("occupancy=%+v err=%v", open, err)
 			}
-			other, err := f.st.CreateDeployment(&store.Deployment{Name: "other", State: "active"})
+			other, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "other", State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,5 +88,30 @@ func TestDirectSnapshotCountsOnlyMeasuredInstanceAfterScale(t *testing.T) {
 	}
 	if admission.NumGPUs == nil || *admission.NumGPUs != 1 || snapshot.NumGPUs != 1 || len(snapshot.GPUs) != 1 {
 		t.Fatalf("admission=%+v snapshot=%+v", admission, snapshot)
+	}
+}
+
+func TestRecheckNeverReadsAnotherTenantsDeployment(t *testing.T) {
+	f := newRecheckFixture(t)
+	foreignTenant := store.Tenant{Slug: "benchexec-foreign", Name: "Foreign", Status: store.TenantStatusActive}
+	if err := f.st.DB().Create(&foreignTenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := f.st.CreateDeployment(&store.Deployment{TenantID: foreignTenant.ID, Name: "foreign", ServedName: "foreign-served", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateInstance(&store.Instance{UUID: "foreign-leader", DeploymentID: foreign.ID, NodeID: f.node.ID, State: proto.InstRunning, APIPort: 31001, GPUIndexes: `[0]`}); err != nil {
+		t.Fatal(err)
+	}
+	run := f.queued(t, f.node.UUID, EntryInstance, "leader")
+	run.DeploymentID = foreign.ID
+	run.InstanceUUID = "foreign-leader"
+	_, gone, err := f.exec.recheck(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gone == nil || gone.What != "deployment" || gone.ID != fmt.Sprint(foreign.ID) {
+		t.Fatalf("gone=%+v, want foreign deployment to be hidden", gone)
 	}
 }

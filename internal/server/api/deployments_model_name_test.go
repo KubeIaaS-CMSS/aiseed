@@ -30,10 +30,11 @@ func TestClearedServedNamePreservesPublicNameAndNamesEngineAfterMount(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = st.RegisterNode("model-name-node", store.HashToken("token"), "model-name-node")
+			node, err := st.RegisterNode("model-name-node", store.HashToken("token"), "model-name-node")
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			if err := st.UpdateNodeStatus("model-name-node", proto.NodeStatus{
 				Sys:  proto.SysInfo{Hostname: "model-name-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0"},
 				GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", MemoryTotalBytes: 80 << 30, Healthy: true}},
@@ -43,7 +44,7 @@ func TestClearedServedNamePreservesPublicNameAndNamesEngineAfterMount(t *testing
 			body := fmt.Sprintf(`{"name":"test","model_id":%d,"node_uuid":"model-name-node","served_name":%q,"engine":"sglang","image":"lmsysorg/sglang:latest","quick_params":{"max_model_len":4096,"gpu_memory_utilization":0.92,"enable_metrics":false}}`, model.ID, served)
 			handler := &apiHandlers{d: Deps{Store: st}}
 			evaluation := httptest.NewRecorder()
-			handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if evaluation.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d: %s", evaluation.Code, evaluation.Body.String())
 			}
@@ -62,7 +63,7 @@ func TestClearedServedNamePreservesPublicNameAndNamesEngineAfterMount(t *testing
 				t.Fatalf("preview engine name=%q, want %q: %s", got, engineName, evaluation.Body.String())
 			}
 			created := httptest.NewRecorder()
-			handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 			}
@@ -128,6 +129,7 @@ func TestEvaluatePreviewNamesTheEngineOnlyWhereTheNodeKeepsTheName(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 				Sys:  proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0"},
 				GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", MemoryTotalBytes: 80 << 30, Healthy: true}},
@@ -145,7 +147,7 @@ func TestEvaluatePreviewNamesTheEngineOnlyWhereTheNodeKeepsTheName(t *testing.T)
 				return tc.caps
 			}}}
 			evaluation := httptest.NewRecorder()
-			handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if evaluation.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d: %s", evaluation.Code, evaluation.Body.String())
 			}

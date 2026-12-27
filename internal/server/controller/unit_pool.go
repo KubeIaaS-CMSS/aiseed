@@ -43,7 +43,7 @@ func (c *Controller) poolOf(deployment *unitDeployment, model *store.Model) (*un
 		return deployment.pool, nil
 	}
 	dep := deployment.dep
-	nodes, others, err := c.poolNodes(deployment.requirements)
+	nodes, others, err := c.poolNodes(deployment.requirements, dep.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func (c *Controller) poolOf(deployment *unitDeployment, model *store.Model) (*un
 	if err != nil {
 		return nil, err
 	}
-	files, err := c.poolModelFiles(model.ID, nodes, others)
+	files, err := c.poolModelFiles(model.ID, dep.TenantID, nodes, others)
 	if err != nil {
 		return nil, err
 	}
@@ -84,15 +84,15 @@ func (c *Controller) poolOf(deployment *unitDeployment, model *store.Model) (*un
 
 // poolModelFiles reads the model's files the pool ranks by: those on its
 // nodes. A pool narrowed to named nodes (others > 0) reads only theirs.
-func (c *Controller) poolModelFiles(modelID uint, nodes []store.Node, others int) ([]store.ModelFile, error) {
+func (c *Controller) poolModelFiles(modelID, tenantID uint, nodes []store.Node, others int) ([]store.ModelFile, error) {
 	if others == 0 {
-		return c.store.ModelFilesForModel(modelID)
+		return c.modelFilesForModel(modelID, tenantID)
 	}
 	ids := make([]uint, 0, len(nodes))
 	for i := range nodes {
 		ids = append(ids, nodes[i].ID)
 	}
-	return c.store.ModelFilesForModelOnNodes(modelID, ids)
+	return c.store.ModelFilesForModelOnNodesForTenant(modelID, ids, tenantID)
 }
 
 // poolNodes reads the nodes a pool can hold. A deployment pinned to named
@@ -100,16 +100,16 @@ func (c *Controller) poolModelFiles(modelID uint, nodes []store.Node, others int
 // reading a whole fleet on each pass (a 1000-node fleet of pinned
 // deployments reconciles thousands of times) would only count them. others
 // is how many nodes were left unread.
-func (c *Controller) poolNodes(reqs nodelabel.Requirements) (nodes []store.Node, others int, err error) {
+func (c *Controller) poolNodes(reqs nodelabel.Requirements, tenantID uint) (nodes []store.Node, others int, err error) {
 	named := reqs[nodelabel.KeyNode]
 	if len(named) == 0 {
-		nodes, err = c.store.FleetNodes()
+		nodes, err = c.store.FleetNodesForTenantAction(tenantID, store.GrantActionUse)
 		return nodes, 0, err
 	}
-	if nodes, err = c.store.NodesByUUID(named); err != nil {
+	if nodes, err = c.store.NodesByUUIDForTenant(named, tenantID); err != nil {
 		return nil, 0, err
 	}
-	total, err := c.store.CountNodes()
+	total, err := c.store.CountNodesForTenant(tenantID)
 	if err != nil {
 		return nil, 0, err
 	}

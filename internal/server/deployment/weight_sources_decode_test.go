@@ -59,7 +59,7 @@ func TestApplyTemplateDefaultsRejectsAnUnusableWeightSourcesColumn(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	for name, want := range map[string]string{
 		// A blank column declares no sources (inferencecatalog.DecodeWeightSources),
 		// so it reads as one: before the shared decoder it surfaced encoding/json's

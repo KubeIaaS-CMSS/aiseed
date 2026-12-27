@@ -7,7 +7,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/agent-upgrades": "分页列出升级批次与全局阻塞项",
 
-	"/api/v1/agent-upgrades/summary": "读取运行中 Server 的 Agent 目标版本、各组计数及活动批次 ID。可执行集合 `align` 为 `upgrade`（较低）、`downgrade`（较高）、`different_build`（先后未知）之和。`check` 统计暂不可升级的在线 Agent，`offline` 单独统计离线 Agent。节点分页支持以 `align`、三个可执行分组、`check` 或 `all` 作为 `agent_upgrade` 筛选，先筛选再分页，返回全局 `agent_fleet`、行级 `agent_eligibility` 及可执行行的 `agent_version_change`",
+	"/api/v1/agent-upgrades/summary": "平台节点的 Agent 目标版本、各组计数及活动批次 ID。可执行集合 `align` 为 `upgrade`（较低）、`downgrade`（较高）、`different_build`（先后未知）之和。`check` 统计暂不可升级的在线 Agent，`offline` 单独统计离线 Agent。节点分页支持用 `agent_upgrade` 筛选，返回当前租户有权查看的节点的 `agent_fleet` 和行级资格；租户用户的汇总不含平台批次 ID",
 
 	"/api/v1/agent-upgrades/{}": "获取批次进度和计数",
 
@@ -46,6 +46,8 @@ var routeDocs = map[string]string{
 	"/api/v1/apikeys": "API key 列表（管理员可见全部，普通用户仅自己拥有的 key），列表的 `expiry_policy` 给出创建时的 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含），`create_admission` 表示当前调用者是否有权在创建时声明准入上限（管理员且可写）。仍有效且有到期时间的令牌带 `remaining_seconds`（服务端计算的剩余整秒，最后不足一秒时为 0）。每项含 UTC `expires_at`（无期限为 `null`）、服务端计算的 `status`（`active`、`suspended`、`expired`、`revoked`，吊销优先于暂停和到期）和可用 `actions`（`edit_scope`、`edit_priority`、`edit_admission`、`revoke`、`suspend`、`resume`）；`max_concurrent` 与 `max_rpm` 是管理员设置的准入保护上限（并发在途数与每分钟新请求数，0 表示不限制），以及只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），暂停中的带 `suspended_at`（UTC 时间），恢复后不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
 
 	"/api/v1/auth/me": "返回当前用户与实时权限；不延长空闲期限",
+
+	"/api/v1/auth/tenants": "返回当前用户可用的租户 membership 与 active tenant",
 
 	"/api/v1/batches": "批处理任务列表，最新优先，返回分页结构 `{items,page,page_size,total}`。`state` 为 8 种状态之一，多个值以逗号分隔；非法值返回 400 `LIST_FILTER_INVALID`；不支持 `q`，带 `q` 同样返回 400 `LIST_FILTER_INVALID`。管理员看到所有用户的任务，其他用户只看到自己的。列表项不含 `input_filename`",
 
@@ -213,7 +215,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/monitor/requests/lookup": "跨部署查已结束请求与路由前拒绝；`trace_id`（32 位十六进制）或 `request_id` 必须二选一。可成对传 `from`+`to`（Unix 毫秒，最多 24 小时），`limit` 1–500（默认 100）；返回 `requests/rejections/deployments/window`。未传时间时按网关 trace 时间定位或查最近 1 小时；抽样丢弃的请求与拒绝查不到。见[跨部署查找请求](#跨部署查找请求)",
 
-	"/api/v1/monitor/series": "指标浏览器（`metric` 必填，`range` ∈ `15m|1h|6h|24h|168h|720h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node|deployment|instance|gpu`，`fn` ∈ `avg|sum|max|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；结果超过序列/点数上限时返回 400；未知指标返回 `[]`）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；节点或部署已删除时取删除时的名字，并带 `node_deleted` / `deployment_deleted` 为 `\"true\"`，两边都不认识的保持原样",
+	"/api/v1/monitor/series": "指标浏览器（`metric` 必填，`range` ∈ `15m|1h|6h|24h|168h|720h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node|deployment|instance|gpu`，`fn` ∈ `avg|sum|max|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；结果超过序列/点数上限时返回 400；未知指标返回 `[]`）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；只对当前租户可见的资源补充名称。删除记录可确认归属的部署带 `deployment_deleted:\"true\"`，已撤权、已删除或无法证明授权的节点不返回",
 
 	"/api/v1/networks": "网络列表（含加载关系、解析节点数、有提示的节点数）与角色/类型字典（`types`：`host_ethernet` / `host_rdma` / `accelerator_rdma` / `accelerator_hccs`；`type_roles`：每种类型可承担的角色）；第一项是管理网（`id` 0、`builtin: true`）",
 
@@ -227,9 +229,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/nodes/facets": "筛选项及节点数量分布；查询参数 `q`、`state`、`label` 同节点列表，返回用户标签、系统标签与卡型号分布（含已报告的 `arch_id`），见[节点列表](#节点列表的筛选与返回字段)",
 
-	"/api/v1/nodes/{}": "节点详情（含 GPU 列表；管理员额外含 token）",
+	"/api/v1/nodes/{}": "节点详情（含 GPU 列表），不含节点凭据",
 
-	"/api/v1/nodes/{}/deletion-preview": "删除前只读检查：关联部署、可删除 ID 与资格，见[关联删除预览](#关联删除预览)",
+	"/api/v1/nodes/{}/deletion-preview": "删除前只读检查：只列当前租户拥有的关联部署、可删除 ID 与资格，见[关联删除预览](#关联删除预览)",
 
 	"/api/v1/nodes/{}/fs": "节点文件系统浏览（本地模型注册用）",
 
@@ -238,6 +240,8 @@ var routeDocs = map[string]string{
 	"/api/v1/nodes/{}/health-checks/detail": "一张卡一项检查最近一次运行的详情（`last`；`last` 是跳过时另给 `last_ran`；更早出过问题时给 `last_problem`；每次运行含 `status`、`code`、`at`、`duration_ms`、`probe` 复核命令、`evidence`），经 RPC 向 agent 取，agent 只读内存、不跑命令。同一格并发请求只发一次，答案复用 5 秒；每节点最多 2 个、全局最多 16 个在途请求，超出 429（带 `Retry-After`）。缺卡或检查名非法 400 `FIELD_INVALID`；节点离线 409 `NODE_OFFLINE`；agent 版本过旧 409 `CARD_CHECKS_UNSUPPORTED`（两者都不发 RPC）",
 
 	"/api/v1/nodes/{}/health-records": "节点的失败记录（某项检查告警或失败的一段时间）：进行中的在前，其余新的在前；`?pcie_bdf=`（或 `uuid=`）、`?check=` 筛选，`page`/`page_size` 分页（默认每页 50）。每条含 `card_ident`、仍在节点上的卡的 `card_index`/`card_name`/`pcie_bdf`（已移除的卡 `removed` 为 true）、`check`、`status`（`warn`/`fail`）、`code`、`started_at`、`ended_at`（进行中没有）、`last_seen_at`、`duration_seconds`、`count`、`flapping`、`ongoing`、`first_evidence`、`latest_evidence`；`retention_days` 是保留天数（30）",
+
+	"/api/v1/nodes/{}/install-command": "返回含节点凭据的人工安装命令；仅在平台管理员为同一节点签发短期能力并填写访问原因后返回，响应不可缓存，审计不保存命令。节点没有可生成的命令（集群成员，或缺 token/地址）时回 409 `NODE_INSTALL_COMMAND_UNAVAILABLE`",
 
 	"/api/v1/nodes/{}/network": "已删除：410 `SETTING_REMOVED`（`route` 指向 `/api/v1/pull/proxies`）。节点的代理与站点地址都在拉取设置里按节点标签配置（`/nodes/{uuid}/pull-proxy` 给出节点使用哪一条）",
 
@@ -249,15 +253,23 @@ var routeDocs = map[string]string{
 
 	"/api/v1/nodes/{}/ssh": "查看节点 SSH 凭据配置（不含明文密钥）",
 
-	"/api/v1/nodes/{}/terminal": "打开 Web 终端会话（WS upgrade；host 或 container target）",
+	"/api/v1/nodes/{}/terminal": "打开当前租户的容器终端（WebSocket；`target=container`，`ref` 为本租户实例的容器或实例 ID）",
 
-	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（kill switch、并发上限等）",
+	"/api/v1/nodes/{}/terminal/settings": "容器终端预检：开关、并发上限、运行时与 agent 能力",
 
 	"/api/v1/notices": "页头通知铃铛 `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`：发布方签名发布的、适用于本安装的通知（`kind` 为 `security` / `release` / `event`，`title`/`body` 按语言给出纯文本）。登录会话还会收到 `kind: token_expiry` 的站内提醒，`token_expiry` 包含 `kind`（`inference` / `platform`）、`name`、`prefix`、`remaining_seconds`、`threshold_days`（5 / 3 / 1）；只显示当前档位，每档的已读独立记录。永久、已失效或已吊销的令牌不提醒；按紧急程度、再按时间排序，`read` 与 `unread` 按调用者计算",
 
-	"/api/v1/peer-transfers": "当前管理节点进程的 peer 传输观测；可选单个 `transfer_id`，返回有效中继预算、活动中继数、带宽额度等待数、累计结果及有界运行观测。无对应观测返回空列表，未接入观测能力返回 503；非法筛选返回 400。计数为内层 TLS 流字节，不代表文件校验进度。",
-
 	"/api/v1/platform-tokens": "当前用户的令牌：`{items:[{id,name,prefix,scope,created_at,expires_at,last_used_at}], total, expiry_policy}`；`expiry_policy` 返回 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含）；有效且有限期的项带 `remaining_seconds`，已过期的项带 `expired: true`；`last_used_at` 每分钟最多更新一次",
+
+	"/api/v1/platform/audit": "按目标租户查询独立平台审计，必须指定 `target_tenant_id`",
+
+	"/api/v1/platform/nodes/{}/host-terminal": "打开宿主机终端。WebSocket 握手提供 `aiseed.host-terminal.v1` 子协议与指定节点的 `node.host_terminal.open` 能力；访问原因来自签发的能力，准入写平台审计",
+
+	"/api/v1/platform/peer-transfers": "平台级当前 server 进程 peer 传输观测；需登录管理员会话申请短期 `peer_transfer.read` capability，并提交访问理由。每次读取写独立平台审计；可选单个 `transfer_id`，返回中继预算、活动数、累计结果与有界运行观测。未接入观测能力返回 503；非法筛选返回 400。计数为内层 TLS 流字节，不代表文件校验进度。",
+
+	"/api/v1/platform/tenants": "读取平台租户目录，要求访问原因并记录独立审计",
+
+	"/api/v1/platform/tenants/{}/local-accounts": "分页列出在指定租户创建的本地登录账号和账号状态",
 
 	"/api/v1/playground/models": "可在 Playground 调用的已部署模型列表，不包含全局设置中的 AI 助手外部模型；每项模型有 `request_priority`（为 true 时请求可带 `X-AISeed-Priority-Class` 指定任意请求优先级类，不带时用默认类，响应头写明实际使用的类）和 `priority_scheduling`（部署是否开启优先级调度；关闭时类只记录、不影响排队）；`html_preview.allow_network` 是 HTML 预览的网络策略（来自安全设置）；每项模型有 `sleeping`（布尔），休眠中且请求能唤醒它（部署可休眠、有一个休眠实例不是运维或定时计划下的保持休眠）时另有 `wakes_on_request: true`（否则省略）：这样的模型收到请求会由网关挂起、唤醒后放行，没有它的休眠模型请求回 503，须先唤醒；试验场据此提示",
 
@@ -309,7 +321,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/scheduling/board": "调度看板：`?page=&page_size=&q=` 分页的节点（每张卡的醒着占用、休眠残留、可用量、占用者与外部进程）加全集群的 `pending`（最近 30 分钟被调度拒绝的部署）、`waiting_wakes`、`upcoming`（未来 24 小时的计划动作）；`q` 匹配节点名称、主机名或 UUID；每张卡带服务端算出的 `state` 与 `switching`；已不再有 `recent`（最近的自动化事件看调度记录）；`?node=<uuid>` 只回答这一个节点（一行的 `nodes` 页，其余三项为空，不存在的节点 404），`?queues=1` 只回答后三项（`nodes` 为空页，不读任何节点）；见[调度看板](#调度看板)",
 
-	"/api/v1/scheduling/history": "调度记录：全集群的调度事件，最新优先、游标分页（`limit`、`before`，同部署时间线），可按 `deployment_id`、`category`（`auto` / `failure` / `manual`，逗号分隔）、`since` / `until`（RFC 3339）筛选；每条带它涉及的节点 `nodes`（`uuid`、`name`）；报告某次尝试失败的条目（`REPLICA_REBUILT`、`UNIT_RETRY_EXHAUSTED`）另带 `logs`：该次尝试的实例 `instance` 与失败前 10 分钟到失败后 1 分钟的时间窗 `from` / `to`（Unix 毫秒），即日志页 `/logs?instance=&from=&to=` 的参数；非法筛选 400 `FIELD_INVALID`（`params.field`），非法游标或页大小 400 `EVENT_CURSOR_INVALID` / `EVENT_LIMIT_INVALID`；见[调度记录](#调度记录)",
+	"/api/v1/scheduling/history": "调度记录：当前租户的调度事件，最新优先、游标分页（`limit`、`before`，同部署时间线），可按 `deployment_id`、`category`（`auto` / `failure` / `manual`，逗号分隔）、`since` / `until`（RFC 3339）筛选；每条带它涉及的节点 `nodes`（`uuid`、`name`）；报告某次尝试失败的条目（`REPLICA_REBUILT`、`UNIT_RETRY_EXHAUSTED`）另带 `logs`：该次尝试的实例 `instance` 与失败前 10 分钟到失败后 1 分钟的时间窗 `from` / `to`（Unix 毫秒），即日志页 `/logs?instance=&from=&to=` 的参数；非法筛选 400 `FIELD_INVALID`（`params.field`），非法游标或页大小 400 `EVENT_CURSOR_INVALID` / `EVENT_LIMIT_INVALID`；见[调度记录](#调度记录)",
 
 	"/api/v1/scheduling/overview": "调度总览：全集群每个节点、每张卡的紧凑状态与汇总，一次返回，供热力图使用；来自缓存（至多每 2 秒重建一次），带 `ETag`，`If-None-Match` 命中返回 304；见[调度总览](#调度总览)",
 
@@ -350,6 +362,18 @@ var routeDocs = map[string]string{
 	"/api/v1/storages/{}/model-files": "存储里的模型文件：共享存储每个模型一行，本地存储与 `nfs_cache` 的节点缓存每台节点一行（含最近使用时间与绑定的部署）",
 
 	"/api/v1/telemetry/export": "网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态)",
+
+	"/api/v1/tenant/audit": "查询当前 active tenant 的审计事件；结果按租户隔离，调用方只能看到自身租户的事件",
+
+	"/api/v1/tenant/grants": "列出当前租户的资源授权",
+
+	"/api/v1/tenant/invitations": "列出当前租户未过期的邀请，可用 `after` 翻页；不返回邀请码",
+
+	"/api/v1/tenant/management": "返回当前租户可展示的管理控件与角色、状态字典；不缓存",
+
+	"/api/v1/tenant/members": "列出当前租户成员",
+
+	"/api/v1/tenant/quotas": "返回当前租户可配置的硬配额维度与实际使用量；未设置的上限返回 0",
 
 	"/api/v1/terminal/sessions": "终端会话审计记录（仅元数据，不留终端内容）",
 

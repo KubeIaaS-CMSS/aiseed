@@ -14,7 +14,7 @@ import (
 )
 
 func (a *apiHandlers) downloadBenchmarkReport(w http.ResponseWriter, r *http.Request) {
-	run, err := a.d.Store.GetBenchmarkRun(parseUint(chi.URLParam(r, "id")))
+	run, err := a.d.Store.GetBenchmarkRunForTenant(parseUint(chi.URLParam(r, "id")), requestTenantID(r.Context()))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -23,7 +23,7 @@ func (a *apiHandlers) downloadBenchmarkReport(w http.ResponseWriter, r *http.Req
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	points, err := a.d.Store.ListBenchmarkPoints(run.ID)
+	points, err := a.d.Store.ListBenchmarkPointsForTenant(run.ID, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

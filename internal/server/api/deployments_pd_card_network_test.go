@@ -57,7 +57,7 @@ func TestPDAdmissionUsesMeasuredCardConnectivity(t *testing.T) {
 	evaluate := func(wantOK bool) dto.EvaluateResponse {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		var response dto.EvaluateResponse
 		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 			t.Fatal(err)
@@ -70,7 +70,7 @@ func TestPDAdmissionUsesMeasuredCardConnectivity(t *testing.T) {
 	create := func(wantStatus int) *httptest.ResponseRecorder {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		if rec.Code != wantStatus {
 			t.Fatalf("create = %d %s, want %d", rec.Code, rec.Body.String(), wantStatus)
 		}
@@ -152,7 +152,7 @@ func TestPDAdmissionWarnsForMultipleCards(t *testing.T) {
 	}
 	body := pdCardAdmissionBody(modelID, 2, "[0,1]")
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var response dto.EvaluateResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestPDAdmissionWarnsForMultipleCards(t *testing.T) {
 		t.Fatalf("evaluate must warn without blocking multi-card PD: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create for multi-card PD = %d %s", rec.Code, rec.Body.String())
 	}

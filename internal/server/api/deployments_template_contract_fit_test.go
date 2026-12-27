@@ -26,9 +26,11 @@ func TestManualCreateSizesATieredEngineByItsTemplateContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("a40", store.HashToken("token"), "a40"); err != nil {
+	grantedNode950, err := st.RegisterNode("a40", store.HashToken("token"), "a40")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode950)
 	if err := st.UpdateNodeStatus("a40", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "a40", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA A40", Vendor: "nvidia", ArchID: "sm_86", ComputeCapability: "8.6", MemoryTotalBytes: 48 << 30, Healthy: true}},
@@ -73,7 +75,7 @@ func TestManualCreateSizesATieredEngineByItsTemplateContract(t *testing.T) {
 		body := fmt.Sprintf(`{"name":%q,"model_id":%d,"template_id":%d,"template_spec_source":"upstream","template_spec_name":%q,"engine":"vllm","image":"example/vllm:test","node_uuid":"a40","placement_mode":"manual","quick_params":{}}`,
 			specName, model.ID, template.ID, specName)
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		return rec.Code, rec.Body.String()
 	}
 	if status, body := create("no-contract"); status != http.StatusBadRequest || !strings.Contains(body, ErrorDeploymentNeverFits) {

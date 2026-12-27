@@ -63,7 +63,7 @@ func (a *apiHandlers) deploymentEditPlan(dep *store.Deployment, changes []dto.De
 		plan.ApplyOptions = []string{string(store.EditApplyNone), string(store.EditApplyAll)}
 		return plan, nil
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		return plan, err
 	}

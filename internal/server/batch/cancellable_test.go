@@ -16,7 +16,7 @@ func TestCancellableIsWhatCancelDoes(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			r := newRig(t, Config{}, echo)
 			now := r.clock.Now()
-			if err := r.repo.CreateBatch(Batch{ID: "batch_" + status, UserID: testOwner.UserID, Status: status, Endpoint: EndpointChat, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+			if err := r.repo.CreateBatch(Batch{TenantID: testOwner.TenantID, ID: "batch_" + status, UserID: testOwner.UserID, Status: status, Endpoint: EndpointChat, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			got, err := r.svc.Cancel(testOwner, "batch_"+status)

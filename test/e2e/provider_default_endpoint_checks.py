@@ -37,15 +37,16 @@ def exercise_default_endpoint(page, server, artifacts, report, copy, label, fiel
     add = copy['page']['addKind'].replace('{{kind}}', copy['kind']['runpod'])
     button(page, add).click()
     dialog = page.get_by_role('dialog')
-    expect(dialog.locator('.ant-select-selection-item')).to_have_text(copy['kind']['runpod'])
-    endpoint = dialog.get_by_label(label('endpoint'), exact=True)
-    key = dialog.get_by_label(label('api_key'), exact=True)
+    expect(dialog.get_by_role('combobox', name=copy['config']['type'], exact=True)).to_contain_text(
+        copy['kind']['runpod'])
+    endpoint = dialog.get_by_role('textbox', name=label('endpoint'), exact=True)
+    key = dialog.get_by_role('textbox', name=label('api_key'), exact=True)
     expect(endpoint).to_have_value(DEFAULT_ENDPOINT, timeout=12000)
     expect(key).to_have_value('', timeout=12000)
     expect(key).to_have_attribute('type', 'password', timeout=12000)
     # Deliberately touch only the two required inputs. In particular, do not
     # fill, clear, or reconstruct the optional endpoint's prefilled value.
-    dialog.get_by_label(copy['config']['name'], exact=True).fill(name)
+    dialog.get_by_role('textbox', name=copy['config']['name'], exact=True).fill(name)
     key.fill(secret)
     with page.expect_response(lambda response: urlsplit(response.url).path == '/api/v1/providers'
                               and response.request.method == 'POST') as created:
@@ -76,7 +77,7 @@ def exercise_default_endpoint(page, server, artifacts, report, copy, label, fiel
     report['last_step'] = 'provider-default-refresh-and-edit'
     page.reload()
     row = page.get_by_role('row').filter(has=page.get_by_text(name, exact=True))
-    expect(row.get_by_role('cell', name=name, exact=True)).to_have_text(name, timeout=12000)
+    expect(row.locator('td.resource-table-name')).to_have_text(name, timeout=12000)
     expect(row.get_by_role('cell', name=copy['kind']['runpod'], exact=True)).to_be_visible(timeout=12000)
     expect(row.get_by_text(copy['table']['state']['valid'], exact=True)).to_be_visible(timeout=12000)
     with page.expect_response(lambda response: urlsplit(response.url).path == path
@@ -84,7 +85,7 @@ def exercise_default_endpoint(page, server, artifacts, report, copy, label, fiel
         button(row, copy['table']['edit']).click()
     check(loaded.value.status == 200 and loaded.value.json() == expected_read,
           'browser default-account edit GET differs')
-    expect(dialog.get_by_label(copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
+    expect(dialog.get_by_role('textbox', name=copy['config']['name'], exact=True)).to_have_value(name, timeout=12000)
     expect(endpoint).to_have_value(DEFAULT_ENDPOINT, timeout=12000)
     expect(key).to_have_value('', timeout=12000)
     expect(button(dialog, copy['config']['save'])).to_be_enabled(timeout=12000)
@@ -94,7 +95,8 @@ def exercise_default_endpoint(page, server, artifacts, report, copy, label, fiel
           'default account is absent from independent list')
     expected_upstream = [('GET', '/v2/pods', 200, True),
                          ('GET', '/v2/account/ssh-keys', 200, True),
-                         ('PUT', '/v2/account/ssh-keys', 200, True)]
+                         ('PUT', '/v2/account/ssh-keys', 200, True),
+                         ('GET', '/v2/pods', 200, True)]
     report['last_step'] = 'provider-default-https-wire'
     requests = fixture.requests
     report['default_endpoint_tls_events'] = list(fixture.events)
@@ -105,13 +107,13 @@ def exercise_default_endpoint(page, server, artifacts, report, copy, label, fiel
     check(requests[2]['body'] == {'keys': expected_keys} and fixture.protocol.keys == expected_keys,
           'default-account platform registration lost an existing key')
     check([event for event in fixture.events if event['event'] == 'connect']
-          == [{'event': 'connect', 'authority': 'api.runpod.io:443', 'accepted': True}] * 3,
+          == [{'event': 'connect', 'authority': 'api.runpod.io:443', 'accepted': True}] * 4,
           'default URL did not use only the declared CONNECT authority')
     check([event for event in fixture.events if event['event'] == 'sni']
-          == [{'event': 'sni', 'hostname': 'api.runpod.io', 'accepted': True}] * 3,
+          == [{'event': 'sni', 'hostname': 'api.runpod.io', 'accepted': True}] * 4,
           'default URL TLS SNI differs')
     check([event for event in fixture.events if event['event'] == 'tls']
-          == [{'event': 'tls', 'alpn': 'http/1.1'}] * 3,
+          == [{'event': 'tls', 'alpn': 'http/1.1'}] * 4,
           'default URL TLS/HTTP negotiation differs')
     report['default_endpoint_creation'] = {'filled_fields': ['name', 'api_key'],
         'untouched_optional_endpoint': DEFAULT_ENDPOINT, 'endpoint_wire_present': True,
@@ -127,7 +129,7 @@ def exercise_default_endpoint(page, server, artifacts, report, copy, label, fiel
     button(row, copy['table']['delete']).click()
     with page.expect_response(lambda response: urlsplit(response.url).path == path
                               and response.request.method == 'DELETE') as deleted:
-        button(page.get_by_role('tooltip'), copy['table']['delete']).click()
+        button(page.get_by_role('dialog').last, copy['table']['delete']).click()
     check(deleted.value.status == 200, 'default account UI delete failed')
     expect(row).to_have_count(0, timeout=12000)
     check(page.request.get(server.base + path).status == 404, 'default account still exists after UI delete')

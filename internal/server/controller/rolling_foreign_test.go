@@ -38,14 +38,14 @@ func TestRollingRestartKeepsAReplicaWhoseReplacementTheHeldCardWouldRefuse(t *te
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/rolling-foreign"}); err != nil {
 				t.Fatal(err)
 			}
-			other, err := createTestDeployment(t, st, &store.Deployment{Name: "whole-card", ModelID: model.ID, NodeID: node.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
+			other, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "whole-card", ModelID: model.ID, NodeID: node.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err := st.CreateInstance(&store.Instance{UUID: "whole-card-1", DeploymentID: other.ID, NodeID: node.ID, State: proto.InstRunning, GPUIndexes: "[1]"}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: "beside", ModelID: model.ID, NodeID: node.ID, ServedName: "beside", Engine: "vllm", State: "active", Replicas: 1,
 				Placement: `{"tp":1}`, QuickParams: `{"max_model_len":512}`,
 				VRAMLimitBytes: 16 << 30, PartitionBackend: accelerator.BackendNVIDIALogical,

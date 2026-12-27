@@ -114,7 +114,7 @@ func (c *Controller) rollReplacementRefused(dep *store.Deployment, unit planning
 			return nil
 		}
 	}
-	model, err := c.store.GetModel(dep.ModelID)
+	model, err := c.modelForDeployment(dep, dep.ModelID)
 	if err != nil {
 		return nil
 	}

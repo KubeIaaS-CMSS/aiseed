@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,23 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/version"
 )
+
+func (a *apiHandlers) tenantNodeReadAllowed(ctx context.Context, nodeID uint) bool {
+	tenantID := requestTenantID(ctx)
+	if tenantID == 0 {
+		return false
+	}
+	allowed, err := a.d.Store.TenantHasResourceAction(tenantID, store.ResourceTypeNode, nodeID, store.GrantActionRead, time.Now().UTC())
+	return err == nil && allowed
+}
+
+func isStoreNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
+
+func isTenantLogScopeTooLarge(err error) bool {
+	return errors.Is(err, store.ErrTenantLogScopeTooLarge)
+}
+
+func tenantNotFoundError() error { return store.ErrNotFound }
 
 func (a *apiHandlers) health(w http.ResponseWriter, r *http.Request) {
 	nodes, _ := a.d.Store.CountNodes()
@@ -197,15 +215,12 @@ func (a *apiHandlers) listUpgradeErrors(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	n, err := a.d.Store.NodeWithGPUs(uuid)
+	n, err := a.nodeForRequest(r, uuid, store.GrantActionRead)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	view := a.nodeView(n, r)
-	if claims, ok := a.claimsFromRequest(r); ok && claims.Role == "admin" {
-		view = a.nodeViewWithToken(n)
-	}
 	views := []dto.Node{view}
 	a.fillResolvedNodeFields([]store.Node{*n}, views, nil)
 	a.fillNodeGPUIsolation(views)
@@ -213,6 +228,25 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 	a.fillNodeContainerResourceLimits(views)
 	a.fillNodeAgentServerURL(views)
 	writeJSON(w, http.StatusOK, views[0])
+}
+
+func (a *apiHandlers) getNodeInstallCommand(w http.ResponseWriter, r *http.Request) {
+	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	command := nodeInstallCommandFor(node)
+	if command == "" {
+		writeProductError(w, http.StatusConflict, ErrorNodeInstallCommandUnavailable, "node has no install command", nil)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"install_command": command})
 }
 
 // nodeDoctorTimeout is how long the doctor RPC is waited for. The ordinary
@@ -402,6 +436,7 @@ func (a *apiHandlers) regenerateNodeToken(w http.ResponseWriter, r *http.Request
 	if a.d.KickNode != nil {
 		a.d.KickNode(chi.URLParam(r, "uuid"))
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"node": a.nodeViewWithToken(n), "token": token})
 }
 

@@ -19,6 +19,7 @@ import { Checkbox } from "./ui/checkbox";
 import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "./ui/detail-list";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
+import { PlatformReasonField } from "./PlatformReasonField";
 
 type Updated = (node: Node) => void;
 type SSHValues = { host: string; port: number | null; user: string; password?: string; private_key_pem?: string; probe: boolean };
@@ -56,8 +57,10 @@ export function NodeSSHAccess({ node, onUpdated }: { node: Node; onUpdated: Upda
   const [deleting, setDeleting] = useState(false);
   const [authMode, setAuthMode] = useState<SSHAuthMode>("platform_key");
   const [info, setInfo] = useState<SSHCredentialInfo | null>(null);
+  const [reason, setReason] = useState("");
 
   const openEditor = async () => {
+    setReason("");
     let existing: SSHCredentialInfo | null = null;
     try {
       existing = await api.nodeSSH(node.uuid);
@@ -78,6 +81,7 @@ export function NodeSSHAccess({ node, onUpdated }: { node: Node; onUpdated: Upda
   };
 
   const save = async (values: SSHValues) => {
+    if (!reason.trim()) return;
     setSaving(true);
     try {
       const saved = await api.putNodeSSH(node.uuid, {
@@ -88,7 +92,7 @@ export function NodeSSHAccess({ node, onUpdated }: { node: Node; onUpdated: Upda
         auth_mode: authMode,
         password: authMode === "password" || authMode === "keyboard_interactive" ? values.password : undefined,
         private_key_pem: authMode === "private_key" ? values.private_key_pem?.trim() || undefined : undefined,
-      });
+      }, reason.trim());
       setInfo(saved);
       onUpdated(await api.node(node.uuid));
       setOpen(false);
@@ -112,9 +116,10 @@ export function NodeSSHAccess({ node, onUpdated }: { node: Node; onUpdated: Upda
   };
 
   const remove = async () => {
+    if (!reason.trim()) return;
     setDeleting(true);
     try {
-      await api.deleteNodeSSH(node.uuid);
+      await api.deleteNodeSSH(node.uuid, reason.trim());
       setInfo(null);
       onUpdated(await api.node(node.uuid));
       setOpen(false);
@@ -160,12 +165,13 @@ export function NodeSSHAccess({ node, onUpdated }: { node: Node; onUpdated: Upda
             </label>
             {info && <p className="text-fg-muted">{t("ssh.existingAuth", { method: t(authModeLabel[info.auth_mode]) })}</p>}
             {info?.auth_mode === "password" && <p className="text-fg-muted">{t("ssh.savedPasswordNote")}</p>}
+            <PlatformReasonField value={reason} onChange={setReason} disabled={saving || deleting} />
             <DialogFooter className="justify-between">
               <span>{info && <ConfirmPopover title={t("ssh.clearConfirm")} destructive onConfirm={remove}
-                trigger={<Button type="button" variant="destructive" loading={deleting}>{t("ssh.clear")}</Button>} />}</span>
+                trigger={<Button type="button" variant="destructive" disabled={!reason.trim()} loading={deleting}>{t("ssh.clear")}</Button>} />}</span>
               <span className="flex gap-2">
                 <Button type="button" variant="ghost" disabled={saving} onClick={() => setOpen(false)}>{t("ssh.cancel")}</Button>
-                <Button type="submit" variant="primary" loading={saving}>{t("ssh.save")}</Button>
+                <Button type="submit" variant="primary" disabled={!reason.trim()} loading={saving}>{t("ssh.save")}</Button>
               </span>
             </DialogFooter>
           </form>

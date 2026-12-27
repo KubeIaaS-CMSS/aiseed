@@ -23,7 +23,7 @@ func TestDeploymentImageOptionsMarkAnotherEnginesImages(t *testing.T) {
 	if _, err := imagecatalog.SyncSeed(st); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	target := deploy.ImageTarget{
 		Engine: "vllm", Vendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0", PlatformArch: "amd64",
 	}

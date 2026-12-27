@@ -29,12 +29,14 @@ func TestModelListQueryCountDoesNotGrowWithTheModels(t *testing.T) {
 			if nodes[i], err = st.RegisterNode(fmt.Sprintf("n%d", i), store.HashToken(fmt.Sprint(i)), fmt.Sprintf("n%d", i)); err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, nodes[i])
 		}
 		nfs, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 			Path: "/mnt/aiseed/team-nfs", Export: "nfs.example.internal:/export/team"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantStorageTestResource(t, st, store.ResourceTypeStorage, nfs.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 		for _, node := range nodes {
 			if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
 				{ID: nfs.ID, State: proto.StorageStateReady, Path: "/mnt/aiseed/team-nfs", Writable: node.ID != nodes[0].ID},
@@ -43,7 +45,7 @@ func TestModelListQueryCountDoesNotGrowWithTheModels(t *testing.T) {
 			}
 		}
 		for i := 0; i < models; i++ {
-			m, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: fmt.Sprintf("org/m%d", i), Name: fmt.Sprintf("m%d", i)})
+			m, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: fmt.Sprintf("org/m%d", i), Name: fmt.Sprintf("m%d", i)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +69,7 @@ func TestModelListQueryCountDoesNotGrowWithTheModels(t *testing.T) {
 		}
 		h := &apiHandlers{d: Deps{Store: st}}
 		rec := httptest.NewRecorder()
-		h.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models", nil))
+		h.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models", nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("list = %d %s", rec.Code, rec.Body.String())
 		}

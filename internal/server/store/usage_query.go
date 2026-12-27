@@ -14,6 +14,9 @@ import (
 // UsageFilter narrows a usage query; zero values do not filter.
 type UsageFilter struct {
 	DeploymentID uint
+	// DeploymentIDs is the tenant boundary for a fleet query. Nil means no
+	// additional restriction; an empty non-nil slice means no rows.
+	DeploymentIDs []uint
 	// APIKeyID filters by key; KeylessOnly asks for the requests without one
 	// (APIKeyID 0) instead.
 	APIKeyID    uint
@@ -25,6 +28,11 @@ type UsageFilter struct {
 func (f UsageFilter) where(db *gorm.DB) *gorm.DB {
 	if f.DeploymentID != 0 {
 		db = db.Where("deployment_id = ?", f.DeploymentID)
+	} else if f.DeploymentIDs != nil {
+		if len(f.DeploymentIDs) == 0 {
+			return db.Where("1 = 0")
+		}
+		db = db.Where("deployment_id IN ?", f.DeploymentIDs)
 	}
 	switch {
 	case f.KeylessOnly:

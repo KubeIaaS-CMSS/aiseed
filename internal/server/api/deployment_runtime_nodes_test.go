@@ -1,13 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -59,12 +62,24 @@ func newRuntimeNodeFixture(t *testing.T) runtimeNodeFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	node := func(name string) *store.Node {
 		n, err := st.RegisterNode(name, store.HashToken(name), name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := st.SetNodeState(n.UUID, store.NodeStateOnline); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenant.ID, n.ID, 0, store.ResourceTypeNode, []string{
+			store.GrantActionRead,
+			store.GrantActionUse,
+			store.GrantActionManage,
+			store.GrantActionTerminal,
+		}, time.Time{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -85,7 +100,7 @@ func newRuntimeNodeFixture(t *testing.T) runtimeNodeFixture {
 // puts one instance row on a node. They are the smallest writes the list reads.
 func (f runtimeNodeFixture) deploy(t *testing.T, name string, replicas int) *store.Deployment {
 	t.Helper()
-	d, err := f.st.CreateDeployment(&store.Deployment{
+	d, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1,
 		Name: name, ModelID: f.modelID, NodeID: f.target, Replicas: replicas, PlacementStrategy: store.PlacementSpread,
 	})
 	if err != nil {
@@ -117,7 +132,9 @@ func decodeRuntimeRow(t *testing.T, body []byte) runtimeRow {
 func (f runtimeNodeFixture) row(t *testing.T, name string) runtimeRow {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	f.handler.listDeployments(rec, httptest.NewRequest(http.MethodGet, "/api/v1/deployments?page=1&page_size=50", nil))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/deployments?page=1&page_size=50", nil)
+	req = req.WithContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: 1}))
+	f.handler.listDeployments(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /deployments = %d: %s", rec.Code, rec.Body.String())
 	}

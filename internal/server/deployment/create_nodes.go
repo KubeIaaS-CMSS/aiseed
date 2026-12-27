@@ -23,12 +23,12 @@ func (c *createState) resolveNodes() error {
 		return invalid(err)
 	}
 	if c.req.NNodes > 1 && c.pdReq == nil {
-		c.node, err = c.s.d.Store.NodeWithGPUs(c.distNodes[0].UUID)
+		c.node, err = c.s.nodeWithGPUsForTenant(c.ctx, c.distNodes[0].UUID)
 		if err != nil {
 			return invalid(err)
 		}
 	} else {
-		c.node, err = c.s.RequestNode(c.req.NodeUUID)
+		c.node, err = c.s.RequestNodeContext(c.ctx, c.req.NodeUUID)
 		if err != nil {
 			return invalid(err)
 		}
@@ -97,7 +97,7 @@ func (c *createState) admitWeights() error {
 	if err != nil {
 		return internal(err)
 	}
-	rules := store.SourceRules{Pinned: store.StoragePins(c.reqs), SaveTo: c.saveTo}
+	rules := store.SourceRules{TenantID: c.s.tenantID(c.ctx), Pinned: store.StoragePins(c.reqs), SaveTo: c.saveTo}
 	for _, admitted := range admitted {
 		if err := c.s.admitDeploymentModel(c.ctx, admitted.model, rules, admitted.nodes); err != nil {
 			return conflict(err)

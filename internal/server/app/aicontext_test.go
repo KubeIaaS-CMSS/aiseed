@@ -29,6 +29,15 @@ type aiFixture struct {
 	dep  *store.Deployment
 }
 
+func appDefaultTenantID(t *testing.T, st *store.Store) uint {
+	t.Helper()
+	var tenant store.Tenant
+	if err := st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	return tenant.ID
+}
+
 func newAIFixture(t *testing.T, name string) *aiFixture {
 	t.Helper()
 	st, err := store.Open("file:"+name+"?mode=memory&cache=shared", bus.New())
@@ -36,6 +45,10 @@ func newAIFixture(t *testing.T, name string) *aiFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	var tenant store.Tenant
+	if err := st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
 	ls, err := logstore.OpenSQLite(filepath.Join(t.TempDir(), "logs.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -45,8 +58,11 @@ func newAIFixture(t *testing.T, name string) *aiFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: name + "-dep", NodeID: node.ID, State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: tenant.ID, Name: name + "-dep", NodeID: node.ID, State: "active"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(dep.TenantID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse}, time.Now().UTC(), nil); err != nil {
 		t.Fatal(err)
 	}
 	return &aiFixture{st: st, logs: ls, ai: newAIService(st, &observability{obsingest.New(obsingest.Stores{Logs: ls})}, nil, nil), node: node, dep: dep}
@@ -90,7 +106,7 @@ func TestErrorContextSeedsTailErrorLinesEventsAndHypotheses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := f.ai.errorContext(in.UUID)
+	c, err := f.ai.errorContext(f.dep.TenantID, in.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +131,7 @@ func TestErrorContextSeedsTailErrorLinesEventsAndHypotheses(t *testing.T) {
 			t.Fatalf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	findings, err := f.ai.InstanceFindings(in.UUID)
+	findings, err := f.ai.InstanceFindings(f.dep.TenantID, in.UUID)
 	if err != nil || len(findings) != 1 || findings[0].Code != "CUDA_OOM" {
 		t.Fatalf("InstanceFindings = %+v, %v", findings, err)
 	}
@@ -123,10 +139,10 @@ func TestErrorContextSeedsTailErrorLinesEventsAndHypotheses(t *testing.T) {
 
 func TestErrorContextUnknownInstanceIsNotFound(t *testing.T) {
 	f := newAIFixture(t, "app_ai_error_context_missing")
-	if _, err := f.ai.errorContext("no-such-instance"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.ai.errorContext(f.dep.TenantID, "no-such-instance"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("errorContext err = %v, want ErrNotFound", err)
 	}
-	if _, err := f.ai.InstanceFindings("no-such-instance"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.ai.InstanceFindings(f.dep.TenantID, "no-such-instance"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("InstanceFindings err = %v, want ErrNotFound", err)
 	}
 }
@@ -136,7 +152,7 @@ func TestErrorContextWithoutLogStore(t *testing.T) {
 	f := newAIFixture(t, "app_ai_error_context_nologs")
 	in := f.instance(t, "ai-ctx-nologs", proto.InstFailed, "pull access denied for registry.local/x", nil)
 	f.ai.obs = nil
-	c, err := f.ai.errorContext(in.UUID)
+	c, err := f.ai.errorContext(f.dep.TenantID, in.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +177,7 @@ func TestErrorContextDiagnosesByReportedCode(t *testing.T) {
 		Line: "torch.OutOfMemoryError: CUDA out of memory"}}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := f.ai.errorContext(in.UUID)
+	c, err := f.ai.errorContext(f.dep.TenantID, in.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +193,7 @@ func TestErrorContextDiagnosesByReportedCode(t *testing.T) {
 	if strings.Contains(prompt, "[CUDA_OOM]") {
 		t.Fatalf("prompt re-guessed from logs:\n%s", prompt)
 	}
-	findings, err := f.ai.InstanceFindings(in.UUID)
+	findings, err := f.ai.InstanceFindings(f.dep.TenantID, in.UUID)
 	if err != nil || len(findings) != 1 || findings[0].Code != "KV_CACHE_INSUFFICIENT" {
 		t.Fatalf("InstanceFindings = %+v, %v", findings, err)
 	}
@@ -188,7 +204,7 @@ func TestCompareWithHealthyReplicaReportsArgumentDifferences(t *testing.T) {
 	failed := f.instance(t, "ai-cmp-failed", proto.InstFailed, "engine exited", []string{"/m", "--max-model-len", "32768"})
 	f.instance(t, "ai-cmp-healthy", proto.InstRunning, "", []string{"/m", "--max-model-len", "8192"})
 
-	out, err := f.ai.CompareWithHealthyReplica(failed.UUID)
+	out, err := f.ai.compareWithHealthyReplicaForTenant(failed.UUID, f.dep.TenantID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +224,7 @@ func TestCompareWithHealthyReplicaWithoutOne(t *testing.T) {
 	f := newAIFixture(t, "app_ai_compare_none")
 	failed := f.instance(t, "ai-cmp-alone", proto.InstFailed, "engine exited", nil)
 	f.instance(t, "ai-cmp-also-failed", proto.InstFailed, "engine exited", nil)
-	out, err := f.ai.CompareWithHealthyReplica(failed.UUID)
+	out, err := f.ai.compareWithHealthyReplicaForTenant(failed.UUID, f.dep.TenantID)
 	if err != nil {
 		t.Fatal(err)
 	}

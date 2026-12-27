@@ -14,7 +14,7 @@ func (s *Service) Record(kind, name string, creds Credentials, insts []Instance)
 	if _, ok := s.driver(kind); !ok {
 		return nil, fmt.Errorf("unknown provider kind: %s", kind)
 	}
-	p, err := s.create(kind, name, creds)
+	p, err := s.createForTenant(0, kind, name, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -27,6 +27,10 @@ func (s *Service) Record(kind, name string, creds Credentials, insts []Instance)
 
 // create stores a provider with its credentials encrypted.
 func (s *Service) create(kind, name string, creds Credentials) (*store.Provider, error) {
+	return s.createForTenant(0, kind, name, creds)
+}
+
+func (s *Service) createForTenant(tenantID uint, kind, name string, creds Credentials) (*store.Provider, error) {
 	raw, err := json.Marshal(creds)
 	if err != nil {
 		return nil, err
@@ -35,7 +39,7 @@ func (s *Service) create(kind, name string, creds Credentials) (*store.Provider,
 	if err != nil {
 		return nil, err
 	}
-	return s.store.CreateProvider(&store.Provider{Name: name, Kind: kind, CredsCipher: cipher, State: "valid"})
+	return s.store.CreateProvider(&store.Provider{TenantID: tenantID, Name: name, Kind: kind, CredsCipher: cipher, State: "valid"})
 }
 
 // instanceRows are a listing's stored rows.

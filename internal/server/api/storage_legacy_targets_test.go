@@ -28,6 +28,8 @@ func TestStorageLegacyTargetsRemainEditableThroughAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, cache.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	first, last := int64(100), int64(200)
 	legacy := []store.StorageNode{
 		{StorageID: cache.ID, NodeID: node.ID, Path: "/existing/mount", CacheMaxBytes: &first},

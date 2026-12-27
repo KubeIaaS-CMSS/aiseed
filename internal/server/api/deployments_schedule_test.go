@@ -32,13 +32,13 @@ func newScheduleRig(t *testing.T) *scheduleRig {
 	}
 	return &scheduleRig{
 		tokenRig:  rig,
-		sleepable: create(&store.Deployment{Name: "sleepy", ServedName: "sleepy", Engine: "vllm", Sleepable: true, Replicas: 1}),
-		plain:     create(&store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm", Replicas: 1}),
-		multi:     create(&store.Deployment{Name: "multi", ServedName: "multi", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1}),
-		multiAuto: create(&store.Deployment{Name: "multi-auto", ServedName: "multi-auto", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1, UnitsAuto: true}),
-		pd: create(&store.Deployment{Name: "pd", ServedName: "pd", Engine: "vllm", Sleepable: true, Replicas: 1, UnitsAuto: true,
+		sleepable: create(&store.Deployment{TenantID: 1, Name: "sleepy", ServedName: "sleepy", Engine: "vllm", Sleepable: true, Replicas: 1}),
+		plain:     create(&store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm", Replicas: 1}),
+		multi:     create(&store.Deployment{TenantID: 1, Name: "multi", ServedName: "multi", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1}),
+		multiAuto: create(&store.Deployment{TenantID: 1, Name: "multi-auto", ServedName: "multi-auto", Engine: "vllm", Sleepable: true, NNodes: 2, Replicas: 1, UnitsAuto: true}),
+		pd: create(&store.Deployment{TenantID: 1, Name: "pd", ServedName: "pd", Engine: "vllm", Sleepable: true, Replicas: 1, UnitsAuto: true,
 			Placement: `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"units":[{"node_uuid":"n1"}]},"decode":{"units":[{"node_uuid":"n2"}]}}}}`}),
-		pdManual: create(&store.Deployment{Name: "pd-manual", ServedName: "pd-manual", Engine: "vllm", Sleepable: true, Replicas: 1,
+		pdManual: create(&store.Deployment{TenantID: 1, Name: "pd-manual", ServedName: "pd-manual", Engine: "vllm", Sleepable: true, Replicas: 1,
 			Placement: `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"units":[{"node_uuid":"n1"}]},"decode":{"units":[{"node_uuid":"n2"}]}}}}`}),
 	}
 }

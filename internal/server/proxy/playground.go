@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -23,30 +24,32 @@ import (
 // Callers must mount it below management JWT authentication.
 func (p *Proxy) PlaygroundHandler(box *auth.Secretbox) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		claims, signedIn := auth.ClaimsFrom(r.Context())
+		if !signedIn || claims.UserID == 0 || claims.TenantID == 0 {
+			writeAPIError(w, r, ErrorUnauthorized, nil)
+			return
+		}
 		// The management API hands over the signed-in user's claims; the
 		// request record attributes the request to them.
 		caller := uxrecord.Caller{Source: uxrecord.SourcePlayground, ReceivedMS: time.Now().UnixMilli()}
-		claims, signedIn := auth.ClaimsFrom(r.Context())
-		if signedIn {
-			caller.UserID = claims.UserID
-		}
+		caller.UserID, caller.TenantID = claims.UserID, claims.TenantID
 		// Any class may be named here because only an administrator may bind
 		// a key to any class; anyone else runs at the default.
-		if !signedIn || claims.Role != "admin" {
+		if claims.Role != "admin" {
 			r.Header.Del(priorityClassHeader)
 		}
 		// A server-origin evaluation's requests say they are one, so the
 		// request records tell them from the playground's. Only the
 		// administrator who may start one is believed; an engine never
 		// sees the header.
-		if r.Header.Get(loadgen.BenchmarkRunHeader) != "" && signedIn && claims.Role == "admin" {
+		if r.Header.Get(loadgen.BenchmarkRunHeader) != "" && auth.TenantRoleAllows(claims.TenantRole, auth.TenantRoleOperator) {
 			caller.Source = uxrecord.SourceEvaluation
 		}
 		r.Header.Del(loadgen.BenchmarkRunHeader)
 		// The console waits rather than send a request elsewhere: a
 		// declaration from it is dropped, so no engine sees it.
 		takeBusyDeclaration(r)
-		r = r.WithContext(uxrecord.WithCaller(r.Context(), caller))
+		r = r.WithContext(withCallerScope(uxrecord.WithCaller(r.Context(), caller), caller))
 		modelName, cleanup, err := extractModel(r, p.maxBodyBytes)
 		defer cleanup()
 		if err != nil {
@@ -54,7 +57,7 @@ func (p *Proxy) PlaygroundHandler(box *auth.Secretbox) http.HandlerFunc {
 			return
 		}
 		if strings.HasPrefix(modelName, "external:") {
-			p.serveExternal(w, r, modelName, box)
+			p.serveExternal(w, r, modelName, box, claims.TenantID)
 			return
 		}
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api/v1/playground")
@@ -100,7 +103,11 @@ func deploymentIDOrZero(dep *store.Deployment) uint {
 	return dep.ID
 }
 
-func (p *Proxy) serveExternal(w http.ResponseWriter, r *http.Request, selected string, box *auth.Secretbox) {
+func (p *Proxy) serveExternal(w http.ResponseWriter, r *http.Request, selected string, box *auth.Secretbox, tenantID uint) {
+	if tenantID == 0 {
+		writeAPIError(w, r, ErrorUnauthorized, nil)
+		return
+	}
 	tail := strings.TrimPrefix(r.URL.Path, "/api/v1/playground/v1")
 	if tail != "/chat/completions" {
 		writeAPIError(w, r, ErrorExternalRouteUnsupported, nil)
@@ -116,20 +123,13 @@ func (p *Proxy) serveExternal(w http.ResponseWriter, r *http.Request, selected s
 		writeAPIError(w, r, ErrorExternalModelInvalid, nil)
 		return
 	}
-	configs, err := p.store.ListAIConfigs()
-	if err != nil {
-		writeAPIError(w, r, ErrorGatewayInternal, map[string]any{"detail": err.Error()})
+	config, err := p.store.AIConfigByIDForTenant(uint(id), tenantID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeAPIError(w, r, ErrorExternalModelNotFound, nil)
 		return
 	}
-	var config *store.AIConfig
-	for i := range configs {
-		if uint64(configs[i].ID) == id {
-			config = &configs[i]
-			break
-		}
-	}
-	if config == nil {
-		writeAPIError(w, r, ErrorExternalModelNotFound, nil)
+	if err != nil {
+		writeAPIError(w, r, ErrorGatewayInternal, map[string]any{"detail": err.Error()})
 		return
 	}
 	key, err := p.store.DecryptAIKey(box, config.APIKey)

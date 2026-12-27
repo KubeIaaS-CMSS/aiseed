@@ -16,7 +16,7 @@ import (
 // deploymentWireOf is GET /deployments/{id}'s body.
 func (f sleepFixture) deploymentWireOf(t *testing.T, id uint) string {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/deployments/x", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/deployments/x", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": strconv.FormatUint(uint64(id), 10)}))
 	rec := httptest.NewRecorder()
 	f.h.getDeployment(rec, req)

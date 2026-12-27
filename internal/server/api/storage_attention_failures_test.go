@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -26,6 +27,16 @@ func TestStorageAttentionPropagatesStatusReadFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err = rig.st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
+				t.Fatal(err)
+			}
+			tenant, err := rig.st.DefaultTenant()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = rig.st.GrantTenantResource(tenant.ID, rig.st.DefaultLocalStorageID(), 0, store.ResourceTypeStorage, []string{store.GrantActionRead}, time.Time{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = rig.st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead}, time.Time{}, nil); err != nil {
 				t.Fatal(err)
 			}
 			before := rig.do(rig.session, http.MethodGet, "/api/v1/storages?attention=problem", "")

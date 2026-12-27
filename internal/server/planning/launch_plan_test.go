@@ -52,7 +52,7 @@ func TestPlanLaunchSpendsTheSameCatalogFactsForEveryCaller(t *testing.T) {
 	plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), LaunchRequest{
 		Engine: "vllm", Model: model, Node: node, Selection: selection,
 		Placement: Placement{GPUIndexes: []int{0}}, Topology: DistTopology{NNodes: 1},
-		Source:     LaunchSourceFromDeployment(&store.Deployment{ID: 5, Image: "registry.example/app:v1"}),
+		Source:     LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 5, Image: "registry.example/app:v1"}),
 		ModelMount: deploy.DefaultModelMount, ServedName: "fixture", APIPort: 30000,
 	})
 	if err != nil {
@@ -80,7 +80,7 @@ func TestPlanLaunchSpendsTheSameCatalogFactsForEveryCaller(t *testing.T) {
 	unfittable, err := PlanLaunch(context.Background(), st, storeNetworks(st), LaunchRequest{
 		Engine: "vllm", Model: model, Node: node, Selection: selection,
 		Placement: Placement{GPUIndexes: []int{3}}, Topology: DistTopology{NNodes: 1},
-		Source: LaunchSourceFromDeployment(&store.Deployment{ID: 5, Image: "registry.example/app:v1"}),
+		Source: LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 5, Image: "registry.example/app:v1"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestPlanLaunchAgreesBetweenTheControllerAndThePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := &store.Deployment{ID: 11, ModelID: model.ID, NodeID: node.ID, ServedName: "fixture", Engine: "vllm", Image: "registry.example/app:v1", ContainerOverrides: `{"env":{"USER":"1"}}`}
+	dep := &store.Deployment{TenantID: 1, ID: 11, ModelID: model.ID, NodeID: node.ID, ServedName: "fixture", Engine: "vllm", Image: "registry.example/app:v1", ContainerOverrides: `{"env":{"USER":"1"}}`}
 	request := LaunchRequest{
 		Engine: "vllm", Model: model, Node: node, Selection: selection,
 		Placement: Placement{GPUIndexes: []int{0}}, Topology: DistTopology{NNodes: 1, Role: "leader"},
@@ -178,7 +178,7 @@ func TestPlanLaunchCapsSGLangThreadsOnRunveilNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := &store.Deployment{ID: 12, ModelID: model.ID, NodeID: node.ID, ServedName: "fixture", Engine: "sglang", Image: "registry.example/sglang:v1", ContainerOverrides: `{"env_unset":["TORCH_NUM_THREADS"]}`}
+	dep := &store.Deployment{TenantID: 1, ID: 12, ModelID: model.ID, NodeID: node.ID, ServedName: "fixture", Engine: "sglang", Image: "registry.example/sglang:v1", ContainerOverrides: `{"env_unset":["TORCH_NUM_THREADS"]}`}
 	request := LaunchRequest{
 		Engine: "sglang", Model: model, Node: node, Selection: selection,
 		Placement: Placement{GPUIndexes: []int{0}}, Topology: DistTopology{NNodes: 1, Role: "leader"},

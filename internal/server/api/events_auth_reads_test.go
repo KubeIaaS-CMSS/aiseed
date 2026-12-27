@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,7 +36,17 @@ func TestEventsStreamDoesNotReadTheLoginPerForwardedEvent(t *testing.T) {
 	}
 	router := Router(Deps{Store: st, Bus: st.Bus, AuthSigner: signer})
 	cookie, _ := sessionLogin(t, router, "aiseed-test-password-2026")
-	server := httptest.NewServer(router)
+	var loginReads atomic.Int64
+	name := "test:events_login_reads"
+	if err := st.DB().Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table == "management_sessions" {
+			loginReads.Add(1)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(name) })
+	server := newIPv4TestServer(t, router)
 	defer server.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -56,22 +65,27 @@ func TestEventsStreamDoesNotReadTheLoginPerForwardedEvent(t *testing.T) {
 	if first := collectSSE(frames, 200*time.Millisecond); len(first) == 0 {
 		t.Fatal("no initial frame")
 	}
-
-	var loginReads atomic.Int64
-	name := "test:events_login_reads"
-	if err := st.DB().Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
-		if tx.Statement.Table == "management_sessions" {
-			loginReads.Add(1)
-		}
-	}); err != nil {
+	// Exclude the initial login/session reads. The callback was registered
+	// before the request so race-enabled GORM callback registration never
+	// overlaps with the stream's queries.
+	loginReads.Store(0)
+	// The stream now resolves deployment events through the active tenant. Use
+	// a real deployment owned by the login's default tenant so this test keeps
+	// measuring session reads rather than depending on the old global fallback
+	// for unknown resource IDs.
+	deployment, err := st.CreateDeployment(&store.Deployment{
+		TenantID:   1,
+		Name:       "events-login-reads",
+		ServedName: "events-login-reads",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(name) })
 
 	const events = 200
 	start := time.Now()
 	for i := 0; i < events; i++ {
-		st.Bus.PublishChange("deployment", fmt.Sprint(i), "state")
+		st.Bus.PublishChange("deployment", fmt.Sprint(deployment.ID), "state")
 	}
 	got := collectSSE(frames, 300*time.Millisecond)
 	elapsed := time.Since(start)

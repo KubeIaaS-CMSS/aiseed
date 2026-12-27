@@ -139,11 +139,11 @@ func TestActivityAddsStoredHoursToTheMemory(t *testing.T) {
 func TestFlushWritesFinishedHoursOnce(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
-	dep, err := r.st.CreateDeployment(yieldDeployment("shared", yieldpolicy.TimeSlice))
+	dep, err := r.st.CreateDeployment(r.deployment(t, "shared", yieldpolicy.TimeSlice))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("created_at", r.now.Add(-48*time.Hour)).Error; err != nil {
+	if err := r.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("created_at", r.now.Add(-48*time.Hour)).Error; err != nil {
 		t.Fatal(err)
 	}
 	hourStart := r.now.Truncate(time.Hour).Add(-time.Hour) // 11:00
@@ -184,6 +184,51 @@ func TestFlushWritesFinishedHoursOnce(t *testing.T) {
 	}
 }
 
+// Flush writes each attributed hour into its tenant partition and clears a
+// legacy tenant-zero row for the same hour, so platform aggregates do not
+// count the hour twice after attribution becomes available.
+func TestFlushPartitionsSchedulingHoursByTenant(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	first, err := r.st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := store.Tenant{Slug: "flush-second", Name: "Second", Status: store.TenantStatusActive}
+	if err := r.st.DB().Create(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	hourStart := r.now.Truncate(time.Hour).Add(-time.Hour)
+	if err := r.stats.ReplaceSchedulingHours(ctx, []statsdb.SchedulingHour{{
+		HourMS: hourStart.UnixMilli(), Reasons: map[string]int64{"queued": 99},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.Tracker.Observe(store.ObservedEvent{
+		ID: 101, At: hourStart.Add(10 * time.Minute), TenantID: first.ID,
+		DeploymentID: 11, Reason: store.ActivityQueued, Counted: true,
+	})
+	r.svc.Tracker.Observe(store.ObservedEvent{
+		ID: 102, At: hourStart.Add(20 * time.Minute), TenantID: second.ID,
+		DeploymentID: 22, Reason: store.ActivityQueued, Counted: true,
+	})
+	if err := r.svc.Flush(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	r1, err := r.stats.SchedulingReasonsForTenant(ctx, first.ID, statsdb.Range{From: hourStart.UnixMilli(), To: hourStart.Add(time.Hour).UnixMilli()})
+	if err != nil || len(r1) != 1 || r1[0].Events != 1 {
+		t.Fatalf("tenant A rows=%+v err=%v", r1, err)
+	}
+	r2, err := r.stats.SchedulingReasonsForTenant(ctx, second.ID, statsdb.Range{From: hourStart.UnixMilli(), To: hourStart.Add(time.Hour).UnixMilli()})
+	if err != nil || len(r2) != 1 || r2[0].Events != 1 {
+		t.Fatalf("tenant B rows=%+v err=%v", r2, err)
+	}
+	all, err := r.stats.SchedulingReasons(ctx, statsdb.Range{From: hourStart.UnixMilli(), To: hourStart.Add(time.Hour).UnixMilli()})
+	if err != nil || len(all) != 1 || all[0].Events != 2 {
+		t.Fatalf("platform rows=%+v err=%v; stale tenant-zero row may remain", all, err)
+	}
+}
+
 // The replay fills the memory from the event log: the scheduling events'
 // reasons and cards, and the residency of the deployments that share cards.
 func TestReplayFillsTheMemory(t *testing.T) {
@@ -194,7 +239,7 @@ func TestReplayFillsTheMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := r.st.CreateDeployment(yieldDeployment("replayed", yieldpolicy.Anytime))
+	dep, err := r.st.CreateDeployment(r.deployment(t, "replayed", yieldpolicy.Anytime))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +261,18 @@ func TestReplayFillsTheMemory(t *testing.T) {
 }
 
 func yieldDeployment(name, policy string) *store.Deployment {
-	dep := &store.Deployment{ModelID: 1, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}
+	dep := &store.Deployment{TenantID: 1, ModelID: 1, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}
 	dep.YieldPolicy = policy
+	return dep
+}
+
+func (r *rig) deployment(t testing.TB, name, policy string) *store.Deployment {
+	t.Helper()
+	var tenant store.Tenant
+	if err := r.st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	dep := yieldDeployment(name, policy)
+	dep.TenantID = tenant.ID
 	return dep
 }

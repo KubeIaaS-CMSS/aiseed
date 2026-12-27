@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -15,6 +16,35 @@ import (
 type sourceFixture struct {
 	*storageFixture
 	team *Storage
+}
+
+func TestModelSourceOnTenantScopeExcludesForeignStorage(t *testing.T) {
+	f := newStorageFixture(t)
+	other, err := f.st.CreateTenant("foreign-source", "Foreign source", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := f.st.CreateStorage(&Storage{Name: "foreign-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/foreign", Export: "foreign:/models"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GrantTenantResource(f.tenant, f.local.ID, 0, ResourceTypeStorage, []string{GrantActionRead, GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GrantTenantResource(other.ID, foreign.ID, 0, ResourceTypeStorage, []string{GrantActionRead, GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: f.model.ID, StorageID: foreign.ID, Path: "Qwen/Qwen3-8B", State: proto.MFPresent, SizeBytes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	f.report(t, f.n1, proto.StorageStatus{ID: foreign.ID, State: proto.StorageStateReady, Path: "/mnt/foreign"})
+	src, err := f.st.ModelSourceOn(f.model.ID, f.n1, SourceRules{TenantID: f.tenant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.Location.Storage.ID == foreign.ID {
+		t.Fatalf("tenant source selected foreign storage: %+v", src)
+	}
 }
 
 func newSourceFixture(t *testing.T) *sourceFixture {

@@ -123,6 +123,13 @@ func New(cfg Config, log *slog.Logger) (*App, error) {
 	if _, err := cfg.proxyEntries(); err != nil {
 		return nil, err
 	}
+	// Reject an old installation before changing its files or unpacking agents.
+	if cfg.DBPath == "" {
+		cfg.DBPath = filepath.Join(cfg.DataDir, "aiseed.db")
+	}
+	if err := store.ValidateTenantDatabase(cfg.DBPath); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -133,10 +140,6 @@ func New(cfg Config, log *slog.Logger) (*App, error) {
 		return nil, fmt.Errorf("prepare embedded agents: %w", err)
 	}
 	cfg.agents = agents
-	// Derive the DB path from the (possibly overridden) data dir when unset.
-	if cfg.DBPath == "" {
-		cfg.DBPath = filepath.Join(cfg.DataDir, "aiseed.db")
-	}
 	b := bus.New()
 	st, master, err := openServeStore(cfg, b, log)
 	if err != nil {
@@ -313,7 +316,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	ai.setProxy(px)
 	ai.log = log
 	ai.readPrivateHosts = readPrivateHosts
-	ai.loopback = a.LoopbackURL
 	health := healthcheck.New(healthSource{store: st}, healthSender{proxy: px})
 	// The deployment and instance lists, the dashboard, the monitor and the
 	// batches' model list share one snapshot of every deployment and instance.
@@ -358,6 +360,11 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	nodeInstaller.UdockerBundleSource = cfg.UdockerBundleSource
 	provision.SetSSHProxy(cfg.SSHProxy)
 	provSvc.ConfigureDrivers(nodeInstaller)
+	recoveryCtx, recoveryCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	if err := provSvc.RecoverStartup(recoveryCtx); err != nil {
+		log.Warn("provider startup recovery incomplete", "err", err)
+	}
+	recoveryCancel()
 	recoverer := recovery.New(st, h, provSvc, nodeInstaller, log, recovery.Config{
 		Enabled: cfg.RecoveryEnabled, GracePeriod: cfg.RecoveryGracePeriod,
 		InitialInterval: cfg.RecoveryInitialInterval, BackoffMultiplier: cfg.RecoveryBackoffMultiplier,

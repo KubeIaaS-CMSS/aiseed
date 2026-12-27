@@ -27,6 +27,7 @@ func TestStorageProbeDiagnosticProvenance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			h := &apiHandlers{d: Deps{Store: st, Online: func(string) bool { return true }, CallNode: func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
 				if uuid != node.UUID || method != proto.RPCStorageProbe {
 					t.Fatalf("wrong probe %s %s", uuid, method)
@@ -39,7 +40,7 @@ func TestStorageProbeDiagnosticProvenance(t *testing.T) {
 			}}}
 			before := time.Now()
 			rec := httptest.NewRecorder()
-			h.probeStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(`{"name":"models","type":"nfs","export":"nfs.example:/models","node_uuid":"`+node.UUID+`"}`)))
+			h.probeStorage(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(`{"name":"models","type":"nfs","export":"nfs.example:/models","node_uuid":"`+node.UUID+`"}`)))
 			after := time.Now()
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d %s", rec.Code, rec.Body)
@@ -70,11 +71,12 @@ func TestStorageProbeRPCFailureHasNoCompletedObservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	h := &apiHandlers{d: Deps{Store: st, Online: func(string) bool { return true }, CallNode: func(context.Context, string, string, any) (json.RawMessage, error) {
 		return nil, errors.New("node RPC disconnected")
 	}}}
 	rec := httptest.NewRecorder()
-	h.probeStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(`{"type":"local","path":"/data/models","node_uuid":"`+node.UUID+`"}`)))
+	h.probeStorage(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(`{"type":"local","path":"/data/models","node_uuid":"`+node.UUID+`"}`)))
 	if rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), `"checked_at"`) {
 		t.Fatalf("RPC failure claimed completed node probe: %d %s", rec.Code, rec.Body)
 	}
@@ -103,6 +105,7 @@ func TestStorageProbeDiagnosticTargetMatchesAgentBranch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			called := false
 			h := &apiHandlers{d: Deps{Store: st, Online: func(string) bool { return true }, CallNode: func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
 				called = true
@@ -114,7 +117,7 @@ func TestStorageProbeDiagnosticTargetMatchesAgentBranch(t *testing.T) {
 			}}}
 			body, _ := json.Marshal(map[string]any{"node_uuid": node.UUID, "type": tc.kind, "path": "/data/models", "export": "nfs.example:/models", "existing": tc.existing})
 			rec := httptest.NewRecorder()
-			h.probeStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(string(body))))
+			h.probeStorage(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/storages/probe", strings.NewReader(string(body))))
 			var wire map[string]any
 			_ = json.Unmarshal(rec.Body.Bytes(), &wire)
 			if rec.Code != http.StatusOK || !called || wire["target"] != tc.target {

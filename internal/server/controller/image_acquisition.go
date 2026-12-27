@@ -269,7 +269,10 @@ func (c *Controller) imagePullFailed(dep *store.Deployment, node *store.Node, ro
 		row.TransferErrorCode != messages.ErrorPeerTransferCanceled && recent(row.UpdatedAt) {
 		return true
 	}
-	instances, err := c.store.InstancesForDeployment(dep.ID)
+	if dep.TenantID == 0 {
+		return false
+	}
+	instances, err := c.store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		return false
 	}

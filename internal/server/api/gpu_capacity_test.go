@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -23,6 +26,13 @@ func TestGPUCapacityFactMatchesNodeAndFleetWire(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				tenant, err := st.DefaultTenant()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+					t.Fatal(err)
+				}
 				err = st.UpdateNodeStatus(node.UUID, proto.NodeStatus{Sys: proto.SysInfo{GPUVendor: vendor}, GPUs: []proto.GPUInfo{{Index: 0, UUID: "capacity-gpu", Vendor: vendor, Name: "test", Healthy: true, MemoryTotalBytes: total}}})
 				if err != nil {
 					t.Fatal(err)
@@ -32,7 +42,7 @@ func TestGPUCapacityFactMatchesNodeAndFleetWire(t *testing.T) {
 					t.Fatal(err)
 				}
 				h := apiHandlers{d: Deps{Store: st}}
-				inventory, err := h.buildGPUInventory()
+				inventory, err := h.buildGPUInventoryForContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: 1}))
 				if err != nil {
 					t.Fatal(err)
 				}

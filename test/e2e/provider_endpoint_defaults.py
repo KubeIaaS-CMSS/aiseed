@@ -90,37 +90,37 @@ def test_provider_endpoint_defaults(page, server, fixture, report):
         dialog = page.get_by_role('dialog')
         expect(dialog).to_be_visible()
         for field in info['credential_fields']:
-            control = dialog.get_by_label(field['label']['en'], exact=True)
+            control = dialog.get_by_role('textbox', name=field['label']['en'], exact=True)
             want = '' if field['secret'] else field.get('default_value', '')
             expect(control).to_have_value(want)
             if field['name'] == 'endpoint':
                 defaults[info['kind']] = want
         button(dialog, 'Cancel').click()
-    check(set(defaults) == {'autodl', 'compshare', 'runpod', 'vast'}, 'endpoint-bearing public provider inventory changed')
+    check(set(defaults) == {'autodl', 'compshare', 'digitalocean', 'runpod', 'vast'}, 'endpoint-bearing public provider inventory changed')
     check(all(defaults.values()), 'known vendor endpoint defaults must be real input values')
     check(not mutations, 'opening/canceling default forms sent a create request')
     button(page, 'Add AutoDL').click()
     dialog = page.get_by_role('dialog')
     endpoint_label = next(f['label']['en'] for k in kinds if k['kind'] == 'autodl' for f in k['credential_fields'] if f['name'] == 'endpoint')
     key_label = next(f['label']['en'] for k in kinds if k['kind'] == 'autodl' for f in k['credential_fields'] if f['name'] == 'api_key')
-    endpoint = dialog.get_by_label(endpoint_label, exact=True)
+    endpoint = dialog.get_by_role('textbox', name=endpoint_label, exact=True)
     endpoint.fill(fixture.endpoint)
-    dialog.get_by_label('External platform', exact=True).press('ArrowDown')
-    page.get_by_title('RunPod', exact=True).click()
+    dialog.get_by_role('combobox', name='External platform', exact=True).press('ArrowDown')
+    page.get_by_role('option', name='RunPod', exact=True).click()
     expect(endpoint).to_have_value(defaults['runpod'])
     button(dialog, 'Cancel').click()
     button(page, 'Add AutoDL').click()
     expect(endpoint).to_have_value(defaults['autodl'])
     name = 'e2e-' + report['run_id'] + '-autodl'
-    dialog.get_by_label('Name', exact=True).fill(name)
+    dialog.get_by_role('textbox', name='Name', exact=True).fill(name)
     endpoint.fill(fixture.endpoint)
-    dialog.get_by_label(key_label, exact=True).fill('invalid-fixture-key')
-    expected = {'kind': 'autodl', 'name': name, 'endpoint': fixture.endpoint, 'api_key': 'invalid-fixture-key', 'extra': {}}
+    dialog.get_by_role('textbox', name=key_label, exact=True).fill('invalid-fixture-key')
+    expected = {'kind': 'autodl', 'name': name, 'endpoint': fixture.endpoint, 'api_key': 'invalid-fixture-key'}
     mutate(page, button(dialog, 'Add').click, 'POST', prefix, expected, 400, evidence)
     expect(dialog).to_be_visible()
     expect(endpoint).to_have_value(fixture.endpoint)
     check(read(page, server.base, prefix)['items'] == baseline, 'rejected credentials created a provider')
-    dialog.get_by_label(key_label, exact=True).fill(fixture.key)
+    dialog.get_by_role('textbox', name=key_label, exact=True).fill(fixture.key)
     expected['api_key'] = fixture.key
     created = mutate(page, button(dialog, 'Add').click, 'POST', prefix, expected, 201, evidence)
     expect(dialog).not_to_be_visible()
@@ -137,7 +137,7 @@ def test_provider_endpoint_defaults(page, server, fixture, report):
     check(any(r['authenticated'] and r['body'] == {'page_index': 1, 'page_size': 100} and r['status'] == 200 for r in fixture.requests[before:]),
           'sync did not use persisted custom endpoint and key')
     button(row, 'Delete').click()
-    popup = page.locator('.ant-popconfirm')
+    popup = page.get_by_role('dialog')
     mutate(page, button(popup, 'Delete').click, 'DELETE', path, None, 200, evidence)
     expect(row).to_have_count(0)
     check(read(page, server.base, prefix)['items'] == baseline, 'delete did not restore baseline')
@@ -150,6 +150,7 @@ def test_provider_endpoint_defaults(page, server, fixture, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server-bin', type=Path, default=ROOT / 'bin/aiseed')
+    parser.add_argument('--victoria-bin-dir', type=Path, default=ROOT / 'data/victoria-bin')
     parser.add_argument('--artifact-dir', type=Path)
     args = parser.parse_args()
     os.umask(0o077)
@@ -158,7 +159,7 @@ def main():
     fixture = AutoDLFixture('e2e-key-' + uuid.uuid4().hex)
     artifacts.remember(fixture.key)
     artifacts.remember('invalid-fixture-key')
-    server = LocalServer(args.server_bin, artifacts.private)
+    server = LocalServer(args.server_bin, artifacts.private, victoria_bin_dir=args.victoria_bin_dir)
     report = {'run_id': run_id, 'status': 'NOT_RUN', 'contract_id': 'aiseed/provider/create-endpoint-defaults',
               'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
               'working_tree': 'dirty' if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT) else 'clean',

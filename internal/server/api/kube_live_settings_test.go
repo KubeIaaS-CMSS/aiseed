@@ -23,7 +23,7 @@ func TestEditingLiveSettingsNeedsNoReapply(t *testing.T) {
 	rig.h = Router(Deps{AuthSigner: signer, Store: rig.st, AI: &fakeAI{available: true}, SchedulingActivity: replayActivity{rig.st},
 		NodeSync: nodeSyncCallbacks{kube: func(id uint) { pushed = append(pushed, id) }}})
 
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)))
 	base := "/api/v1/kube/clusters/" + created["uuid"].(string)
 	manifestBefore := rig.do(rig.session, http.MethodGet, base+"/manifest", "").Body.String()
 

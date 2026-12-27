@@ -29,7 +29,7 @@ func TestChatRejectsUnsupportedInputBeforeUpstream(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+key)
 		rec := httptest.NewRecorder()
 		if strings.HasPrefix(path, "/api/") {
-			p.PlaygroundHandler(nil)(rec, req)
+			p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, storeOf(p.store), req))
 		} else {
 			p.Handler()(rec, req)
 		}

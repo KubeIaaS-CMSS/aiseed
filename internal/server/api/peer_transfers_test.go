@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,20 +12,52 @@ import (
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/prepobs"
+	"aiseed.ai/aiseed/internal/server/store"
 )
 
 func TestPeerTransferSnapshotRequiresAuthentication(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
-	if rec := rig.do("", http.MethodGet, "/api/v1/peer-transfers", ""); rec.Code != http.StatusUnauthorized {
+	if rec := rig.do("", http.MethodGet, "/api/v1/platform/peer-transfers", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated snapshot status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func peerTransferRequest(t *testing.T, rig *tokenRig, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	const reason = "inspect peer transfer health"
+	proof := platformTestCapability(t, rig.h, rig.session, auth.PlatformPeerTransferRead, 0, reason)
+	return platformTestRequest(rig.h, rig.session, proof, http.MethodGet, path, "", reason)
+}
+
+func TestPeerTransferSnapshotRequiresPlatformCapability(t *testing.T) {
+	rig, _ := peerTransferRig(t)
+	if rec := platformTestRequest(rig.h, rig.session, "", http.MethodGet, "/api/v1/platform/peer-transfers", "", "inspect peer transfer health"); rec.Code != http.StatusForbidden {
+		t.Fatalf("plain admin session snapshot=%d body=%s", rec.Code, rec.Body)
+	}
+	if rec := rig.do(rig.session, http.MethodGet, "/api/v1/peer-transfers", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("ordinary tenant route remains available: status=%d body=%s", rec.Code, rec.Body)
+	}
+}
+
+func TestPeerTransferSnapshotFailsClosedWhenPlatformAuditFails(t *testing.T) {
+	rig, source := peerTransferRig(t)
+	if err := rig.st.DB().Exec(`CREATE TEMP TRIGGER reject_peer_transfer_audit BEFORE INSERT ON audit_events WHEN NEW.action = 'platform.peer_transfer.read' BEGIN SELECT RAISE(ABORT, 'injected peer transfer audit failure'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := peerTransferRequest(t, rig, "/api/v1/platform/peer-transfers")
+	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "server_process") || strings.Contains(rec.Body.String(), "source_node_uuid") {
+		t.Fatalf("audit failure returned platform snapshot: status=%d body=%s", rec.Code, rec.Body)
+	}
+	if source.allCalls != 1 {
+		t.Fatalf("snapshot provider calls=%d, want one read before audit commit", source.allCalls)
 	}
 }
 
 func TestPeerTransferSnapshotReportsUnavailableCapability(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
-	rec := rig.do(rig.session, http.MethodGet, "/api/v1/peer-transfers", "")
+	rec := peerTransferRequest(t, rig, "/api/v1/platform/peer-transfers")
 	var body map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -81,7 +114,7 @@ func peerTransferRig(t *testing.T) (*tokenRig, *peerTransferSnapshotFixture) {
 
 func TestPeerTransferSnapshotLiteralWireAndTargetedRead(t *testing.T) {
 	rig, source := peerTransferRig(t)
-	rec := rig.do(rig.session, http.MethodGet, "/api/v1/peer-transfers?transfer_id=a%2Fb", "")
+	rec := peerTransferRequest(t, rig, "/api/v1/platform/peer-transfers?transfer_id=a%2Fb")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("snapshot status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -120,11 +153,15 @@ func TestPeerTransferSnapshotLiteralWireAndTargetedRead(t *testing.T) {
 	if source.allCalls != 0 || !reflect.DeepEqual(source.filteredCalls, []string{"a/b"}) {
 		t.Fatalf("snapshot scanned all operations: all=%d filters=%v", source.allCalls, source.filteredCalls)
 	}
+	var event store.AuditEvent
+	if err := rig.st.DB().Where("action = ?", "platform.peer_transfer.read").Order("id DESC").First(&event).Error; err != nil || event.PrincipalKind != "platform_capability" || event.Reason != "inspect peer transfer health" || event.CorrelationID == "" || event.ResourceID != "a/b" {
+		t.Fatalf("platform observation audit=%+v err=%v", event, err)
+	}
 }
 
 func TestPeerTransferSnapshotUnknownAndFullViews(t *testing.T) {
 	rig, source := peerTransferRig(t)
-	rec := rig.do(rig.session, http.MethodGet, "/api/v1/peer-transfers?transfer_id=expired", "")
+	rec := peerTransferRequest(t, rig, "/api/v1/platform/peer-transfers?transfer_id=expired")
 	var body dto.PeerTransferSnapshot
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -132,7 +169,7 @@ func TestPeerTransferSnapshotUnknownAndFullViews(t *testing.T) {
 	if rec.Code != http.StatusOK || body.Active == nil || len(body.Active) != 0 || body.ActiveRelayCount != 2 {
 		t.Fatalf("unknown observation must stay empty: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = rig.do(rig.session, http.MethodGet, "/api/v1/peer-transfers", "")
+	rec = peerTransferRequest(t, rig, "/api/v1/platform/peer-transfers?reason=inspect+peer+transfer+health")
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +180,8 @@ func TestPeerTransferSnapshotUnknownAndFullViews(t *testing.T) {
 
 func TestPeerTransferSnapshotRejectsInvalidFiltersAndMethods(t *testing.T) {
 	rig, source := peerTransferRig(t)
-	for _, query := range []string{"?transfer_id=", "?transfer_id=a&transfer_id=b", "?other=x", "?transfer_id=" + strings.Repeat("x", 129)} {
-		rec := rig.do(rig.session, http.MethodGet, "/api/v1/peer-transfers"+query, "")
+	for _, query := range []string{"?transfer_id=", "?transfer_id=a&transfer_id=b", "?reason=a&reason=b", "?reason=other", "?other=x", "?transfer_id=" + strings.Repeat("x", 129)} {
+		rec := peerTransferRequest(t, rig, "/api/v1/platform/peer-transfers"+query)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"PEER_TRANSFER_QUERY_INVALID"`) {
 			t.Errorf("query %s status=%d body=%s", query, rec.Code, rec.Body.String())
 		}
@@ -152,7 +189,7 @@ func TestPeerTransferSnapshotRejectsInvalidFiltersAndMethods(t *testing.T) {
 	if source.allCalls != 0 || len(source.filteredCalls) != 0 {
 		t.Fatal("invalid filters accessed observations")
 	}
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/peer-transfers", ""); rec.Code != http.StatusMethodNotAllowed {
+	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/platform/peer-transfers", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("snapshot write method status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

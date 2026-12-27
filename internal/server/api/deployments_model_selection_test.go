@@ -22,7 +22,7 @@ func templateFailedRevisionFixture(t *testing.T, ready bool) (*templateStorageFi
 	if err := f.h.d.Store.ReconcileInferenceCatalog([]store.InferenceModel{catalog}); err != nil {
 		t.Fatal(err)
 	}
-	bad, err := f.h.d.Store.UpsertModel(&store.Model{Source: "modelscope", SourceID: f.shared.SourceID, Revision: "template-rev"})
+	bad, err := f.h.d.Store.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: f.shared.SourceID, Revision: "template-rev"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestTemplateModelSelectionHTTP(t *testing.T) {
 				t.Fatalf("evaluation lost the readable selected artifact: ok=%s acquisition=%s", raw["ok"], raw["acquisition"])
 			}
 			rec := httptest.NewRecorder()
-			f.h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			f.h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
 			}

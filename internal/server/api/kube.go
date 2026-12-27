@@ -133,7 +133,7 @@ func kubeManifestParams(c store.KubeCluster, pools []store.KubeClusterPool) (kub
 }
 
 func (a *apiHandlers) listKubeClusters(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.d.Store.KubeClusters()
+	rows, err := a.d.Store.KubeClustersForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -147,9 +147,20 @@ func (a *apiHandlers) listKubeClusters(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	ids := make([]uint, 0, len(rows))
+	for _, c := range rows {
+		ids = append(ids, c.ID)
+	}
+	manageable, err := a.d.Store.TenantManageableResourceIDs(requestTenantID(r.Context()), store.ResourceTypeKubeCluster, ids...)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	items := make([]dto.KubeCluster, 0, len(rows))
 	for _, c := range rows {
-		items = append(items, kubeClusterDTO(c, views[c.ID]))
+		view := views[c.ID]
+		view.admin = admin && manageable[c.ID]
+		items = append(items, kubeClusterDTO(c, view))
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(items))
 }
@@ -193,7 +204,7 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 	if req.IdleReturnSeconds != nil {
 		c.IdleReturnSeconds = *req.IdleReturnSeconds
 	}
-	if !a.kubeClusterSource(w, req, &c) {
+	if !a.kubeClusterSource(w, r, req, &c) {
 		return
 	}
 	if c.ProviderID == nil && len(req.ProviderPoolIDs) > 0 {
@@ -229,15 +240,11 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 	if !kubeValid(w, c, pools) {
 		return
 	}
-	if rows, err := a.d.Store.KubeClusters(); err == nil {
-		for _, other := range rows {
-			if other.Name == c.Name {
-				writeProductError(w, http.StatusConflict, ErrorKubeClusterNameTaken, "another cluster is named "+c.Name, map[string]any{"name": c.Name})
-				return
-			}
-		}
-	}
 	created, err := a.d.Store.CreateKubeCluster(c, pools...)
+	if errors.Is(err, store.ErrKubeClusterNameTaken) {
+		writeProductError(w, http.StatusConflict, ErrorKubeClusterNameTaken, "another cluster is named "+c.Name, map[string]any{"name": c.Name})
+		return
+	}
 	if errors.Is(err, store.ErrKubeClusterSourceTaken) {
 		writeProductError(w, http.StatusConflict, ErrorKubeClusterSourceTaken, err.Error(), map[string]any{"cluster": c.ProviderClusterID})
 		return
@@ -259,7 +266,7 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	if err := a.d.Store.RevokeKubeCluster(uuid); err != nil {
+	if err := a.d.Store.RevokeKubeClusterForTenant(uuid, requestTenantID(r.Context())); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return
@@ -267,7 +274,7 @@ func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	c, err := a.d.Store.KubeClusterByUUID(uuid)
+	c, err := a.d.Store.KubeClusterByUUIDForTenant(uuid, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -281,7 +288,7 @@ func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *apiHandlers) deleteKubeCluster(w http.ResponseWriter, r *http.Request) {
-	switch err := a.d.Store.DeleteKubeCluster(chi.URLParam(r, "uuid")); {
+	switch err := a.d.Store.DeleteKubeClusterForTenant(chi.URLParam(r, "uuid"), requestTenantID(r.Context())); {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, store.ErrNotFound):
@@ -310,7 +317,7 @@ func (a *apiHandlers) writeKubeManifest(w http.ResponseWriter, c store.KubeClust
 
 // kubeClusterManifest serves the manifest to an administrator.
 func (a *apiHandlers) kubeClusterManifest(w http.ResponseWriter, r *http.Request) {
-	c, err := a.d.Store.KubeClusterByUUID(chi.URLParam(r, "uuid"))
+	c, err := a.d.Store.KubeClusterByUUIDForTenantAction(chi.URLParam(r, "uuid"), requestTenantID(r.Context()), store.GrantActionManage)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

@@ -132,6 +132,7 @@ func TestNodeDetailOffersTheAgentServerURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, dialing)
 	if err := st.SetNodeServerURL(dialing.UUID, "http://10.0.0.9:8800"); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +140,7 @@ func TestNodeDetailOffersTheAgentServerURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, selfEnrolled)
 	runtime := &fakeNodeRuntime{dialed: map[string]string{}}
 	router := Router(Deps{Store: st, AuthSigner: signer, NodeRuntime: runtime})
 	detail := func(uuid string) map[string]any {

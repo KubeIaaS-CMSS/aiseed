@@ -44,7 +44,7 @@ func TestPoolPlacementPrefersANodeWithACleanCard(t *testing.T) {
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: shared.ID, State: proto.MFPresent, Path: "/models/pool-pick"}); err != nil {
 				t.Fatal(err)
 			}
-			other, err := createTestDeployment(t, st, &store.Deployment{Name: "whole-card", ModelID: model.ID, NodeID: shared.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
+			other, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "whole-card", ModelID: model.ID, NodeID: shared.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestPoolPlacementPrefersANodeWithACleanCard(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+			dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1,
 				Name: "pool-partition", ModelID: model.ID, NodeID: shared.ID, ServedName: "pool-partition", Engine: "vllm", State: "active",
 				// Binpack ranks the node with the least room first: the shared one.
 				Placement: `{"tp":1}`, QuickParams: `{"max_model_len":512}`, Replicas: 1, PlacementStrategy: store.PlacementBinpack,

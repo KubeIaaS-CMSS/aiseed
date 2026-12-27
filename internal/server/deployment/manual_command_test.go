@@ -140,7 +140,7 @@ func TestManualCommandPortTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	deployment := func(name string) *store.Deployment {
-		d, err := st.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, Replicas: 1, PlacementStrategy: store.PlacementSpread})
+		d, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ModelID: model.ID, NodeID: node.ID, Replicas: 1, PlacementStrategy: store.PlacementSpread})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func TestManualCommandPortTaken(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(Deps{Store: st})
+	s := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	for _, tc := range []struct {
 		name    string
 		command string

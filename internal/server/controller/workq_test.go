@@ -86,7 +86,7 @@ func TestWorkerRetriesAFailedReconcileWithoutAnEvent(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	// A deployment on a node the store does not know fails the real reconcile
 	// before it touches anything else.
-	if err := st.DB().Create(&store.Deployment{ID: 7, NodeID: 999}).Error; err != nil {
+	if err := st.DB().Create(&store.Deployment{TenantID: 1, ID: 7, NodeID: 999}).Error; err != nil {
 		t.Fatal(err)
 	}
 	q := newWorkq(0)

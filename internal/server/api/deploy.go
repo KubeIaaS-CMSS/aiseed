@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -36,7 +37,7 @@ func (a *apiHandlers) listInstances(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	rows, _, insts, err := a.listRows()
+	rows, _, insts, err := a.listRowsForContext(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -114,13 +115,13 @@ func instanceMatches(rows deployment.Rows, in *store.Instance, query listQuery) 
 }
 
 func (a *apiHandlers) getInstance(w http.ResponseWriter, r *http.Request) {
-	inst, err := a.d.Store.InstanceByUUID(chi.URLParam(r, "uuid"))
+	inst, err := a.instanceForRequest(r.Context(), chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	out := a.instanceDTO(inst)
-	a.fillNextResources(&out, inst)
+	a.fillNextResources(r.Context(), &out, inst)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -156,24 +157,12 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, code, detail, nil)
 		return
 	}
-	// The timeline is addressed by UUID, not by loading the instance first. The
-	// history outlives the instance row, so requiring the row to still exist
-	// would hide exactly the events a deleted deployment is diagnosed from.
-	evs, err := a.d.Store.InstanceTimeline(uuid, before, limit)
+	evs, err := a.d.Store.InstanceTimelineForTenant(uuid, requestTenantID(r.Context()), before, limit)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err)
 		return
 	}
-	if len(evs) == 0 {
-		// No events yet is not the same as no such instance. Only an unknown
-		// UUID is a 404. A cursor that has run off the end of a real timeline
-		// is an empty page, not a missing instance.
-		if _, err := a.d.Store.InstanceByUUID(uuid); err != nil && before == 0 {
-			writeErr(w, http.StatusNotFound, err)
-			return
-		}
-	}
-	items, err := a.instanceEventDTOs(evs)
+	items, err := a.instanceEventDTOs(requestTenantID(r.Context()), evs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -199,12 +188,12 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, code, detail, nil)
 		return
 	}
-	evs, err := a.d.Store.DeploymentTimeline(id, before, limit)
+	evs, err := a.d.Store.DeploymentTimelineForTenant(id, requestTenantID(r.Context()), before, limit)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err)
 		return
 	}
-	items, err := a.instanceEventDTOs(evs)
+	items, err := a.instanceEventDTOs(requestTenantID(r.Context()), evs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -212,14 +201,14 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dto.NewCursorPage(items))
 }
 
-func (a *apiHandlers) instanceEventDTOs(evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
+func (a *apiHandlers) instanceEventDTOs(tenantID uint, evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
 	params := make([]map[string]any, len(evs))
 	for i, e := range evs {
 		if e.Code != "" && e.Data != "" {
 			_ = json.Unmarshal([]byte(e.Data), &params[i])
 		}
 	}
-	limits, err := a.eventMemoryLimits(evs, params)
+	limits, err := a.eventMemoryLimits(tenantID, evs, params)
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +263,8 @@ func containerResourcesDTO(r *proto.ContainerResources) *dto.ContainerResources 
 // with (ADR
 // 0095): the deployment, its template snapshot and the site
 // default, each read once, resolved for the instance's own cards.
-func (a *apiHandlers) fillNextResources(d *dto.Instance, in *store.Instance) {
-	dep, err := a.d.Store.GetDeployment(in.DeploymentID)
+func (a *apiHandlers) fillNextResources(ctx context.Context, d *dto.Instance, in *store.Instance) {
+	dep, err := a.deploymentForRequest(ctx, in.DeploymentID)
 	if err != nil {
 		return
 	}

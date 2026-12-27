@@ -32,7 +32,7 @@ func TestDeploymentHTTPWaitsForCurrentImageTransferPastScheduleTimeout(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := rig.st.CreateDeployment(&store.Deployment{Name: "image-wait", State: store.DeployActive, Replicas: 1, NodeID: node.ID, ModelID: model.ID, Image: "mirror.fixture/runner:v1"})
+	dep, err := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "image-wait", State: store.DeployActive, Replicas: 1, NodeID: node.ID, ModelID: model.ID, Image: "mirror.fixture/runner:v1"})
 	if err != nil {
 		t.Fatal(err)
 	}

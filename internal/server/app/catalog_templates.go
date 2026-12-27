@@ -19,8 +19,8 @@ type catalogTemplates struct {
 	probe templateexport.Prober
 }
 
-func (c catalogTemplates) Export(ctx context.Context, id uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
-	return templatecatalog.Exporter{Store: c.store, Probe: c.probe}.Export(ctx, id, includeEnv)
+func (c catalogTemplates) Export(ctx context.Context, tenantID, id uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
+	return templatecatalog.Exporter{Store: c.store, Probe: c.probe}.Export(ctx, tenantID, id, includeEnv)
 }
 
 // templateSource keeps the field names the app tests read; the package's own
@@ -31,8 +31,8 @@ type templateSource struct {
 	instance store.Instance
 }
 
-func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (templateSource, error) {
-	s, err := templatecatalog.LoadSource(st, id, includeEnv)
+func loadTemplateSource(st *store.Store, tenantID, id uint, includeEnv []string) (templateSource, error) {
+	s, err := templatecatalog.LoadSource(st, tenantID, id, includeEnv)
 	return templateSource{input: s.Input, contract: s.Contract, instance: s.Instance}, err
 }
 

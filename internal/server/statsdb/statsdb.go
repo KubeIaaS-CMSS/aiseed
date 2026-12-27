@@ -24,11 +24,11 @@ import (
 
 // schemaVersion is stored in PRAGMA user_version. A file written by a newer
 // schema is refused rather than misread.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // schemaSteps take a file from one version to the next: step i makes
 // version i+1.
-var schemaSteps = [][]string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
+var schemaSteps = [][]string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 
 // Store is stats.db.
 type Store struct {
@@ -78,6 +78,10 @@ func openPooled(path string, conns int) (*sql.DB, error) {
 
 // ErrNewerSchema is a stats.db written by a newer release.
 var ErrNewerSchema = errors.New("stats.db was written by a newer release")
+
+// ErrTenantContextRequired is returned when a tenant-scoped stats operation
+// is called without an authenticated tenant.
+var ErrTenantContextRequired = errors.New("tenant context required")
 
 func (s *Store) initSchema() error {
 	var version int

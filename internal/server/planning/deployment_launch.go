@@ -216,6 +216,7 @@ func DeploymentLaunch(dep *store.Deployment, reqs map[string][]string, node *sto
 	}
 	return LaunchRequest{
 		AsStored:        true,
+		TenantID:        dep.TenantID,
 		StartTimeoutSec: dep.StartTimeoutSec,
 		Engine:          dep.Engine, Model: model, Node: node,
 		Selection: templateLayer, Placement: placement,
@@ -225,7 +226,7 @@ func DeploymentLaunch(dep *store.Deployment, reqs map[string][]string, node *sto
 		YieldPolicy:    dep.YieldPolicy,
 		VRAMLimitBytes: dep.VRAMLimitBytes, PartitionBackend: dep.PartitionBackend,
 		APIContract: DeploymentAPIContract(model, templateLayer.APIContract),
-		ModelRules:  store.SourceRules{Pinned: store.StoragePins(reqs), SaveTo: dep.SaveToStorageID, Deployment: dep.ID},
+		ModelRules:  store.SourceRules{TenantID: dep.TenantID, Pinned: store.StoragePins(reqs), SaveTo: dep.SaveToStorageID, Deployment: dep.ID},
 	}, templateLayer, modelHostPath, nil
 }
 

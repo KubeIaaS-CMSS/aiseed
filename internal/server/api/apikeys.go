@@ -73,15 +73,19 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 	claims, _ := a.claimsFromRequest(r)
 	var keys []store.APIKey
 	var err error
-	if claims.Role == "admin" {
-		keys, err = a.d.Store.ListAPIKeys()
+	if claims.TenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	tenantAdmin := auth.TenantRoleAllows(claims.TenantRole, auth.TenantRoleAdmin)
+	if tenantAdmin {
+		keys, err = a.d.Store.ListAPIKeysForTenant(claims.TenantID)
 	} else {
-		keys, err = a.d.Store.UserAPIKeys(claims.UserID)
+		keys, err = a.d.Store.UserAPIKeysForTenant(claims.UserID, claims.TenantID)
 	}
 	if err != nil {
 		return nil, err
 	}
-	grants, err := a.d.Store.APIKeyGrants()
+	grants, err := a.d.Store.APIKeyGrantsForTenant(claims.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -118,8 +122,8 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request, now time.Time) ([]dto.APIKey, 
 			remaining = tokenRemaining(k.ExpiresAt, now)
 		}
 		actions := dto.APIKeyActions{
-			EditScope: canManage, EditPriority: canManage && claims.Role == "admin", Revoke: canManage,
-			EditAdmission: canManage && claims.Role == "admin",
+			EditScope: canManage, EditPriority: canManage && tenantAdmin, Revoke: canManage,
+			EditAdmission: canManage && tenantAdmin,
 			Suspend:       canManage && status == "active",
 			Resume:        canManage && status == "suspended",
 		}
@@ -171,7 +175,7 @@ func (a *apiHandlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 		// The same gate as the create handler's admission guard plus the
 		// caller's write capability, so the dialog only offers the fields
 		// to a caller that could actually state them.
-		CreateAdmission: authed && claims.Role == "admin" && tokenAllowsWrite(requestToken(r)) && !isAssistantRead(r),
+		CreateAdmission: authed && auth.TenantRoleAllows(claims.TenantRole, auth.TenantRoleAdmin) && tokenAllowsWrite(requestToken(r)) && !isAssistantRead(r),
 	})
 }
 
@@ -210,7 +214,7 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	var binding *store.APIKeyPriority
 	if req.Priority != nil {
-		if !a.requireManagementAdmin(w, r) {
+		if !a.requireTenantAdmin(w, r) {
 			return
 		}
 		parsed, ok := apiKeyPriority(w, *req.Priority)
@@ -244,7 +248,7 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	var admissionMc, admissionRpm int
 	if req.MaxConcurrent != nil || req.MaxRPM != nil {
-		if !a.requireManagementAdmin(w, r) {
+		if !a.requireTenantAdmin(w, r) {
 			return
 		}
 		if req.MaxConcurrent != nil {
@@ -260,7 +264,11 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	claims, _ := a.claimsFromRequest(r)
-	full, err := a.d.Store.CreateScopedAPIKeyWithExpiry(req.Name, claims.UserID, scope, deadline)
+	if claims.TenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before managing API keys", nil)
+		return
+	}
+	full, err := a.d.Store.CreateScopedAPIKeyWithExpiryForTenant(req.Name, claims.UserID, claims.TenantID, scope, deadline)
 	if err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
@@ -306,7 +314,8 @@ func (a *apiHandlers) setAPIKeyScope(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAPIKeyOwner(w, r, prefix) {
 		return
 	}
-	if err := a.d.Store.SetAPIKeyScope(prefix, scope); err != nil {
+	claims, _ := a.claimsFromRequest(r)
+	if err := a.d.Store.SetAPIKeyScopeForTenant(prefix, claims.TenantID, scope); err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
 	}
@@ -400,14 +409,22 @@ func (a *apiHandlers) setAPIKeySuspension(w http.ResponseWriter, r *http.Request
 // the following write transaction can safely recheck the key's state.
 func (a *apiHandlers) requireAPIKeyOwner(w http.ResponseWriter, r *http.Request, prefix string) bool {
 	claims, _ := a.claimsFromRequest(r)
-	if claims.Role == "admin" {
-		return true
+	if claims.TenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before managing API keys", nil)
+		return false
 	}
-	owner, err := a.d.Store.APIKeyOwner(prefix)
-	if err == nil && (owner == 0 || owner != claims.UserID) {
+	owner, tenant, err := a.d.Store.APIKeyOwnerTenant(prefix)
+	if err == nil && tenant != claims.TenantID {
+		err = store.ErrNotFound
+	}
+	if err == nil && !auth.TenantRoleAllows(claims.TenantRole, auth.TenantRoleAdmin) && (owner == 0 || owner != claims.UserID) {
 		err = store.ErrNotFound
 	}
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeProductError(w, http.StatusNotFound, ErrorAPIKeyNotFound, "no API key has this prefix", nil)
+			return false
+		}
 		writeAPIKeyScopeError(w, err)
 		return false
 	}
@@ -440,7 +457,7 @@ func (a *apiHandlers) tokenDeadlines(r *http.Request, now time.Time) ([]store.To
 	if !ok || requestToken(r) != nil || isAssistantRead(r) {
 		return nil, nil
 	}
-	return a.d.Store.UpcomingTokenDeadlines(claims.UserID, claims.Role == "admin", now, now.Add(tokenNoticeWindow))
+	return a.d.Store.UpcomingTokenDeadlines(claims.UserID, auth.TenantRoleAllows(claims.TenantRole, auth.TenantRoleAdmin), now, now.Add(tokenNoticeWindow))
 }
 
 func expiringToken(row store.TokenDeadline, now time.Time) dto.ExpiringToken {
@@ -528,6 +545,13 @@ func (a *apiHandlers) markTokenNoticesRead(r *http.Request, userID uint, ids []s
 
 func (a *apiHandlers) setAPIKeyAdmission(w http.ResponseWriter, r *http.Request) {
 	prefix := chi.URLParam(r, "prefix")
+	// managementAdmin authenticates the caller and selects a tenant, but it
+	// does not establish that the named key belongs to that tenant. Reuse the
+	// same ownership check as scope, expiry and suspension so an administrator
+	// cannot mutate another tenant's admission policy by guessing its prefix.
+	if !a.requireAPIKeyOwner(w, r, prefix) {
+		return
+	}
 	var req struct {
 		MaxConcurrent *int `json:"max_concurrent"`
 		MaxRPM        *int `json:"max_rpm"`

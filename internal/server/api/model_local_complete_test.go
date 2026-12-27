@@ -23,9 +23,16 @@ func registerPathRig(t *testing.T, name string, answer func(params map[string]an
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("node-1", store.HashToken("t"), "node"); err != nil {
+	_, err = st.RegisterNode("node-1", store.HashToken("t"), "node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	node, err := st.NodeByUUID("node-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantTestNode(t, st, node)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, st.DefaultLocalStorageID(), store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	return &apiHandlers{d: Deps{Store: st, CallNode: func(_ context.Context, _, method string, params any) (json.RawMessage, error) {
 		if method != proto.RPCRegisterPath {
 			return nil, fmt.Errorf("unexpected rpc %s", method)
@@ -39,7 +46,7 @@ func registerPathRig(t *testing.T, name string, answer func(params map[string]an
 
 func registerPath(t *testing.T, h *apiHandlers, id uint) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/register-path", id), strings.NewReader(`{"node_uuid":"node-1","path":"/models/Qwen3"}`))
+	req := tenantHTTPRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/register-path", id), strings.NewReader(`{"node_uuid":"node-1","path":"/models/Qwen3"}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(id)}))
 	rec := httptest.NewRecorder()
 	h.registerModelPath(rec, req)
@@ -57,7 +64,7 @@ func TestRegisterPathCompletesAnOfflineModelFromItsCopy(t *testing.T) {
 		asked = params
 		return `{"path":"/models/Qwen3","size_bytes":4096,"revision":"` + offlineCommit + `","metadata":{"entries":[{"path":".","format":"transformers"}],"config_raw":"{\"architectures\":[\"Qwen3ForCausalLM\"],\"model_type\":\"qwen3\",\"torch_dtype\":\"bfloat16\",\"max_position_embeddings\":40960}","readme":"# Qwen3"}}`
 	})
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +92,7 @@ func TestRegisterPathKeepsTheMetadataAModelHas(t *testing.T) {
 		asked = params
 		return `{"path":"/models/Qwen3","size_bytes":4096,"metadata":{"entries":[{"path":".","format":"transformers"}]}}`
 	})
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: offlineCommit, Name: "Qwen3", Arch: "Qwen3ForCausalLM", Meta: `{"model_type":"qwen3"}`, WeightBytes: 8 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: offlineCommit, Name: "Qwen3", Arch: "Qwen3ForCausalLM", Meta: `{"model_type":"qwen3"}`, WeightBytes: 8 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +117,11 @@ func TestRegisterPathRejectsInvalidDirectoryMetadataBeforePersisting(t *testing.
 				}
 				return `{"path":"/models/parent","size_bytes":999,"metadata":` + report + `}`
 			})
-			model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: offlineCommit, Name: "Qwen3", Arch: "Qwen3ForCausalLM", Meta: `{"model_type":"qwen3"}`, WeightBytes: 100})
+			model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: offlineCommit, Name: "Qwen3", Arch: "Qwen3ForCausalLM", Meta: `{"model_type":"qwen3"}`, WeightBytes: 100})
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/register-path", strings.NewReader(`{"node_uuid":"node-1","path":"/models/parent"}`))
+			req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/register-path", strings.NewReader(`{"node_uuid":"node-1","path":"/models/parent"}`))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 			rec := httptest.NewRecorder()
 			h.registerModelPath(rec, req)

@@ -17,7 +17,7 @@ import (
 // batches. The states are those each deployment's own derivation gives.
 func TestListRowsStatesAreWorkedOutOncePerSnapshot(t *testing.T) {
 	f := newListsFixture(t)
-	if _, err := f.st.CreateDeployment(&store.Deployment{Name: "stopped", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
+	if _, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "stopped", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := f.rows(t)
@@ -60,7 +60,7 @@ func TestListRowsStatesFollowThePendingTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused, err := f.st.CreateDeployment(&store.Deployment{Name: "refused", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
+	refused, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "refused", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func (p *placementPreparation) PreparationGeneration() uint64 {
 	return p.gen
 }
 
-func (p *placementPreparation) RetryCacheCopy(context.Context, store.FileRef) error { return nil }
+func (p *placementPreparation) RetryCacheCopy(context.Context, uint, store.FileRef) error { return nil }
 
 // A deployment with no instance reads its state from the model files on the
 // nodes the controller chose for it, a choice held in memory that no write
@@ -143,7 +143,7 @@ func TestListRowsStatesFollowTheControllersPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Not pinned: only the controller's choice puts it on a node.
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "placed", ModelID: model.ID, Replicas: 1, State: store.DeployActive})
+	dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "placed", ModelID: model.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

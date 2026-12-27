@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -14,7 +15,7 @@ import (
 // autoPlaceRequest fills the nodes an automatic multi-node or PD request
 // leaves out and reports whether the request was one; the deployment it
 // creates is then placed by the platform from then on.
-func (s *Service) autoPlaceRequest(req *dto.DeployRequest) (bool, error) {
+func (s *Service) autoPlaceRequest(ctx context.Context, req *dto.DeployRequest) (bool, error) {
 	pd := placementPD(req)
 	if !IsAutomaticPlacement(req) || (req.NNodes <= 1 && pd == nil) {
 		return false, nil
@@ -34,7 +35,11 @@ func (s *Service) autoPlaceRequest(req *dto.DeployRequest) (bool, error) {
 	if pd != nil {
 		named = planning.ListedPDRanks(pd, namedPDUnits(pd))
 	}
-	facts, err := planning.LoadUnitSuggestFacts(s.d.Store, s.networks().Resolve, &store.Deployment{ModelID: req.ModelID}, reqs, named, s.d.Online, s.d.UCXNetlinkHang, 1, 1)
+	dep := &store.Deployment{ModelID: req.ModelID, TenantID: s.tenantID(ctx)}
+	if dep.TenantID == 0 {
+		return false, store.ErrTenantContextRequired
+	}
+	facts, err := planning.LoadUnitSuggestFactsForTenant(s.d.Store, s.networks().Resolve, dep, dep.TenantID, reqs, named, s.d.Online, s.d.UCXNetlinkHang, 1, 1)
 	if err != nil {
 		return false, err
 	}
@@ -42,7 +47,7 @@ func (s *Service) autoPlaceRequest(req *dto.DeployRequest) (bool, error) {
 		if err := autoPlacePD(req, pd, facts, strategy); err != nil {
 			return false, err
 		}
-	} else if err := s.autoPlaceReplica(req, facts, strategy); err != nil {
+	} else if err := s.autoPlaceReplica(dep.TenantID, req, facts, strategy); err != nil {
 		return false, err
 	}
 	// The request now names every node: from here it is checked and stored
@@ -53,7 +58,7 @@ func (s *Service) autoPlaceRequest(req *dto.DeployRequest) (bool, error) {
 
 // autoPlaceReplica picks the ranks of a multi-node request it does not name;
 // the nodes it names take the first ranks.
-func (s *Service) autoPlaceReplica(req *dto.DeployRequest, facts planning.UnitSuggestFacts, strategy store.PlacementStrategy) error {
+func (s *Service) autoPlaceReplica(tenantID uint, req *dto.DeployRequest, facts planning.UnitSuggestFacts, strategy store.PlacementStrategy) error {
 	placement, err := planning.ParsePlacement(req.Placement)
 	if err != nil {
 		return err
@@ -67,7 +72,7 @@ func (s *Service) autoPlaceReplica(req *dto.DeployRequest, facts planning.UnitSu
 	dynamicSpec := req.TemplateID != 0 && req.TemplateSpecName == ""
 	perRank := 1 // a lower bound until a hardware-dependent spec is resolved
 	if !dynamicSpec {
-		parallel.DP, err = s.automaticReplicaDP(req, nil)
+		parallel.DP, err = s.automaticReplicaDP(tenantID, req, nil)
 		if err != nil {
 			return err
 		}
@@ -87,7 +92,7 @@ func (s *Service) autoPlaceReplica(req *dto.DeployRequest, facts planning.UnitSu
 		}
 		candidateErr = nil
 		candidate := parallel
-		candidate.DP, candidateErr = s.automaticReplicaDP(req, nodes[0])
+		candidate.DP, candidateErr = s.automaticReplicaDP(tenantID, req, nodes[0])
 		if candidateErr != nil {
 			return 0
 		}

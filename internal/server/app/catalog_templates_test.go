@@ -46,7 +46,7 @@ func newTemplateFixture(t *testing.T) *templateFixture {
 	t.Cleanup(func() { _ = st.Close() })
 	db := st.DB()
 	f := &templateFixture{st: st}
-	f.model = store.Model{
+	f.model = store.Model{TenantID: appDefaultTenantID(t, st),
 		Source: "huggingface", SourceID: "allenai/OLMo-2-0425-1B-Instruct", Revision: "main", Name: "OLMo 2 1B",
 		Precision: "bf16", WeightBytes: 2969854224, ContextLength: 4096,
 		Meta:            `{"model_type":"olmo2","num_hidden_layers":16,"hidden_size":2048,"num_attention_heads":16,"num_key_value_heads":16}`,
@@ -60,7 +60,7 @@ func newTemplateFixture(t *testing.T) *templateFixture {
 			{Index: 1, Ident: "GPU-bbb", UUID: "GPU-bbb", Name: "NVIDIA H20", Vendor: "nvidia", ComputeCapability: "9.0", MemoryTotal: 96 << 30},
 		}}
 	mustCreateRow(t, db.Create(&node).Error)
-	f.deployment = store.Deployment{
+	f.deployment = store.Deployment{TenantID: f.model.TenantID,
 		Name: "olmo", ModelID: f.model.ID, NodeID: node.ID, Engine: "vllm", Image: "runner:vllm@sha", State: store.DeployActive,
 		QuickParams:        `{"max_model_len":4096,"gpu_memory_utilization":0.9}`,
 		ExtraArgs:          "--seed 7",
@@ -143,7 +143,7 @@ func mustCreateRow(t *testing.T, err error) {
 
 func TestLoadReadsWhatTheRunningInstanceRan(t *testing.T) {
 	f := newTemplateFixture(t)
-	source, err := loadTemplateSource(f.st, f.deployment.ID, nil)
+	source, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestLoadRefusesDeploymentsASpecCannotDescribe(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTemplateFixture(t)
 			tc.mutate(f)
-			_, err := loadTemplateSource(f.st, f.deployment.ID, nil)
+			_, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil)
 			var product *messages.ProductError
 			if !errors.As(err, &product) || product.Params()["reason"] != tc.reason {
 				t.Fatalf("error = %v, want reason %s", err, tc.reason)
@@ -204,7 +204,7 @@ func TestLoadRefusesDeploymentsASpecCannotDescribe(t *testing.T) {
 
 func TestLoadReportsAMissingDeployment(t *testing.T) {
 	f := newTemplateFixture(t)
-	if _, err := loadTemplateSource(f.st, f.deployment.ID+100, nil); !errors.Is(err, store.ErrNotFound) {
+	if _, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID+100, nil); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("error = %v, want store.ErrNotFound", err)
 	}
 }
@@ -241,7 +241,7 @@ func TestLoadStartsFromTheTemplateSpecTheDeploymentNames(t *testing.T) {
 	mustCreateRow(t, f.st.DB().Model(&store.Model{}).Where("id = ?", f.model.ID).Update("operations", `[{"type":"openai.embeddings","endpoint":"/v1/embeddings"}]`).Error)
 	f.persistRuntimeLaunch(t)
 
-	source, err := loadTemplateSource(f.st, f.deployment.ID, nil)
+	source, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestLoadStartsFromTheTemplateSpecTheDeploymentNames(t *testing.T) {
 	f.update(t, "template_spec_source", "user")
 	f.update(t, "template_snapshot", `{"template_id":1,"spec_name":"bf16-vllm","spec_source":"user","quantization":"bf16","weight_provider":"huggingface","weight_repo_id":"allenai/OLMo-2-0425-1B-Instruct","weight_revision":"`+templateCommit+`","extra_args":["--mine"],"env":{"TEMPLATE_ENV":"1"}}`)
 	f.persistRuntimeLaunch(t)
-	if source, err = loadTemplateSource(f.st, f.deployment.ID, nil); err != nil {
+	if source, err = loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(source.input.TemplateSpec.Args, []string{"--mine"}) {
@@ -271,7 +271,7 @@ func TestLoadStartsFromTheTemplateSpecTheDeploymentNames(t *testing.T) {
 
 func (f *templateFixture) update(t *testing.T, column string, value any) {
 	t.Helper()
-	mustCreateRow(t, f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.deployment.ID).Update(column, value).Error)
+	mustCreateRow(t, f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.deployment.ID).Update(column, value).Error)
 }
 
 // The exporter end to end on stored rows: it tests the chat operation through
@@ -284,7 +284,7 @@ func TestCatalogTemplatesExportsAStoredDeployment(t *testing.T) {
 		sent = append(sent, fmt.Sprintf("%d %s max_tokens=%v", id, path, payload["max_tokens"]))
 		return templateexport.ProbeReply{HTTPStatus: 200, InstanceUUID: f.instance.UUID}
 	}}
-	out, err := exporter.Export(context.Background(), f.deployment.ID, nil)
+	out, err := exporter.Export(context.Background(), f.deployment.TenantID, f.deployment.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestCatalogTemplatesExportsAStoredDeployment(t *testing.T) {
 
 	f.update(t, "desired_state", store.DeployStopped)
 	sent = nil
-	if _, err := exporter.Export(context.Background(), f.deployment.ID, nil); err == nil || len(sent) != 0 {
+	if _, err := exporter.Export(context.Background(), f.deployment.TenantID, f.deployment.ID, nil); err == nil || len(sent) != 0 {
 		t.Fatalf("stopped deployment: err %v, probes %q", err, sent)
 	}
 }

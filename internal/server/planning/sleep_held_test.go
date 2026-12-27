@@ -56,7 +56,7 @@ func TestOnlyTheSleepersARequestWakesKeepTheirCards(t *testing.T) {
 // not held; a held one, an awake one, a follower or one not running does not
 // count.
 func TestRequestWakesAsksEachReplicaAsleep(t *testing.T) {
-	dep := &store.Deployment{Sleepable: true}
+	dep := &store.Deployment{TenantID: 1, Sleepable: true}
 	asleep := func(held bool) store.Instance {
 		return store.Instance{State: proto.InstRunning, SleepLevel: 1, SleepHeld: held}
 	}
@@ -75,7 +75,7 @@ func TestRequestWakesAsksEachReplicaAsleep(t *testing.T) {
 		{"a mix", dep, []store.Instance{asleep(true), asleep(false)}, true},
 		{"awake beside held", dep, []store.Instance{{State: proto.InstRunning}, asleep(true)}, false},
 		{"a follower or a stopped one", dep, []store.Instance{follower, stopped, asleep(true)}, false},
-		{"not sleepable", &store.Deployment{}, []store.Instance{asleep(false)}, false},
+		{"not sleepable", &store.Deployment{TenantID: 1}, []store.Instance{asleep(false)}, false},
 	} {
 		if got := RequestWakes(tc.dep, tc.insts); got != tc.want {
 			t.Errorf("%s: RequestWakes = %v, want %v", tc.name, got, tc.want)

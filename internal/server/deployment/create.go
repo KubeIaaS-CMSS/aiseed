@@ -8,6 +8,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/planning"
@@ -104,6 +105,12 @@ func CreateRowError(err error) error {
 	if errors.As(err, &inUse) {
 		return conflict(wrapProductError(messages.ErrorServedNameInUse, err.Error(), map[string]any{
 			"served_name": inUse.ServedName, "deployment_id": inUse.HolderID, "deployment": inUse.HolderName,
+		}, err))
+	}
+	var quota *store.QuotaExceededError
+	if errors.As(err, &quota) {
+		return conflict(wrapProductError(messages.ErrorQuotaExceeded, quota.Error(), map[string]any{
+			"dimension": quota.Dimension, "limit": quota.Limit, "used": quota.Used, "request": quota.Request,
 		}, err))
 	}
 	return internal(err)
@@ -242,6 +249,14 @@ func (c *createState) persist() error {
 		Replicas:                c.req.Replicas,
 		RoutingPolicy:           c.req.RoutingPolicy,
 		State:                   store.DeployActive,
+	}
+	if principal, ok := auth.PrincipalFromContext(c.ctx); ok && principal.TenantID != 0 {
+		dep.TenantID = principal.TenantID
+	} else if tenantID := c.s.tenantID(c.ctx); tenantID != 0 {
+		// Direct callers such as the controller and hermetic use-case tests may
+		// inject the authenticated tenant through Deps when no HTTP Principal is
+		// present. Never fall back to a guessed or default tenant.
+		dep.TenantID = tenantID
 	}
 	dep.SetPolicy(c.yieldPolicy)
 	if c.selection.Model == nil {

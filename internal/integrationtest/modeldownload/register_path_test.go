@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
 )
 
@@ -45,6 +47,14 @@ func TestRegisterPathOutsideStorageThroughRealAgent(t *testing.T) {
 	}, http.StatusCreated)
 	if err := json.Unmarshal(data, &storage); err != nil || storage.ID == 0 {
 		t.Fatalf("storage=%s err=%v", data, err)
+	}
+	tenant, err := env.Store().DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Store().GrantTenantResource(tenant.ID, storage.ID, 0, store.ResourceTypeStorage,
+		[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
 	}
 	data = post(t, "/api/v1/models", map[string]any{
 		"source": "huggingface", "source_id": "fixture/external-model", "revision": "main",

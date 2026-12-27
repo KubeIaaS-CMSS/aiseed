@@ -317,6 +317,10 @@ func (s *Store) SlurmUnlistedNodeCounts(since time.Time) (map[uint]int, error) {
 // UpdateSlurmCluster writes c's editable settings onto the entry with c's
 // UUID and returns the entry as stored.
 func (s *Store) UpdateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
+	return s.updateSlurmCluster(c, nil)
+}
+
+func (s *Store) updateSlurmCluster(c SlurmCluster, tenantID *uint) (*SlurmCluster, error) {
 	var out SlurmCluster
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("uuid = ?", c.UUID).First(&out).Error; err != nil {
@@ -324,6 +328,11 @@ func (s *Store) UpdateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
 				return ErrNotFound
 			}
 			return err
+		}
+		if tenantID != nil {
+			if err := requireClusterManageTx(tx, *tenantID, ResourceTypeSlurmCluster, out.ID); err != nil {
+				return err
+			}
 		}
 		var n int64
 		if err := tx.Model(&SlurmCluster{}).Where("name = ? AND id <> ?", c.Name, out.ID).Count(&n).Error; err != nil {
@@ -365,6 +374,10 @@ func (s *Store) RevokeSlurmCluster(uuid string) error {
 // DeleteSlurmCluster removes a cluster none of whose nodes remain, with the
 // GPU node list it last reported.
 func (s *Store) DeleteSlurmCluster(uuid string) error {
+	return s.deleteSlurmCluster(uuid, nil)
+}
+
+func (s *Store) deleteSlurmCluster(uuid string, tenantID *uint) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var c SlurmCluster
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
@@ -372,6 +385,11 @@ func (s *Store) DeleteSlurmCluster(uuid string) error {
 				return ErrNotFound
 			}
 			return err
+		}
+		if tenantID != nil {
+			if err := requireClusterManageTx(tx, *tenantID, ResourceTypeSlurmCluster, c.ID); err != nil {
+				return err
+			}
 		}
 		var n int64
 		if err := tx.Model(&Node{}).Where("slurm_cluster_id > 0 AND slurm_cluster_id = ?", c.ID).Count(&n).Error; err != nil {

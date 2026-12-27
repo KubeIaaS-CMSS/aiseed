@@ -1,11 +1,35 @@
 package store
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/auth"
 )
+
+func TestChangeVerifiedUserPasswordRejectsStaleSnapshot(t *testing.T) {
+	s, user := sessionTestStore(t)
+	const firstPassword = "aiseed first changed password"
+	const stalePassword = "aiseed stale changed password"
+	if err := s.ChangeVerifiedUserPassword(user, firstPassword); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.AuthenticateUserByID(user.ID, firstPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, session := createTestManagementSession(t, s, current)
+	if err := s.ChangeVerifiedUserPassword(user, stalePassword); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale password change error = %v", err)
+	}
+	if _, err := s.AuthenticateUserByID(user.ID, stalePassword); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale change installed a new password: %v", err)
+	}
+	if _, _, err := s.ManagementSessionByHash(session.TokenHash); err != nil {
+		t.Fatalf("stale change revoked an unrelated new session: %v", err)
+	}
+}
 
 func TestAdminCreationRejectsWeakPasswordsWithoutCreatingUsers(t *testing.T) {
 	for _, password := range []string{"123", "password", "AISeed"} {

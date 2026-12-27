@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -20,13 +21,29 @@ import (
 
 func launchConfigNode(t *testing.T, st *store.Store, uuid string) {
 	t.Helper()
-	if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+	node, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true}},
 	}); err != nil {
+		t.Fatal(err)
+	}
+	// Nodes are platform resources. The fixture grants the bootstrap tenant
+	// access explicitly so API tests exercise the same tenant-scoped path as a
+	// real post-enrollment grant (ADR 0103).
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+		store.GrantActionRead,
+		store.GrantActionUse,
+		store.GrantActionManage,
+		store.GrantActionTerminal,
+	}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -86,7 +103,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 	t.Run("nothing stated: no flag, no stored value, estimate resolves the engine default", func(t *testing.T) {
 		body := fmt.Sprintf(`{"name":"lc","served_name":"lc","model_id":%d,"node_uuid":"lc-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{"max_model_len":4096}}`, model.ID)
 		evaluation := httptest.NewRecorder()
-		handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if evaluation.Code != http.StatusOK {
 			t.Fatalf("evaluate=%d: %s", evaluation.Code, evaluation.Body.String())
 		}
@@ -120,7 +137,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 		}
 
 		created := httptest.NewRecorder()
-		handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		if created.Code != http.StatusCreated {
 			t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 		}
@@ -145,7 +162,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 	t.Run("utilization stated: injected flag, breakdown and stored config agree", func(t *testing.T) {
 		body := fmt.Sprintf(`{"name":"lc-stated","served_name":"lc-stated","model_id":%d,"node_uuid":"lc-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{"max_model_len":4096,"gpu_memory_utilization":0.9}}`, model.ID)
 		evaluation := httptest.NewRecorder()
-		handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if evaluation.Code != http.StatusOK {
 			t.Fatalf("evaluate=%d: %s", evaluation.Code, evaluation.Body.String())
 		}
@@ -165,7 +182,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 		}
 
 		created := httptest.NewRecorder()
-		handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		if created.Code != http.StatusCreated {
 			t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 		}
@@ -182,7 +199,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 		body := fmt.Sprintf(`{"name":"lc-conflict","served_name":"lc-conflict","model_id":%d,"node_uuid":"lc-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{"max_model_len":4096},"extra_args":"--max-model-len 8192"}`, model.ID)
 		for name, call := range map[string]func(http.ResponseWriter, *http.Request){"evaluate": handler.evaluate, "create": handler.createDeployment} {
 			rec := httptest.NewRecorder()
-			call(rec, httptest.NewRequest(http.MethodPost, "/api/v1/"+name, strings.NewReader(body)))
+			call(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/"+name, strings.NewReader(body)))
 			text := rec.Body.String()
 			if name == "evaluate" {
 				// The conflict belongs to the key's control: evaluation answers
@@ -218,7 +235,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 	t.Run("dictionary flag in extra_args moves into the field and is echoed", func(t *testing.T) {
 		body := fmt.Sprintf(`{"name":"lc-moved","served_name":"lc-moved","model_id":%d,"node_uuid":"lc-node","engine":"vllm","image":"vllm/vllm-openai:latest","quick_params":{},"extra_args":"--max-model-len 8192 --foo"}`, model.ID)
 		evaluation := httptest.NewRecorder()
-		handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if evaluation.Code != http.StatusOK {
 			t.Fatalf("evaluate=%d: %s", evaluation.Code, evaluation.Body.String())
 		}
@@ -237,7 +254,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 			t.Fatalf("moved flag emitted once and residual kept: %v", argv)
 		}
 		created := httptest.NewRecorder()
-		handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		if created.Code != http.StatusCreated {
 			t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 		}
@@ -261,7 +278,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 		bad := request(`--compilation-config {"cudagraph_mode":"FULL_DECODE_ONLY"}`)
 		for name, call := range map[string]func(http.ResponseWriter, *http.Request){"evaluate": handler.evaluate, "create": handler.createDeployment} {
 			rec := httptest.NewRecorder()
-			call(rec, httptest.NewRequest(http.MethodPost, "/api/v1/"+name, strings.NewReader(bad)))
+			call(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/"+name, strings.NewReader(bad)))
 			if name == "evaluate" {
 				var evaluated struct {
 					OK     bool             `json:"ok"`
@@ -282,7 +299,7 @@ func TestEvaluateAndCreateMaterializeLaunchConfig(t *testing.T) {
 		}
 		good := request(`--compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'`)
 		created := httptest.NewRecorder()
-		handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(good)))
+		handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(good)))
 		if created.Code != http.StatusCreated {
 			t.Fatalf("create with single-quoted JSON=%d: %s", created.Code, created.Body.String())
 		}
@@ -354,7 +371,7 @@ func TestSpeculativeRequestMaterializesToEngineArgvAndStoredLaunchConfig(t *test
 		t.Run(tc.name, func(t *testing.T) {
 			body := fmt.Sprintf(`{"name":%q,"served_name":%q,"model_id":%d,"node_uuid":"speculative-node","engine":%q,"image":"runner:test","quick_params":%s}`, "speculative-"+tc.engine, "speculative-"+tc.engine, model.ID, tc.engine, tc.quickParams)
 			evaluation := httptest.NewRecorder()
-			handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if evaluation.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d: %s", evaluation.Code, evaluation.Body.String())
 			}
@@ -369,7 +386,7 @@ func TestSpeculativeRequestMaterializesToEngineArgvAndStoredLaunchConfig(t *test
 			tc.assertArgv(t, argv)
 
 			created := httptest.NewRecorder()
-			handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 			}
@@ -429,7 +446,7 @@ func TestEvaluateTemplateArgsReachEstimator(t *testing.T) {
 	body := fmt.Sprintf(`{"name":"lc-template","template_id":%d,"model_id":%d,"node_uuid":"lc-template-node","quick_params":{}}`, template.ID, model.ID)
 
 	evaluation := httptest.NewRecorder()
-	handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if evaluation.Code != http.StatusOK {
 		t.Fatalf("evaluate=%d: %s", evaluation.Code, evaluation.Body.String())
 	}
@@ -466,7 +483,7 @@ func TestEvaluateTemplateArgsReachEstimator(t *testing.T) {
 	}
 
 	created := httptest.NewRecorder()
-	handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 	}

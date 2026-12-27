@@ -44,8 +44,17 @@ window.fetch = async (input, init = {}) => {
   const request = input instanceof Request ? input : null;
   const url = new URL(request ? request.url : String(input), location.href);
   const method = String(init.method ?? request?.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' || url.origin !== location.origin || url.pathname !== '/api/v1/peer-transfers' ||
-      [...url.searchParams].length !== 1 || url.searchParams.get('transfer_id') !== 'mock-transfer-1234567890abcdef') {
+  if (method === 'GET' && url.origin === location.origin && url.pathname === '/api/v1/auth/me')
+    return new Response(JSON.stringify({id:1,username:'admin',role:'admin'}),{headers:{'Content-Type':'application/json'}});
+  if (method === 'POST' && url.origin === location.origin && url.pathname === '/api/v1/platform/capabilities') {
+    const capability = JSON.parse(String(init.body));
+    if (capability.action === 'peer_transfer.read' && capability.target_tenant_id === 0 && capability.reason === 'layout review')
+      return new Response(JSON.stringify({capability:'mock-short-lived-platform-proof'}),{headers:{'Content-Type':'application/json'}});
+  }
+  const headers = new Headers(init.headers);
+  if (method !== 'GET' || url.origin !== location.origin || url.pathname !== '/api/v1/platform/peer-transfers' ||
+      [...url.searchParams].length !== 1 || url.searchParams.get('transfer_id') !== 'mock-transfer-1234567890abcdef' ||
+      headers.get('X-Aiseed-Platform-Capability') !== 'mock-short-lived-platform-proof' || headers.get('X-Aiseed-Access-Reason') !== 'layout review') {
     const unexpected = `${method} ${url.href}`;
     window.unexpectedRequests.push(unexpected);
     throw new Error(`Unexpected fixture request: ${unexpected}`);
@@ -176,6 +185,8 @@ class StorageImageLayout(unittest.TestCase):
                     page=self.render(width,dark,True)
                     page.locator('.detail-expand').first.click()
                     expect(page.locator('.detail-extra').first).to_be_visible()
+                    page.get_by_label('平台访问原因').fill('layout review')
+                    page.get_by_role('button',name='查看传输').click()
                     expect(page.locator('.image-node-extra section .detail-extra')).to_be_visible()
                     expect(page.get_by_text('传输连接已建立',exact=True)).to_be_visible()
                     for scrolled in [False,True]:

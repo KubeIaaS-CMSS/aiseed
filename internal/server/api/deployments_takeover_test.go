@@ -25,6 +25,7 @@ func takeoverFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Node, *st
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,7 @@ func takeoverFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Node, *st
 
 func makeServing(t *testing.T, st *store.Store, node *store.Node, model *store.Model, name, served string, replicas int) *store.Deployment {
 	t.Helper()
-	dep, err := st.CreateDeployment(&store.Deployment{Name: name, ServedName: served, Engine: "vllm", ModelID: model.ID, NodeID: node.ID, Replicas: replicas})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ServedName: served, Engine: "vllm", ModelID: model.ID, NodeID: node.ID, Replicas: replicas})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,7 @@ func TestTakeoverRefusals(t *testing.T) {
 
 	// A target that cannot answer the name yet is refused: not active, or
 	// active without a replica the gateway would route to.
-	stopped, err := st.CreateDeployment(&store.Deployment{Name: "stopped", ServedName: "stopped", State: store.DeployStopped, Engine: "vllm", ModelID: model.ID, NodeID: node.ID, Replicas: 1})
+	stopped, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "stopped", ServedName: "stopped", State: store.DeployStopped, Engine: "vllm", ModelID: model.ID, NodeID: node.ID, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

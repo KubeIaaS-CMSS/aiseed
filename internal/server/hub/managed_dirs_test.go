@@ -55,7 +55,7 @@ func TestReleaseDeploymentDirsReachesEveryAgentThatHoldsManagedDirs(t *testing.T
 func TestReplayReleasesTheHelloGroupsOfGoneDeployments(t *testing.T) {
 	h := newTestHub(t)
 	uuid, _ := newTestNode(t, h.store)
-	live, err := h.store.CreateDeployment(&store.Deployment{Name: "live"})
+	live, err := h.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "live"})
 	if err != nil {
 		t.Fatal(err)
 	}

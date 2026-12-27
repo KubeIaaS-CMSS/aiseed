@@ -18,7 +18,7 @@ func TestRegisterLocalModelPreservesRecognitionReasons(t *testing.T) {
 				return `{"path":"/models/example","size_bytes":1,"metadata":` + tc.report + `}`
 			})
 			rec := httptest.NewRecorder()
-			h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-1","path":"/models/example"}`)))
+			h.registerLocalModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-1","path":"/models/example"}`)))
 			body := rec.Body.String()
 			if rec.Code != http.StatusBadRequest || !strings.Contains(body, tc.cause) {
 				t.Fatalf("status=%d body=%s", rec.Code, body)

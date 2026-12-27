@@ -20,7 +20,7 @@ def exercise_add_inventory(modal, settings):
     expect(url).to_have_value("https://api.deepseek.com")
     expect(url).to_have_attribute("aria-required", "true")
     check(url.get_attribute("maxlength") is None, "the base URL has a maximum length")
-    expect(model).to_have_value("deepseek-v4-flash")
+    expect(model).to_have_value("deepseek-flash")
     expect(model).to_have_attribute("aria-required", "true")
     check(model.get_attribute("maxlength") is None, "the model has a maximum length")
     expect(key).to_have_attribute("type", "password")
@@ -28,13 +28,23 @@ def exercise_add_inventory(modal, settings):
     expect(key).to_have_attribute("aria-required", "true")
     expect(modal.get_by_role("textbox")).to_have_count(4)
     expect(modal.get_by_role("spinbutton")).to_have_count(0)
-    switch = modal.get_by_role("switch")
-    expect(switch).to_have_count(1)
-    expect(switch).to_be_visible()
-    expect(switch).to_be_checked()
+    # External AI services have two independent switches: image capability and
+    # whether the service is the default.  Scope each assertion to its form
+    # item so a new capability switch cannot make this inventory ambiguous.
+    image_item = modal.locator(".ant-form-item").filter(has_text=ai["imageInput"])
+    image_switch = image_item.get_by_role("switch")
+    expect(image_switch).to_have_count(1)
+    expect(image_switch).to_be_visible()
+    expect(image_switch).to_be_checked()
+    default_item = modal.locator(".ant-form-item").filter(has_text=ai["setDefault"])
+    default_switch = default_item.get_by_role("switch")
+    expect(default_switch).to_have_count(1)
+    expect(default_switch).to_be_visible()
+    expect(default_switch).to_be_checked()
     expect(modal.get_by_text(ai["setDefault"], exact=True)).to_be_visible()
-    check(switch.get_attribute("aria-required") != "true", "the default switch is required")
+    check(default_switch.get_attribute("aria-required") != "true", "the default switch is required")
     return {"preset": "deepseek", "name_empty": True, "base_url": "https://api.deepseek.com",
-            "model": "deepseek-v4-flash", "key_empty": True, "key_type": "password",
-            "switch_visible": True, "switch_checked": True, "switch_required": False,
-            "textboxes": 4, "units": False}
+            "model": "deepseek-flash", "key_empty": True, "key_type": "password",
+            "image_switch_visible": True, "image_switch_checked": True,
+            "default_switch_visible": True, "default_switch_checked": True,
+            "default_switch_required": False, "textboxes": 4, "units": False}

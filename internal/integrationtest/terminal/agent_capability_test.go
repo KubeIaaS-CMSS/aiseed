@@ -34,9 +34,10 @@ func TestRealAgentAdvertisesWebtermCapability(t *testing.T) {
 	api := env.API(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	wsURL := "ws" + strings.TrimPrefix(env.URL(), "http") + "/api/v1/nodes/" + nodes[0].UUID + "/terminal?rows=24&cols=80"
+	wsURL := "ws" + strings.TrimPrefix(env.URL(), "http") + hostTerminalPath(nodes[0].UUID) + "?rows=24&cols=80"
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + api.Token}},
+		HTTPHeader:   http.Header{"Authorization": []string{"Bearer " + api.Token}},
+		Subprotocols: hostTerminalProtocols(issueHostTerminal(t, env.URL(), nodes[0].UUID, api.Token)),
 	})
 	if err != nil {
 		t.Fatalf("real agent terminal handshake: %v", err)

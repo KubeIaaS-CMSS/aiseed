@@ -99,7 +99,7 @@ func seedDeployment(t *testing.T, st *store.Store, name string) *store.Deploymen
 			return &all[i]
 		}
 	}
-	d, err := st.CreateDeployment(&store.Deployment{Name: name})
+	d, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestNarrowingTheNodeSelectorOfAnEntryAsksBeforeDroppingInstances(t *testing
 		"gpu-a1": {"aiseed.ai/pool": "a"}, "gpu-b1": {"aiseed.ai/pool": "b"}, "gpu-b2": {"aiseed.ai/pool": "b"},
 	}, down: map[string]bool{}}
 	rig := newSelectionRig(t, agents)
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`)))
 	uuid := created["uuid"].(string)
 	base := "/api/v1/kube/clusters/" + uuid
 	c := entryOf(t, rig, uuid)
@@ -211,7 +211,7 @@ func TestOnlyAChangedSelectionWithInstancesOnLeavingNodesIsAsked(t *testing.T) {
 		"gpu-a1": {"aiseed.ai/pool": "a"}, "gpu-b1": {"aiseed.ai/pool": "b"},
 	}, down: map[string]bool{}}
 	rig := newSelectionRig(t, agents)
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`)))
 	uuid := created["uuid"].(string)
 	base := "/api/v1/kube/clusters/" + uuid
 	c := entryOf(t, rig, uuid)
@@ -259,7 +259,7 @@ func TestNarrowingASelectionWithNoAgentToAskIsUnverified(t *testing.T) {
 		"gpu-a1": {"aiseed.ai/pool": "a"}, "gpu-b1": {"aiseed.ai/pool": "b"},
 	}, down: map[string]bool{}}
 	rig := newSelectionRig(t, agents)
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`)))
 	uuid := created["uuid"].(string)
 	base := "/api/v1/kube/clusters/" + uuid
 	c := entryOf(t, rig, uuid)
@@ -318,7 +318,7 @@ func TestNarrowingASelectionWithNoAgentToAskIsUnverified(t *testing.T) {
 // a node selector.
 func TestEditStillRefusesUnknownFieldsBesideTheConfirmation(t *testing.T) {
 	rig := newSelectionRig(t, &selectionAgents{})
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)))
 	base := "/api/v1/kube/clusters/" + created["uuid"].(string)
 	if rec := rig.do(rig.session, http.MethodPut, base, `{"confirm_drop_instances":true}`); rec.Code != http.StatusOK {
 		t.Fatalf("confirmation alone = %d %s", rec.Code, rec.Body)
@@ -393,7 +393,7 @@ func TestShrinkingTheNodePoolsOfAnEntryAsksBeforeDroppingInstances(t *testing.T)
 func TestFinishedInstancesDoNotBlockNarrowingTheSelection(t *testing.T) {
 	agents := &selectionAgents{labels: map[string]map[string]string{"gpu-a1": {"aiseed.ai/pool": "a"}}, down: map[string]bool{}}
 	rig := newSelectionRig(t, agents)
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"prod","server_url":"https://gw.example","node_selector":"aiseed.ai/pool=a"}`)))
 	uuid := created["uuid"].(string)
 	c := entryOf(t, rig, uuid)
 	n := seedKubeNode(t, rig.st, c, "gpu-a1")

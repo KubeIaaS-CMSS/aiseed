@@ -40,7 +40,7 @@ func TestEvaluateImageOptionsStateTheirEngine(t *testing.T) {
 		t.Helper()
 		body := fmt.Sprintf(`{"model_id":%d,"target_vendor":"ascend"%s}`, model.ID, extra)
 		rec := httptest.NewRecorder()
-		(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 		}

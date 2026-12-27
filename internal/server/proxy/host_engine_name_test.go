@@ -96,7 +96,7 @@ func TestGatewayReachesAFlaglessHostProcessEngine(t *testing.T) {
 				t.Fatal(err)
 			}
 			setRuntimeDriver(t, st, node.ID, driver)
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "qwen", Engine: "vllm", State: "active"})
+			dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "qwen", Engine: "vllm", State: "active"}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,8 +136,8 @@ func TestGatewayReachesAFlaglessHostProcessEngine(t *testing.T) {
 			}{
 				{p.Handler(), "/v1/chat/completions", "", false},
 				{p.Handler(), "/v1/chat/completions", "", true},
-				{p.PlaygroundHandler(nil), "/api/v1/playground/v1/chat/completions", "mac-0", false},
-				{p.PlaygroundHandler(nil), "/api/v1/playground/v1/chat/completions", "mac-0", true},
+				{playgroundTestHandler(t, st, p.PlaygroundHandler(nil)), "/api/v1/playground/v1/chat/completions", "mac-0", false},
+				{playgroundTestHandler(t, st, p.PlaygroundHandler(nil)), "/api/v1/playground/v1/chat/completions", "mac-0", true},
 			} {
 				chat := fmt.Sprintf(`{"model":"qwen","stream":%t,"messages":[{"role":"user","content":"hello"}]}`, entry.stream)
 				req := httptest.NewRequest(http.MethodPost, entry.path, strings.NewReader(chat))

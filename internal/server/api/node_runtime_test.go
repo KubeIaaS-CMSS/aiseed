@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -193,7 +195,17 @@ func TestRestartNodeRuntime(t *testing.T) {
 		"restart-ok": {HTTPProxy: "http://proxy.example:3128", HTTPSProxy: "http://proxy.example:3128", Privilege: "root", Systemd: true, LiveRestore: true},
 	}
 
-	rig.want("POST", "/api/v1/nodes/restart-ok/runtime/restart", "", 200, `{"driver":"docker","proxy":{
+	const reason = "apply the test runtime configuration"
+	restart := func(node string, status int, want string) {
+		t.Helper()
+		proof := platformTestNodeCapability(t, rig.router, rig.admin, auth.PlatformNodeRuntimeRestart, node, reason)
+		rec := platformTestRequest(rig.router, rig.admin, proof, http.MethodPost, "/api/v1/nodes/"+node+"/runtime/restart", "", reason)
+		if rec.Code != status {
+			t.Fatalf("restart %s = %d %s, want %d", node, rec.Code, rec.Body, status)
+		}
+		jsonEqual(t, json.RawMessage(rec.Body.Bytes()), want)
+	}
+	restart("restart-ok", 200, `{"driver":"docker","proxy":{
 		"http_proxy":"http://proxy.example:3128","https_proxy":"http://proxy.example:3128","no_proxy":"",
 		"configured_http_proxy":"","configured_https_proxy":"","written_http_proxy":"","written_https_proxy":"","written_no_proxy":"",
 		"live_restore":true,"daemon_json_proxy":false,"systemd":true,"privilege":"root","applied":true}}`)
@@ -203,18 +215,20 @@ func TestRestartNodeRuntime(t *testing.T) {
 	}
 
 	// An offline node is not asked.
-	rig.want("POST", "/api/v1/nodes/restart-off/runtime/restart", "", 409,
+	restart("restart-off", 409,
 		`{"code":"RUNTIME_RESTART_FAILED","error":"the node is offline","params":{"detail":"the node is offline"}}`)
 	// The agent refusing (no privilege, daemon failed to come back) is passed on.
 	rig.runtime.failWith = errors.New("sudo needs a password")
-	rig.want("POST", "/api/v1/nodes/restart-fail/runtime/restart", "", 409,
+	restart("restart-fail", 409,
 		`{"code":"RUNTIME_RESTART_FAILED","error":"sudo needs a password","params":{"detail":"sudo needs a password"}}`)
 	rig.runtime.failWith = nil
 	if got := rig.runtime.restarts; len(got) != 2 || got[0] != "restart-ok" || got[1] != "restart-fail" {
 		t.Fatalf("restarts asked of %v, want only the online nodes", got)
 	}
-	if code, body := rig.do(rig.admin, "POST", "/api/v1/nodes/ghost/runtime/restart", ""); code != 404 {
-		t.Fatalf("unknown node = %d %s", code, body)
+	rec := platformTestRequest(rig.router, rig.admin, "", http.MethodPost, "/api/v1/platform/capabilities",
+		`{"action":"node.runtime.restart","target_node_uuid":"ghost","reason":"apply the test runtime configuration"}`, reason)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown node capability = %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -222,19 +236,21 @@ func TestRestartNodeRuntime(t *testing.T) {
 // says so, instead of dereferencing a missing hook.
 func TestRestartNodeRuntimeWithoutHooks(t *testing.T) {
 	st := newAcquisitionStore(t)
-	if _, err := st.RegisterNode("hookless", store.HashToken("t"), "hookless"); err != nil {
+	grantedNode12535, err := st.RegisterNode("hookless", store.HashToken("t"), "hookless")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode12535)
 	h := &apiHandlers{d: Deps{Store: st}}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/hookless/runtime/restart", nil)
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/nodes/hookless/runtime/restart", nil)
 	h.restartNodeRuntime(rec, req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "hookless"})))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"RUNTIME_RESTART_FAILED"`) {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
 	// And the node's proxy read answers without a runtime proxy.
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/nodes/hookless/pull-proxy", nil)
+	req = tenantHTTPRequest(http.MethodGet, "/api/v1/nodes/hookless/pull-proxy", nil)
 	h.getNodePullProxy(rec, req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "hookless"})))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"runtime":{"driver":""}`) {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())

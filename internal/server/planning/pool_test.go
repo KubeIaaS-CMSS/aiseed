@@ -82,7 +82,7 @@ func TestModelLocalityOf(t *testing.T) {
 // the most crowded node gives one up, under binpack the emptiest; a replica
 // that is not running yet goes first under either.
 func TestMatchUnitsScaleDownKeepsTheStrategyShape(t *testing.T) {
-	units := DeploymentUnits(&store.Deployment{Replicas: 2}, nil, nil)
+	units := DeploymentUnits(&store.Deployment{TenantID: 1, Replicas: 2}, nil, nil)
 	nodes := map[uint]string{1: "a", 2: "b"}
 	insts := []store.Instance{
 		{ID: 1, UUID: "a1", NodeID: 1, State: proto.InstRunning},
@@ -113,7 +113,7 @@ func TestMatchUnitsScaleDownKeepsTheStrategyShape(t *testing.T) {
 // that named the deployment's node list - still count against the replica,
 // so an upgrade neither forgets nor discards them.
 func TestMatchUnitsCountsAttemptsRecordedBeforePoolUnits(t *testing.T) {
-	units := DeploymentUnits(&store.Deployment{Replicas: 1}, nil, nil)
+	units := DeploymentUnits(&store.Deployment{TenantID: 1, Replicas: 1}, nil, nil)
 	match := MatchUnits(units, []store.Instance{
 		{ID: 1, UUID: "old", NodeID: 1, State: proto.InstFailed, ScheduleExpl: `{"unit":{"key":"|node-a[]"}}`},
 		{ID: 2, UUID: "pd", NodeID: 1, State: proto.InstFailed, ScheduleExpl: `{"unit":{"key":"prefill|node-a[]"}}`},
@@ -276,7 +276,7 @@ func TestBuildPoolUsesResolvedSleepTargetAdmission(t *testing.T) {
 		{ID: 2, UUID: "mixed", OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUs: []store.GPU{kunlun, nvidia}},
 		{ID: 3, UUID: "amd", GPUVendor: "amd", OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUs: []store.GPU{{Index: 0, Name: "MI300X", Vendor: "amd", ArchID: "gfx942"}}},
 	}
-	admission := TargetRefusalFor(&store.Deployment{Engine: "vllm", Sleepable: true}, nil, func() (*store.Model, error) { return &store.Model{}, nil }, nil)
+	admission := TargetRefusalFor(&store.Deployment{TenantID: 1, Engine: "vllm", Sleepable: true}, nil, func() (*store.Model, error) { return &store.Model{}, nil }, nil)
 	pool := BuildPool(PoolFacts{Nodes: nodes, TargetRefusal: admission.Refusal})
 	if err := admission.Err(); err != nil {
 		t.Fatal(err)

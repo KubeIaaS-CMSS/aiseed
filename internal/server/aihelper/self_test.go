@@ -1,51 +1,46 @@
 package aihelper
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
-// The self client is the one client that skips the outbound policy, so what it
-// may reach is bounded by the address alone: a plain http address on a loopback
-// IP. Anything else - another host, TLS, a login in the address - is refused
-// rather than trusted.
-func TestNewClientSelfOnlyTakesLoopbackHTTP(t *testing.T) {
-	for _, base := range []string{
-		"https://127.0.0.1:8800/api/v1/playground/v1",
-		"http://10.0.0.1:8800/api/v1/playground/v1",
-		"http://example.test/api/v1/playground/v1",
-		"http://user:pass@127.0.0.1:8800/api/v1/playground/v1",
-		"127.0.0.1:8800/api/v1/playground/v1",
-		"",
-	} {
-		if _, err := NewClientSelf(Endpoint{BaseURL: base}); err == nil {
-			t.Errorf("NewClientSelf(%q) accepted an address that is not loopback http", base)
-		}
-	}
-	for _, base := range []string{
-		"http://127.0.0.1:8800/api/v1/playground/v1",
-		"http://[::1]:8800/api/v1/playground/v1",
-	} {
-		if _, err := NewClientSelf(Endpoint{BaseURL: base}); err != nil {
-			t.Errorf("NewClientSelf(%q) = %v, want a client", base, err)
-		}
-	}
-}
+type internalChatFunc func(*http.Request) (*http.Response, error)
 
-// The self client follows no redirect: following one would carry its narrow
-// trust to a destination the address check never saw.
-func TestNewClientSelfFollowsNoRedirect(t *testing.T) {
-	client, err := NewClientSelf(Endpoint{BaseURL: "http://127.0.0.1:8800/api/v1/playground/v1"})
+func (f internalChatFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestNewInternalClientRequiresGatewayAndRefusesRedirects(t *testing.T) {
+	if _, err := NewInternalClient("chat", nil); !errors.Is(err, ErrInferenceServiceUnavailable) {
+		t.Fatal(err)
+	}
+	calls := 0
+	gateway := internalChatFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		var body ChatRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if r.URL.Path != "/v1/chat/completions" || body.Model != "chat" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Errorf("unexpected internal request: %v %s", r.URL, body.Model)
+		}
+		return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": {"https://example.invalid/other"}}, Body: io.NopCloser(strings.NewReader("redirect")), Request: r}, nil
+	})
+	client, err := NewInternalClient("chat", gateway)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, c := range map[string]*http.Client{"chat": client.http, "stream": client.stream} {
-		if c.CheckRedirect == nil {
-			t.Fatalf("%s client has no redirect policy", name)
-		}
-		if err := c.CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
-			t.Fatalf("%s client redirect policy = %v, want ErrUseLastResponse", name, err)
-		}
+	if _, _, err := client.Chat(context.Background(), nil, nil); err == nil {
+		t.Fatal("accepted redirect")
+	}
+	if _, _, err := client.ChatStream(context.Background(), nil, nil, nil, nil); err == nil {
+		t.Fatal("accepted stream redirect")
+	}
+	if calls != 2 {
+		t.Fatalf("redirect followed: %d calls", calls)
 	}
 }

@@ -10,7 +10,11 @@ import (
 // not one already past. The fired mark only moves forward.
 func TestLifecycleScheduleFiredMarkStartsAtWriteAndOnlyMovesForward(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeployment(&Deployment{Name: "d", ServedName: "d", State: DeployActive, Sleepable: true})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "d", ServedName: "d", State: DeployActive, Sleepable: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +55,18 @@ func TestLifecycleScheduleFiredMarkStartsAtWriteAndOnlyMovesForward(t *testing.T
 // deployment takes its schedule with it.
 func TestEnabledLifecycleSchedulesAndDeploymentDeletion(t *testing.T) {
 	st := newTestStore(t)
-	active, _ := st.CreateDeployment(&Deployment{Name: "a", ServedName: "a", State: DeployActive})
-	stopped, _ := st.CreateDeployment(&Deployment{Name: "s", ServedName: "s", State: DeployStopped})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "a", ServedName: "a", State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "s", ServedName: "s", State: DeployStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, sc := range []*LifecycleSchedule{
 		{DeploymentID: active.ID, Action: ScheduleActionWake, Weekdays: 1, Minute: 1, Enabled: true},
 		{DeploymentID: active.ID, Action: ScheduleActionWake, Weekdays: 1, Minute: 2, Enabled: false},
@@ -79,7 +93,14 @@ func TestEnabledLifecycleSchedulesAndDeploymentDeletion(t *testing.T) {
 // sleep or wake order for the instance ends the wait.
 func TestWakeWaitingIsEndedByTheNextOrder(t *testing.T) {
 	st := newTestStore(t)
-	dep, _ := st.CreateDeployment(&Deployment{Name: "w", ServedName: "w", State: DeployActive, Sleepable: true})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "w", ServedName: "w", State: DeployActive, Sleepable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, uuid := range []string{"w-1", "w-2"} {
 		if _, err := st.CreateInstance(&Instance{UUID: uuid, DeploymentID: dep.ID, State: "running", SleepLevel: 1, DesiredStateJSON: `{"uuid":"` + uuid + `","desired_sleep":1}`}); err != nil {
 			t.Fatal(err)

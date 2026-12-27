@@ -17,7 +17,7 @@ import (
 )
 
 func pdOpsRequest(h http.HandlerFunc, method string, id uint, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, "/", strings.NewReader(body))
+	req := tenantHTTPRequest(method, "/", strings.NewReader(body))
 	routeCtx := chi.NewRouteContext()
 	routeCtx.URLParams.Add("id", fmt.Sprint(id))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
@@ -30,7 +30,7 @@ func createPDForOps(t *testing.T) (*apiHandlers, *store.Store, dto.Deployment) {
 	t.Helper()
 	h, modelID, st := pdAPIFixture(t)
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, ""))))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, ""))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
 	}

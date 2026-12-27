@@ -81,6 +81,7 @@ let unexpected: string[] = [];
 let manifestReads = 0;
 const frameRoutes: Record<string, Route> = {
   "/api/v1/auth/me": () => Response.json({ id: 1, username: "admin", role: "admin" }),
+  "/api/v1/auth/tenants": () => Response.json({ active_tenant_id: 1, memberships: [{ tenant_id: 1, slug: "default", name: "Default", tenant_state: "active", role: "admin", status: "active", version: 1 }] }),
   "/api/v1/branding": () => Response.json({ product_name: "", console_title: "", login_description: "", logo: "" }),
   "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
   "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
@@ -145,7 +146,7 @@ test("with no extension the frame is the built-in one and reads the manifest onc
     ["Compute", ["External Platforms /providers", "Compute Nodes /nodes", "GPU Devices /gpus", "Storage /storage", "Networks /networks"]],
     ["Models", ["Model Repository /models", "Inference Templates /inference-templates", "Images /images"]],
     ["Inference", ["Inference Services /deployments", "Batches /batches", "Playground /playground/chat", "Evaluations /evaluations"]],
-    ["Administration", ["API Tokens /apikeys", "Logs /logs", "Settings /settings"]],
+    ["Administration", ["API Tokens /apikeys", "Logs /logs", "Settings /settings", "Tenant management /tenant"]],
   ]);
   assert.ok(await screen.findByText(common.notFound.title), "an unregistered page is not found");
   assert.equal(within(topBar()).queryByRole("button", { name: /Audit alerts/ }), null);
@@ -164,7 +165,7 @@ test("a full feature adds its page, menu entry, settings tab, top bar control an
   // The shell can appear before the lazy route suspends it; wait for the page.
   await screen.findByRole("heading", { name: locale.dashboard.title });
   const entry = await within(menu()).findByRole("link", { name: "Audit log" });
-  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Audit log"]);
+  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Tenant management", "Audit log"]);
   assert.ok(within(topBar()).getByRole("button", { name: "Audit alerts" }));
   await user.click(entry);
   assert.ok(await screen.findByRole("heading", { name: "Audit events" }));
@@ -236,7 +237,7 @@ test("a hidden feature, or one the manifest does not list, leaves no trace and i
     await mountApp("/audit");
     assert.ok(await screen.findByText(common.notFound.title));
     await waitFor(() => assert.equal(manifestReads, 1));
-    assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings]);
+    assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Tenant management"]);
     assert.equal(within(topBar()).queryByRole("button", { name: /Audit alerts/ }), null);
     cleanup();
     await mountApp("/settings#audit");
@@ -267,7 +268,7 @@ test("the extension's menu entry is reached with the arrow keys and opened with 
   await screen.findByRole("heading", { name: locale.apikeys.title });
   await within(menu()).findByRole("link", { name: "Audit log" });
   within(menu()).getByRole("link", { name: common.navigation.settings }).focus();
-  await user.keyboard("{ArrowDown}");
+  await user.keyboard("{ArrowDown}{ArrowDown}");
   assert.equal(document.activeElement?.textContent, "Audit log");
   await user.keyboard("{Enter}");
   assert.ok(await screen.findByRole("heading", { name: "Audit events" }));

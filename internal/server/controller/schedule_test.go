@@ -89,7 +89,7 @@ func TestReconcileDeploymentReportsExhaustedEnginePorts(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/ports-full"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "ports-full", ModelID: model.ID, NodeID: node.ID, ServedName: "ports-full", Engine: "vllm",
 		Placement: `{"tp":1,"gpus":[0]}`, QuickParams: `{"max_model_len":512}`,
 	})
@@ -193,7 +193,7 @@ func TestDeploymentRetryRemovesPriorContainersAndKeepsTerminalFailure(t *testing
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/retry"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "retry", Engine: "vllm", State: "active", QuickParams: `{"max_model_len":512}`})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "retry", Engine: "vllm", State: "active", QuickParams: `{"max_model_len":512}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestReconcileDeploymentPersistsAndPushesManualGPUPlacement(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/manual-gpu"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "manual-gpu", ModelID: model.ID, NodeID: node.ID, ServedName: "manual-gpu", Engine: "vllm",
 		Placement: `{"tp":1,"gpus":[1]}`, QuickParams: `{"max_model_len":512}`,
 	})
@@ -400,7 +400,7 @@ func TestScheduleInstanceTreatsUnusableTPAsUnpinned(t *testing.T) {
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/" + tc.name}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: tc.name, ModelID: model.ID, NodeID: node.ID, ServedName: tc.name, Engine: "vllm",
 				Placement: tc.placement, QuickParams: `{"max_model_len":512}`,
 			})
@@ -475,7 +475,7 @@ func TestReconcileDeploymentRejectsPinnedGPUAfterHardwareDrift(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/template-gpu-drift"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "template-gpu-drift", ModelID: model.ID, NodeID: node.ID, ServedName: "template-gpu-drift", Engine: "vllm",
 		Placement: `{"tp":1,"gpus":[0]}`, QuickParams: `{"max_model_len":512}`,
 		CatalogSelectionSnapshot: `{"spec_name":"h100-vllm","quantization":"bf16","gpus":{"vendor":"nvidia","name":"H100"},"unsupported":[]}`,
@@ -528,7 +528,7 @@ func TestReconcileDeploymentEnforcesUnsupportedRuleWithoutGPUPredicate(t *testin
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/template-unsupported"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "template-unsupported", ModelID: model.ID, NodeID: node.ID, ServedName: "template-unsupported", Engine: "vllm",
 		Placement: `{"tp":1,"gpus":[0]}`, QuickParams: `{"max_model_len":512}`,
 		CatalogSelectionSnapshot: `{"spec_name":"generic-vllm","quantization":"bf16","unsupported":[{"gpus":{"vendor":"nvidia","name":"A100"},"quantization":"bf16","reason":"A100 bf16 disabled"}]}`,
@@ -583,7 +583,7 @@ func TestReconcileDeploymentUsesCurrentModelOperationsOverTemplateContract(t *te
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/current-operations"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "current-operations", ModelID: model.ID, NodeID: node.ID, ServedName: "current-operations", Engine: "vllm",
 		QuickParams: `{"max_model_len":512}`,
 		// This represents a deployment created with the old template API. It
@@ -636,7 +636,7 @@ func TestReconcileDeploymentEmptyModelOperationsFallBackToTemplate(t *testing.T)
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/cleared-operations"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "cleared-operations", ModelID: model.ID, NodeID: node.ID, ServedName: "cleared-operations", Engine: "vllm", QuickParams: `{"max_model_len":512}`,
 		CatalogSelectionSnapshot: `{"api":{"operations":[{"type":"openai.chat"}]}}`,
 	})

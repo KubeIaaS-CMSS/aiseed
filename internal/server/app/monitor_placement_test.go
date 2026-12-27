@@ -62,7 +62,7 @@ func TestMonitorRefsCarryRankAndTensorParallel(t *testing.T) {
 	if ref.DistGroup != "g1" || ref.NodeRank != 2 || ref.NNodes != 4 {
 		t.Fatalf("instance ref = %+v", ref)
 	}
-	dep := deploymentRef(&store.Deployment{Engine: "vllm", Replicas: 1}, []store.Instance{inst})
+	dep := deploymentRef(&store.Deployment{TenantID: 1, Engine: "vllm", Replicas: 1}, []store.Instance{inst})
 	if dep.TensorParallel != 4 {
 		t.Fatalf("deployment tensor parallel = %d, want 4", dep.TensorParallel)
 	}

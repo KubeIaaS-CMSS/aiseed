@@ -25,6 +25,9 @@ func TestDeploymentPreparationFollowsSharedStorageDownload(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if _, err := st.GrantTenantResource(1, storage.ID, 0, store.ResourceTypeStorage, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+				t.Fatal(err)
+			}
 			if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: storage.ID, State: proto.StorageStateReady, Path: "/shared", CachePath: "/cache", Writable: true}}}); err != nil {
 				t.Fatal(err)
 			}
@@ -37,7 +40,7 @@ func TestDeploymentPreparationFollowsSharedStorageDownload(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: "shared-download", ModelID: model.ID, NodeID: node.ID, SaveToStorageID: storage.ID})
+			dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "shared-download", ModelID: model.ID, NodeID: node.ID, SaveToStorageID: storage.ID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +158,7 @@ func TestSharedModelStatesPreserveSchedulingAndFailurePriority(t *testing.T) {
 			if err != nil || persisted.State != state {
 				t.Fatalf("fixture state=%+v err=%v", persisted, err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: "inactive-shared", ModelID: model.ID, NodeID: node.ID, SaveToStorageID: storage.ID})
+			dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "inactive-shared", ModelID: model.ID, NodeID: node.ID, SaveToStorageID: storage.ID})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -29,7 +29,7 @@ func (a *apiHandlers) updateKubeCluster(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	old, err := a.d.Store.KubeClusterByUUID(chi.URLParam(r, "uuid"))
+	old, err := a.d.Store.KubeClusterByUUIDForTenantAction(chi.URLParam(r, "uuid"), requestTenantID(r.Context()), store.GrantActionManage)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
@@ -87,7 +87,7 @@ func (a *apiHandlers) updateKubeCluster(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	updated, stoppedRows, err := a.d.Store.UpdateKubeClusterLeaving(c, leave)
+	updated, stoppedRows, err := a.d.Store.UpdateKubeClusterLeavingForTenant(c, leave, requestTenantID(r.Context()))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)

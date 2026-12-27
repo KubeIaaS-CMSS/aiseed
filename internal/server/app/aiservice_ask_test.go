@@ -18,6 +18,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/aihelper/aihelpertest"
 	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/logstore"
+	"aiseed.ai/aiseed/internal/server/proxy"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -71,7 +72,7 @@ func (f *aiFixture) configureLLM(t *testing.T, llm *scriptedLLM) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.CreateAIConfig(&store.AIConfig{Name: "t", BaseURL: srv.URL, APIKey: key, Model: "m", IsDefault: true}); err != nil {
+	if _, err := f.st.CreateAIConfigForTenant(f.dep.TenantID, &store.AIConfig{Name: "t", BaseURL: srv.URL, APIKey: key, Model: "m", IsDefault: true}); err != nil {
 		t.Fatal(err)
 	}
 	f.ai.box = box
@@ -140,11 +141,11 @@ func TestAskErrorSeedsContextAndRunsToolsOnRealStores(t *testing.T) {
 		"/api/v1/logs/search": `{"items":[{"id":1,"instance":"ai-ask-failed","node":"n1","level":"warn","source":"instance","time_ms":1791602099115,"line":"NCCL WARN socket timeout to peer"}],"truncated":false}`,
 	}}
 	f.configureLLM(t, llm)
-	if !f.ai.Available() {
+	if !f.ai.AvailableForTenant(f.dep.TenantID) {
 		t.Fatal("configured endpoint not reported available")
 	}
 
-	res, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "zh", API: api})
+	res, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "zh", API: api})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,13 +180,13 @@ func TestAskModelSeedsMetaAndFit(t *testing.T) {
 	fitPath := "/api/v1/ai/models/" + jsonUint(m.ID) + "/fit"
 	llm := &scriptedLLM{turns: []string{toolCallTurn("call_api", `{"path":"`+fitPath+`"}`), finalTurn}}
 	f.configureLLM(t, llm)
-	fit, err := f.ai.ModelFit(m.ID)
+	fit, err := f.ai.ModelFit(f.dep.TenantID, m.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fitJSON, _ := json.Marshal(fit)
 	api := &recordingAPI{answers: map[string]string{fitPath: string(fitJSON)}}
-	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskModelFit, Target: aihelper.Target{ModelID: m.ID}, Question: "Which card?", Locale: "en", API: api}); err != nil {
+	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskModelFit, Target: aihelper.Target{ModelID: m.ID}, Question: "Which card?", Locale: "en", API: api}); err != nil {
 		t.Fatal(err)
 	}
 	user := llm.reqs[0].Messages[1].Content
@@ -198,7 +199,7 @@ func TestAskModelSeedsMetaAndFit(t *testing.T) {
 	if !reflect.DeepEqual(api.reads, []string{fitPath}) {
 		t.Fatalf("reads = %v", api.reads)
 	}
-	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskModelFit, Target: aihelper.Target{ModelID: 9999}, Question: "", Locale: "en"}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskModelFit, Target: aihelper.Target{ModelID: 9999}, Question: "", Locale: "en"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown model err = %v", err)
 	}
 }
@@ -207,10 +208,10 @@ func jsonUint(v uint) string { raw, _ := json.Marshal(v); return string(raw) }
 
 func TestAskWithoutConfigReportsNoAI(t *testing.T) {
 	f := newAIFixture(t, "app_ai_ask_unconfigured")
-	if f.ai.Available() {
+	if f.ai.AvailableForTenant(f.dep.TenantID) {
 		t.Fatal("no endpoint configured, yet available")
 	}
-	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskAsk, Target: aihelper.Target{}, Question: "hi", Locale: "en"}); !errors.Is(err, errNoAI) {
+	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Target: aihelper.Target{}, Question: "hi", Locale: "en"}); !errors.Is(err, errNoAI) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -220,7 +221,7 @@ func TestAskDeployPassesQuestionThrough(t *testing.T) {
 	f := newAIFixture(t, "app_ai_ask_deploy")
 	llm := &scriptedLLM{turns: []string{finalTurn}}
 	f.configureLLM(t, llm)
-	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskAsk, Target: aihelper.Target{}, Question: "TP for 70B?", Locale: "en"}); err != nil {
+	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Target: aihelper.Target{}, Question: "TP for 70B?", Locale: "en"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := llm.reqs[0].Messages[1].Content; got != "TP for 70B?" {
@@ -264,7 +265,7 @@ func TestAskStreamEmitsStepsTextThenDone(t *testing.T) {
 		sseTurn(`{"choices":[{"delta":{"content":"Root "}}]}`, `{"choices":[{"delta":{"content":"cause"},"finish_reason":"stop"}]}`),
 	}}
 	f.configureLLM(t, llm)
-	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
+	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,16 +295,16 @@ func TestAskStreamEmitsStepsTextThenDone(t *testing.T) {
 
 func TestAskStreamFailsEarlyOrEndsWithErrorEvent(t *testing.T) {
 	f := newAIFixture(t, "app_ai_ask_stream_errors")
-	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, errNoAI) {
+	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, errNoAI) {
 		t.Fatalf("unconfigured err = %v", err)
 	}
 	llm := &scriptedLLM{turns: []string{"data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n"}}
 	f.configureLLM(t, llm)
-	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown instance err = %v", err)
 	}
 	in := f.instance(t, "ai-stream-cut", proto.InstFailed, "x", nil)
-	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
+	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +342,7 @@ func TestAskStreamStopsWhenTheReaderLeaves(t *testing.T) {
 	f.ai.box = box
 	f.ai.outboundAllowPrivateHosts = []string{"127.0.0.1"}
 	ctx, cancel := context.WithCancel(context.Background())
-	events, err := f.ai.AskStream(ctx, aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
+	events, err := f.ai.AskStream(ctx, aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +393,7 @@ func TestPrepareUsesPickedService(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	q, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", ConfigID: picked.ID})
+	q, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "hi", ConfigID: picked.ID})
 	if err != nil {
 		t.Fatalf("prepare with picked service: %v", err)
 	}
@@ -407,56 +408,79 @@ func TestPrepareUsesPickedService(t *testing.T) {
 	}
 
 	// Zero keeps the default.
-	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi"}); err != nil {
+	if _, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "hi"}); err != nil {
 		t.Fatalf("prepare with default: %v", err)
 	}
 
 	// A stale id is rejected, never redirected to the default.
-	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", ConfigID: 999999}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "hi", ConfigID: 999999}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("stale id error = %v, want ErrNotFound", err)
 	}
 }
 
-// A model this platform serves is answered through the platform's own entry
-// over loopback (ADR 0025): the ask names the served model, and no stored
-// service, address or key takes part. Without a port the server can reach
-// itself on there is nowhere to call, and the ask says so instead of falling
-// back to a configured service.
-func TestPrepareUsesPlatformModel(t *testing.T) {
-	var gotPath, gotAuth, gotModel string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
-		var req aihelper.ChatRequest
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		gotModel = req.Model
-		aihelpertest.WriteCompletion(w, req.Stream, finalTurn)
-	}))
-	defer srv.Close()
-
-	f := newAIFixture(t, "platform_model")
-	f.ai.loopback = func() string { return srv.URL }
-	if f.ai.Available() {
-		t.Fatal("no AI service is stored, yet the assistant reports one")
-	}
-	q, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", PlatformModel: "served-32b", PlatformToken: "platform-token"})
+func TestPrepareSavedInferenceDeploymentLifecycle(t *testing.T) {
+	f := newAIFixture(t, "saved_inference")
+	f.ai.setProxy(&proxy.Proxy{})
+	tenant := f.dep.TenantID
+	model, err := f.st.UpsertModel(&store.Model{TenantID: tenant, Source: "local", SourceID: "test/chat", Revision: "main", Name: "chat", Operations: `[{"type":"openai.chat"}]`, InputModalities: `["text"]`})
 	if err != nil {
-		t.Fatalf("prepare with a platform model: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := q.runner.RunMessagesStream(context.Background(), q.messages, 1, aihelper.Observer{}); err != nil {
-		t.Fatalf("run with a platform model: %v", err)
+	update := func(row any, col string, value any) {
+		t.Helper()
+		if err := f.st.DB().Model(row).Update(col, value).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
-	if gotPath != "/api/v1/playground/v1/chat/completions" {
-		t.Fatalf("called %q, want the platform's own entry", gotPath)
+	update(f.dep, "model_id", model.ID)
+	update(f.dep, "served_name", "chat")
+	in := f.instance(t, "chat-instance", proto.InstRunning, "", nil)
+	update(in, "api_port", 31001)
+	_, err = f.st.CreateAIConfigForTenant(tenant, &store.AIConfig{Name: "saved", IsDefault: true, Source: store.AIConfigSourceInferenceService, DeploymentID: &f.dep.ID})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if gotAuth != "Bearer platform-token" {
-		t.Fatalf("authorization = %q, want the asking user's platform token", gotAuth)
+	if !f.ai.AvailableForTenant(tenant) || f.ai.AvailableForTenant(tenant+1) || f.ai.AvailableForTenant(0) {
+		t.Fatal("assistant configuration not scoped to tenant")
 	}
-	if gotModel != "served-32b" {
-		t.Fatalf("model sent = %q, want the served name", gotModel)
+	req := aihelper.AskRequest{TenantID: tenant, UserID: 1, Task: aihelper.TaskAsk, Question: "hi"}
+	check := func(want error) {
+		t.Helper()
+		_, err := f.ai.prepare(req)
+		if !errors.Is(err, want) {
+			t.Fatalf("prepare: %v, want %v", err, want)
+		}
 	}
-
-	f.ai.loopback = func() string { return "" }
-	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "hi", PlatformModel: "served-32b"}); !errors.Is(err, aihelper.ErrNoLoopback) {
-		t.Fatalf("without a loopback port err = %v, want ErrNoLoopback", err)
+	check(nil)
+	req.UserID = 0
+	check(errAIDeploymentUnavailable)
+	req.UserID = 1
+	req.Images = []string{"image"}
+	check(aihelper.ErrImageInputOff)
+	update(model, "input_modalities", `["image","text"]`)
+	check(nil)
+	req.Images = nil
+	update(f.dep, "served_name", "renamed")
+	check(nil)
+	for _, state := range []string{proto.InstStarting, proto.InstFailed, proto.InstStopped} {
+		update(in, "state", state)
+		check(errAIDeploymentUnavailable)
 	}
+	update(in, "state", proto.InstRunning)
+	update(f.dep, "sleepable", true)
+	update(in, "sleep_level", 1)
+	check(nil)
+	update(in, "sleep_held", true)
+	check(errAIDeploymentUnavailable)
+	update(in, "sleep_held", false)
+	update(model, "operations", "[]")
+	check(errAIDeploymentUnavailable)
+	update(model, "operations", `[{"type":"openai.chat"}]`)
+	if err := f.st.DB().Delete(f.dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateDeployment(&store.Deployment{TenantID: tenant, Name: "replacement", NodeID: f.node.ID, ModelID: model.ID, ServedName: "renamed", State: store.DeployActive}); err != nil {
+		t.Fatal(err)
+	}
+	check(errAIDeploymentUnavailable)
 }

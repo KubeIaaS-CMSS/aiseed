@@ -42,7 +42,7 @@ func TestDeletingADeploymentReleasesItsManagedDirectories(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{NodeID: node.ID, State: store.DeployActive, CatalogSelectionSnapshot: test.snapshot})
+			dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, NodeID: node.ID, State: store.DeployActive, CatalogSelectionSnapshot: test.snapshot})
 			if err != nil {
 				t.Fatal(err)
 			}

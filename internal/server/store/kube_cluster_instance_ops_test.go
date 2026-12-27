@@ -33,11 +33,11 @@ func TestStopInstancesOnNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chat, err := st.CreateDeployment(&Deployment{Name: "chat"})
+	chat, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "chat"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	embed, err := st.CreateDeployment(&Deployment{Name: "embed"})
+	embed, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "embed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestKubeClusterInstancePorts(t *testing.T) {
 	}
 	na, _, _ := st.EnrollKubeNode(a.Token, "uid-a", "na")
 	nb, _, _ := st.EnrollKubeNode(b.Token, "uid-b", "nb")
-	d, err := st.CreateDeployment(&Deployment{Name: "chat"})
+	d, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "chat"})
 	if err != nil {
 		t.Fatal(err)
 	}

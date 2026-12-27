@@ -170,7 +170,7 @@ func TestStoreRowsHeldCardsIsOneQuery(t *testing.T) {
 	var ids []uint
 	for i := range 4 {
 		name := fmt.Sprintf("held-%d", i)
-		node, err := st.RegisterNode(name, store.HashToken(name), name)
+		node, err := registerNodeForTest(t, st, name, store.HashToken(name), name)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -65,6 +65,7 @@ await i18n.use(initReactI18next).init({
   resources: {
     en: {
       nodes: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/nodes.json", import.meta.url), "utf8")),
+      tenant: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/tenant.json", import.meta.url), "utf8")),
       common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
     },
   },
@@ -522,7 +523,7 @@ test("batch upgrade retains checked nodes across pages and previews only those n
   api.agentUpgradePreview = async (body) => {
     requests.push(body);
     const nodes = [fleet[0], fleet[11]].map((node) => ({ node_uuid: node.uuid, name: node.name!, from_version: node.agent_version, os: node.os, arch: node.arch, transport: "push", eligibility: "eligible" }));
-    return { target_version: "0.9.8", manifest_fingerprint: "sealed", node_uuids: nodes.map((node) => node.node_uuid), nodes, counts: { eligible: 2 } };
+    return { target_version: "0.9.8", manifest_fingerprint: "sealed", capability_snapshot: "preview-snapshot", node_uuids: nodes.map((node) => node.node_uuid), nodes, counts: { eligible: 2 } };
   };
   renderPage(); await screen.findByText("batch-node-0");
   const batch = screen.getByRole("button", { name: "Upgrade selected Agents" }) as HTMLButtonElement;
@@ -556,7 +557,7 @@ test("a node-list refresh failure preserves an open upgrade preview and its retr
   const serve = nodesServer([onlineNode]);
   api.nodesPage = async (query) => { if (failList) throw new Error("node list temporarily unavailable"); return serve(query); };
   const submitted: Array<{ idempotency_key: string; node_uuids: string[] }> = [];
-  api.agentUpgradePreview = async () => ({ target_version: "0.9.8", manifest_fingerprint: "sealed", node_uuids: [onlineNode.uuid], nodes: [{ node_uuid: onlineNode.uuid, name: onlineNode.name!, from_version: "0.9.7", os: "linux", arch: "amd64", transport: "push", eligibility: "eligible" }], counts: { eligible: 1 } });
+  api.agentUpgradePreview = async () => ({ target_version: "0.9.8", manifest_fingerprint: "sealed", capability_snapshot: "preview-snapshot", node_uuids: [onlineNode.uuid], nodes: [{ node_uuid: onlineNode.uuid, name: onlineNode.name!, from_version: "0.9.7", os: "linux", arch: "amd64", transport: "push", eligibility: "eligible" }], counts: { eligible: 1 } });
   api.createAgentUpgrade = async (body) => { submitted.push(body); throw new Error("create response lost"); };
   renderPage(); await screen.findByText(onlineNode.name!);
   fireEvent.click(rowOf(onlineNode.name!).getByRole("checkbox"));
@@ -564,6 +565,7 @@ test("a node-list refresh failure preserves an open upgrade preview and its retr
   const modal = await screen.findByRole("dialog", { name: "Review Agent upgrade" });
   await within(modal).findByText("0.9.7 → 0.9.8");
   fireEvent.click(within(modal).getByRole("checkbox"));
+  fireEvent.change(within(modal).getByRole("textbox", { name: /access reason/i }), { target: { value: "Fleet maintenance" } });
   fireEvent.click(within(modal).getByRole("button", { name: "Update to this version" }));
   await within(modal).findByText("create response lost");
   failList = true;

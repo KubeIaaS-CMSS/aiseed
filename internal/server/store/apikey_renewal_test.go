@@ -15,6 +15,7 @@ func TestAPIKeyRenewalPreservesOriginalCredentialAndBinding(t *testing.T) {
 	st.apiKeys.now = func() time.Time { return now }
 	dep := scopeTestDeployment(t, st, "renewal-grant")
 	old := now.Add(time.Minute)
+	createCredentialOwner(t, st, 7)
 	full, err := st.CreateScopedAPIKeyWithExpiry("renewable", 7,
 		APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}}, &old)
 	if err != nil {
@@ -60,6 +61,7 @@ func TestAPIKeyRenewalSerializesWithRenewalAndRevocation(t *testing.T) {
 	now := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 	st.apiKeys.now = func() time.Time { return now }
 	old := now.Add(time.Hour)
+	createCredentialOwner(t, st, 7)
 	full, err := st.CreateScopedAPIKeyWithExpiry("concurrent", 7, APIKeyScope{}, &old)
 	if err != nil {
 		t.Fatal(err)

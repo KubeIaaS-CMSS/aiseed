@@ -47,7 +47,7 @@ func pngURL(n int) string {
 // limits to keep, from the service in use.
 func TestAIAvailableAnswersImageInputAndLimits(t *testing.T) {
 	h, token, st := aiImageRouter(t, &fakeAI{available: true})
-	if rec := aiDo(t, h, token, "GET", "/api/v1/ai/available", ""); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"permission_modes":["read_only","confirm","auto_reversible","auto_all"],"default_permission_mode":"confirm","available":true,"image_input":false}` {
+	if rec := aiDo(t, h, token, "GET", "/api/v1/ai/available", ""); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"permission_modes":["read_only","confirm","auto_reversible","auto_all"],"default_permission_mode":"confirm","available":false,"image_input":false}` {
 		t.Fatalf("no service = %d %s", rec.Code, rec.Body)
 	}
 	if _, err := st.CreateAIConfig(&store.AIConfig{Name: "v", BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", ImageInput: true}); err != nil {

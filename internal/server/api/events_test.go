@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -20,6 +21,34 @@ type sseFrame struct {
 	topic  string
 	key    string
 	reason string
+}
+
+func TestEventVisibilityDoesNotBroadcastDeletedDeploymentAcrossTenants(t *testing.T) {
+	st, err := store.Open("file:event-delete-scope?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	first, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := st.CreateTenant("event-delete-second", "Second", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Create(&store.DeletedDeployment{ID: 991, TenantID: first.ID, Name: "first-only", ServedName: "first-only", DeletedAt: time.Now().UTC()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	h := &apiHandlers{d: Deps{Store: st}}
+	foreignCtx := auth.WithPrincipal(context.Background(), auth.Principal{TenantID: second.ID})
+	if h.eventVisibleToTenant(httptest.NewRequest(http.MethodGet, "/", nil).WithContext(foreignCtx), bus.Event{Topic: "deployment", Key: "991"}) {
+		t.Fatal("foreign tenant saw a deleted deployment event")
+	}
+	ownCtx := auth.WithPrincipal(context.Background(), auth.Principal{TenantID: first.ID})
+	if !h.eventVisibleToTenant(httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ownCtx), bus.Event{Topic: "deployment", Key: "991"}) {
+		t.Fatal("owning tenant lost its deleted deployment event")
+	}
 }
 
 func readSSEFrames(t *testing.T, body *bufio.Reader) <-chan sseFrame {
@@ -72,8 +101,22 @@ func TestEventsStreamCoalescesRoutineNodeStatus(t *testing.T) {
 	defer func() { nodeStatusWindow = old }()
 
 	st, _, router := newSessionRouter(t)
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100; i++ {
+		uuid := fmt.Sprintf("n%02d", i)
+		node := &store.Node{UUID: uuid, Name: uuid}
+		if err := st.DB().Create(node).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cookie, _ := sessionLogin(t, router, "aiseed-test-password-2026")
-	server := httptest.NewServer(router)
+	server := newIPv4TestServer(t, router)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

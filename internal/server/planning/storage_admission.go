@@ -23,6 +23,12 @@ type storageAdmission struct {
 	Refusal    *scheduler.Reason
 }
 
+type cachePlanStore interface {
+	NodeCacheEntries(storageID, nodeID uint) ([]modelcache.Entry, error)
+	NodeCacheEntriesForTenant(storageID, nodeID, tenantID uint) ([]modelcache.Entry, error)
+	StoragePolicy() store.StoragePolicy
+}
+
 // admitStorage asks store.ModelSourceOn, the rule launches follow, where the
 // node would read each model from, and adds up what that costs: nothing for a
 // copy it can read or a shared storage being written, the missing bytes for a
@@ -139,8 +145,21 @@ func CacheRefusal(storage *store.Storage, node *store.Node, plan modelcache.Resu
 // CachePlan decides what an nfs_cache storage evicts on a node to make room
 // for needBytes more. The scheduler's admission and the controller's eviction
 // both call it, so what one admits the other can make room for.
-func CachePlan(st *store.Store, storage *store.Storage, eff store.EffectiveStorage, node *store.Node, needBytes int64) (modelcache.Result, error) {
-	entries, err := st.NodeCacheEntries(storage.ID, node.ID)
+func CachePlan(st cachePlanStore, storage *store.Storage, eff store.EffectiveStorage, node *store.Node, needBytes int64) (modelcache.Result, error) {
+	return CachePlanForTenant(st, storage, eff, node, needBytes, 0)
+}
+
+// CachePlanForTenant limits eviction candidates to model files owned by the
+// deployment tenant. A cache directory can be physically shared by several
+// tenants, but one tenant's admission must never evict another tenant's model.
+func CachePlanForTenant(st cachePlanStore, storage *store.Storage, eff store.EffectiveStorage, node *store.Node, needBytes int64, tenantID uint) (modelcache.Result, error) {
+	var entries []modelcache.Entry
+	var err error
+	if tenantID != 0 {
+		entries, err = st.NodeCacheEntriesForTenant(storage.ID, node.ID, tenantID)
+	} else {
+		entries, err = st.NodeCacheEntries(storage.ID, node.ID)
+	}
 	if err != nil {
 		return modelcache.Result{}, err
 	}

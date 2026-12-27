@@ -85,11 +85,11 @@ func TestDeploymentHealthCheckMigration(t *testing.T) {
 
 func TestHealthCheckedDeploymentsListsOnlyTheOnesTurnedOn(t *testing.T) {
 	st := newTestStore(t)
-	on, err := st.CreateDeployment(&Deployment{Name: "on", ServedName: "on", ModelID: 3, State: "active"})
+	on, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "on", ServedName: "on", ModelID: 3, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeployment(&Deployment{Name: "off", ServedName: "off", State: "active"}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "off", ServedName: "off", State: "active"}); err != nil {
 		t.Fatal(err)
 	}
 	sub := st.Bus.Subscribe(4, "deployment")

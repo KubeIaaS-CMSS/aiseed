@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/accelerator"
 	"aiseed.ai/aiseed/internal/proto"
@@ -26,14 +27,20 @@ func partitionPoolFixture(t *testing.T, nodes map[string]string) (*apiHandlers, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for uuid, backend := range nodes {
 		vendor, arch, framework := "nvidia", "sm_80", "cuda"
 		if backend == accelerator.BackendAscendLogical {
 			vendor, arch, framework = "ascend", "910B4", "cann"
 		}
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		grantedNode1057, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode1057)
 		sys := proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: vendor, Framework: framework, FrameworkVersion: "8.5.1", RuntimeDriver: "docker"}
 		if backend != "" {
 			sys.PartitionAssets = []proto.AssetReport{{Backend: backend, Root: "/assets", Files: []string{"libvgpu.so", "libvruntime.so"}}}
@@ -45,9 +52,16 @@ func partitionPoolFixture(t *testing.T, nodes map[string]string) (*apiHandlers, 
 		}}}); err != nil {
 			t.Fatal(err)
 		}
+		node, err := st.NodeWithGPUs(uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	deploy.SetDefaultImage("vllm", "example/vllm:test")
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/partition-pool", Revision: "main", Name: "partition-pool", WeightBytes: 4 << 30})
+	model, err := st.UpsertModel(&store.Model{TenantID: tenant.ID, Source: "huggingface", SourceID: "org/partition-pool", Revision: "main", Name: "partition-pool", WeightBytes: 4 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +71,7 @@ func partitionPoolFixture(t *testing.T, nodes map[string]string) (*apiHandlers, 
 func evaluateWire(t *testing.T, h *apiHandlers, body string) map[string]json.RawMessage {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -130,7 +144,7 @@ func TestEvaluateAutoPartitionPoolFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "whole-card", ModelID: modelID, NodeID: node.ID, Engine: "vllm", Replicas: 1})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "whole-card", ModelID: modelID, NodeID: node.ID, Engine: "vllm", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

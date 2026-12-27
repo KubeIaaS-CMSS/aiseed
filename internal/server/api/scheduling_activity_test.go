@@ -32,6 +32,10 @@ func (r replayActivity) Activity(ctx context.Context, from, to time.Time, step t
 	return r.service().Activity(ctx, from, to, step, topN)
 }
 
+func (r replayActivity) ActivityForTenant(ctx context.Context, from, to time.Time, step time.Duration, topN int, tenantID uint) (dto.SchedulingActivity, error) {
+	return r.service().ActivityForTenant(ctx, from, to, step, topN, tenantID)
+}
+
 func (r replayActivity) Deployments(from, to time.Time, want map[uint]bool) map[uint]store.DeploymentActivity {
 	return r.service().Deployments(from, to, want)
 }
@@ -46,7 +50,7 @@ type fixedActivity struct {
 	asked []string
 }
 
-func (f *fixedActivity) Activity(_ context.Context, from, to time.Time, step time.Duration, topN int) (dto.SchedulingActivity, error) {
+func (f *fixedActivity) ActivityForTenant(_ context.Context, from, to time.Time, step time.Duration, topN int, tenantID uint) (dto.SchedulingActivity, error) {
 	f.asked = append(f.asked, fmt.Sprintf("%s %v %d", to.Sub(from), step, topN))
 	return f.out, nil
 }
@@ -123,7 +127,7 @@ func TestSchedulingActivityWindowsAndCache(t *testing.T) {
 
 func callHandler(h http.HandlerFunc, path string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	h(rec, tenantHTTPRequest(http.MethodGet, path, nil))
 	return rec
 }
 
@@ -155,5 +159,38 @@ func TestSchedulingActivityRefusals(t *testing.T) {
 	bare := &apiHandlers{d: Deps{Store: r.st}}
 	if rec := callHandler(bare.schedulingActivity, "/api/v1/scheduling/activity"); rec.Code != http.StatusNotFound {
 		t.Fatalf("without the activity = %d", rec.Code)
+	}
+}
+
+func TestSchedulingActivityDoesNotIncludeForeignTenantEvents(t *testing.T) {
+	r := newTimelineRig(t)
+	other := &store.Tenant{Slug: "activity-other", Name: "Other", Status: store.TenantStatusActive}
+	if err := r.st.DB().Create(other).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := r.st.CreateDeployment(&store.Deployment{TenantID: other.ID, Name: "foreign", ServedName: "foreign", Engine: "vllm", State: store.DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.st.AddDeploymentEventCode(r.shared.ID, store.EventKindAutomation, "AUTO_SLEEP", map[string]any{"trigger": "preempt", "reason": "idle"})
+	r.st.AddDeploymentEventCode(foreign.ID, store.EventKindAutomation, "AUTO_SLEEP", map[string]any{"trigger": "preempt", "reason": "idle"})
+	a := &apiHandlers{d: Deps{Store: r.st, SchedulingActivity: replayActivity{r.st}}}
+	rec := httptest.NewRecorder()
+	a.schedulingActivity(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/scheduling/activity?window=1h", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("activity = %d %s", rec.Code, rec.Body)
+	}
+	var got dto.SchedulingActivity
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	var idle int64
+	for _, reason := range got.Reasons {
+		if reason.Key == string(store.ActivityIdleYield) {
+			idle = reason.Count
+		}
+	}
+	if idle != 1 {
+		t.Fatalf("foreign tenant activity leaked: idle_yield=%d body=%s", idle, rec.Body)
 	}
 }

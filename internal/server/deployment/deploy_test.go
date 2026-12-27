@@ -20,7 +20,7 @@ func TestPrepareDistributedDeployRequestDerivesLeaderAndValidatesTP(t *testing.T
 		t.Fatal(err)
 	}
 	for i, uuid := range []string{"node-1", "node-2"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken("t"), uuid); err != nil {
+		if _, err := registerNodeForTest(t, st, uuid, store.HashToken("t"), uuid); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
@@ -34,7 +34,7 @@ func TestPrepareDistributedDeployRequestDerivesLeaderAndValidatesTP(t *testing.T
 		NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2,
 		Placement: map[string]any{"tp": float64(2)},
 	}
-	h := Service{d: Deps{Store: st}}
+	h := Service{d: Deps{Store: st, TenantID: testTenantIDContext(st)}}
 	nodes, err := h.PrepareDistributedDeployRequest(&req, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestPrepareDistributedDeployRequestRequiresANetworkForComputeTraffic(t *tes
 		t.Fatal(err)
 	}
 	for _, uuid := range []string{"node-1", "node-2"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken("t"), uuid); err != nil {
+		if _, err := registerNodeForTest(t, st, uuid, store.HashToken("t"), uuid); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Sys: proto.SysInfo{Hostname: uuid}, GPUs: []proto.GPUInfo{{Index: 0, Name: "GPU"}}}); err != nil {
@@ -62,7 +62,7 @@ func TestPrepareDistributedDeployRequestRequiresANetworkForComputeTraffic(t *tes
 	}
 	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: map[string]any{"tp": float64(2)}}
 	// Neither node reported a management address or is on a compute network.
-	_, err = (New(Deps{Store: st})).PrepareDistributedDeployRequest(&req, 1)
+	_, err = (New(Deps{Store: st, TenantID: testTenantIDContext(st)})).PrepareDistributedDeployRequest(&req, 1)
 	var product interface{ Code() string }
 	if !errors.As(err, &product) || product.Code() != messages.ErrorComputeNetworkNone {
 		t.Fatalf("error = %v, want %s", err, messages.ErrorComputeNetworkNone)
@@ -75,14 +75,14 @@ func TestPrepareDistributedDeployRequestRejectsInvalidPortAndCapacity(t *testing
 		t.Fatal(err)
 	}
 	for i, uuid := range []string{"node-1", "node-2"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken("t"), uuid); err != nil {
+		if _, err := registerNodeForTest(t, st, uuid, store.HashToken("t"), uuid); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Sys: proto.SysInfo{}, Network: testManagement("10.0.0." + string(rune('1'+i))), GPUs: []proto.GPUInfo{{Index: 0, Name: "GPU"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	h := Service{d: Deps{Store: st}}
+	h := Service{d: Deps{Store: st, TenantID: testTenantIDContext(st)}}
 	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, MasterPort: 80, Placement: map[string]any{"tp": float64(2)}}
 	if _, err := h.PrepareDistributedDeployRequest(&req, 1); err == nil || !strings.Contains(err.Error(), "master_port") {
 		t.Fatalf("port error = %v", err)
@@ -101,7 +101,7 @@ func TestPrepareDistributedDeployRequestFallsBackToTheManagementNetwork(t *testi
 		t.Fatal(err)
 	}
 	for i, uuid := range []string{"node-1", "node-2"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken("t"), uuid); err != nil {
+		if _, err := registerNodeForTest(t, st, uuid, store.HashToken("t"), uuid); err != nil {
 			t.Fatal(err)
 		}
 		inv := testManagement(fmt.Sprintf("172.25.0.%d", i+1))
@@ -119,7 +119,7 @@ func TestPrepareDistributedDeployRequestFallsBackToTheManagementNetwork(t *testi
 	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: ib.ID, NodeID: node1.ID}); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: map[string]any{"tp": float64(2)}}
 	if _, err := h.PrepareDistributedDeployRequest(&req, 1); err != nil || req.MasterAddr != "172.25.0.1" {
 		t.Fatalf("fallback = %q, %v", req.MasterAddr, err)

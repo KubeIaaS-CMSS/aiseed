@@ -25,12 +25,15 @@ type InferenceNodeLifecycleProvider interface {
 // lifecycle handlers. The controller does not decide which platform owns the
 // node; the handler decides whether the request applies to it.
 type InferenceNodeCreateRequest struct {
+	// DeploymentID identifies the durable owner before the instance is inserted.
+	DeploymentID uint
 	NodeUUID     string
 	InstanceUUID string
 	GPUIndexes   []int
 }
 
 type InferenceNodeStopRequest struct {
+	DeploymentID uint
 	NodeUUID     string
 	InstanceUUID string
 	// State and Message carry the terminal agent report that authorized the

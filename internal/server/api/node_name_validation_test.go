@@ -52,6 +52,22 @@ func nodeNameRouteFixture(t *testing.T, installer *fakeInstaller) (*store.Store,
 	}
 }
 
+func grantNodeNameTestNode(t *testing.T, st *store.Store, uuid string) {
+	t.Helper()
+	node, err := st.NodeByUUID(uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNodeNameRoutesEnforceTrimmedUTF8ByteBoundary(t *testing.T) {
 	for _, operation := range []string{"create", "rename", "install"} {
 		t.Run(operation, func(t *testing.T) {
@@ -90,6 +106,7 @@ func TestNodeNameRoutesEnforceTrimmedUTF8ByteBoundary(t *testing.T) {
 							t.Fatalf("seed node missing: %v", err)
 						}
 						nodeUUID = wire.Node.UUID
+						grantNodeNameTestNode(t, st, nodeUUID)
 						method, path = http.MethodPatch, "/api/v1/nodes/"+nodeUUID+"/name"
 					}
 					body := map[string]any{"name": test.input, "server_url": "https://control.example"}
@@ -157,8 +174,10 @@ func TestNodeNameRoutesEnforceTrimmedUTF8ByteBoundary(t *testing.T) {
 						}
 						node = node["node"].(map[string]any)
 						nodeUUID, _ = node["uuid"].(string)
+						grantNodeNameTestNode(t, st, nodeUUID)
 					} else if operation == "install" {
 						nodeUUID, _ = node["node_uuid"].(string)
+						grantNodeNameTestNode(t, st, nodeUUID)
 						if installer.req.Target != "root@example.com" || installer.req.Token == "" {
 							t.Error("accepted install did not reach the fixture with a node identity")
 						}

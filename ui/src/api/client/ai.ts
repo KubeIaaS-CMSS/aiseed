@@ -1,25 +1,20 @@
 import { readSSE } from "../../sse";
 import { getJSON, localizedResponseError, sendJSON, type List } from "../http";
-import type { AIAnswer, AIAskRequest, AIChangeCard, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigModels, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIConfigModelsResult, AIDeploymentCandidate, AIFinding, AIModelFit, AIPlatformModel, AIPresetDictionary, AIStreamEvent } from "../ai";
+import type { AIAnswer, AIAskRequest, AIChangeCard, AIAvailability, AIConfig, AIConfigDeleteResult, AIConfigInput, AIConfigModels, AIConfigPatch, AIConfigTest, AIConfigTestResult, AIConfigModelsResult, AIDeploymentCandidate, AIFinding, AIModelFit, AIPresetDictionary, AIStreamEvent } from "../ai";
 
 export const aiApi = {
   aiChangeDecision: (id: string, decision: "confirm" | "ignore", signal?: AbortSignal) =>
  sendJSON<AIChangeCard>("POST", `/api/v1/ai/changes/${encodeURIComponent(id)}/decision`, { decision }, signal),
- aiAvailable: (configID?: number, model?: string) => {
+ aiAvailable: (configID?: number) => {
    const query = new URLSearchParams();
    if (configID) query.set("config_id", String(configID));
-   if (model) query.set("model", model);
    const suffix = query.toString();
    return getJSON<AIAvailability>(suffix ? `/api/v1/ai/available?${suffix}` : "/api/v1/ai/available");
  },
- aiPlatformModels: async () => {
-   const catalog = await getJSON<{ models?: { id?: string; operations?: { type?: string }[] }[] }>("/api/v1/playground/models");
-   return (catalog.models ?? []).filter((model) => !!model.id && (model.operations ?? []).some((operation) => operation.type === "openai.chat")).map((model) => ({ id: model.id as string }) satisfies AIPlatformModel);
- },
   aiConfigs: () =>
     getJSON<List<AIConfig>>("/api/v1/ai/configs"),
-  aiDeployments: () =>
-    getJSON<List<AIDeploymentCandidate>>("/api/v1/ai/deployments"),
+  aiDeployments: (signal?: AbortSignal) =>
+    getJSON<List<AIDeploymentCandidate>>("/api/v1/ai/deployments", signal),
   aiPresets: () =>
     getJSON<AIPresetDictionary>("/api/v1/ai/presets"),
   createAIConfig: (body: AIConfigInput) =>

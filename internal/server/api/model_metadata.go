@@ -258,7 +258,7 @@ func hasFetchedMetadata(meta *modelmeta.Meta) bool {
 
 func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	entity, err := a.d.Store.GetModel(id)
+	entity, err := a.modelForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -289,9 +289,9 @@ func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		a.applyClientModelMetadata(r.Context(), entity, req.ConfigRaw, req.WeightBytes, req.README, req.LogoData)
-		updated, err := a.d.Store.UpsertModel(entity)
+		updated, err := a.d.Store.UpdateModelMetadataForTenant(entity)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeStoreErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, a.modelDTO(updated, true))
@@ -307,9 +307,9 @@ func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	a.applyFetchedMetadata(r.Context(), entity, meta)
-	updated, err := a.d.Store.UpsertModel(entity)
+	updated, err := a.d.Store.UpdateModelMetadataForTenant(entity)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, a.modelDTO(updated, true))
@@ -369,7 +369,7 @@ func (a *apiHandlers) getModelLogo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, store.ErrNotFound)
 		return
 	}
-	m, err := a.d.Store.GetModel(parseUint(chi.URLParam(r, "id")))
+	m, err := a.modelForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil || m.LogoPath == "" {
 		writeErr(w, http.StatusNotFound, store.ErrNotFound)
 		return

@@ -62,6 +62,9 @@ func (sqliteRuntimeDatabase) openForMigration(ctx context.Context, path string, 
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("offline migration requires a regular SQLite database")
 	}
+	if err := checkTenantDatabaseFile(path); err != nil {
+		return nil, err
+	}
 	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		return nil, err
@@ -73,6 +76,9 @@ func (sqliteRuntimeDatabase) openForMigration(ctx context.Context, path string, 
 			resultErr = errors.Join(resultErr, st.Close())
 		}
 	}()
+	if err := checkTenantDatabase(db); err != nil {
+		return nil, err
+	}
 	if err := st.migrateSchemaOffline(ctx); err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -27,15 +28,28 @@ func automaticPlacementFixture(t *testing.T) (*apiHandlers, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	register := func(uuid string, gpu proto.GPUInfo) {
 		t.Helper()
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		node, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 			Sys:  proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
 			GPUs: []proto.GPUInfo{gpu},
 		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{
+			store.GrantActionRead,
+			store.GrantActionUse,
+			store.GrantActionManage,
+			store.GrantActionTerminal,
+		}, time.Time{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -65,7 +79,7 @@ func TestAutomaticPlacementSkipsTooSmallNodeAndExplainsItself(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -148,7 +162,7 @@ func TestAutomaticPlacementTurnsDownANodeWithNoAllowedPullSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
 	var response struct {
 		SelectedNode *struct {
 			UUID string `json:"uuid"`
@@ -191,7 +205,7 @@ func TestAutomaticPlacementAnswersImageCacheForTheSelectedNode(t *testing.T) {
 		return true, nil
 	}
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, modelID))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -257,7 +271,7 @@ func TestAutomaticPlacementWithoutASelectionForecastsNoNode(t *testing.T) {
 		return false, nil
 	}
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, huge.ID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","placement_mode":"auto","target_vendor":"nvidia"}`, huge.ID))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -282,7 +296,7 @@ func TestAutomaticPlacementCreateRejectsStaleSelection(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-stale","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID))))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-stale","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID))))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -297,7 +311,7 @@ func TestManualCreateKeepsTheOrdinaryRequirementError(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"manual-labels","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID))))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"manual-labels","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-labelled","node_requirements":{"pool":["gone"]},"quick_params":{}}`, modelID))))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrorNodeRequirementsUnmet) {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -313,7 +327,7 @@ func TestCreateStoresNodeRequirements(t *testing.T) {
 	create := func(body string) (int, dto.Deployment, string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, modelID))))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, modelID))))
 		var got dto.Deployment
 		if rec.Code == http.StatusCreated {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -378,7 +392,7 @@ func TestAutomaticPlacementCreateRejectsWhenVRAMWasTaken(t *testing.T) {
 	}
 	// The evaluation: the big model fits while the GPU is free, auto picks it.
 	eval := httptest.NewRecorder()
-	h.evaluate(eval, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","target_vendor":"nvidia"}`, big.ID))))
+	h.evaluate(eval, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","target_vendor":"nvidia"}`, big.ID))))
 	if eval.Code != http.StatusOK {
 		t.Fatalf("evaluate status = %d body = %s", eval.Code, eval.Body.String())
 	}
@@ -402,7 +416,7 @@ func TestAutomaticPlacementCreateRejectsWhenVRAMWasTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	deploy.SetDefaultImage("vllm", "example/vllm:test")
-	occupier, err := st.CreateDeployment(&store.Deployment{Name: "occupier", ModelID: small.ID, NodeID: nodeRow.ID, State: "active"})
+	occupier, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "occupier", ModelID: small.ID, NodeID: nodeRow.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +426,7 @@ func TestAutomaticPlacementCreateRejectsWhenVRAMWasTaken(t *testing.T) {
 
 	// The create repeating the evaluated draft is rejected, not re-placed.
 	create := httptest.NewRecorder()
-	h.createDeployment(create, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-vram","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":%q,"placement":{"tp":1,"gpus":[0]},"quick_params":{}}`, big.ID, selected))))
+	h.createDeployment(create, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(`{"name":"auto-vram","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_uuid":%q,"placement":{"tp":1,"gpus":[0]},"quick_params":{}}`, big.ID, selected))))
 	if create.Code != http.StatusConflict {
 		t.Fatalf("create status = %d body = %s", create.Code, create.Body.String())
 	}
@@ -429,7 +443,7 @@ func TestEvaluateReportsPlanFailuresAsPageLevelErrors(t *testing.T) {
 	// A GPU index the node does not have: the placement hint is unusable, the
 	// answer names no field.
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","placement":{"gpus":[7]},"placement_mode":"manual"}`, modelID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","placement":{"gpus":[7]},"placement_mode":"manual"}`, modelID))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -470,7 +484,7 @@ func TestAutomaticPlacementWithExplicitSpecResolvesWithoutHardwareFacts(t *testi
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","engine":"vllm","image":"example/vllm:test","placement_mode":"auto","target_vendor":"nvidia"}`, modelID, template.ID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":%d,"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","engine":"vllm","image":"example/vllm:test","placement_mode":"auto","target_vendor":"nvidia"}`, modelID, template.ID))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -497,7 +511,7 @@ func TestCreateRefusesADeploymentNoNodeCouldEverFit(t *testing.T) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		body := fmt.Sprintf(`{"name":%q,"model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":%q,"node_requirements":%s,"quick_params":{}}`, name, modelID, node, reqs)
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		return rec.Code, rec.Body.String()
 	}
 	// Pinned to the 16 GiB card: never.
@@ -522,7 +536,7 @@ func TestCreateRefusesADeploymentNoNodeCouldEverFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant", ModelID: modelID, NodeID: big.ID, Engine: "vllm"})
+	occupant, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "occupant", ModelID: modelID, NodeID: big.ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}

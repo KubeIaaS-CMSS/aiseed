@@ -27,7 +27,7 @@ func TestInstanceShowsItsLimitsAndTheNextStartsAsWireJSON(t *testing.T) {
 	}
 	setDeployment := func(cpu, memory int64) {
 		t.Helper()
-		if err := h.store.DB().Model(&store.Deployment{}).Where("id = ?", h.instance.DeploymentID).Updates(map[string]any{"cpu_limit_millis": cpu, "memory_limit_bytes": memory}).Error; err != nil {
+		if err := h.store.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", h.instance.DeploymentID).Updates(map[string]any{"cpu_limit_millis": cpu, "memory_limit_bytes": memory}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

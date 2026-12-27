@@ -39,7 +39,7 @@ func newListsFixture(t *testing.T) *listsFixture {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	f := &listsFixture{st: st, now: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC), instance: "lists-inst"}
-	f.node, err = st.RegisterNode("lists-node", store.HashToken("lists-node"), "lists-node")
+	f.node, err = registerNodeForTest(t, st, "lists-node", store.HashToken("lists-node"), "lists-node")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func newListsFixture(t *testing.T) *listsFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.dep, err = st.CreateDeployment(&store.Deployment{Name: "lists", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
+	f.dep, err = st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "lists", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestListsSeeEveryAnnouncedChangeAtOnce(t *testing.T) {
 	}{
 		{"deployment created", func() error {
 			var err error
-			created, err = f.st.CreateDeployment(&store.Deployment{Name: "second", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
+			created, err = f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "second", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
 			return err
 		}, func(r *ListRows) bool { return created != nil && r.Deployment(created.ID) != nil }},
 		{"instance state", func() error {
@@ -203,7 +203,7 @@ func TestListsReadProgressAgainForThePage(t *testing.T) {
 func TestListsSeeUnannouncedWritesWithinTheirMaximumAge(t *testing.T) {
 	f := newListsFixture(t)
 	f.rows(t)
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.dep.ID).Update("name", "behind-its-back").Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.dep.ID).Update("name", "behind-its-back").Error; err != nil {
 		t.Fatal(err)
 	}
 	f.now = f.now.Add(listsMaxAge - time.Millisecond)
@@ -264,7 +264,7 @@ func TestListsConcurrentReadersShareTheRows(t *testing.T) {
 // them, so a shared model's other deployments are not lost from the page.
 func TestListsFreshKeepsTheModelsOtherNodes(t *testing.T) {
 	f := newListsFixture(t)
-	other, err := f.st.RegisterNode("lists-other", store.HashToken("lists-other"), "lists-other")
+	other, err := registerNodeForTest(t, f.st, "lists-other", store.HashToken("lists-other"), "lists-other")
 	if err != nil {
 		t.Fatal(err)
 	}

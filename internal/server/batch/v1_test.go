@@ -31,7 +31,7 @@ func newV1Rig(t *testing.T) *v1Rig {
 	t.Helper()
 	r := newRig(t, Config{}, echo)
 	r.start()
-	keys := map[string]Owner{"k1": {UserID: 1, APIKeyID: 11}, "k1b": {UserID: 1, APIKeyID: 12}, "k2": {UserID: 2, APIKeyID: 21}}
+	keys := map[string]Owner{"k1": {TenantID: 1, UserID: 1, APIKeyID: 11}, "k1b": {TenantID: 1, UserID: 1, APIKeyID: 12}, "k2": {TenantID: 1, UserID: 2, APIKeyID: 21}}
 	return &v1Rig{rig: r, h: r.svc.V1Handler(func(req *http.Request) (Owner, bool) {
 		owner, ok := keys[strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")]
 		return owner, ok
@@ -488,7 +488,7 @@ func TestOwnershipScopesFilesAndBatchesToTheUser(t *testing.T) {
 			t.Errorf("another user lists %s: %v", path, list)
 		}
 	}
-	admin := Owner{All: true}
+	admin := Owner{TenantID: 1, All: true}
 	if _, err := v.svc.Batch(admin, id); err != nil {
 		t.Errorf("the console's administrator cannot see it: %v", err)
 	}
@@ -591,7 +591,7 @@ func TestAnInternalFailureIsLogged(t *testing.T) {
 	var logged bytes.Buffer
 	r := newRig(t, Config{Log: slog.New(slog.NewTextHandler(&logged, nil))}, echo)
 	r.start()
-	h := r.svc.V1Handler(func(*http.Request) (Owner, bool) { return Owner{UserID: 1, APIKeyID: 11}, true })
+	h := r.svc.V1Handler(func(*http.Request) (Owner, bool) { return Owner{TenantID: 1, UserID: 1, APIKeyID: 11}, true })
 	v := &v1Rig{rig: r, h: h}
 	file := v.uploadBatchFile("k1", `{"custom_id":"a","method":"POST","url":"/v1/chat/completions","body":{"model":"m","messages":[]}}`+"\n")
 	r.repo.mu.Lock()

@@ -126,6 +126,7 @@ func TestNodeAddressEditabilityIsNotOfferedToMembers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node)
 		if err := st.SetNodeServerURL(node.UUID, "https://saved.example"); err != nil {
 			t.Fatal(err)
 		}
@@ -141,18 +142,22 @@ func TestNodeAddressEditabilityIsNotOfferedToMembers(t *testing.T) {
 		for _, request := range []struct {
 			method, path, body string
 			list               bool
+			wantStatus         int
 		}{
-			{http.MethodGet, "/api/v1/nodes/" + node.UUID, "", false},
-			{http.MethodGet, "/api/v1/nodes", "", true},
-			{http.MethodGet, "/api/v1/nodes?page=1&page_size=20", "", true},
-			{http.MethodPatch, "/api/v1/nodes/" + node.UUID + "/name", `{"name":"renamed"}`, false},
+			{http.MethodGet, "/api/v1/nodes/" + node.UUID, "", false, http.StatusOK},
+			{http.MethodGet, "/api/v1/nodes", "", true, http.StatusOK},
+			{http.MethodGet, "/api/v1/nodes?page=1&page_size=20", "", true, http.StatusOK},
+			{http.MethodPatch, "/api/v1/nodes/" + node.UUID + "/name", `{"name":"renamed"}`, false, http.StatusForbidden},
 		} {
 			req := httptest.NewRequest(request.method, request.path, strings.NewReader(request.body))
 			req.Header.Set("Authorization", "Bearer "+member)
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
+			if rec.Code != request.wantStatus {
 				t.Fatalf("%s %s status=%d", request.method, request.path, rec.Code)
+			}
+			if request.wantStatus != http.StatusOK {
+				continue
 			}
 			if request.list {
 				var page struct {

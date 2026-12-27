@@ -34,14 +34,14 @@ func TestMonitorServiceDeploymentNotFoundAcrossTheSeam(t *testing.T) {
 	fx := buildMonitorFixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	if _, err := svc.Deployment(context.Background(), fx.dep.ID+999, time.Hour); !errors.Is(err, api.ErrMonitorDeploymentNotFound) {
+	if _, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID+999, time.Hour); !errors.Is(err, api.ErrMonitorDeploymentNotFound) {
 		t.Fatalf("err = %v, want errors.Is(err, api.ErrMonitorDeploymentNotFound) for a never-existed id", err)
 	}
 
 	if err := fx.st.DeleteDeployment(fx.dep.ID); err != nil {
 		t.Fatalf("DeleteDeployment: %v", err)
 	}
-	if _, err := svc.Deployment(context.Background(), fx.dep.ID, time.Hour); !errors.Is(err, api.ErrMonitorDeploymentNotFound) {
+	if _, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour); !errors.Is(err, api.ErrMonitorDeploymentNotFound) {
 		t.Fatalf("err = %v, want errors.Is(err, api.ErrMonitorDeploymentNotFound) for a deleted deployment", err)
 	}
 }
@@ -70,7 +70,7 @@ func TestMonitorServiceHeadlessFollowerExcluded(t *testing.T) {
 
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	overview, err := svc.Overview(context.Background(), time.Hour)
+	overview, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatalf("Overview: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestMonitorServiceHeadlessFollowerExcluded(t *testing.T) {
 		t.Fatalf("overview replicas = %+v, want ready=1 desired=1 (the headless follower must not count)", overview.Services[0].Replicas)
 	}
 
-	deployment, err := svc.Deployment(context.Background(), fx.dep.ID, time.Hour)
+	deployment, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour)
 	if err != nil {
 		t.Fatalf("Deployment: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestMonitorServiceDeploymentChartLabelVocabularyMatchesUIFixture(t *testing
 	writeMonitorSample(t, fx.ts, "aiseed_infer_generation_tokens_total", depLabels, 90, fx.now)
 
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
-	server, err := svc.Deployment(context.Background(), fx.dep.ID, time.Hour)
+	server, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour)
 	if err != nil {
 		t.Fatalf("Deployment: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestMonitorServiceOverviewDoesNotRecomputeWindowPerService(t *testing.T) {
 	counting := &countingTSDB{Store: fx.ts}
 	svc := newMonitorAPIService(fx.st, counting, func() time.Time { return fx.now }, nil, nil, nil)
 
-	if _, err := svc.Overview(context.Background(), time.Hour); err != nil {
+	if _, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour); err != nil {
 		t.Fatalf("Overview: %v", err)
 	}
 	firstCallCount := atomic.LoadInt64(&counting.queryRangeCalls)
@@ -239,7 +239,7 @@ func TestMonitorServiceOverviewDoesNotRecomputeWindowPerService(t *testing.T) {
 	// double: if buildOverview still called ComputeWindow a second time per
 	// service, this would grow with the deployment count for reasons
 	// unrelated to any new deployment appearing.
-	if _, err := svc.Overview(context.Background(), 6*time.Hour); err != nil {
+	if _, err := svc.Overview(monitorTenantContext(t.Context()), 6*time.Hour); err != nil {
 		t.Fatalf("Overview (6h): %v", err)
 	}
 	secondCallCount := atomic.LoadInt64(&counting.queryRangeCalls) - firstCallCount
@@ -263,7 +263,7 @@ func TestMonitorServiceOverviewConcurrentCallsShareOneComputation(t *testing.T) 
 	for i := 0; i < n; i++ {
 		go func(i int) {
 			defer wg.Done()
-			_, err := svc.Overview(context.Background(), time.Hour)
+			_, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 			errs[i] = err
 		}(i)
 	}
@@ -278,7 +278,7 @@ func TestMonitorServiceOverviewConcurrentCallsShareOneComputation(t *testing.T) 
 	// an unshared cache key (a distinct range), then compare.
 	solo := &countingTSDB{Store: fx.ts}
 	soloSvc := newMonitorAPIService(fx.st, solo, func() time.Time { return fx.now }, nil, nil, nil)
-	if _, err := soloSvc.Overview(context.Background(), 24*time.Hour); err != nil {
+	if _, err := soloSvc.Overview(monitorTenantContext(t.Context()), 24*time.Hour); err != nil {
 		t.Fatalf("solo Overview: %v", err)
 	}
 	perComputation := atomic.LoadInt64(&solo.queryRangeCalls)
@@ -292,7 +292,7 @@ func TestMonitorServiceOverviewConcurrentCallsShareOneComputation(t *testing.T) 
 // TestMonitorServiceOverviewCancelledCallStillSucceeds is the end-to-end
 // proof through the real store-backed adapter: a call whose context is
 // already canceled before Overview even starts (the same shape as an
-// aborted XHR canceling a context.Context.WithCancel handed down from
+// aborted XHR canceling a a cancellable context handed down from
 // net/http) must not fail, and a subsequent fresh call for the same key
 // must not inherit a cached failure either. See
 // monitorapi.TestOverviewSurvivesLeaderCancellation for the concurrent
@@ -301,7 +301,7 @@ func TestMonitorServiceOverviewCancelledCallStillSucceeds(t *testing.T) {
 	fx := buildMonitorFixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancelledCtx, cancel := context.WithCancel(monitorTenantContext(t.Context()))
 	cancel()
 	first, err := svc.Overview(cancelledCtx, time.Hour)
 	if err != nil {
@@ -311,7 +311,7 @@ func TestMonitorServiceOverviewCancelledCallStillSucceeds(t *testing.T) {
 		t.Fatalf("first result = %+v, want the one deployment", first.Services)
 	}
 
-	second, err := svc.Overview(context.Background(), time.Hour)
+	second, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatalf("second Overview (fresh context): %v, want the cached success, not a poisoned failure", err)
 	}
@@ -324,7 +324,7 @@ func TestMonitorServiceSeriesGroupsByNode(t *testing.T) {
 	fx := buildMonitorFixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	out, err := svc.Series(context.Background(), "aiseed_gpu_memory_used_bytes", "node", "avg", time.Hour, 30*time.Second)
+	out, err := svc.Series(monitorTenantContext(t.Context()), "aiseed_gpu_memory_used_bytes", "node", "avg", time.Hour, 30*time.Second)
 	if err != nil {
 		t.Fatalf("Series: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestMonitorServiceSeriesGroupsByNode(t *testing.T) {
 		t.Fatalf("series points = %+v", out[0].Points)
 	}
 
-	empty, err := svc.Series(context.Background(), "aiseed_does_not_exist", "", "avg", time.Hour, 30*time.Second)
+	empty, err := svc.Series(monitorTenantContext(t.Context()), "aiseed_does_not_exist", "", "avg", time.Hour, 30*time.Second)
 	if err != nil {
 		t.Fatalf("Series (unknown metric): %v", err)
 	}

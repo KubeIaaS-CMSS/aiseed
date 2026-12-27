@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -55,4 +56,81 @@ func (a *apiHandlers) wakeOrdered(r *http.Request, deploymentID uint, instances 
 	if len(instances) > 0 {
 		a.operatorEvent(r, deploymentID, store.EventWakeOrdered, map[string]any{"instances": instances})
 	}
+}
+
+type auditEventDTO struct {
+	ID             uint   `json:"id"`
+	TenantID       uint   `json:"tenant_id"`
+	ActorTenantID  uint   `json:"actor_tenant_id,omitempty"`
+	TargetTenantID *uint  `json:"target_tenant_id,omitempty"`
+	ActorUserID    uint   `json:"actor_user_id,omitempty"`
+	PrincipalKind  string `json:"principal_kind,omitempty"`
+	Action         string `json:"action"`
+	ResourceType   string `json:"resource_type,omitempty"`
+	ResourceID     string `json:"resource_id,omitempty"`
+	ResultCode     string `json:"result_code"`
+	CorrelationID  string `json:"correlation_id,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	Details        string `json:"details,omitempty"`
+	PreviousHash   string `json:"previous_hash,omitempty"`
+	IntegrityHash  string `json:"integrity_hash,omitempty"`
+	CreatedAt      string `json:"created_at"`
+}
+
+func auditEventDTOFromStore(row store.AuditEvent) auditEventDTO {
+	return auditEventDTO{
+		ID: row.ID, TenantID: row.TenantID, ActorTenantID: row.ActorTenantID,
+		TargetTenantID: row.TargetTenantID, ActorUserID: row.ActorUserID,
+		PrincipalKind: row.PrincipalKind, Action: row.Action, ResourceType: row.ResourceType,
+		ResourceID: row.ResourceID, ResultCode: row.ResultCode, CorrelationID: row.CorrelationID,
+		Reason: row.Reason, Details: row.Details, PreviousHash: row.PreviousHash,
+		IntegrityHash: row.IntegrityHash, CreatedAt: row.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+	}
+}
+
+func auditLimit(r *http.Request) int {
+	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
+	if err != nil {
+		return 100
+	}
+	return limit
+}
+
+// listTenantAudit exposes only the active tenant's append-only audit ledger.
+func (a *apiHandlers) listTenantAudit(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.d.Store.ListAuditEventsForTenant(requestTenantID(r.Context()), auditLimit(r))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]auditEventDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, auditEventDTOFromStore(row))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": len(out)})
+}
+
+// listPlatformAudit is reserved for the explicit platform-admin surface.
+func (a *apiHandlers) listPlatformAudit(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := a.requirePlatformAuditContext(w, r, 0)
+	if !ok || ctx.TargetTenantID == 0 {
+		if ok {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "target_tenant_id is required", map[string]any{"field": "target_tenant_id"})
+		}
+		return
+	}
+	rows, err := a.d.Store.ListAuditEventsPlatformForTenant(ctx.TargetTenantID, auditLimit(r))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := a.appendPlatformAudit(r, ctx, "platform.audit.read", "audit", strconv.FormatUint(uint64(ctx.TargetTenantID), 10), "OK", map[string]any{"limit": auditLimit(r)}); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	out := make([]auditEventDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, auditEventDTOFromStore(row))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": len(out)})
 }

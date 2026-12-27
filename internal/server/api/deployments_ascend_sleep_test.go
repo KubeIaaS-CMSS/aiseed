@@ -28,9 +28,11 @@ func TestEvaluateAndCreateRefuseNonzeroWeightNZForAscendSleep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterNode("npu-node", store.HashToken("token"), "npu-node"); err != nil {
+	grantedNode899, err := st.RegisterNode("npu-node", store.HashToken("token"), "npu-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode899)
 	if err := st.UpdateNodeStatus("npu-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "npu-node", Arch: "arm64", GPUVendor: "ascend", Framework: "cann", FrameworkVersion: "8.3"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "Ascend 910C", Vendor: "ascend", ArchID: "910C", MemoryTotalBytes: 64 << 30, Healthy: true}},
@@ -48,7 +50,7 @@ func TestEvaluateAndCreateRefuseNonzeroWeightNZForAscendSleep(t *testing.T) {
 	bad := request(`--additional-config '{"weight_nz_mode":2,"other":true}'`)
 
 	evaluated := httptest.NewRecorder()
-	handler.evaluate(evaluated, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(bad)))
+	handler.evaluate(evaluated, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(bad)))
 	var answer struct {
 		OK     bool             `json:"ok"`
 		Errors []dto.FieldError `json:"errors"`
@@ -70,7 +72,7 @@ func TestEvaluateAndCreateRefuseNonzeroWeightNZForAscendSleep(t *testing.T) {
 	}
 
 	created := httptest.NewRecorder()
-	handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad)))
+	handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad)))
 	var refusal struct {
 		Code   string         `json:"code"`
 		Params map[string]any `json:"params"`
@@ -81,7 +83,7 @@ func TestEvaluateAndCreateRefuseNonzeroWeightNZForAscendSleep(t *testing.T) {
 	}
 
 	good := httptest.NewRecorder()
-	handler.createDeployment(good, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(`--additional-config '{"other":true}'`))))
+	handler.createDeployment(good, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(`--additional-config '{"other":true}'`))))
 	if good.Code != http.StatusCreated {
 		t.Fatalf("create without weight_nz_mode=%d: %s", good.Code, good.Body.String())
 	}
@@ -126,9 +128,11 @@ func TestEvaluateWarnsWhenAscendSleepDisablesTemplateExpandableSegments(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.RegisterNode("npu-node", store.HashToken("token"), "npu-node"); err != nil {
+			grantedNode5498, err := st.RegisterNode("npu-node", store.HashToken("token"), "npu-node")
+			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, grantedNode5498)
 			if err := st.UpdateNodeStatus("npu-node", proto.NodeStatus{
 				Sys:  proto.SysInfo{Hostname: "npu-node", Arch: "arm64", GPUVendor: "ascend", Framework: "cann", FrameworkVersion: "8.3"},
 				GPUs: []proto.GPUInfo{{Index: 0, Name: "Ascend 910C", Vendor: "ascend", ArchID: "910C", MemoryTotalBytes: 64 << 30, Healthy: true}},
@@ -138,7 +142,7 @@ func TestEvaluateWarnsWhenAscendSleepDisablesTemplateExpandableSegments(t *testi
 			body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","model_id":%d,"engine":"vllm","node_uuid":"npu-node","sleepable":%t,"placement":{}%s}`,
 				template.ID, model.ID, test.sleepable, test.overrides)
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			var resp struct {
 				OK       bool `json:"ok"`
 				Warnings []struct {

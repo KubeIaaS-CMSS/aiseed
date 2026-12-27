@@ -9,6 +9,7 @@ import { nodeDisplayName } from "../nodeDisplay";
 import { formatDate } from "../i18n/datetime";
 import { scheduleText } from "../pages/deploy/deploySchedule";
 import { runtimeGpuBlockedReason } from "../nodes/runtimeGpuBlock";
+import { PlatformReasonField } from "./PlatformReasonField";
 
 const DRAIN_REFRESH_MS = 5000;
 
@@ -144,11 +145,14 @@ export function NodeSchedulingModal({ node, onClose, onChanged }: { node: Node; 
     }
   };
 
+  const [evictionReason, setEvictionReason] = useState("");
   const evict = async () => {
+    if (!evictionReason.trim()) return;
     setBusy(true);
     setError("");
     try {
-      const result = await api.evictNode(node.uuid);
+      const result = await api.evictNode(node.uuid, evictionReason.trim());
+      setEvictionReason("");
       message.success(t("scheduling.evicted", { count: result.evicted.length }));
       await load();
     } catch (err) {
@@ -188,7 +192,8 @@ export function NodeSchedulingModal({ node, onClose, onChanged }: { node: Node; 
           {scheduling !== "draining" && <Button loading={busy} onClick={() => void change("draining")}>{t("scheduling.action.drain")}</Button>}
           {scheduling !== "schedulable" && <UncordonButton node={view} busy={busy} onUncordon={() => void change("schedulable")} />}
           {scheduling !== "schedulable" && items.length > 0 && (
-            <Popconfirm title={t("scheduling.action.evictConfirm")} onConfirm={() => void evict()} okText={t("scheduling.action.evict")} cancelText={t("action.cancel")}>
+            <Popconfirm title={t("scheduling.action.evictConfirm")} description={<PlatformReasonField value={evictionReason} onChange={setEvictionReason} disabled={busy} />}
+              onConfirm={() => void evict()} onCancel={() => setEvictionReason("")} okButtonProps={{ disabled: !evictionReason.trim() }} okText={t("scheduling.action.evict")} cancelText={t("action.cancel")}>
               <Button danger loading={busy}>{t("scheduling.action.evict")}</Button>
             </Popconfirm>
           )}

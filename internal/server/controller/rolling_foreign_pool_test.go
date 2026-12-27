@@ -39,7 +39,7 @@ func TestRollingRestartDrainsAPoolReplicaOnACardHeldSince(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	other, err := createTestDeployment(t, st, &store.Deployment{Name: "whole-card", ModelID: model.ID, NodeID: shared.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
+	other, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "whole-card", ModelID: model.ID, NodeID: shared.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestRollingRestartDrainsAPoolReplicaOnACardHeldSince(t *testing.T) {
 	if err := st.DB().Model(&store.GPU{}).Where("node_id = ?", shared.ID).Update("foreign_processes", "").Error; err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1,
 		Name: "roll-pool", ModelID: model.ID, NodeID: shared.ID, ServedName: "roll-pool", Engine: "vllm", State: "active",
 		Placement: `{"tp":1}`, QuickParams: `{"max_model_len":512}`, Replicas: 1, PlacementStrategy: store.PlacementBinpack,
 		VRAMLimitBytes: 16 << 30, PartitionBackend: accelerator.BackendNVIDIALogical,

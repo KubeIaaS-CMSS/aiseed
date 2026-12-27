@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"hash/fnv"
 	"net/http"
@@ -30,7 +31,8 @@ var overviewTopics = []string{"node", "instance", "deployment"}
 
 // overviewSnapshot is one build of the overview, already encoded.
 type overviewSnapshot struct {
-	body []byte
+	revision grantRevision
+	body     []byte
 	// summary is the build's fleet summary, which the dashboard shows too.
 	summary dto.OverviewSummary
 	etag    string
@@ -45,7 +47,11 @@ type overviewCache struct {
 	dashboard dashboardCache
 	mu        sync.Mutex
 	snapshot  *overviewSnapshot
-	rebuilds  atomic.Int64
+	// tenantSnapshots keeps one cache entry per tenant. A platform-wide
+	// snapshot cannot be reused across tenants because node/card projections
+	// are grant-filtered.
+	tenantSnapshots map[uint]*overviewSnapshot
+	rebuilds        atomic.Int64
 	// sharing is the fleet's sharing stats (scheduling_timeline_sharing.go).
 	sharing sharingCache
 	// activity is the scheduling activity's answers per range
@@ -61,7 +67,7 @@ type overviewCache struct {
 // It is served from a cache (overviewCache); the response carries an ETag, so
 // a poll that finds nothing changed costs a 304. It only reads.
 func (a *apiHandlers) schedulingOverview(w http.ResponseWriter, r *http.Request) {
-	snap, err := a.currentOverview()
+	snap, err := a.currentOverviewForContext(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -78,6 +84,48 @@ func (a *apiHandlers) schedulingOverview(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *apiHandlers) currentOverview() (*overviewSnapshot, error) {
+	return a.currentOverviewForContext(withPlatformInventoryContext(context.Background()))
+}
+
+func (a *apiHandlers) currentOverviewForContext(ctx context.Context) (*overviewSnapshot, error) {
+	// Tenant views are deliberately built outside the platform-wide cache. A
+	// shared snapshot would let one tenant reuse another tenant's node/card
+	// projection; the build already carries the grant-filtered rows.
+	if requestTenantID(ctx) != 0 {
+		tenantID := requestTenantID(ctx)
+		revision, err := a.d.Store.TenantGrantRevision(tenantID)
+		if err != nil {
+			return nil, err
+		}
+		c := &a.overview
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		generation := a.overviewGeneration()
+		if c.tenantSnapshots == nil {
+			c.tenantSnapshots = make(map[uint]*overviewSnapshot)
+		}
+		if snap := c.tenantSnapshots[tenantID]; snap != nil && snap.revision == revision {
+			age := time.Since(snap.at)
+			if age < overviewMaxAge && (generation == snap.generation || age < overviewRefreshFloor) {
+				return snap, nil
+			}
+		}
+		out, err := a.buildOverviewContext(ctx, time.Now().UTC())
+		if err != nil {
+			return nil, err
+		}
+		body, err := json.Marshal(out)
+		if err != nil {
+			return nil, err
+		}
+		sum := fnv.New64a()
+		_, _ = sum.Write(body)
+		snap := &overviewSnapshot{body: body, summary: out.Summary, etag: `"` + strconv.FormatUint(sum.Sum64(), 36) + `"`, at: time.Now().UTC(), generation: generation}
+		snap.revision = revision
+		c.tenantSnapshots[tenantID] = snap
+		c.rebuilds.Add(1)
+		return snap, nil
+	}
 	c := &a.overview
 	c.mu.Lock()
 	defer c.mu.Unlock()

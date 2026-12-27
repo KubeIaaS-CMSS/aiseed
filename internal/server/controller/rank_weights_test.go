@@ -62,7 +62,7 @@ func TestRankScopedWeightsEachRankReadsItsOwnArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID})
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		ModelID: models[0].ID, NodeID: nodes[0].ID, NodeIDs: string(ids), ServedName: "ranked", Engine: "vllm", State: "active",
 		NNodes: 2, MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`, CatalogSelectionSnapshot: string(snapshot),
 	})

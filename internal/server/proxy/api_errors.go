@@ -16,6 +16,7 @@ import (
 // apiError.<CODE> in common.json; the English template is the fallback
 // every other client reads.
 const (
+	ErrorUnauthorized                = messages.ErrorUnauthorized
 	ErrorInvalidAPIKey               = "INVALID_API_KEY"
 	ErrorModelAccessDenied           = "MODEL_ACCESS_DENIED"
 	ErrorModelRequired               = "MODEL_REQUIRED"
@@ -82,6 +83,7 @@ type gatewayError struct {
 }
 
 var gatewayErrors = map[string]gatewayError{
+	ErrorUnauthorized:          {http.StatusUnauthorized, typeAuthentication, "", "a signed-in user and an active tenant are required"},
 	ErrorInvalidAPIKey:         {http.StatusUnauthorized, typeAuthentication, "", "invalid or missing API key"},
 	ErrorModelAccessDenied:     {http.StatusForbidden, typePermission, "model", "this API key may not call model {model}"},
 	ErrorTooManyRequests:       {http.StatusTooManyRequests, typeInvalidRequest, "", "the API key's admission limit is reached; retry later"},

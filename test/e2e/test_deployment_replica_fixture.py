@@ -44,9 +44,26 @@ class Protocol(unittest.TestCase):
     def test_create_lost_response_keeps_name_registered_before_post(self):
         report = {"fake_engine_image_id": "sha256:fixture"}
         holder = {}
-        def wire(base, method, path, token, body=None):
+        remembered = []
+
+        def wire(base, method, path, token, body=None, *, extra_headers=None):
             if path == fixture.containers.NODES:
                 return 201, {"node": {"uuid": "own-node"}, "token": "synthetic-node-secret"}
+            if path == "/api/v1/auth/tenants":
+                self.assertEqual((method, token), ("GET", "admin"))
+                return 200, {"active_tenant_id": 17}
+            if path == "/api/v1/platform/capabilities":
+                self.assertEqual((method, token), ("POST", "admin"))
+                self.assertEqual(body, {"action": "tenant.grants.write", "target_tenant_id": 17,
+                                        "reason": extra_headers["X-Aiseed-Access-Reason"]})
+                return 201, {"capability": "synthetic-grant-proof"}
+            if path == "/api/v1/platform/tenants/17/grants":
+                self.assertEqual((method, token), ("PUT", "admin"))
+                self.assertEqual(extra_headers["X-Aiseed-Platform-Capability"], "synthetic-grant-proof")
+                self.assertEqual(extra_headers["X-Correlation-ID"], "own-run")
+                self.assertEqual(body, {"resource_type": "node", "resource_uuid": "own-node",
+                                        "actions": ["read", "use", "manage"]})
+                return 200, {"id": 3, "tenant_id": 17, "resource_type": "node"}
             if path == fixture.containers.MODELS + "/local":
                 return 201, {"id": 8}
             if path == fixture.containers.APIKEYS:
@@ -63,11 +80,13 @@ class Protocol(unittest.TestCase):
             try:
                 with self.assertRaisesRegex(TimeoutError, "response lost"):
                     fixture.create(SimpleNamespace(base="http://fixture", work=Path(directory)), "admin", "own-run",
-                                   report, holder, Path("agent"), lambda _: None, 1)
+                                   report, holder, Path("agent"), remembered.append, 1)
                 self.assertEqual(report["owned_deployment_name"], "e2e-own-run-deployment")
                 self.assertEqual(report["owned_node_uuid"], "own-node")
                 self.assertEqual(report["owned_model_id"], 8)
                 self.assertEqual(report["owned_image_tag"], "aiseed/e2e-replicas:own-run")
+                self.assertEqual(report["node_fixture_grant"]["tenant_id"], 17)
+                self.assertEqual(remembered, ["synthetic-node-secret", "synthetic-grant-proof", "synthetic-key-secret"])
             finally:
                 holder["log"].close()
 

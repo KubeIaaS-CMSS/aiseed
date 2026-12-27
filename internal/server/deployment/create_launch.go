@@ -53,7 +53,7 @@ func (c *createState) materializeLaunch() error {
 			}
 			c.distNodes, err = c.s.recommendDistributed(c.ctx, c.req, c.dp, c.eng, candidateLaunch, preview, model)
 		} else {
-			c.distNodes, err = c.s.PrepareDistributedDeployRequest(c.req, c.dp)
+			c.distNodes, err = c.s.PrepareDistributedDeployRequestContext(c.ctx, c.req, c.dp)
 		}
 		// A request cancelled or out of time during the recommendation's
 		// trials is not a wrong request.

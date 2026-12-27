@@ -2,7 +2,9 @@ package store
 
 import (
 	"fmt"
+	"math"
 	"sort"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -97,9 +99,14 @@ func (s *Store) createDeploymentWithRequirements(d *Deployment, reqs nodelabel.R
 	if d.PlacementStrategy == "" {
 		d.PlacementStrategy = PlacementSpread
 	}
+	if d.TenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	modelChanged := false
+	auditChainMu.Lock()
+	defer auditChainMu.Unlock()
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		if err := servedNameFree(tx, d.ServedName); err != nil {
+		if err := servedNameFree(tx, d.ServedName, d.TenantID); err != nil {
 			return err
 		}
 		if config != nil && d.TemplateID != 0 {
@@ -118,6 +125,9 @@ func (s *Store) createDeploymentWithRequirements(d *Deployment, reqs nodelabel.R
 		if err := tx.Create(d).Error; err != nil {
 			return err
 		}
+		if err := reserveDeploymentQuotaTx(tx, d); err != nil {
+			return err
+		}
 		rows := requirementRows(d.ID, normalized)
 		if len(rows) > 0 {
 			if err := tx.Create(&rows).Error; err != nil {
@@ -125,11 +135,14 @@ func (s *Store) createDeploymentWithRequirements(d *Deployment, reqs nodelabel.R
 			}
 		}
 		if config == nil || config.modelID == 0 {
-			return nil
+			return appendAuditEventTx(tx, &AuditEvent{TenantID: d.TenantID, ActorTenantID: d.TenantID, Action: "deployment.create", ResourceType: "deployment", ResourceID: fmt.Sprint(d.ID), ResultCode: "OK", Details: auditDetails(map[string]any{"replicas": d.Replicas, "gpu_cards": d.Replicas})})
 		}
 		var err error
 		modelChanged, err = updateModelInferenceConfig(tx, config.modelID, config.operations, config.inputModalities, true)
-		return err
+		if err != nil {
+			return err
+		}
+		return appendAuditEventTx(tx, &AuditEvent{TenantID: d.TenantID, ActorTenantID: d.TenantID, Action: "deployment.create", ResourceType: "deployment", ResourceID: fmt.Sprint(d.ID), ResultCode: "OK", Details: auditDetails(map[string]any{"replicas": d.Replicas, "gpu_cards": d.Replicas})})
 	})
 	if err != nil {
 		return nil, err
@@ -139,6 +152,46 @@ func (s *Store) createDeploymentWithRequirements(d *Deployment, reqs nodelabel.R
 	}
 	s.Bus.PublishChange("deployment", uintKey(d.ID), "created")
 	return d, nil
+}
+
+// reserveDeploymentQuotaTx accounts the desired deployment footprint before
+// the controller starts any replica.
+func reserveDeploymentQuotaTx(tx *gorm.DB, d *Deployment) error {
+	if d.TenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	units, err := deploymentQuotaUnitsTx(tx, d)
+	if err != nil {
+		return err
+	}
+	for _, perReplica := range []int64{d.VRAMLimitBytes, d.CPULimitMillis, d.MemoryLimitBytes, int64(d.NNodes)} {
+		if perReplica > math.MaxInt64/units {
+			return fmt.Errorf("deployment quota footprint overflow")
+		}
+	}
+	amounts := map[string]int64{
+		QuotaDeployments: int64(1),
+		QuotaInstances:   units,
+	}
+	if d.VRAMLimitBytes > 0 {
+		amounts[QuotaGPUMemoryBytes] = d.VRAMLimitBytes * units
+	}
+	if d.CPULimitMillis > 0 {
+		amounts[QuotaCPUMilliCores] = d.CPULimitMillis * units
+	}
+	if d.MemoryLimitBytes > 0 {
+		amounts[QuotaMemoryBytes] = d.MemoryLimitBytes * units
+	}
+	cards := units
+	if d.NNodes > 1 {
+		cards *= int64(d.NNodes)
+	}
+	held, err := deploymentCloudCardsTx(tx, d)
+	if err != nil {
+		return err
+	}
+	amounts[QuotaGPUCards] = max(cards, held)
+	return reserveTenantResourcesTx(tx, d.TenantID, "deployment", d.ID, amounts, time.Now().UTC())
 }
 
 // ServedNameInUseError refuses a new deployment whose served name another
@@ -160,12 +213,12 @@ func (e *ServedNameInUseError) Error() string {
 // deployment keeps its name, since starting it again routes it under that
 // name; one being deleted gives its name up, so a deployment can be
 // recreated under the name of the one it replaces.
-func servedNameFree(tx *gorm.DB, name string) error {
+func servedNameFree(tx *gorm.DB, name string, tenantID uint) error {
 	if name == "" {
 		return nil
 	}
 	var holder Deployment
-	err := tx.Select("id", "name").Where("served_name = ? AND desired_state <> ?", name, string(DeployDeleting)).Order("id").Limit(1).Find(&holder).Error
+	err := tx.Select("id", "name").Where("served_name = ? AND desired_state <> ? AND tenant_id = ?", name, string(DeployDeleting), tenantID).Order("id").Limit(1).Find(&holder).Error
 	if err != nil {
 		return err
 	}

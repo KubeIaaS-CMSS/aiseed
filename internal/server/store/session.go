@@ -12,36 +12,98 @@ import (
 // CreateManagementSession creates a revocable credential after verifying that
 // the password snapshot used at login still matches the account in storage.
 func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
+	activeTenantID, membershipVersion, err := s.defaultTenantForUser(user)
+	if err != nil {
+		return "", nil, err
+	}
+	return s.CreateManagementSessionForTenant(user, activeTenantID, membershipVersion, idleTTL, maxTTL)
+}
+
+// CreateManagementSessionForTenant creates a session bound to one explicitly
+// validated tenant membership. A zero tenant is only a selection session for
+// an account with multiple active memberships; it grants no business access.
+func (s *Store) CreateManagementSessionForTenant(user *User, tenantID uint, membershipVersion uint64, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
 	if user == nil {
 		return "", nil, ErrNotFound
 	}
 	if idleTTL <= 0 || maxTTL <= 0 {
 		return "", nil, errors.New("session lifetimes must be positive")
 	}
-	raw := auth.NewToken(32)
-	if raw == "" {
-		return "", nil, errors.New("could not generate management session credential")
-	}
-	var session ManagementSession
+	var raw string
+	var session *ManagementSession
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current User
-		if err := tx.Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
+		if err := tx.Where("id = ? AND password_hash = ? AND login_status = ?", user.ID, user.PasswordHash, LocalAccountActive).First(&current).Error; err != nil {
 			return sessionLookupError(err)
 		}
+		var err error
 		now := time.Now().UTC()
-		if err := tx.Where("expires_at <= ? OR absolute_expires_at <= ?", now, now).Delete(&ManagementSession{}).Error; err != nil {
-			return err
-		}
-		session = ManagementSession{TokenHash: HashToken(raw), UserID: current.ID, CreatedAt: now, ExpiresAt: now.Add(idleTTL), AbsoluteExpiresAt: now.Add(maxTTL)}
-		if session.ExpiresAt.After(session.AbsoluteExpiresAt) {
-			session.ExpiresAt = session.AbsoluteExpiresAt
-		}
-		return tx.Create(&session).Error
+		raw, session, err = insertManagementSession(tx, &current, tenantID, membershipVersion, idleTTL, now, now.Add(maxTTL))
+		return err
 	})
 	if err != nil {
 		return "", nil, err
 	}
-	return raw, &session, nil
+	return raw, session, nil
+}
+
+func insertManagementSession(db *gorm.DB, user *User, tenantID uint, membershipVersion uint64, idleTTL time.Duration, now, absolute time.Time) (string, *ManagementSession, error) {
+	if !absolute.After(now) {
+		return "", nil, ErrNotFound
+	}
+	if tenantID == 0 {
+		memberships, err := listTenantMemberships(db, user.ID)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(memberships) == 0 {
+			return "", nil, ErrTenantMembershipRequired
+		}
+		if len(memberships) < 2 || membershipVersion != 0 {
+			return "", nil, ErrTenantContextRequired
+		}
+	} else {
+		membership, err := tenantMembershipInDB(db, user.ID, tenantID)
+		if err != nil {
+			return "", nil, err
+		}
+		if membershipVersion != 0 && membershipVersion != membership.Version {
+			return "", nil, ErrTenantMembershipInactive
+		}
+		membershipVersion = membership.Version
+	}
+	if err := db.Where("expires_at <= ? OR absolute_expires_at <= ?", now, now).Delete(&ManagementSession{}).Error; err != nil {
+		return "", nil, err
+	}
+	raw := auth.NewToken(32)
+	if raw == "" {
+		return "", nil, errors.New("could not generate management session credential")
+	}
+	session := &ManagementSession{TokenHash: HashToken(raw), UserID: user.ID, ActiveTenantID: tenantID, MembershipVersion: membershipVersion, CreatedAt: now, ExpiresAt: now.Add(idleTTL), AbsoluteExpiresAt: absolute}
+	if session.ExpiresAt.After(absolute) {
+		session.ExpiresAt = absolute
+	}
+	if err := db.Create(session).Error; err != nil {
+		return "", nil, err
+	}
+	return raw, session, nil
+}
+
+func (s *Store) defaultTenantForUser(user *User) (uint, uint64, error) {
+	if user == nil || user.ID == 0 {
+		return 0, 0, ErrNotFound
+	}
+	memberships, err := s.ListTenantMemberships(user.ID)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(memberships) == 0 {
+		return 0, 0, ErrTenantMembershipRequired
+	}
+	if len(memberships) != 1 {
+		return 0, 0, nil
+	}
+	return memberships[0].TenantID, memberships[0].Version, nil
 }
 
 // ManagementSessionByHash reads the account and session in one database
@@ -73,6 +135,9 @@ func managementSessionByHash(db *gorm.DB, hash string, now time.Time) (*User, *M
 	var user User
 	if err := db.First(&user, session.UserID).Error; err != nil {
 		return nil, nil, sessionLookupError(err)
+	}
+	if user.LoginStatus != LocalAccountActive {
+		return nil, nil, ErrNotFound
 	}
 	return &user, &session, nil
 }

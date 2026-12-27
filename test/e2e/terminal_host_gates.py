@@ -9,9 +9,10 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect
 from local_browser_fixture import ADMIN_PASSWORD, ROOT
 from platform_token_read_revoke import button, check
-from terminal_host_oracles import POLICY, TEXT, NODE_BUSY, GLOBAL_BUSY, OFFLINE, require, policy_contract
+from terminal_host_oracles import POLICY, TEXT, NODE_BUSY, GLOBAL_BUSY, require, policy_contract
 from terminal_host_owner import Owner
 from terminal_host_sessions import Sessions, poll
+from terminal_host import CAPABILITIES, request_host_terminal
 
 
 def labels(locale, namespace):
@@ -95,8 +96,7 @@ def permissions(owner, sessions, admin_context, parent, locale):
     row, text = node_row(page, owner, owner.first, locale)
     # Current product deliberately renders the row entry for readers; access is
     # denied at the admin API boundary. Do not invent a hidden-button contract.
-    path = '/api/v1/nodes/' + owner.first['uuid'] + '/terminal/settings'
-    sessions.expected_http.add((path, 403))
+    sessions.expected_http.add((CAPABILITIES, 403))
     before = {r['id'] for r in owner.audits()}
     record = sessions.popup(page, row, text['action']['terminal'], owner.first, context)
     sessions.denied(record, TEXT[locale]['permission'], 403)
@@ -124,8 +124,8 @@ def keyboard_focus(owner, page, locale):
     control = row.get_by_role('button', name=text['action']['terminal'], exact=True)
     # Theme semver: the ring must derive from the product's own primary token,
     # so a hardcoded or foreign colour cannot pass.
-    tokens = (ROOT / 'ui/src/theme/tokens.ts').read_text()
-    primary = re.search(r'primary:\s*"#([0-9a-fA-F]{6})"', tokens)
+    brand = control.evaluate("el => getComputedStyle(el).getPropertyValue('--brand').trim()")
+    primary = re.fullmatch(r'#([0-9a-fA-F]{6})', brand)
     require(primary is not None, 'no theme primary token to compare the focus ring against')
     base = [int(primary[1][index:index + 2], 16) for index in (0, 2, 4)]
 
@@ -135,8 +135,10 @@ def keyboard_focus(owner, page, locale):
         return [int(part.strip()) for part in found[1].split(',')[:3]]
 
     rest = control.evaluate("el => { const s = getComputedStyle(el); "
-                            "return {width: s.outlineWidth, style: s.outlineStyle, color: s.outlineColor}; }")
-    require(rest['width'] in ('0px', '0') , 'the terminal entry paints an outline before it is focused: ' + str(rest))
+                            "return {width: s.outlineWidth, style: s.outlineStyle, color: s.outlineColor, "
+                            "matches: el.matches(':focus-visible')}; }")
+    require(not rest['matches'] and (rest['style'] == 'none' or rest['width'] in ('0px', '0')),
+            'the terminal entry paints an outline before it is focused: ' + str(rest))
     # Real keyboard navigation only: pointer focus does not set :focus-visible.
     page.locator('body').click(position={'x': 2, 'y': 2})
     focused, presses = False, 0
@@ -159,7 +161,7 @@ def keyboard_focus(owner, page, locale):
     require(max(ring) > max(base), f'focus ring {ring} is not lighter than the theme primary {base}')
     owner.report['keyboard_focus'] = {'entry': text['action']['terminal'], 'tab_presses': presses,
         'theme_primary_rgb': base, 'unfocused': rest, 'focused': seen,
-        'source': 'real Tab keypresses; getComputedStyle ring compared to the theme primary token'}
+        'source': 'real Tab keypresses; computed focus ring compared to the live --brand token'}
 
 
 def session_expiry(owner, page, locale, result):
@@ -263,24 +265,22 @@ def session_expiry(owner, page, locale, result):
             'the draft value was never accepted: ' + repr(grace.input_value()))
     draft_url = page.url
 
-    # Expire the live session, then let a real gesture reach the activity probe.
-    past = '2000-01-01 00:00:00.000000000+00:00'
-    with sqlite3.connect(owner.db) as db:
-        db.execute("UPDATE management_sessions SET expires_at = ?, absolute_expires_at = ? WHERE token_hash = ?",
-                   (past, past, key))
-        db.commit()
-    expiry_probes = []
-    page.on('response', lambda response: expiry_probes.append(
-        [urlsplit(response.url).path, response.status])
-        if urlsplit(response.url).path == '/api/v1/auth/activity' else None)
+    # Wait out the client's activity throttle while the session is still live.
+    # Expiring before that wait lets a background refresh discover the 401
+    # first and disable the activity probe before the gesture.
     page.wait_for_timeout(62000)
-    page.mouse.move(420, 320)
-    page.mouse.click(420, 320)
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline and not any(p[1] == 401 for p in expiry_probes):
-        page.wait_for_timeout(100)
-    require(any(p[1] == 401 for p in expiry_probes),
-            'the activity probe did not report the expired session: ' + json.dumps(expiry_probes))
+    past = '2000-01-01 00:00:00.000000000+00:00'
+    activity_path = '/api/v1/auth/activity'
+    with page.expect_response(lambda response: urlsplit(response.url).path == activity_path
+                              and response.request.method == 'POST', timeout=30000) as expired:
+        with sqlite3.connect(owner.db) as db:
+            changed = db.execute("UPDATE management_sessions SET expires_at = ?, absolute_expires_at = ? WHERE token_hash = ?",
+                                 (past, past, key))
+            require(changed.rowcount == 1, 'the live browser session disappeared before expiry')
+        page.mouse.click(420, 320)
+    require(expired.value.status == 401,
+            'the activity probe did not report the expired session: ' + str(expired.value.status))
+    expiry_probes = [[activity_path, expired.value.status]]
 
     # The expiry dialog appears over the same page, with the form still behind it.
     modal = page.get_by_role('dialog', name=auth_text['sessionExpiredTitle'], exact=True)
@@ -333,6 +333,7 @@ def exercise(parent, server, artifacts, report, locale, first, agent, agent_bin,
         refreshed = sessions.observe(deep['page'], owner.first, wait_for_document=True)
         deep['page'].reload()
         sessions.released(deep, 'client_closed')
+        request_host_terminal(refreshed['page'])
         sessions.connected(refreshed)
         refreshed['page'].close()
         sessions.released(refreshed, 'client_closed')
@@ -372,11 +373,11 @@ def exercise(parent, server, artifacts, report, locale, first, agent, agent_bin,
         permissions(owner, sessions, context, parent, locale)
         missing = {'uuid': 'e2e-' + report['run_id'] + '-missing', 'hostname': 'unused'}
         sessions.expected_http.add(('/api/v1/nodes/' + missing['uuid'], 404))
+        sessions.expected_http.add((CAPABILITIES, 404))
         unknown = sessions.deep(missing)
-        sessions.denied(unknown, OFFLINE)
+        sessions.denied(unknown, None, 404)
         unknown['page'].close()
-        result['unknown_target'] = {'node_detail': 404, 'preflight': 200, 'can_open': False,
-                                    'reason': OFFLINE, 'websocket_count': 0}
+        result['unknown_target'] = {'node_detail': 404, 'capability': 404, 'websocket_count': 0}
         # Runs last: expiring the session deliberately makes later calls 401, so
         # nothing after this point may depend on the login.
         session_expiry(owner, page, locale, result)

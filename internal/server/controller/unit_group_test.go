@@ -46,6 +46,7 @@ func groupFixture(t *testing.T, name string, dep store.Deployment, states [2]str
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node.ID)
 		nodes = append(nodes, node)
 	}
 	nodeIDs, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID})
@@ -164,7 +165,7 @@ func TestDistributedLabelsRejectAllRanksBeforeFirstInstance(t *testing.T) {
 		nodes = append(nodes, node)
 	}
 	ids, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID})
-	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(ids), ServedName: "labels", Engine: "vllm", State: "active", NNodes: 2, MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`}, map[string][]string{"pool": {"inference"}})
+	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(ids), ServedName: "labels", Engine: "vllm", State: "active", NNodes: 2, MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`}, map[string][]string{"pool": {"inference"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +238,7 @@ func TestMultiNodeOfflineRankGetsGraceThenFailsItsGeneration(t *testing.T) {
 		nodes = append(nodes, node)
 	}
 	nodeIDs, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID})
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "offline-grace", ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(nodeIDs),
 		ServedName: "offline-grace", Engine: "vllm", State: "active", NNodes: 2,
 		DistGroup: "offline-grace-group", MasterAddr: managementIP(*nodes[0]), MasterPort: 29500, Placement: `{"tp":2}`,
@@ -420,7 +421,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 		nodes = append(nodes, node)
 	}
 	nodeIDs, _ := json.Marshal([]uint{nodes[0].ID, nodes[1].ID})
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "qwen-dist", ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(nodeIDs),
 		ServedName: "qwen-dist", Engine: "vllm", State: "active", NNodes: 2,
 		DistGroup: "group-a", MasterAddr: "10.0.0.10", MasterPort: 29500,
@@ -620,7 +621,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 		t.Fatalf("deleted deployment lookup error = %v, want ErrNotFound", err)
 	}
 
-	sglang, err := createTestDeployment(t, st, &store.Deployment{
+	sglang, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "qwen-sglang-dist", ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(nodeIDs),
 		ServedName: "qwen-sglang-dist", Engine: "sglang", State: "active", NNodes: 2,
 		DistGroup: "group-sglang", MasterAddr: "10.0.0.10", MasterPort: 29501,
@@ -676,7 +677,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 	// The last allowed attempt leaves every failed leader behind as the
 	// evidence; without it the API would derive a pending deployment from an
 	// active one with no instances, and clients would wait forever.
-	terminal, err := createTestDeployment(t, st, &store.Deployment{
+	terminal, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "terminal-failure", ModelID: model.ID, NodeID: nodes[0].ID, NodeIDs: string(nodeIDs),
 		ServedName: "terminal-failure", Engine: "vllm", State: "active", NNodes: 2,
 		DistGroup: "group-terminal", MasterAddr: "10.0.0.10", MasterPort: 29502,
@@ -753,7 +754,7 @@ func TestDeploymentCleanupFailureDoesNotRepublishUnchangedPendingState(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{Name: "delete-me", NodeID: node.ID, State: "deleting"})
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "delete-me", NodeID: node.ID, State: "deleting"})
 	if err != nil {
 		t.Fatal(err)
 	}

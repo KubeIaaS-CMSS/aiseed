@@ -59,6 +59,7 @@ func TestAcquisitionProviderDeploymentMatrix(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					grantTestNode(t, st, node)
 					if err := st.DB().Create(&store.GPU{NodeID: node.ID, Index: 0, UUID: "GPU-matrix", Name: "NVIDIA H100",
 						Vendor: "nvidia", ComputeCapability: "9.0", ArchID: "sm_90", MemoryTotal: 80 << 30}).Error; err != nil {
 						t.Fatal(err)
@@ -91,7 +92,7 @@ func TestAcquisitionProviderDeploymentMatrix(t *testing.T) {
 							t.Fatal(err)
 						}
 						rec := httptest.NewRecorder()
-						handler(rec, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw)))
+						handler(rec, tenantHTTPRequest(http.MethodPost, path, bytes.NewReader(raw)))
 						return rec
 					}
 					evaluated := call("/api/v1/evaluate", h.evaluate)

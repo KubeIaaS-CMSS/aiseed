@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"aiseed.ai/aiseed/internal/testenv/apiwire"
 )
 
 // TestProcessOutOfBandRecoveryAdoptsDockerContainer exercises the part of the
@@ -132,7 +134,9 @@ func TestProcessOutOfBandRecoveryAdoptsDockerContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentialReq.Header.Set("Authorization", "Bearer "+adminToken)
+	if err := apiwire.AuthorizeNodeOperation(processHTTPClient, base, adminToken, "node.ssh.write", node.UUID, "verify recovery after agent exit", credentialReq); err != nil {
+		t.Fatal(err)
+	}
 	credentialReq.Header.Set("Content-Type", "application/json")
 	credentialResp, err := processHTTPClient.Do(credentialReq)
 	if err != nil {

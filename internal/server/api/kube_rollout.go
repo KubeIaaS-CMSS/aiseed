@@ -26,7 +26,7 @@ func (a *apiHandlers) kubeClusterRollout(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusServiceUnavailable, errNoProviders)
 		return
 	}
-	c, err := a.d.Store.KubeClusterByUUID(chi.URLParam(r, "uuid"))
+	c, err := a.d.Store.KubeClusterByUUIDForTenant(chi.URLParam(r, "uuid"), requestTenantID(r.Context()))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

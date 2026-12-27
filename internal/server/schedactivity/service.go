@@ -98,6 +98,7 @@ func (s *Service) planRange(from, to time.Time, step time.Duration, c coverage) 
 	case fromMS < c.memFrom:
 		resolution = time.Hour
 	}
+	requestedStep := step != 0
 	if step == 0 {
 		step = steps[len(steps)-1]
 		for _, candidate := range steps {
@@ -107,7 +108,13 @@ func (s *Service) planRange(from, to time.Time, step time.Duration, c coverage) 
 			}
 		}
 	}
-	step = max(step, resolution)
+	// A caller-supplied step is part of the API contract even when this
+	// service has no historical source at that resolution (tenant-scoped
+	// reads intentionally use the in-memory tracker only). Automatic ranges
+	// still clamp to the oldest available source below.
+	if !requestedStep || s.Stats != nil {
+		step = max(step, resolution)
+	}
 	p := plan{step: step.Milliseconds(), to: toMS, beyond: fromMS < c.dailyFrom}
 	if step%(24*time.Hour) == 0 {
 		day := rollup.DayOf(from, c.loc)
@@ -178,6 +185,49 @@ func (s *Service) Activity(ctx context.Context, from, to time.Time, step time.Du
 	return out, nil
 }
 
+// ActivityForTenant is the tenant-scoped counterpart of Activity. It uses
+// tenant-attributed tracker buckets and tenant-partitioned stats rollups so a
+// request can keep its requested bucket size without rebuilding from the raw
+// event log or mixing another tenant's history.
+func (s *Service) ActivityForTenant(ctx context.Context, from, to time.Time, step time.Duration, topN int, tenantID uint) (dto.SchedulingActivity, error) {
+	if tenantID == 0 {
+		return dto.SchedulingActivity{}, store.ErrTenantContextRequired
+	}
+	c := s.coverage(s.Now())
+	p := s.planRange(from, to, step, c)
+	reasons := store.ActivityReasons()
+	counts := make([][]int64, p.n)
+	for i := range counts {
+		counts[i] = make([]int64, len(reasons))
+	}
+	cards := map[store.EventCard]int64{}
+	s.Tracker.AddReasonsForTenant(tenantID, p.memFrom, p.to, p.align, p.step, counts)
+	s.Tracker.AddCardsForTenant(tenantID, p.memFrom, p.to, cards)
+	if err := s.addStoredForTenant(ctx, p, c.loc, counts, cards, tenantID); err != nil {
+		return dto.SchedulingActivity{}, err
+	}
+	out := dto.SchedulingActivity{
+		From: time.UnixMilli(p.align).UTC(), To: to.UTC(), BucketSeconds: p.step / 1000,
+		Reasons: make([]dto.ActivityReason, len(reasons)), Buckets: make([]dto.ActivityBucket, p.n),
+		TopCards: []dto.ActivityCard{}, BeyondRetention: p.beyond,
+	}
+	for i, r := range reasons {
+		out.Reasons[i].Key = string(r)
+	}
+	for i := range counts {
+		out.Buckets[i] = dto.ActivityBucket{Start: time.UnixMilli(p.align + int64(i)*p.step).UTC(), Counts: counts[i]}
+		for r, n := range counts[i] {
+			out.Reasons[r].Count += n
+		}
+	}
+	top, err := s.topCardsForTenant(cards, topN, tenantID)
+	if err != nil {
+		return dto.SchedulingActivity{}, err
+	}
+	out.TopCards = top
+	return out, nil
+}
+
 // addStored adds the hour and day rows of the part of the range before the
 // memory.
 func (s *Service) addStored(ctx context.Context, p plan, loc *time.Location, counts [][]int64, cards map[store.EventCard]int64) error {
@@ -220,6 +270,46 @@ func (s *Service) addStored(ctx context.Context, p plan, loc *time.Location, cou
 	return nil
 }
 
+func (s *Service) addStoredForTenant(ctx context.Context, p plan, loc *time.Location, counts [][]int64, cards map[store.EventCard]int64, tenantID uint) error {
+	if s.Stats == nil {
+		return nil
+	}
+	add := func(at int64, reason string, n int64) {
+		r := store.ActivityReasonIndex(store.ActivityReason(reason))
+		if i := (at - p.align) / p.step; r >= 0 && i >= 0 && int(i) < len(counts) {
+			counts[i][r] += n
+		}
+	}
+	if p.hoursFrom < p.memFrom {
+		r := statsdb.Range{From: p.hoursFrom, To: p.memFrom}
+		rows, err := s.Stats.SchedulingReasonsForTenant(ctx, tenantID, r)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			add(row.Bucket, row.Reason, row.Events)
+		}
+		if err := addCardsForTenant(ctx, s.Stats, r, cards, tenantID); err != nil {
+			return err
+		}
+	}
+	if p.daysFrom < p.hoursFrom {
+		r := statsdb.Range{Daily: true, From: int64(rollup.DayOf(time.UnixMilli(p.daysFrom), loc)), To: int64(rollup.DayOf(time.UnixMilli(p.hoursFrom), loc))}
+		rows, err := s.Stats.SchedulingReasonsForTenant(ctx, tenantID, r)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			start, _ := rollup.Day(row.Bucket).Bounds(loc)
+			add(start, row.Reason, row.Events)
+		}
+		if err := addCardsForTenant(ctx, s.Stats, r, cards, tenantID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func addCards(ctx context.Context, stats *statsdb.Store, r statsdb.Range, into map[store.EventCard]int64) error {
 	rows, err := stats.SchedulingCards(ctx, r)
 	if err != nil {
@@ -231,8 +321,55 @@ func addCards(ctx context.Context, stats *statsdb.Store, r statsdb.Range, into m
 	return nil
 }
 
-// topCards are the n cards with the most switches, named.
-func (s *Service) topCards(cards map[store.EventCard]int64, n int) ([]dto.ActivityCard, error) {
+func addCardsForTenant(ctx context.Context, stats *statsdb.Store, r statsdb.Range, into map[store.EventCard]int64, tenantID uint) error {
+	rows, err := stats.SchedulingCardsForTenant(ctx, tenantID, r)
+	if err != nil {
+		return err
+	}
+	for _, c := range rows {
+		into[store.EventCard{NodeUUID: c.NodeUUID, GPU: c.GPU}] += c.Switches
+	}
+	return nil
+}
+
+// Filter before ranking so hidden cards neither occupy a slot nor
+// disclose their presence via a short page.
+func (s *Service) topCardsForTenant(cards map[store.EventCard]int64, n int, tenantID uint) ([]dto.ActivityCard, error) {
+	if len(cards) == 0 {
+		return []dto.ActivityCard{}, nil
+	}
+	if s.Store == nil {
+		return nil, store.ErrTenantContextRequired
+	}
+	seen := map[string]bool{}
+	var uuids []string
+	for c := range cards {
+		if !seen[c.NodeUUID] {
+			seen[c.NodeUUID] = true
+			uuids = append(uuids, c.NodeUUID)
+		}
+	}
+	nodes, err := s.Store.MetricNodesForTenant(tenantID, uuids)
+	if err != nil {
+		return nil, err
+	}
+	visible := make(map[store.EventCard]int64, len(cards))
+	for uuid, node := range nodes {
+		for _, g := range node.GPUs {
+			key := store.EventCard{NodeUUID: uuid, GPU: g.Index}
+			if count := cards[key]; count > 0 {
+				visible[key] = count
+			}
+		}
+	}
+	list := rankCards(visible, n)
+	for i := range list {
+		list[i].Node = nodes[list[i].NodeUUID].DisplayName()
+	}
+	return list, nil
+}
+
+func rankCards(cards map[store.EventCard]int64, n int) []dto.ActivityCard {
 	list := make([]dto.ActivityCard, 0, len(cards))
 	for c, switches := range cards {
 		if switches > 0 {
@@ -251,6 +388,11 @@ func (s *Service) topCards(cards map[store.EventCard]int64, n int) ([]dto.Activi
 	if len(list) > n {
 		list = list[:n]
 	}
+	return list
+}
+
+func (s *Service) topCards(cards map[store.EventCard]int64, n int) ([]dto.ActivityCard, error) {
+	list := rankCards(cards, n)
 	if len(list) == 0 || s.Store == nil {
 		return list, nil
 	}

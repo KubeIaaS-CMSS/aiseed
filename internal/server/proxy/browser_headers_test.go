@@ -45,7 +45,7 @@ func TestEngineRequestsCarryNoBrowserContext(t *testing.T) {
 	defer st.Close()
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/omni", Name: "omni", Operations: `[{"type":"openai.chat"}]`})
 	node, _ := st.RegisterNode("browser-headers-node", store.HashToken("node"), "browser-headers-node")
-	dep, _ := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "callable", State: "active"})
+	dep, _ := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "callable", State: "active"}))
 	desired, _ := json.Marshal(proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{APIContract: json.RawMessage(`{"operations":[{"type":"openai.chat"}]}`)}})
 	if _, err := st.CreateInstance(&store.Instance{UUID: "omni-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, Ports: "[30000]", DesiredStateJSON: string(desired)}); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestEngineRequestsCarryNoBrowserContext(t *testing.T) {
 		auth    string
 	}{
 		{name: "public gateway", handler: p.Handler(), path: "/v1/chat/completions", auth: "Bearer " + apiKey},
-		{name: "console playground", handler: p.PlaygroundHandler(nil), path: "/api/v1/playground/v1/chat/completions"},
+		{name: "console playground", handler: playgroundTestHandler(t, st, p.PlaygroundHandler(nil)), path: "/api/v1/playground/v1/chat/completions"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mu.Lock()

@@ -14,7 +14,7 @@ Object.defineProperty(globalThis, "Document", { value: dom.window.Document, conf
 fx.installCanvas(dom);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { MemoryRouter, Route, Routes } = await import("react-router-dom");
+const { BrowserRouter, MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
 const { getInstanceByDom } = await import("echarts/core");
 const { api } = await import("../src/api.ts");
 const { analyticsApi } = await import("../src/analyticsApi.ts");
@@ -48,6 +48,11 @@ function mount(url: string) {
     </I18nextProvider>,
   );
   return userEvent.setup();
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}{location.search}</output>;
 }
 
 const stat = (key: string) => within(document.querySelector(`[data-stat="${key}"]`) as HTMLElement);
@@ -195,6 +200,25 @@ test("quality cards show the success rate, the percentiles in seconds and dashes
   assert.ok(stat("e2e").getByText("5.20 / 18.75 s"));
   assert.ok(stat("errors").getByText("20"));
   assert.ok(stat("errors").getByText(i18n.t("analytics:quality.cards.errorShare", { rate: "2.0%" })));
+});
+
+test("changing an analytics tab creates one browser history entry", async () => {
+  stub();
+  window.history.replaceState(null, "", "/analytics/quality");
+  const before = window.history.length;
+  render(
+    <I18nextProvider i18n={i18n}>
+      <BrowserRouter>
+        <LocationProbe />
+        <Routes><Route path="/analytics/:tab?" element={<AnalyticsPage now={() => fx.NOW} />} /></Routes>
+      </BrowserRouter>
+    </I18nextProvider>,
+  );
+  const user = userEvent.setup();
+  await waitFor(() => assert.equal(screen.getByTestId("location").textContent, "/analytics/quality"));
+  await user.click(screen.getByRole("tab", { name: "GPU utilization" }));
+  await waitFor(() => assert.equal(screen.getByTestId("location").textContent, "/analytics/gpus"));
+  assert.equal(window.history.length, before + 1);
 });
 
 test("a deployment with no requests shows dashes, not zeros, for what was not measured", async () => {

@@ -28,7 +28,7 @@ func sourcesDeployment(sources ...string) *store.Deployment {
 	snapshot, _ := json.Marshal(map[string]any{
 		"template_id": 7, "spec_source": "user", "spec_name": "general", "image": sourcesImage, "image_sources": sources,
 	})
-	return &store.Deployment{
+	return &store.Deployment{TenantID: 1,
 		Name: "chat", ServedName: "chat", Engine: "vllm", Image: sourcesImage, State: store.DeployActive,
 		TemplateID: 7, TemplateSpecSource: "user", TemplateSpecName: "general", CatalogSelectionSnapshot: string(snapshot),
 	}
@@ -79,7 +79,7 @@ func TestImageSourcesOutdatedComparesTheSnapshotWithTheSpecNow(t *testing.T) {
 		{"the deployment and the spec moved to an image the snapshot does not record", recordedForAnotherImage, store.TemplateSpecImage{Image: "vllm/vllm-openai:v0.11.0", ImageSources: specSources(newSource)}, true, false},
 		{"the deployment is being deleted", deleting, onImage(newSource), true, false},
 		{"a snapshot from no template", noTemplate, onImage(newSource), true, false},
-		{"no snapshot", &store.Deployment{Image: sourcesImage, TemplateID: 7, TemplateSpecName: "general"}, onImage(newSource), true, false},
+		{"no snapshot", &store.Deployment{TenantID: 1, Image: sourcesImage, TemplateID: 7, TemplateSpecName: "general"}, onImage(newSource), true, false},
 		{"undecodable spec sources", sourcesDeployment(oldSource), store.TemplateSpecImage{Image: sourcesImage, ImageSources: "not json"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,7 +118,7 @@ func sourcesFixture(t *testing.T) (*Service, *store.Store, *store.Deployment) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Deps{Store: st}), st, created
+	return New(Deps{Store: st, TenantID: testTenantIDContext(st)}), st, created
 }
 
 // A refresh writes the spec's current sources into the snapshot and leaves
@@ -168,7 +168,7 @@ func TestRefreshImageSourcesTakesTheSpecsCurrentSources(t *testing.T) {
 // A deployment with nothing to refresh is a conflict; missing rows are not found.
 func TestRefreshImageSourcesRefusals(t *testing.T) {
 	svc, st, _ := sourcesFixture(t)
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm", Image: sourcesImage, State: store.DeployActive})
+	plain, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm", Image: sourcesImage, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func (c *Controller) deploymentModels(dep *store.Deployment, primary *store.Mode
 		return nil, err
 	}
 	if ids[0] != primary.ID {
-		rankModel, err := c.store.GetModel(ids[0])
+		rankModel, err := c.modelForDeployment(dep, ids[0])
 		if err != nil {
 			return nil, fmt.Errorf("deployment %d rank %d model %d: %w", dep.ID, rank, ids[0], err)
 		}
@@ -32,7 +32,7 @@ func (c *Controller) deploymentModels(dep *store.Deployment, primary *store.Mode
 	}
 	models := []*store.Model{primary}
 	for _, id := range ids[1:] {
-		model, err := c.store.GetModel(id)
+		model, err := c.modelForDeployment(dep, id)
 		if err != nil {
 			return nil, err
 		}

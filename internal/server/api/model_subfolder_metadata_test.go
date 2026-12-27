@@ -117,7 +117,7 @@ func TestQuickRegisterSubfolderRefreshStoresTheSubfolderWeightSize(t *testing.T)
 			register := func(subfolder string) dto.Model {
 				body := fmt.Sprintf(`{"source":%q,"source_id":"ISTA-DASLab/Quants","revision":%q,"artifact_subfolder":%q}`, source, revision, subfolder)
 				rec := httptest.NewRecorder()
-				h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+				h.quickRegisterModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
 				if rec.Code != http.StatusCreated {
 					t.Fatalf("quick register %q = %d %s", subfolder, rec.Code, rec.Body.String())
 				}
@@ -155,7 +155,7 @@ func TestRefreshModelMetadataKeepsTheSubfolderScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st, FetchModelMeta: fetchFrom(hub)}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.refreshModelMetadata(rec, req)
@@ -183,7 +183,7 @@ func TestBrowserMetadataRefreshDoesNotReplaceASubfolderWeightSize(t *testing.T) 
 	}
 	h := apiHandlers{d: Deps{Store: st}}
 	body := fmt.Sprintf(`{"readme":"# quants","weight_bytes":%d,"browser_metadata":true}`, subfolderWholeBytes)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.refreshModelMetadata(rec, req)

@@ -73,8 +73,9 @@ func (c ResidencySwitches) TookPartInYields() bool { return c.Yielded > 0 || c.Y
 
 // ResidencyDeployment is what the timeline names a deployment by.
 type ResidencyDeployment struct {
-	ID   uint
-	Name string
+	ID       uint
+	TenantID uint
+	Name     string
 	// Yield is its yield policy; empty for a deleted deployment, whose policy
 	// is not kept.
 	Yield string
@@ -99,7 +100,7 @@ func (s *Store) ResidencyDeployments(ids []uint) (map[uint]ResidencyDeployment, 
 		return nil, err
 	}
 	for _, d := range live {
-		out[d.ID] = ResidencyDeployment{ID: d.ID, Name: d.Name, Yield: d.Policy().Yield, Since: d.CreatedAt.UTC()}
+		out[d.ID] = ResidencyDeployment{ID: d.ID, TenantID: d.TenantID, Name: d.Name, Yield: d.Policy().Yield, Since: d.CreatedAt.UTC()}
 	}
 	var gone []DeletedDeployment
 	if err := s.reader().Where("id IN ?", ids).Find(&gone).Error; err != nil {
@@ -107,7 +108,7 @@ func (s *Store) ResidencyDeployments(ids []uint) (map[uint]ResidencyDeployment, 
 	}
 	for _, d := range gone {
 		if _, ok := out[d.ID]; !ok {
-			out[d.ID] = ResidencyDeployment{ID: d.ID, Name: d.Name, Deleted: true, Until: d.DeletedAt.UTC()}
+			out[d.ID] = ResidencyDeployment{ID: d.ID, TenantID: d.TenantID, Name: d.Name, Deleted: true, Until: d.DeletedAt.UTC()}
 		}
 	}
 	return out, nil

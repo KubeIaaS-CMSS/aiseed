@@ -20,11 +20,12 @@ func TestCopyIntoDisabledStorageRefused(t *testing.T) {
 			if _, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: f.model.ID, StorageID: f.nfs.ID, State: proto.MFPresent, Path: "model"}); err != nil {
 				t.Fatal(err)
 			}
+			f.grantStorage(t, f.nfs.ID, target.ID)
 			dst := store.FileRef{StorageID: target.ID}
 			if kind == proto.StorageLocal {
 				dst.NodeID = f.node.ID
 			}
-			if _, err := f.c.Transfers().Copy(t.Context(), f.model.ID, store.FileRef{StorageID: f.nfs.ID}, dst, -1); !errors.Is(err, store.ErrStorageDisabled) {
+			if _, err := f.c.Transfers().CopyForTenant(t.Context(), f.model.TenantID, f.model.ID, store.FileRef{StorageID: f.nfs.ID}, dst, -1); !errors.Is(err, store.ErrStorageDisabled) {
 				t.Fatalf("copy into disabled %s: %v", kind, err)
 			}
 			if len(f.hub.calls) > 0 || len(f.hub.updates) > 0 {

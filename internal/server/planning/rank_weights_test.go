@@ -47,7 +47,7 @@ func TestRankModelIDsFollowTheRank(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, _ := json.Marshal([]uint{3, 4})
-	dep := &store.Deployment{ID: 1, ModelID: 10, NNodes: 2, NodeIDs: string(ids), CatalogSelectionSnapshot: string(snapshot)}
+	dep := &store.Deployment{TenantID: 1, ID: 1, ModelID: 10, NNodes: 2, NodeIDs: string(ids), CatalogSelectionSnapshot: string(snapshot)}
 	for rank, want := range []uint{10, 11} {
 		got, err := RankModelIDs(dep, rank)
 		if err != nil || len(got) != 1 || got[0] != want {
@@ -78,7 +78,7 @@ func TestRankModelIDsFollowTheRank(t *testing.T) {
 	}
 	// A broken binding is an error, not a silent fallback to rank 0's model.
 	broken, _ := deploy.CatalogSelection{RankWeights: []deploy.RankWeight{{Rank: 0, StoreModelID: 10}, {Rank: 1}}}.Encode()
-	if _, err := DeploymentModelIDs(&store.Deployment{ModelID: 10, CatalogSelectionSnapshot: string(broken)}); err == nil {
+	if _, err := DeploymentModelIDs(&store.Deployment{TenantID: 1, ModelID: 10, CatalogSelectionSnapshot: string(broken)}); err == nil {
 		t.Fatal("a rank without a model binding was accepted")
 	}
 }

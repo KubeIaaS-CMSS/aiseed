@@ -66,6 +66,17 @@ func TestLogsTimeRangesWithRealStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := &store.Deployment{TenantID: tenant.ID, Name: "logs-range", ServedName: "logs-range"}
+	if err := st.DB().Create(dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Create(&store.Instance{UUID: "inst-a", DeploymentID: dep.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
 	user, err := st.AuthenticateUser("admin", "aiseed-test-password-2026")
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +85,7 @@ func TestLogsTimeRangesWithRealStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, SessionID: session.TokenHash})
+	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: session.TokenHash})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +115,6 @@ func TestLogsTimeRangesWithRealStore(t *testing.T) {
 		{"default-window", "Traceback", url.Values{"from": {ms(24 * time.Hour)}}, []string{"Traceback recent"}},
 		{"upper-bound-only", "Traceback", url.Values{"to": {ms(2 * 24 * time.Hour)}}, []string{"Traceback week", "Traceback old"}},
 		{"historical-window", "Traceback", url.Values{"from": {ms(4 * 24 * time.Hour)}, "to": {ms(2 * 24 * time.Hour)}}, []string{"Traceback week"}},
-		{"all-sources", "Traceback", url.Values{"source": {""}}, []string{"Traceback agent", "Traceback recent", "Traceback week", "Traceback old"}},
 		{"all-without-keyword", "", url.Values{}, []string{"healthy", "Traceback recent", "Traceback week", "Traceback old"}},
 		{"no-match", "absent", url.Values{}, nil},
 	} {

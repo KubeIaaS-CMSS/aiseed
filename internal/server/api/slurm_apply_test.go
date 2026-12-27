@@ -122,7 +122,7 @@ func newApplyRigFor(t *testing.T, drv *applyDriver, registered provider.Driver) 
 func (r *applyRig) create(cluster string) (uuid string, entry map[string]any) {
 	r.t.Helper()
 	body := fmt.Sprintf(`{"name":"ehpc-%s","server_url":"https://gw.example:8800","provider_id":%d,"provider_cluster_id":%q}`, cluster, r.providerID, cluster)
-	rec := r.do(r.session, http.MethodPost, "/api/v1/slurm/clusters", body)
+	rec := withPlatformResourceGrant(r.t, r.st, store.ResourceTypeSlurmCluster, r.do(r.session, http.MethodPost, "/api/v1/slurm/clusters", body))
 	if rec.Code != http.StatusCreated {
 		r.t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -291,6 +291,7 @@ func TestApplySlurmClusterNeedsADriverThatRunsCommands(t *testing.T) {
 		t.Fatal(rec.Body)
 	}
 	rec := rig.do(session, http.MethodPost, "/api/v1/slurm/clusters", fmt.Sprintf(`{"name":"e","server_url":"https://gw.example:8800","provider_id":%d,"provider_cluster_id":"ehpc-sz-1"}`, p.ID))
+	rec = withPlatformResourceGrant(t, rig.st, store.ResourceTypeSlurmCluster, rec)
 	entry := decodeMap(t, rec.Body.Bytes())
 	if entry["can_apply"] != false {
 		t.Fatalf("can_apply = %v", entry["can_apply"])

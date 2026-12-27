@@ -51,7 +51,7 @@ func createTemplateDeployment(t *testing.T, h *apiHandlers, body map[string]any)
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create=%d: %s", rec.Code, rec.Body.String())
 	}
@@ -121,7 +121,7 @@ func TestQuickRegisteredTemplateWeightsTakeTheTemplateOperations(t *testing.T) {
 		}, nil
 	}
 	rec := httptest.NewRecorder()
-	h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(
+	h.quickRegisterModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(
 		`{"source":"modelscope","source_id":"Acme/Embed","revision":"0123456789abcdef0123456789abcdef01234567"}`)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("quick register=%d: %s", rec.Code, rec.Body.String())

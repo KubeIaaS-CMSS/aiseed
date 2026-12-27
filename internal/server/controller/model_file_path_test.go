@@ -18,6 +18,7 @@ func TestCopyModelFileRejectsOccupiedSharedPath(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newStorageControllerFixture(t)
+			f.grantStorage(t, f.nfs.ID)
 			writer := f.node
 			if peer {
 				writer = f.other
@@ -36,7 +37,7 @@ func TestCopyModelFileRejectsOccupiedSharedPath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = f.c.Transfers().Copy(context.Background(), f.model.ID,
+			_, err = f.c.Transfers().CopyForTenant(context.Background(), f.model.TenantID, f.model.ID,
 				store.FileRef{StorageID: local, NodeID: f.node.ID}, store.FileRef{StorageID: f.nfs.ID}, -1)
 			var conflict *store.ModelFilePathOccupiedError
 			if !errors.As(err, &conflict) || conflict.Path != path || conflict.ModelID != owner.ID {

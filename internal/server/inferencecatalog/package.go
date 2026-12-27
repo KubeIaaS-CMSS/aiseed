@@ -285,6 +285,12 @@ func packPackage(writer io.Writer, fsys fs.FS) (pkg Package, err error) {
 		if walkErr != nil {
 			return walkErr
 		}
+		if isPackageNoiseFile(name, entry) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if name == "." || entry.IsDir() {
 			return nil
 		}
@@ -485,7 +491,16 @@ func validatePackageAssets(fsys fs.FS, catalog *FlatCatalog, partial map[string]
 		}
 	}
 	return fs.WalkDir(fsys, "models", func(name string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil || entry.IsDir() || !strings.Contains(name, "/assets/") {
+		if walkErr != nil {
+			return walkErr
+		}
+		if isPackageNoiseFile(name, entry) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() || !strings.Contains(name, "/assets/") {
 			return walkErr
 		}
 		if _, ok := referenced[name]; !ok {

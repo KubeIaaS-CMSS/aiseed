@@ -42,7 +42,7 @@ func multiNodeSleepFixture(t *testing.T, leaderLevel int) (*store.Store, *store.
 		}
 		nodes = append(nodes, node)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "multi", ModelID: 1, NodeID: nodes[0].ID, ServedName: "multi", Engine: "vllm", Sleepable: true, State: "active", NNodes: 2, Replicas: 2, DesiredSleep: 1})
+	dep, err := st.CreateDeployment(planningTenantize(t, st, &store.Deployment{TenantID: 1, Name: "multi", ModelID: 1, NodeID: nodes[0].ID, ServedName: "multi", Engine: "vllm", Sleepable: true, State: "active", NNodes: 2, Replicas: 2, DesiredSleep: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestAFollowerGivesItsCardUpWithItsLeader(t *testing.T) {
 // wake is refused.
 func TestAPartialWakeAdmitsAMultiNodeReplicaWhole(t *testing.T) {
 	st, _, nodeB, rows := multiNodeSleepFixture(t, 1)
-	tenant, err := st.CreateDeployment(&store.Deployment{Name: "tenant", ModelID: 2, NodeID: nodeB.ID, ServedName: "tenant", Engine: "vllm", State: "active"})
+	tenant, err := st.CreateDeployment(planningTenantize(t, st, &store.Deployment{TenantID: 1, Name: "tenant", ModelID: 2, NodeID: nodeB.ID, ServedName: "tenant", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}

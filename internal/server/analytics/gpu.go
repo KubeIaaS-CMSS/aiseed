@@ -112,6 +112,30 @@ func (s *Service) GPUs(ctx context.Context, q GPUQuery) (dto.GPUAnalytics, error
 	if err != nil {
 		return dto.GPUAnalytics{}, err
 	}
+	if q.Query.TenantID != 0 {
+		nodes, err := s.Store.FreshFleetNodesForTenant(q.Query.TenantID)
+		if err != nil {
+			return dto.GPUAnalytics{}, err
+		}
+		allowed := make(map[string]bool, len(nodes))
+		for _, node := range nodes {
+			allowed[node.UUID] = true
+		}
+		if q.NodeUUIDs == nil {
+			q.NodeUUIDs = make([]string, 0, len(allowed))
+			for uuid := range allowed {
+				q.NodeUUIDs = append(q.NodeUUIDs, uuid)
+			}
+		} else {
+			filtered := q.NodeUUIDs[:0]
+			for _, uuid := range q.NodeUUIDs {
+				if allowed[uuid] {
+					filtered = append(filtered, uuid)
+				}
+			}
+			q.NodeUUIDs = filtered
+		}
+	}
 	sc, err := s.gpuScope(q)
 	if err != nil {
 		return dto.GPUAnalytics{}, err

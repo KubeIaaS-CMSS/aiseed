@@ -3,7 +3,10 @@ package store
 import "time"
 
 type BenchmarkRun struct {
-	ID           uint   `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
+	// TenantID is the ownership boundary for the benchmark run. Points and
+	// retained detail are derived from this run and do not duplicate it.
+	TenantID     uint   `gorm:"not null;default:0;index"`
 	Name         string `gorm:"size:128"`
 	TargetKind   string `gorm:"size:16;index"`
 	DeploymentID uint   `gorm:"index"`

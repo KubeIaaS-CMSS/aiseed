@@ -35,15 +35,17 @@ func newSaveToRig(t *testing.T) *saveToRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/model", Revision: "main"})
+	model, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/model", Revision: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	nfs, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/aiseed/team-nfs", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, nfs.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	return &saveToRig{st: st, node: node, model: model, nfs: nfs,
 		h: &apiHandlers{d: Deps{Store: st, Online: func(string) bool { return true }}}}
 }

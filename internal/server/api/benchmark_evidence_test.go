@@ -28,7 +28,7 @@ import (
 // Exercise the real server-origin execution, persistence, API projection,
 // JSONL and all report formats against a streaming OpenAI-compatible fixture.
 func TestBenchmarkEvidenceServerExecutionToReport(t *testing.T) {
-	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	endpoint := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
 			http.NotFound(w, r)
 			return

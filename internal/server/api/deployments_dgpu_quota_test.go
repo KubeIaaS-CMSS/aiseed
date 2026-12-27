@@ -25,7 +25,7 @@ func putDGPUQuota(t *testing.T, h *apiHandlers, id uint, body string) (int, stri
 	t.Helper()
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(id))
-	req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/dgpu", id), strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/dgpu", id), strings.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
 	h.setDeploymentDGPUQuota(rec, req)
@@ -43,7 +43,7 @@ func quotaFixture(t *testing.T) (*apiHandlers, *store.Store, dto.Deployment) {
 	st := h.d.Store
 	rec := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"name":"sliced","model_id":%d,"engine":"vllm","node_uuid":"quota-node","quick_params":{},"vram_limit_gib":8}`, modelID)
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -55,7 +55,7 @@ func quotaFixture(t *testing.T) (*apiHandlers, *store.Store, dto.Deployment) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateDeployment(&store.Deployment{Name: "neighbour", ModelID: modelID, NodeID: node.ID, Engine: "vllm", VRAMLimitBytes: 40 << 30, PartitionBackend: accelerator.BackendNVIDIALogical})
+	other, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "neighbour", ModelID: modelID, NodeID: node.ID, Engine: "vllm", VRAMLimitBytes: 40 << 30, PartitionBackend: accelerator.BackendNVIDIALogical})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,14 +303,14 @@ func TestDGPUQuotaRefusals(t *testing.T) {
 		t.Errorf("unknown deployment = %d", status)
 	}
 	node, _ := st.NodeByUUID("quota-node")
-	whole, err := st.CreateDeployment(&store.Deployment{Name: "whole", ModelID: dep.ModelID, NodeID: node.ID, Engine: "vllm"})
+	whole, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "whole", ModelID: dep.ModelID, NodeID: node.ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if status, body := putDGPUQuota(t, h, whole.ID, `{"vram_limit_gib":8}`); status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorDGPUQuotaNotPartitioned+`"`) {
 		t.Errorf("whole-card = %d %s", status, body)
 	}
-	multi, err := st.CreateDeployment(&store.Deployment{Name: "multi", ModelID: dep.ModelID, NodeID: node.ID, Engine: "vllm", NNodes: 2, VRAMLimitBytes: 8 << 30})
+	multi, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "multi", ModelID: dep.ModelID, NodeID: node.ID, Engine: "vllm", NNodes: 2, VRAMLimitBytes: 8 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestDGPUQuotaRefusals(t *testing.T) {
 		t.Fatalf("a refused change was stored: %d", row.VRAMLimitBytes)
 	}
 	rec := httptest.NewRecorder()
-	Router(Deps{Store: st}).ServeHTTP(rec, httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/dgpu", dep.ID), strings.NewReader(`{"vram_limit_gib":12}`)))
+	Router(Deps{Store: st}).ServeHTTP(rec, tenantHTTPRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/dgpu", dep.ID), strings.NewReader(`{"vram_limit_gib":12}`)))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated = %d", rec.Code)
 	}
@@ -371,7 +371,7 @@ func TestDGPUQuotaUIFixtures(t *testing.T) {
 	}
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(dep.ID))
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil)
+	req := tenantHTTPRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d", dep.ID), nil)
 	rec := httptest.NewRecorder()
 	h.getDeployment(rec, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)))
 	if rec.Code != http.StatusOK {

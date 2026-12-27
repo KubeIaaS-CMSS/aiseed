@@ -151,6 +151,14 @@ func TestAModuleLearnsTheFleetFromTheHost(t *testing.T) {
 		t.Fatalf("insert: event %+v, fleet %+v", inserted, got)
 	}
 	uuid := got[0].UUID
+	var tenant store.Tenant
+	if err := e.Store().DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Store().GrantTenantResource(tenant.ID, inserted.NodeID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
 
 	reportCards(t, e, uuid, 2)
 	if c := next(); c != (store.NodeFleetChange{NodeID: inserted.NodeID, Kind: store.NodeFactsChanged}) {

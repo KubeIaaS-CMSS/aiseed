@@ -134,7 +134,7 @@ func (d *apiPrecheckErrorProviderDriver) ListInstances(context.Context, provider
 
 func TestProviderKindsEndpointReturnsSchema(t *testing.T) {
 	h := apiHandlers{d: Deps{Providers: provider.NewService(nil, nil)}}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/providers/kinds", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/providers/kinds", nil)
 	rec := httptest.NewRecorder()
 
 	h.providerKinds(rec, req)
@@ -233,7 +233,7 @@ func TestAddProviderAcceptsEndpointAndExtra(t *testing.T) {
 		"api_key":"key",
 		"extra":{"ssh_password":"secret"}
 	}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers", bytes.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 
 	h.addProvider(rec, req)
@@ -271,10 +271,10 @@ func TestListProvidersIncludesCountsAndTimestamps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProvider(&store.Provider{Name: "provider", Kind: "runpod", CredsCipher: "cipher"}); err != nil {
+	if _, err := st.CreateProvider(&store.Provider{TenantID: 1, Name: "provider", Kind: "runpod", CredsCipher: "cipher"}); err != nil {
 		t.Fatal(err)
 	}
-	p2, err := st.CreateProvider(&store.Provider{Name: "provider-2", Kind: "zstack", CredsCipher: "cipher"})
+	p2, err := st.CreateProvider(&store.Provider{TenantID: 1, Name: "provider-2", Kind: "zstack", CredsCipher: "cipher"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestListProvidersIncludesCountsAndTimestamps(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st}}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/providers", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/providers", nil)
 	rec := httptest.NewRecorder()
 
 	h.listProviders(rec, req)
@@ -349,7 +349,7 @@ func TestUpdateProviderAcceptsEndpointAndExtra(t *testing.T) {
 		"name":"api-test-renamed",
 		"api_key":"new-key"
 	}`)
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/providers/1", bytes.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPut, "/api/v1/providers/1", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(p.ID)}))
 
@@ -407,7 +407,7 @@ func TestProviderPowerUnsupportedReturns501(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: svc}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/instances/ext-1/power", bytes.NewReader([]byte(`{"action":"off"}`)))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/instances/ext-1/power", bytes.NewReader([]byte(`{"action":"off"}`)))
 	rec := httptest.NewRecorder()
 
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{
@@ -446,7 +446,7 @@ func TestInstallAgentOnInstanceServerDialUsesProviderToken(t *testing.T) {
 			return nil
 		},
 	}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
 		"external_id":"inst-1",
 		"server_url":"https://proxy.example/control",
 		"ssh_key_pem":"ssh-key",
@@ -505,7 +505,7 @@ func TestInstallAgentOnInstanceServerDialUsesProviderToken(t *testing.T) {
 	}
 	// Omitting server_url is an error: the server does not guess the
 	// address an agent dials.
-	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
+	req2 := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", bytes.NewReader([]byte(`{
 		"external_id":"inst-1",
 		"connect_mode":"agent_dial"
 	}`)))
@@ -523,7 +523,7 @@ func TestProviderInstancesReturnsSSHConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &store.Provider{Name: "vast", Kind: "vast"}
+	p := &store.Provider{TenantID: 1, Name: "vast", Kind: "vast"}
 	if err := st.DB().Create(p).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +536,7 @@ func TestProviderInstancesReturnsSSHConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st}}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/providers/1/instances", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/providers/1/instances", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(p.ID)}))
 	rec := httptest.NewRecorder()
 	h.providerInstances(rec, req)
@@ -615,7 +615,7 @@ func TestInstallAgentOnInstanceAsksBeforeRestartingTheInstance(t *testing.T) {
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: svc, ServerDialAgent: func(context.Context, string, string) error { return nil }}}
 	install := func(body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/1/install", strings.NewReader(body))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/1/install", strings.NewReader(body))
 		req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(p.ID)}))
 		rec := httptest.NewRecorder()
 		h.installAgentOnInstance(rec, req)

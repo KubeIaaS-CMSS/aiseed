@@ -20,8 +20,8 @@ func TestCacheCopySharedClaimsStopOnlyTheLastUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.c.cacheCopies.claim(first.ID, ref)
-	f.c.cacheCopies.claim(second.ID, ref)
+	f.c.cacheCopies.claimForTenant(first.ID, ref, first.TenantID)
+	f.c.cacheCopies.claimForTenant(second.ID, ref, second.TenantID)
 	if err := f.st.SetDeploymentState(first.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestCacheCopyRestartClaimsNarrowToActualPlacement(t *testing.T) {
 	// Unknown placement at restart retains this copy for both deployments.
 	first.NodeIDs, second.NodeIDs = "[]", "[]"
 	first.NodeID, second.NodeID = 0, 0
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id IN ?", []uint{first.ID, second.ID}).Updates(map[string]any{"node_id": 0, "node_ids": "[]"}).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id IN ?", []uint{first.ID, second.ID}).Updates(map[string]any{"node_id": 0, "node_ids": "[]"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.seedCacheCopyClaims([]store.Deployment{*first, *second}); err != nil {
@@ -250,7 +250,7 @@ func TestCacheCopyPlacementRetainsUnvisitedDependenciesAndRetriesWithdrawal(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.c.cacheCopies.claim(dep.ID, ref)
+	f.c.cacheCopies.claimForTenant(dep.ID, ref, dep.TenantID)
 	if err := f.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}

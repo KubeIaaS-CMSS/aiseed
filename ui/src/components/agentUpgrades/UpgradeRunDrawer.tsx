@@ -6,6 +6,7 @@ import { agentUpgradeRunning, type AgentUpgradeItem, type AgentUpgradeRun } from
 import { formatTimeSec } from "../../i18n/datetime";
 import UpgradeSummary from "./UpgradeSummary";
 import { useAgentUpgradeAction } from "../../agentUpgrades";
+import { PlatformReasonField } from "../PlatformReasonField";
 
 const phases = ["queued", "draining", "transferring", "waiting_registration", "observing_recovery", "succeeded", "failed", "skipped", "cancelled", "interrupted", "unconfirmed"];
 
@@ -36,19 +37,21 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
   const [release, setRelease] = useState<AgentUpgradeItem | null>(null);
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState(false);
+  const [releaseReason, setReleaseReason] = useState("");
+  const [stopReason, setStopReason] = useState("");
   const stop = () => perform(async () => {
-    if (busy) return;
+    if (busy || !stopReason.trim()) return;
     setBusy(true); setError("");
-    try { await api.stopAgentUpgrade(runID); refresh(); }
+    try { await api.stopAgentUpgrade(runID, stopReason.trim()); refresh(); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   });
   const confirmRelease = () => perform(async () => {
-    if (!release || busy) return;
+    if (!release || busy || !releaseReason.trim()) return;
     if (!note.trim()) { setNoteError(true); return; }
     setBusy(true); setError("");
     try {
-      await api.releaseAgentUpgrade(runID, release.node_uuid, note.trim());
+      await api.releaseAgentUpgrade(runID, release.node_uuid, note.trim(), releaseReason.trim());
       setRelease(null); refresh();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -67,7 +70,9 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
           {run.state === "paused" && <Alert type="warning" showIcon message={t(run.pause_reason === "repeated_unknown_outcome" ? "batchUpgrade.pausedRepeatedUnknown" : "batchUpgrade.pausedArtifact")} />}
           {run.slots && agentUpgradeRunning(run) && <span>{t("batchUpgrade.slots", { inUse: run.slots.in_use, limit: run.slots.limit })}</span>}
           <Space wrap>
-            {isAdmin && (run.counts.queued > 0 || run.counts.active > 0) && !run.stop_requested_at && <Popconfirm title={t("batchUpgrade.stopConfirm")} description={t("batchUpgrade.stopHelp")} onConfirm={() => void stop()} okText={t("batchUpgrade.stop")} cancelText={t("batchUpgrade.close")}>
+            {isAdmin && (run.counts.queued > 0 || run.counts.active > 0) && !run.stop_requested_at && <Popconfirm title={t("batchUpgrade.stopConfirm")} description={<>
+              <PlatformReasonField value={stopReason} onChange={setStopReason} disabled={busy} />
+            </>} onOpenChange={(open) => { if (open) setStopReason(""); }} onConfirm={() => void stop()} okButtonProps={{ disabled: !stopReason.trim() }} okText={t("batchUpgrade.stop")} cancelText={t("batchUpgrade.close")}>
               <Button disabled={busy}>{t("batchUpgrade.stop")}</Button>
             </Popconfirm>}
             {isAdmin && (run.counts.failed + run.counts.interrupted + run.counts.cancelled + run.counts.queued + run.counts.unconfirmed > 0) && (run.state === "paused" || !agentUpgradeRunning(run)) &&
@@ -99,13 +104,14 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
               <Typography.Text>{t("batchUpgrade.startedAt", { at: formatTimeSec(item.started_at) })}</Typography.Text>
               <Typography.Text>{t("batchUpgrade.finishedAt", { at: formatTimeSec(item.finished_at) })}</Typography.Text>
             </Space> },
-            { title: t("batchUpgrade.columns.action"), key: "action", align: "center", onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }), width: 160, fixed: "right", hidden: !showActions, render: (_, item) => isAdmin && item.phase === "unconfirmed" && !item.verified_at ? <Button size="small" onClick={() => { setRelease(item); setNote(""); setNoteError(false); }}>{t("batchUpgrade.release")}</Button> : "—" },
+            { title: t("batchUpgrade.columns.action"), key: "action", align: "center", onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }), width: 160, fixed: "right", hidden: !showActions, render: (_, item) => isAdmin && item.phase === "unconfirmed" && !item.verified_at ? <Button size="small" onClick={() => { setRelease(item); setNote(""); setNoteError(false); setReleaseReason(""); }}>{t("batchUpgrade.release")}</Button> : "—" },
           ]} />
       </Space>
     </Drawer>
     <Modal open={!!release} title={t("batchUpgrade.releaseTitle", { name: release?.name || release?.node_uuid })} onCancel={() => !busy && setRelease(null)}
-      onOk={() => void confirmRelease()} confirmLoading={busy} okButtonProps={{ "aria-label": t("batchUpgrade.release") }} okText={t("batchUpgrade.release")} cancelText={t("batchUpgrade.close")}>
+      onOk={() => void confirmRelease()} confirmLoading={busy} okButtonProps={{ "aria-label": t("batchUpgrade.release"), disabled: !releaseReason.trim() }} okText={t("batchUpgrade.release")} cancelText={t("batchUpgrade.close")}>
       <Typography.Paragraph>{t("batchUpgrade.releaseHelp")}</Typography.Paragraph>
+      <PlatformReasonField value={releaseReason} onChange={setReleaseReason} disabled={busy} />
       <Input.TextArea aria-label={t("batchUpgrade.releaseNote")} placeholder={t("batchUpgrade.releaseNote")} value={note} onChange={(e) => { setNote(e.target.value); setNoteError(false); }} status={noteError ? "error" : undefined} />
       {noteError && <Typography.Text type="danger">{t("batchUpgrade.noteRequired")}</Typography.Text>}
       {error && <Alert type="error" message={error} />}

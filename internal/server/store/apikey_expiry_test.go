@@ -91,6 +91,7 @@ func TestAPIKeyExpiryHotCacheAndInternalScope(t *testing.T) {
 	st.apiKeys.now = func() time.Time { return now }
 	dep := scopeTestDeployment(t, st, "expiry-grant")
 	deadline := start.Add(24 * time.Hour)
+	createCredentialOwner(t, st, 7)
 	full, err := st.CreateScopedAPIKeyWithExpiry("limited", 7, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}}, &deadline)
 	if err != nil {
 		t.Fatal(err)

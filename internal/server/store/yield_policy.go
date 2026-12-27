@@ -49,6 +49,28 @@ func (s *Store) SetDeploymentYieldPolicy(id uint, p yieldpolicy.Policy) error {
 	return nil
 }
 
+// SetDeploymentYieldPolicyForTenant updates a policy only when the deployment
+// belongs to tenantID. Request handlers use this form so a stale or foreign
+// deployment ID cannot cross the tenant boundary between read and write.
+func (s *Store) SetDeploymentYieldPolicyForTenant(id, tenantID uint, p yieldpolicy.Policy) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	p = p.Normalize()
+	res := s.db.Model(&Deployment{}).Where("id = ? AND tenant_id = ?", id, tenantID).Updates(map[string]any{
+		"yield_policy": p.Yield, "idle_sec": p.IdleSec, "sleep_level_pref": p.SleepLevel,
+		"max_serve_sec": p.MaxServeSec, "unfinished": p.Unfinished, "unfinished_wait_sec": p.UnfinishedWaitSec, "hold_max_sec": p.HoldMaxSec,
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	s.Bus.PublishChange("deployment", uintKey(id), "yield-policy")
+	return nil
+}
+
 // SharingDeployments are the active deployments that share cards by yield
 // policy: every policy but never. The residency arbiter reads only these, and
 // placement reads them on every node it plans, so the rows are kept until
@@ -73,6 +95,20 @@ func (s *Store) SharingDeployments() ([]Deployment, error) {
 	}
 	c.rows, c.generation, c.at, c.ok = out, generation, time.Now().UTC(), true
 	return slices.Clone(out), nil
+}
+
+// SharingDeploymentsForTenant returns only the active card-sharing deployments
+// owned by tenantID. The API uses this form when explaining neighbouring
+// deployments; the unscoped form remains for controller planning over the
+// platform fleet.
+func (s *Store) SharingDeploymentsForTenant(tenantID uint) ([]Deployment, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var out []Deployment
+	err := s.reader().Where("tenant_id = ? AND desired_state = ? AND yield_policy NOT IN ?", tenantID, DeployActive, []string{"", yieldpolicy.Never}).
+		Order("id").Find(&out).Error
+	return out, err
 }
 
 // sharingTTL bounds how long SharingDeployments keeps its rows even with no

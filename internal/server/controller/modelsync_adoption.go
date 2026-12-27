@@ -11,6 +11,16 @@ func (c *Controller) adoptActiveModelSync(key string, run *modelSyncRun, src pee
 	if c.syncs.byKey[key] != run {
 		return false
 	}
+	// The receiver may have lost its tenant grant while the probe was in
+	// flight. Recheck the durable row and target node grant before adopting a
+	// target-side transfer; a late response must not resurrect a foreign or
+	// revoked copy intent.
+	if _, err := c.modelFileByIDForCopy(dstMF.ID, run.tenantID); err != nil {
+		return false
+	}
+	if _, err := c.nodeByIDForTransfer(dstMF.NodeID, run.tenantID); err != nil {
+		return false
+	}
 	if transferID == "" || transferID == run.transferID {
 		return true
 	}

@@ -1,6 +1,10 @@
 package api
 
 import (
+	"net/http"
+	"strconv"
+	"strings"
+
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/deployment"
@@ -21,18 +25,21 @@ type presenceLookup struct {
 
 // newPresenceLookup loads the presence facts of one model, or of every model
 // when modelID is nil.
-func (a *apiHandlers) newPresenceLookup(modelID *uint) presenceLookup {
+func (a *apiHandlers) newPresenceLookup(tenantID uint, modelID *uint) presenceLookup {
 	l := presenceLookup{PreparationReads: deployment.NewPreparationReads(a.d.Preparation), files: map[uint][]store.ModelFile{}, storages: map[uint]*store.Storage{}, nodes: map[uint]*store.Node{}}
+	if tenantID == 0 {
+		return l
+	}
 	var files []store.ModelFile
 	if modelID != nil {
-		files, _ = a.d.Store.ModelFilesForModel(*modelID)
+		files, _ = a.d.Store.ModelFilesForModelForTenant(*modelID, tenantID)
 	} else {
-		files, _ = a.d.Store.ListModelFiles()
+		files, _ = a.d.Store.ListModelFilesForTenant(tenantID)
 	}
 	for _, mf := range files {
 		l.files[mf.ModelID] = append(l.files[mf.ModelID], mf)
 	}
-	if storages, err := a.d.Store.ListStorages(); err == nil {
+	if storages, err := a.d.Store.ListStoragesForTenant(tenantID); err == nil {
 		for i := range storages {
 			l.storages[storages[i].ID] = &storages[i]
 		}
@@ -48,8 +55,8 @@ func (a *apiHandlers) newPresenceLookup(modelID *uint) presenceLookup {
 
 // fillModelPresence lists where a model's files are: one entry per node for
 // local storages and node caches, one entry per shared storage.
-func (a *apiHandlers) fillModelPresence(d *dto.Model, modelID uint) {
-	l := a.newPresenceLookup(&modelID)
+func (a *apiHandlers) fillModelPresence(d *dto.Model, modelID, tenantID uint) {
+	l := a.newPresenceLookup(tenantID, &modelID)
 	l.fill(d, modelID)
 }
 
@@ -105,4 +112,44 @@ func (l presenceLookup) fill(d *dto.Model, modelID uint) {
 		}
 		d.Nodes = append(d.Nodes, presence)
 	}
+}
+
+func (a *apiHandlers) modelPresence(w http.ResponseWriter, r *http.Request) {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return
+	}
+	raw, ok := listParam(r.URL.Query(), "ids")
+	parts := strings.Split(raw, ",")
+	if !ok || len(parts) > listMaxPageSize {
+		writeErr(w, http.StatusBadRequest, listPageError("ids", raw))
+		return
+	}
+	ids, seen := []uint{}, map[uint]bool{}
+	for _, part := range parts {
+		value, err := strconv.ParseUint(part, 10, 63)
+		if err != nil || value == 0 {
+			writeErr(w, http.StatusBadRequest, listPageError("ids", raw))
+			return
+		}
+		id := uint(value)
+		if !seen[id] {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
+	files, storages, nodes, err := a.d.Store.ModelPresenceFactsForTenant(ids, tenantID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	lookup := presenceLookup{PreparationReads: deployment.NewPreparationReads(a.d.Preparation), files: files, storages: storages, nodes: nodes}
+	out := make(map[uint]dto.ModelPresenceSummary, len(files))
+	for id := range files {
+		var model dto.Model
+		lookup.fill(&model, id)
+		out[id] = modelPresenceSummary(model)
+	}
+	writeJSON(w, http.StatusOK, out)
 }

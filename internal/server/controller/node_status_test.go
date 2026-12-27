@@ -27,9 +27,10 @@ func TestNodeStatusReportsReconcileOnlyUnsettledDeployments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node.ID)
 	deployment := func(name string, d store.Deployment, states ...string) uint {
 		t.Helper()
-		d.Name, d.ModelID, d.NodeID = name, 1, node.ID
+		d.TenantID, d.Name, d.ModelID, d.NodeID = 1, name, 1, node.ID
 		if d.State == "" {
 			d.State = store.DeployActive
 		}

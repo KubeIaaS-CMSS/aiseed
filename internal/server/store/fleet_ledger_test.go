@@ -95,7 +95,7 @@ func TestLedgerDeploymentsAndModels(t *testing.T) {
 	if err != nil || len(shared) != 2 {
 		t.Fatalf("shared deployments = %v %v", shared, err)
 	}
-	if _, err := s.CreateDeployment(&Deployment{ModelID: 1, Name: "always-on", ServedName: "always-on", Engine: "vllm", State: DeployActive}); err != nil {
+	if _, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), ModelID: 1, Name: "always-on", ServedName: "always-on", Engine: "vllm", State: DeployActive}); err != nil {
 		t.Fatal(err)
 	}
 	if shared, _ = s.SharedDeploymentIDs(); len(shared) != 2 || (shared[0] != ids["alpha"] && shared[1] != ids["alpha"]) {
@@ -235,7 +235,7 @@ func TestSharedDeploymentsIncludeResidentOnesOnOneCard(t *testing.T) {
 	s := newTestStore(t)
 	mk := func(name string) uint {
 		t.Helper()
-		dep, err := s.CreateDeployment(&Deployment{Name: name, ServedName: name, Engine: "vllm", State: DeployActive})
+		dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), Name: name, ServedName: name, Engine: "vllm", State: DeployActive})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -48,8 +48,9 @@ type aiReader struct {
 	// denied reports the extension routes the assistant may not read.
 	denied func(pattern string) bool
 	// log records every read with who asked; nil drops the record.
-	log  *slog.Logger
-	user string
+	log    *slog.Logger
+	user   string
+	tenant uint
 }
 
 // apiReaderFor is the reader for a request the asking user made.
@@ -62,11 +63,15 @@ func (a *apiHandlers) apiReaderFor(r *http.Request) aihelper.APIReader {
 		header.Set("Accept-Language", v)
 	}
 	user := ""
+	tenant := uint(0)
 	if claims, ok := a.claimsFromRequest(r); ok {
 		user = claims.Username
+		tenant = requestTenantID(r.Context())
 	}
-	return &aiReader{mux: a.mux, header: header, cookies: r.Cookies(), routes: a.getRoutes, denied: a.aiDenied, log: a.d.Log, user: user}
+	return &aiReader{mux: a.mux, header: header, cookies: r.Cookies(), routes: a.getRoutes, denied: a.aiDenied, log: a.d.Log, user: user, tenant: tenant}
 }
+
+func (rd *aiReader) TenantID() uint { return rd.tenant }
 
 func (rd *aiReader) Route(path string) string {
 	if rd.mux == nil {

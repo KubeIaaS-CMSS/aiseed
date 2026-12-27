@@ -57,6 +57,17 @@ func TestLogsContextMissingAnchorWire(t *testing.T) {
 	if _, _, _, err := st.EnsureAdmin("admin", "aiseed-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := &store.Deployment{TenantID: tenant.ID, Name: "logs-context", ServedName: "logs-context"}
+	if err := st.DB().Create(dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Create(&store.Instance{UUID: "inst-a", DeploymentID: dep.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
 	user, err := st.AuthenticateUser("admin", "aiseed-test-password-2026")
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +76,7 @@ func TestLogsContextMissingAnchorWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, SessionID: session.TokenHash})
+	token, err := signer.Sign(auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: session.TokenHash})
 	if err != nil {
 		t.Fatal(err)
 	}

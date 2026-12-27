@@ -72,7 +72,7 @@ func TestSameNamedSpecsSelectTheAssetsOfTheirOwnPackage(t *testing.T) {
 	if err != nil || len(stored.Specs) != 2 {
 		t.Fatalf("stored = %+v, %v", stored, err)
 	}
-	s := New(Deps{Store: database, CatalogPackages: pkgs})
+	s := New(Deps{Store: database, TenantID: testTenantIDContext(database), CatalogPackages: pkgs})
 	for _, source := range []string{"upstream", "user"} {
 		want := upstream.PackageDigest
 		if source == "user" {

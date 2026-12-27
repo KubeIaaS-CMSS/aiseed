@@ -26,16 +26,18 @@ func TestDisabledStorageWriteBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			storage, err := st.CreateStorage(&store.Storage{Name: "boundary", Type: kind, Enabled: true, AllNodes: true, Path: "/srv/boundary", Export: "nfs.example:/boundary", CachePath: "/var/cache/boundary"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantStorageTestResource(t, st, store.ResourceTypeStorage, storage.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 			// Deliberately writable beneath an administrative disable: OS permissions
 			// cannot conceal a missing product-level guard.
 			if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: storage.ID, State: proto.StorageStateReady, Path: storage.Path, CachePath: storage.CachePath, Writable: true}}}); err != nil {
 				t.Fatal(err)
 			}
-			model, err := st.UpsertModel(&store.Model{Name: "boundary-model", Source: "modelscope", SourceID: "org/boundary"})
+			model, err := st.UpsertModel(&store.Model{TenantID: 1, Name: "boundary-model", Source: "modelscope", SourceID: "org/boundary"})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -47,6 +47,7 @@ func TestStorageFilesAcrossProcesses(t *testing.T) {
 	if err := json.Unmarshal(body, &created); err != nil || created.ID == 0 {
 		t.Fatalf("create storage: %s %v", body, err)
 	}
+	grantPlatformResource(t, h.base, h.adminToken, fmt.Sprint(created.ID), "storage", []string{"read", "use", "manage"})
 	sf.id = created.ID
 	sf.waitListable()
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import { apiResponseError } from "../src/apiError.ts";
-import { notifySessionAuthenticated, startSessionActivity, subscribeSessionChanges } from "../src/session.ts";
+import { lastSessionChange, lastTenantChange, notifySessionAuthenticated, notifyTenantChanged, startSessionActivity, subscribeSessionChanges } from "../src/session.ts";
 
 const dom = new JSDOM("", { url: "http://localhost/" });
 Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
@@ -13,6 +13,31 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   Date.now = originalNow;
   notifySessionAuthenticated();
+  window.localStorage.removeItem("aiseed.tenant");
+});
+
+test("tenant transport generation is persisted independently from authentication", () => {
+  notifyTenantChanged(42);
+  const first = lastTenantChange();
+  assert.ok(first);
+  assert.match(first!, /\"tenantID\":42/);
+  notifyTenantChanged(43);
+  assert.notEqual(lastTenantChange(), first);
+  assert.match(lastTenantChange()!, /\"tenantID\":43/);
+});
+
+test("session and tenant notifications persist without secure-context randomUUID", (t) => {
+  t.mock.method(crypto, "randomUUID", () => { throw new Error("randomUUID unavailable on HTTP"); });
+  const prior = lastSessionChange();
+  notifySessionAuthenticated();
+  assert.notEqual(lastSessionChange(), prior);
+  assert.equal(JSON.parse(lastSessionChange()!).type, "authenticated");
+  notifyTenantChanged(42);
+  const first = lastTenantChange();
+  assert.ok(first);
+  notifyTenantChanged(42);
+  assert.notEqual(lastTenantChange(), first);
+  assert.equal(JSON.parse(lastTenantChange()!).tenantID, 42);
 });
 
 test("only management authentication failures expire the session, once across concurrent responses", async () => {

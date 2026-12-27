@@ -38,9 +38,16 @@ func TestAcceptedBatchKeepsDeploymentScopeAfterKeyExpires(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		owner := store.User{ID: 7, Username: "batch-owner", Role: "user"}
+		if err := st.DB().Create(&owner).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := st.EnsureDefaultMembership(&owner); err != nil {
+			t.Fatal(err)
+		}
 		scope := store.APIKeyScope{Restricted: true}
 		for i, name := range []string{"allowed", "denied"} {
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", State: store.DeployActive})
+			dep, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), ModelID: model.ID, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +96,7 @@ func TestAcceptedBatchKeepsDeploymentScopeAfterKeyExpires(t *testing.T) {
 		const input = `{"custom_id":"a","method":"POST","url":"/v1/chat/completions","body":{"model":"allowed","messages":[]}}
 {"custom_id":"b","method":"POST","url":"/v1/chat/completions","body":{"model":"denied","messages":[]}}
 `
-		file, err := svc.Upload(batch.Owner{APIKeyID: row.ID, UserID: row.UserID}, "input.jsonl", strings.NewReader(input))
+		file, err := svc.Upload(batch.Owner{TenantID: row.TenantID, APIKeyID: row.ID, UserID: row.UserID}, "input.jsonl", strings.NewReader(input))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +119,7 @@ func TestAcceptedBatchKeepsDeploymentScopeAfterKeyExpires(t *testing.T) {
 		}
 		close(release)
 		synctest.Wait()
-		done, err := st.GetBatch(job.ID)
+		done, err := st.GetBatchForTenant(job.ID, appDefaultTenantID(t, st))
 		if err != nil || done.Status != store.BatchCompleted || done.Completed != 1 || done.Failed != 1 {
 			t.Fatalf("batch after expiry: %+v, %v", done, err)
 		}

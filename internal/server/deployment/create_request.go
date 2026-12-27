@@ -18,7 +18,7 @@ func (c *createState) checkRequest() error {
 	if strings.TrimSpace(c.req.TargetVendor) != "" && accelerator.NormalizeVendor(c.req.TargetVendor) == "" {
 		return invalid(productError(messages.ErrorTargetVendorInvalid, "target_vendor is not supported", map[string]any{"vendor": c.req.TargetVendor}))
 	}
-	c.unitsAuto, err = c.s.autoPlaceRequest(c.req)
+	c.unitsAuto, err = c.s.autoPlaceRequest(c.ctx, c.req)
 	if err != nil {
 		return unitPlacementKind(err)
 	}
@@ -49,7 +49,7 @@ func (c *createState) checkRequest() error {
 			return err
 		}
 	}
-	c.pdReq, err = c.s.preparePDDeployRequest(c.req, "")
+	c.pdReq, err = c.s.preparePDDeployRequestContext(c.ctx, c.req, "")
 	if err == nil && c.pdReq != nil {
 		_, _, err = c.s.pdGroup(c.pdReq)
 	}
@@ -66,12 +66,12 @@ func (c *createState) checkRequest() error {
 // engine.
 func (c *createState) resolveTemplate() error {
 	var err error
-	c.reqs, c.strategy, err = c.s.RequestPlacement(c.req)
+	c.reqs, c.strategy, err = c.s.RequestPlacementContext(c.ctx, c.req)
 	if err != nil {
 		return err
 	}
-	c.profileNode, _ = c.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(c.req.NodeUUID, c.req.NodeUUIDs))
-	c.selection, err = c.s.applyTemplateDefaults(c.req, nodeTemplateHardware(c.profileNode))
+	c.profileNode, _ = c.s.nodeWithGPUsForTenant(c.ctx, templateTargetNodeUUID(c.req.NodeUUID, c.req.NodeUUIDs))
+	c.selection, err = c.s.applyTemplateDefaultsForTenant(c.s.tenantID(c.ctx), c.req, nodeTemplateHardware(c.profileNode))
 	if err == nil {
 		err = checkPDSpec(c.selection, placementPD(c.req))
 	}

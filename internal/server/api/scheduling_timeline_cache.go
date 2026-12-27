@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -83,12 +84,19 @@ func (r timelineRange) ttl(now time.Time) time.Duration {
 // custom range that ended a moment ago is read every time. Askers of one key
 // that arrive while it is being read wait for that read.
 func (a *apiHandlers) cachedResidencyTimeline(uuids []string, rng timelineRange, now time.Time) (dto.SchedulingTimeline, error) {
+	return a.cachedResidencyTimelineForTenant(0, uuids, rng, now)
+}
+
+func (a *apiHandlers) cachedResidencyTimelineForTenant(tenantID uint, uuids []string, rng timelineRange, now time.Time) (dto.SchedulingTimeline, error) {
 	ttl := rng.ttl(now)
 	if ttl == 0 {
 		return a.residencyTimeline(uuids, rng, now)
 	}
 	c := &a.overview.timeline
 	key := rng.cacheKey(uuids)
+	if tenantID != 0 {
+		key = fmt.Sprintf("tenant/%d/%s", tenantID, key)
+	}
 	c.mu.Lock()
 	if entry, ok := c.byKey[key]; ok && time.Since(entry.at) < entry.ttl {
 		c.mu.Unlock()

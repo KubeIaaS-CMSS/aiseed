@@ -109,7 +109,7 @@ func (s *Service) planComponents(source *dto.ModelSource, primary *store.Model, 
 		readers := uniqueNodes(component.nodesOf(nodes, rankNodes))
 		plan := componentPlan{templateComponent: component, nodes: len(readers)}
 		for _, node := range readers {
-			src, err := s.d.Store.ModelSourceOn(component.model.ID, node, store.SourceRules{Pinned: pinned})
+			src, err := s.d.Store.ModelSourceOn(component.model.ID, node, store.SourceRules{TenantID: component.model.TenantID, Pinned: pinned})
 			if err != nil {
 				return nil, err
 			}

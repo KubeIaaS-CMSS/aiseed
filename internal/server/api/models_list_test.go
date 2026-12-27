@@ -38,19 +38,21 @@ func newModelListFixture(t *testing.T) modelListFixture {
 	}
 	a, err := st.RegisterNode("model-a", store.HashToken("model-a"), "model-a")
 	must(err)
+	grantTestNode(t, st, a)
 	b, err := st.RegisterNode("model-b", store.HashToken("model-b"), "model-b")
 	must(err)
+	grantTestNode(t, st, b)
 	published := time.Date(2025, 4, 1, 0, 0, 0, 0, time.UTC)
 	updated := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	qwen, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3-8B",
+	qwen, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3-8B",
 		README: "# readme", WeightBytes: 16 << 30, OriginCreatedAt: &published,
 		Operations: `[{"type":"openai.chat","endpoint":"/v1/chat/completions"}]`})
 	must(err)
-	bge, err := st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "BAAI/bge-m3", Revision: "master", Name: "bge-m3",
+	bge, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: "BAAI/bge-m3", Revision: "master", Name: "bge-m3",
 		WeightBytes: 2 << 30, OriginUpdatedAt: &updated,
 		Operations: `[{"type":"openai.embeddings","endpoint":"/v1/embeddings"}]`})
 	must(err)
-	_, err = st.UpsertModel(&store.Model{Source: "local", SourceID: "/models/tiny", Name: "tiny"})
+	_, err = st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "/models/tiny", Name: "tiny"})
 	must(err)
 	for _, mf := range []store.ModelFile{
 		{ModelID: qwen.ID, NodeID: a.ID, State: proto.MFPresent, Path: "/m/q", SizeBytes: 100, Downloaded: 100},
@@ -67,7 +69,7 @@ func newModelListFixture(t *testing.T) modelListFixture {
 func (f modelListFixture) page(t *testing.T, query string) dto.ModelPage {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models?"+query, nil))
+	f.handler.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models?"+query, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /models?%s = %d %s", query, rec.Code, rec.Body.String())
 	}
@@ -147,7 +149,7 @@ func TestModelPageFiltersAndSortsBeforePaging(t *testing.T) {
 func TestModelListWithoutPageKeepsThePresenceList(t *testing.T) {
 	f := newModelListFixture(t)
 	rec := httptest.NewRecorder()
-	f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models", nil))
+	f.handler.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models", nil))
 	var full []dto.Model
 	if err := unmarshalList(rec.Body.Bytes(), &full); err != nil || len(full) != 3 {
 		t.Fatalf("full list = %s", rec.Body.String())
@@ -165,7 +167,7 @@ func TestModelPageRejectsUnknownFilters(t *testing.T) {
 	f := newModelListFixture(t)
 	for _, query := range []string{"page=1&source_id=a,", "page=1&source=github", "page=1&operation=openai.chatt", "page=1&sort=arch", "page=1&page_size=500"} {
 		rec := httptest.NewRecorder()
-		f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models?"+query, nil))
+		f.handler.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models?"+query, nil))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"LIST_`) {
 			t.Errorf("%s = %d %s, want 400 LIST_*", query, rec.Code, rec.Body.String())
 		}
@@ -197,7 +199,7 @@ func TestModelOperationFilterMatchesCaseWithoutPaging(t *testing.T) {
 	f := newModelListFixture(t)
 	for _, query := range []string{"operation=OPENAI.CHAT", "operation=OpenAI.Chat,OPENAI.CHAT"} {
 		rec := httptest.NewRecorder()
-		f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models?"+query, nil))
+		f.handler.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models?"+query, nil))
 		var rows []dto.Model
 		if err := unmarshalList(rec.Body.Bytes(), &rows); rec.Code != http.StatusOK || err != nil || len(rows) != 1 || rows[0].SourceID != "Qwen/Qwen3-8B" {
 			t.Fatalf("%s status=%d body=%s err=%v", query, rec.Code, rec.Body.String(), err)

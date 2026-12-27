@@ -53,6 +53,7 @@ type AgentUpgradePreview struct {
 	TargetBuild         ServerBuildInfo         `json:"target_build"`
 	TargetVersion       string                  `json:"target_version"`
 	ManifestFingerprint string                  `json:"manifest_fingerprint"`
+	CapabilitySnapshot  string                  `json:"capability_snapshot"`
 	NodeUUIDs           []string                `json:"node_uuids"`
 	Nodes               []AgentUpgradeCandidate `json:"nodes"`
 	Counts              map[string]int          `json:"counts"`

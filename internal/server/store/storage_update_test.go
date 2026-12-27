@@ -15,7 +15,7 @@ func addStorageCacheReader(t *testing.T, f *storageFixture, state string, sleepL
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := f.st.CreateDeployment(&Deployment{Name: "reader", ServedName: "reader", ModelID: f.model.ID, NodeID: f.n1.ID})
+	dep, err := f.st.CreateDeployment(&Deployment{TenantID: f.tenant, Name: "reader", ServedName: "reader", ModelID: f.model.ID, NodeID: f.n1.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

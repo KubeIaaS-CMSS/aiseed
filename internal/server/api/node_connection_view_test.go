@@ -25,9 +25,11 @@ func TestNodeHTTPViewsUseAuthenticatedConnectionsWithoutChangingStoredFacts(t *t
 		{"reconnecting", store.NodeStateOnline},
 		{"offline", store.NodeStateOffline},
 	} {
-		if _, err := r.st.RegisterNode(item.uuid, store.HashToken(item.uuid), item.uuid); err != nil {
+		grantedNode880, err := r.st.RegisterNode(item.uuid, store.HashToken(item.uuid), item.uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, r.st, grantedNode880)
 		if err := r.st.UpdateNodeStatus(item.uuid, proto.NodeStatus{Sys: proto.SysInfo{Hostname: item.uuid, GPUVendor: "nvidia"}, GPUs: []proto.GPUInfo{{Index: 0, UUID: item.uuid + "-card", Name: "H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true}}}); err != nil {
 			t.Fatal(err)
 		}

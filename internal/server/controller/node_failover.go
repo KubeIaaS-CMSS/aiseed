@@ -166,7 +166,13 @@ func (c *Controller) anotherNodeMayRun(deployment *unitDeployment, lost []store.
 	for _, inst := range lost {
 		gone[inst.NodeID] = true
 	}
-	nodes, err := c.store.FleetNodes()
+	var nodes []store.Node
+	var err error
+	if deployment != nil && deployment.dep != nil && deployment.dep.TenantID != 0 {
+		nodes, err = c.store.FleetNodesForTenantAction(deployment.dep.TenantID, store.GrantActionUse)
+	} else {
+		nodes, err = c.store.FleetNodes()
+	}
 	if err != nil {
 		return false
 	}

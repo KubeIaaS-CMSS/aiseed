@@ -76,7 +76,7 @@ export function useAgentUpgrades({
   serverVersion: string | undefined;
   upgradeErrors: Record<string, string> | null | undefined;
   onEvent: (event: UpgradeEvent) => void;
-  upgradeNode?: (uuid: string) => Promise<unknown>;
+  upgradeNode?: (uuid: string, reason: string) => Promise<unknown>;
   now?: () => number;
 }) {
   const [pending, setPending] = useState<Record<string, PendingUpgrade>>({});
@@ -150,7 +150,7 @@ export function useAgentUpgrades({
     return () => { cancelled = true; };
   }, [pending, tick]);
 
-  const start = useCallback(async (node: Node) => {
+  const start = useCallback(async (node: Node, reason = "") => {
     const { nodes, upgradeErrors, upgradeNode, now } = latest.current;
     const uuid = node.uuid;
     // The drawer holds the node as it was when opened; the polled list is
@@ -170,7 +170,7 @@ export function useAgentUpgrades({
       },
     }));
     try {
-      const result = await upgradeNode(uuid);
+      const result = await upgradeNode(uuid, reason);
       const runID = result && typeof result === "object" && "run_id" in result ? Number(result.run_id) : 0;
       if (Number.isSafeInteger(runID) && runID > 0) {
         setPending((current) => current[uuid] ? { ...current, [uuid]: { ...current[uuid], phase: "waiting", runID } } : current);

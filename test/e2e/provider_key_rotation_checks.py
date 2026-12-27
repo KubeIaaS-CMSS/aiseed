@@ -60,7 +60,7 @@ def exercise_key_rotation(page, context, server, artifacts, report, copy, label,
             flow.verify_external(fixture, before, [], 'invalid header never reaches the external API')
             type_secret(flow.key, '', context, artifacts)
             before = len(fixture.requests)
-            account = flow.submit({'name': name, 'endpoint': endpoint, 'api_key': ''}, account=account,
+            account = flow.submit({'name': name, 'endpoint': endpoint}, account=account,
                                   stage='provider-key-rotation-invalid-header-cleared')
             flow.verify_external(fixture, before, [pods_call()], 'cleared invalid header retains key B')
             check(account == original, 'invalid key draft changed public configuration')

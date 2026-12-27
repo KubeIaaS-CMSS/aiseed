@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 
 	"gorm.io/gorm"
@@ -21,19 +22,23 @@ const replicaRemovedMessage = "replica removed"
 func (s *Store) ScaleDeploymentReplicas(id uint, from, replicas int, drain []string) error {
 	var drained []Instance
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var dep Deployment
+		if err := tx.First(&dep, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
 		result := tx.Model(&Deployment{}).Where("id = ? AND replicas = ?", id, from).Update("replicas", replicas)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
-			var count int64
-			if err := tx.Model(&Deployment{}).Where("id = ?", id).Count(&count).Error; err != nil {
-				return err
-			}
-			if count == 0 {
-				return ErrNotFound
-			}
 			return ErrStateChanged
+		}
+		dep.Replicas = replicas
+		if err := reserveDeploymentQuotaTx(tx, &dep); err != nil {
+			return err
 		}
 		var err error
 		drained, err = transitionInstances(tx, id, drain, ReplicaFillingStates(), proto.InstDraining, replicaRemovedMessage)
@@ -66,7 +71,7 @@ type ReplicaUnitsPatch struct {
 func (s *Store) SetDeploymentReplicaUnits(id uint, patch ReplicaUnitsPatch) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var dep Deployment
-		if err := tx.Select("id", "node_id").First(&dep, id).Error; err != nil {
+		if err := tx.Select("id", "node_id", "tenant_id", "n_nodes", "CPULimitMillis", "MemoryLimitBytes", "VRAMLimitBytes").First(&dep, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -76,10 +81,70 @@ func (s *Store) SetDeploymentReplicaUnits(id uint, patch ReplicaUnitsPatch) erro
 		if dep.NodeID != patch.NodeID {
 			updates["master_addr"] = ""
 		}
-		return tx.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error
+		if err := tx.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return err
+		}
+		dep.Replicas = patch.Replicas
+		dep.NNodes = countReplicaNodes(patch.NodeIDs, patch.Replicas, dep.NNodes)
+		if err := reserveDeploymentQuotaTx(tx, &dep); err != nil {
+			return err
+		}
+		return nil
 	})
 	if err == nil {
 		s.Bus.PublishChange("deployment", uintKey(id), "replicas")
 	}
 	return err
+}
+
+// countReplicaNodes keeps quota accounting aligned with the persisted
+// multi-node placement. The node list is the authoritative list when it is a
+// valid JSON array; otherwise retain the previous node count so a malformed
+// placement cannot silently increase the quota footprint.
+func countReplicaNodes(nodeIDs string, replicas, previous int) int {
+	var ids []uint
+	if err := json.Unmarshal([]byte(nodeIDs), &ids); err == nil && len(ids) > 0 {
+		if replicas > 0 && len(ids)%replicas == 0 {
+			return len(ids) / replicas
+		}
+		return len(ids)
+	}
+	return previous
+}
+
+// Count a distributed replica until the last rank and its file references
+// have been removed. A rollout may temporarily have more attempts than were
+// admitted; cleanup must never attempt to acquire additional quota.
+func deploymentQuotaUnitsTx(tx *gorm.DB, d *Deployment) (int64, error) {
+	desired := int64(max(1, d.Replicas))
+	var held int64
+	if err := tx.Model(&TenantQuotaReservation{}).Where("tenant_id = ? AND resource_type = ? AND resource_id = ? AND dimension = ? AND state <> ?", d.TenantID, "deployment", d.ID, QuotaInstances, QuotaReservationReleased).Select("COALESCE(MAX(amount),0)").Scan(&held).Error; err != nil {
+		return 0, err
+	}
+	if held <= desired {
+		return desired, nil
+	}
+	var occupied int64
+	if err := tx.Model(&Instance{}).Where("deployment_id = ?", d.ID).Select("COUNT(DISTINCT CASE WHEN dist_group IS NULL OR dist_group = '' THEN 'i:' || uuid ELSE 'g:' || dist_group END)").Scan(&occupied).Error; err != nil {
+		return 0, err
+	}
+	return max(desired, min(held, occupied)), nil
+}
+
+// Only revisit a deployment whose current reservation exceeds its target.
+// Other instance deletions do not need to rewrite any usage.
+func settleReplicaQuotaTx(tx *gorm.DB, id uint) error {
+	if id == 0 {
+		return nil
+	}
+	var dep Deployment
+	err := tx.Model(&Deployment{}).Select("deployments.id", "deployments.tenant_id", "deployments.replicas", "deployments.n_nodes", "CPULimitMillis", "MemoryLimitBytes", "VRAMLimitBytes").
+		Where("deployments.id = ? AND EXISTS (SELECT 1 FROM tenant_quota_reservations AS r WHERE r.resource_type = ? AND r.resource_id = deployments.id AND r.tenant_id = deployments.tenant_id AND r.dimension = ? AND r.state <> ? AND r.amount > deployments.replicas)", id, "deployment", QuotaInstances, QuotaReservationReleased).Take(&dep).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return reserveDeploymentQuotaTx(tx, &dep)
 }

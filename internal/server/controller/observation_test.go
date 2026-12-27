@@ -106,7 +106,7 @@ func newObservationFixture(t *testing.T, contract string) *observationFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.dep, err = createTestDeployment(t, st, &store.Deployment{
+	f.dep, err = createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "observed", ModelID: model.ID, NodeID: f.node.ID, ServedName: "observed", Engine: "vllm", Image: image.ImageRef,
 		QuickParams: `{"max_model_len":512}`, State: "active",
 		TemplateID: f.template, TemplateSpecSource: "user", TemplateSpecName: "general",

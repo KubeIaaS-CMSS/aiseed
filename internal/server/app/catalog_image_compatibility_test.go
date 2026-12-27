@@ -12,7 +12,7 @@ import (
 
 func TestTemplateExportPreservesCapturedImageCompatibility(t *testing.T) {
 	f := newTemplateFixture(t)
-	mustCreateRow(t, f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.deployment.ID).Update("quick_params", `{"max_model_len":4096,"gpu_memory_utilization":0.9,"kv_offloading_size":2}`).Error)
+	mustCreateRow(t, f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.deployment.ID).Update("quick_params", `{"max_model_len":4096,"gpu_memory_utilization":0.9,"kv_offloading_size":2}`).Error)
 	image := &store.Image{ImageRef: f.instance.Image, Source: "official", Engine: "vllm", Enabled: true, KVNeedsHMAOff: true}
 	if _, err := f.st.UpsertImage(image); err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestTemplateExportPreservesCapturedImageCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustCreateRow(t, f.st.DB().Model(&store.Instance{}).Where("id = ?", f.instance.ID).Update("spec", string(raw)).Error)
-	if _, err := loadTemplateSource(f.st, dep.ID, nil); err != nil {
+	if _, err := loadTemplateSource(f.st, f.deployment.TenantID, dep.ID, nil); err != nil {
 		t.Fatalf("unchanged captured launch cannot export: %v", err)
 	}
 	image.KVNeedsHMAOff = false
@@ -55,7 +55,7 @@ func TestTemplateExportPreservesCapturedImageCompatibility(t *testing.T) {
 	if _, err := f.st.UpsertImage(image); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadTemplateSource(f.st, dep.ID, nil); err != nil {
+	if _, err := loadTemplateSource(f.st, f.deployment.TenantID, dep.ID, nil); err != nil {
 		t.Fatalf("new catalog facts changed an existing launch export: %v", err)
 	}
 }

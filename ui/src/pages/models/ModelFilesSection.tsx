@@ -153,7 +153,7 @@ function NodeFileActions({ model, row, isAdmin, onChanged }: { model: Model; row
   </Flex>;
 }
 
-function FileDetails({ row }: { row: ModelFile }) {
+function FileDetails({ row, isAdmin }: { row: ModelFile; isAdmin: boolean }) {
   const { t } = useTranslation("models");
   const { t: common } = useTranslation("common");
   const node = "node_uuid" in row;
@@ -188,7 +188,7 @@ function FileDetails({ row }: { row: ModelFile }) {
       <dt>{t("files.statusNote")}</dt>
       <dd style={{ color: tagTextColors[presenceVisual[row.state]?.color] ?? "var(--fg-muted)" }}>{statusNote}</dd>
     </div>}
-  </dl>{node && row.transfer_id && <PeerTransferDetails transferId={row.transfer_id} transferErrorCode={row.transfer_error_code} />}</>;
+  </dl>{node && row.transfer_id && <PeerTransferDetails transferId={row.transfer_id} transferErrorCode={row.transfer_error_code} isAdmin={isAdmin} />}</>;
 }
 
 function FileLocation({ row }: { row: ModelFile }) {
@@ -253,7 +253,7 @@ export function ModelFilesSection({ model, onChanged }: { model: Model; onChange
       columnSettings={false}
       pagination={rows.length > FILE_PAGE_SIZE ? { pageSize: FILE_PAGE_SIZE } : false}
       emptyDescription={t("files.empty")}
-      expandable={detailExpandable((row) => <FileDetails row={row} />, {
+      expandable={detailExpandable((row) => <FileDetails row={row} isAdmin={isAdmin} />, {
         expand: tStorage("detail.expand"), collapse: tStorage("detail.collapse"),
       })}
     />

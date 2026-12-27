@@ -28,7 +28,7 @@ type ReservedSleeper struct {
 
 // launchReserved re-plans req without the reservation; nil when nothing is
 // reserved, or the launch does not fit even so. insts are the node's.
-func launchReserved(st *store.Store, node *store.Node, insts []store.Instance, req scheduler.Request, dtypeOK bool, dtypeReason string, view ledgerView) *LaunchReserved {
+func launchReserved(st *store.Store, node *store.Node, insts []store.Instance, tenantID uint, req scheduler.Request, dtypeOK bool, dtypeReason string, view ledgerView) *LaunchReserved {
 	reserved := view.reserved
 	if reserved == nil {
 		return nil
@@ -57,7 +57,11 @@ func launchReserved(st *store.Store, node *store.Node, insts []store.Instance, r
 		}
 		seen[in.DeploymentID] = true
 		dep := sharing[in.DeploymentID]
-		out.Sleepers = append(out.Sleepers, ReservedSleeper{DeploymentID: dep.ID, Deployment: dep.Name, Policy: dep.Policy()})
+		name, id := "another tenant workload", uint(0)
+		if tenantID == 0 || (dep != nil && dep.TenantID != 0 && dep.TenantID == tenantID) {
+			name, id = dep.Name, dep.ID
+		}
+		out.Sleepers = append(out.Sleepers, ReservedSleeper{DeploymentID: id, Deployment: name, Policy: dep.Policy()})
 	}
 	if len(out.Sleepers) == 0 {
 		return nil

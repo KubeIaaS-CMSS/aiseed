@@ -42,7 +42,7 @@ func TestEvaluatePreviewGatesVLLMContextAutoOnTheImageVersion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"fixture-node","engine":"vllm","image":%q,"quick_params":%s,"extra_args":%q}`, modelID, tc.image, tc.quick, tc.extra)
 			rec := httptest.NewRecorder()
-			h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d: %s", rec.Code, rec.Body.String())
 			}
@@ -68,7 +68,7 @@ func TestEvaluatePreviewGatesVLLMContextAutoOnTheImageVersion(t *testing.T) {
 	t.Run("no eligible node still previews versioned auto", func(t *testing.T) {
 		body := fmt.Sprintf(`{"model_id":%d,"template_id":%d,"template_spec_source":"upstream","template_spec_name":"future-hardware","engine":"vllm","placement_mode":"auto","image":"vllm/vllm-openai:v0.30.0"}`, modelID, templateID)
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("evaluate=%d: %s", rec.Code, rec.Body.String())
 		}
@@ -100,7 +100,7 @@ func TestCreateAndReloadPreservesVLLMContextAuto(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"name":"context-auto","served_name":"context-auto","model_id":%d,"node_uuid":"fixture-node","engine":"vllm","image":"vllm/vllm-openai:v0.30.0"}`, modelID)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d: %s", created.Code, created.Body.String())
 	}
@@ -110,7 +110,7 @@ func TestCreateAndReloadPreservesVLLMContextAuto(t *testing.T) {
 	}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("id", fmt.Sprint(deployment.ID))
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d", deployment.ID), nil)
+	req := tenantHTTPRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d", deployment.ID), nil)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 	reloaded := httptest.NewRecorder()
 	h.getDeployment(reloaded, req)
@@ -129,7 +129,7 @@ func TestCreateAndReloadPreservesVLLMContextAuto(t *testing.T) {
 	}
 	replay := fmt.Sprintf(`{"model_id":%d,"node_uuid":"fixture-node","engine":"vllm","image":"vllm/vllm-openai:v0.30.0","quick_params":%s}`, modelID, quick)
 	preview := httptest.NewRecorder()
-	h.evaluate(preview, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(replay)))
+	h.evaluate(preview, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(replay)))
 	if preview.Code != http.StatusOK {
 		t.Fatalf("re-evaluate=%d: %s", preview.Code, preview.Body.String())
 	}

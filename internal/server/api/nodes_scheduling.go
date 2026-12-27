@@ -117,12 +117,17 @@ func (a *apiHandlers) setCardScheduling(w http.ResponseWriter, r *http.Request) 
 // nodeReplicas lists what still runs on a node and whether a drain moves it
 // (dto.NodeReplica), so a drain can be followed to empty.
 func (a *apiHandlers) nodeReplicas(w http.ResponseWriter, r *http.Request) {
-	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionRead)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	insts, err := a.d.Store.InstancesForNode(node.ID)
+	var insts []store.Instance
+	if tenantID := requestTenantID(r.Context()); tenantID != 0 {
+		insts, err = a.d.Store.InstancesForNodeForTenant(node.ID, tenantID, 0)
+	} else {
+		insts, err = a.d.Store.InstancesForNode(node.ID)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -138,7 +143,7 @@ func (a *apiHandlers) nodeReplicas(w http.ResponseWriter, r *http.Request) {
 		}
 		kind, seen := kinds[inst.DeploymentID]
 		if !seen {
-			dep, err := a.d.Store.GetDeployment(inst.DeploymentID)
+			dep, err := a.deploymentForRequest(r.Context(), inst.DeploymentID)
 			if err != nil {
 				continue // deleted meanwhile
 			}
@@ -194,7 +199,7 @@ func (a *apiHandlers) drainKind(dep *store.Deployment, node *store.Node) (string
 // costs no replica a retry. A schedulable node is refused: evicting from it
 // would only put the replicas back.
 func (a *apiHandlers) evictNode(w http.ResponseWriter, r *http.Request) {
-	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionManage)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -203,7 +208,7 @@ func (a *apiHandlers) evictNode(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusConflict, ErrorNodeSchedulable, "cordon or drain the node before evicting its replicas", nil)
 		return
 	}
-	insts, err := a.d.Store.InstancesForNode(node.ID)
+	insts, err := a.d.Store.InstancesForNodeForTenant(node.ID, requestTenantID(r.Context()), 0)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -214,11 +219,11 @@ func (a *apiHandlers) evictNode(w http.ResponseWriter, r *http.Request) {
 	}
 	out := dto.NodeEviction{Evicted: []string{}}
 	for depID, uuids := range byDeployment {
-		dep, err := a.d.Store.GetDeployment(depID)
+		dep, err := a.deploymentForRequest(r.Context(), depID)
 		if err != nil || dep.State != store.DeployActive {
 			continue // gone, stopped or being deleted: nothing to rebuild
 		}
-		all, err := a.d.Store.InstancesForDeployment(dep.ID)
+		all, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, requestTenantID(r.Context()))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return

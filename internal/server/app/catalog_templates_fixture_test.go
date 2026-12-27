@@ -11,13 +11,69 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/server/api"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/server/templateexport"
 )
 
 const catalogTemplateFixturesEnv = "AISEED_UPDATE_UI_FIXTURES"
+
+func TestCatalogTemplateExportIsTenantScopedBeforeProbe(t *testing.T) {
+	f := newTemplateFixture(t)
+	signer, ownToken := adminSession(t, f.st)
+	admin, err := f.st.AuthenticateUser("admin", "aiseed-test-password-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.st.CreateTenant("catalog-export-peer", "Export peer", admin.ID, admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	membership, err := f.st.TenantMembershipForUser(admin.ID, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, session, err := f.st.CreateManagementSessionForTenant(admin, other.ID, membership.Version, time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerToken, err := signer.Sign(auth.Claims{UserID: admin.ID, Username: admin.Username, Role: admin.Role,
+		TenantID: session.ActiveTenantID, MembershipVersion: session.MembershipVersion, SessionID: session.TokenHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes := 0
+	router := api.Router(api.Deps{Store: f.st, AuthSigner: signer, CatalogTemplates: catalogTemplates{store: f.st,
+		probe: func(_ context.Context, id uint, instanceUUID, _ string, _ map[string]any) templateexport.ProbeReply {
+			if id != f.deployment.ID || instanceUUID != f.instance.UUID {
+				t.Fatalf("probe of unexpected deployment %d or instance %q", id, instanceUUID)
+			}
+			probes++
+			return templateexport.ProbeReply{HTTPStatus: http.StatusOK, InstanceUUID: instanceUUID}
+		}}})
+	call := func(token string, id uint) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/catalog-template", id), nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	foreign := call(peerToken, f.deployment.ID)
+	absent := call(peerToken, f.deployment.ID+1)
+	if foreign.Code != http.StatusNotFound || absent.Code != http.StatusNotFound ||
+		foreign.Body.String() != absent.Body.String() || probes != 0 {
+		t.Fatalf("foreign export must be indistinguishable from missing and never probe: foreign=%d %s missing=%d %s probes=%d",
+			foreign.Code, foreign.Body, absent.Code, absent.Body, probes)
+	}
+	own := call(ownToken, f.deployment.ID)
+	if own.Code != http.StatusOK || !strings.Contains(own.Body.String(), `"verified":true`) || probes == 0 {
+		t.Fatalf("owner could not export its running deployment: %d %s probes=%d", own.Code, own.Body, probes)
+	}
+}
 
 // The "Save as template" dialog's answers, from the real router, exporter and
 // import: an export whose check passed and that left two env vars out, the

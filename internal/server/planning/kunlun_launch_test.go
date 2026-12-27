@@ -58,7 +58,7 @@ func TestKunlunLaunchRestrictionsAreRefusals(t *testing.T) {
 func kunlunReviewRequest(t *testing.T) LaunchRequest {
 	return LaunchRequest{Engine: "vllm", Model: &store.Model{ID: 1, WeightBytes: 1 << 30}, Quick: launchConfig(t, deploy.EngineVLLM),
 		Node:   &store.Node{ID: 1, UUID: "kunlun", OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", GPUs: []store.GPU{{Index: 0, UUID: "k0", Name: "P800 PCIe", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotal: 96 << 30}}},
-		Source: LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/kunlun:v1"}), Topology: DistTopology{NNodes: 1}, ModelMount: "/model"}
+		Source: LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/kunlun:v1"}), Topology: DistTopology{NNodes: 1}, ModelMount: "/model"}
 }
 func TestKunlunMixedNodeUsesSelectedCardCapabilities(t *testing.T) {
 	st, err := store.Open("file:kunlun-mixed?mode=memory&cache=shared", bus.New())

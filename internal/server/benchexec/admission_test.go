@@ -30,7 +30,7 @@ func newRecheckFixture(t *testing.T) *recheckFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "d-served", State: "active", Image: "engine:1"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "d", ServedName: "d-served", State: "active", Image: "engine:1"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,7 +43,7 @@ func TestGatewayModelNameIsTheLaunchServedName(t *testing.T) {
 			}
 			// The name is kept verbatim on a host-process node too.
 			for _, hostProcess := range []bool{false, true} {
-				got := instanceModelName(&store.Deployment{Engine: c.engine}, &store.Instance{DesiredStateJSON: string(desired)}, hostProcess)
+				got := instanceModelName(&store.Deployment{TenantID: 1, Engine: c.engine}, &store.Instance{DesiredStateJSON: string(desired)}, hostProcess)
 				if got != served {
 					t.Fatalf("host process %v: gateway sends %q, launch serves %q", hostProcess, got, served)
 				}

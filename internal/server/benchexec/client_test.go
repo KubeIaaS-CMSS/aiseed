@@ -36,7 +36,7 @@ func newClientFixture(t *testing.T, name, loopback string) (*Executor, *store.De
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: name, ServedName: name + "-served", State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ServedName: name + "-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestManagedBenchmarkHTTPTrustRequiresPersistedTargetAndRejectsRedirects(t *
 	}))
 	defer gateway.Close()
 	e, dep := newClientFixture(t, "managed-http", gateway.URL)
-	run := &store.BenchmarkRun{TargetKind: "instance", DeploymentID: dep.ID, InstanceUUID: "managed-http-leader", Model: dep.ServedName, LoadOrigin: "server", BaseURL: gateway.URL + "/api/v1/playground"}
+	run := &store.BenchmarkRun{TenantID: 1, TargetKind: "instance", DeploymentID: dep.ID, InstanceUUID: "managed-http-leader", Model: dep.ServedName, LoadOrigin: "server", BaseURL: gateway.URL + "/api/v1/playground"}
 	client, _ := e.httpClient(run)
 	defer client.CloseIdleConnections()
 	_, err := (loadgen.Client{HTTP: client, BaseURL: run.BaseURL}).Models(context.Background())

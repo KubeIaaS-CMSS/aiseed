@@ -85,9 +85,9 @@ func (a *apiHandlers) changeReaderFor(r *http.Request, mode aihelper.ChangeMode)
 }
 func changeOwner(id identity) string {
 	if id.token != nil {
-		return fmt.Sprintf("token:%d:%d", id.claims.UserID, id.token.ID)
+		return fmt.Sprintf("token:%d:tenant:%d:membership:%d:%d", id.claims.UserID, id.claims.TenantID, id.claims.MembershipVersion, id.token.ID)
 	}
-	return fmt.Sprintf("session:%d:%s", id.claims.UserID, id.claims.SessionID)
+	return fmt.Sprintf("session:%d:tenant:%d:membership:%d:%s", id.claims.UserID, id.claims.TenantID, id.claims.MembershipVersion, id.claims.SessionID)
 }
 func changeCards(api aihelper.APIReader) []dto.AIChangeCard {
 	if reader, ok := api.(interface{ ChangeCards() []aihelper.ChangeCard }); ok {

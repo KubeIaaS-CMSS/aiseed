@@ -125,7 +125,7 @@ func TestStateFilterFollowsTheControllersPlacement(t *testing.T) {
 	if _, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFDownloadRequired, Path: "/placed"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "placed", ModelID: model.ID, Replicas: 1, State: store.DeployActive})
+	dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "placed", ModelID: model.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -216,12 +216,17 @@ test-unit: check-change-record
 # A recursive boundary keeps even make -j from starting UI or tests before
 # the change-record gate succeeds.
 .PHONY: test-unit-checked
-test-unit-checked: ui check-time-policy check-architecture check-api-conventions check-ci-yaml check-artifacts githooks check-doc-links test-host-env-adapters test-e2e-coverage-check test-inference-template-assets test-strata-queue-assets test-sglang-video-cancel-assets test-runner-image-scripts
+test-unit-checked: ui check-source-hygiene check-time-policy check-architecture check-api-conventions check-ci-yaml check-artifacts githooks check-doc-links test-host-env-adapters test-e2e-coverage-check test-inference-template-assets test-strata-queue-assets test-sglang-video-cancel-assets test-runner-image-scripts
 	CGO_ENABLED=0 $(GO) test -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) ./...
 	cd build/runtime-assets/hygon-vdev-helper && CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) ./...
 	$(MAKE) test-extapi
 	$(MAKE) test-pluginsdk
 	$(MAKE) check-tagged-build
+
+.PHONY: check-source-hygiene
+## check-source-hygiene: reject macOS AppleDouble sidecars before source scanners run.
+check-source-hygiene:
+	./scripts/check_source_hygiene.sh
 
 ## test-extapi: gofmt, vet and test pkg/extapi, the plugin wire formats. It is
 ## a module of its own, which `go test ./...` and `go vet ./...` at the root

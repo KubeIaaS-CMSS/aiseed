@@ -37,7 +37,8 @@ func newYieldCards(t *testing.T, cards int) *yieldCards {
 
 func (c *yieldCards) deployment(t *testing.T, name, yield string) *store.Deployment {
 	t.Helper()
-	dep := &store.Deployment{Name: name, ModelID: 1, NodeID: c.node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: "active", Replicas: 2}
+	dep := &store.Deployment{TenantID: 1, Name: name, ModelID: 1, NodeID: c.node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: "active", Replicas: 2}
+	dep.TenantID = planningTestTenant(t, c.st)
 	p, _ := yieldpolicy.Parse(yield, yieldpolicy.Overrides{})
 	dep.SetPolicy(p)
 	created, err := c.st.CreateDeployment(dep)
@@ -68,7 +69,7 @@ func (c *yieldCards) launch(t *testing.T, launching uint, policy string, gpus in
 	t.Helper()
 	req := scheduler.Request{WeightBytes: int64(gpus) * 4 << 30, HeadCount: 8, GPUMemUtil: 0.6, AllowedTPs: []int{gpus}}
 	view := ledgerView{reserved: reservedAgainst(c.st, policy)}
-	return launchYield(c.st, c.node, nodeInstances(t, c.st, c.node), launching, policy, req, true, "", view)
+	return launchYield(c.st, c.node, nodeInstances(t, c.st, c.node), launching, 0, policy, req, true, "", view)
 }
 
 func holderNames(y *LaunchYield) []string {
@@ -215,7 +216,7 @@ func TestALaunchWaitsForAHolderStillStarting(t *testing.T) {
 // The controller's launch names its deployment, which is how launchYield
 // knows whose instances are its own.
 func TestALaunchInputNamesItsDeployment(t *testing.T) {
-	dep := &store.Deployment{ID: 7, Engine: "vllm"}
+	dep := &store.Deployment{TenantID: 1, ID: 7, Engine: "vllm"}
 	in, err := launchInput(nil, LaunchRequest{Source: LaunchSourceFromDeployment(dep), Node: &store.Node{}})
 	if err != nil || in.DeploymentID != 7 {
 		t.Fatalf("input = %d err=%v, want deployment 7", in.DeploymentID, err)

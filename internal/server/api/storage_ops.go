@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -50,7 +49,7 @@ func (a *apiHandlers) probeStorage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	result, err := a.probeOnNode(r.Context(), req.NodeUUID, row, []store.StorageNode{{Existing: req.Existing}})
+	result, err := a.probeOnNode(r.Context(), requestTenantID(r.Context()), req.NodeUUID, row, []store.StorageNode{{Existing: req.Existing}})
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
@@ -60,11 +59,11 @@ func (a *apiHandlers) probeStorage(w http.ResponseWriter, r *http.Request) {
 
 // probeOnNode runs storage.probe on the named node, or on the first online
 // node the storage would apply to.
-func (a *apiHandlers) probeOnNode(ctx context.Context, nodeUUID string, row *store.Storage, targets []store.StorageNode) (dto.StorageProbeResult, error) {
+func (a *apiHandlers) probeOnNode(ctx context.Context, tenantID uint, nodeUUID string, row *store.Storage, targets []store.StorageNode) (dto.StorageProbeResult, error) {
 	if a.d.CallNode == nil {
 		return dto.StorageProbeResult{}, productError(ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
 	}
-	node, err := a.probeNode(nodeUUID, row, targets)
+	node, err := a.probeNode(tenantID, nodeUUID, row, targets)
 	if err != nil {
 		return dto.StorageProbeResult{}, err
 	}
@@ -100,9 +99,12 @@ func (a *apiHandlers) probeOnNode(ctx context.Context, nodeUUID string, row *sto
 	}, nil
 }
 
-func (a *apiHandlers) probeNode(nodeUUID string, row *store.Storage, targets []store.StorageNode) (*store.Node, error) {
+func (a *apiHandlers) probeNode(tenantID uint, nodeUUID string, row *store.Storage, targets []store.StorageNode) (*store.Node, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
 	if uuid := strings.TrimSpace(nodeUUID); uuid != "" {
-		node, err := a.d.Store.NodeByUUID(uuid)
+		node, err := a.nodeForTenantID(uuid, tenantID, store.GrantActionUse)
 		if err != nil {
 			return nil, err
 		}
@@ -111,7 +113,9 @@ func (a *apiHandlers) probeNode(nodeUUID string, row *store.Storage, targets []s
 		}
 		return node, nil
 	}
-	nodes, err := a.d.Store.FleetNodes()
+	var nodes []store.Node
+	var err error
+	nodes, err = a.d.Store.FleetNodesForTenant(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -151,6 +155,21 @@ func (a *apiHandlers) pickStorageNode(row *store.Storage, write bool, accept fun
 	return planning.PickStorageNode(a.d.Store, a.d.Online, row, write, accept)
 }
 
+// pickStorageNodeForTenant keeps the storage scope selected by planning while
+// applying the active tenant's node grant to the selected serving node.
+func (a *apiHandlers) pickStorageNodeForTenant(ctx context.Context, row *store.Storage, write bool, accept func(*store.Node) bool) (*store.Node, error) {
+	action := store.GrantActionRead
+	if write {
+		action = store.GrantActionManage
+	}
+	return a.pickStorageNode(row, write, func(node *store.Node) bool {
+		if _, err := a.nodeForContext(ctx, node.UUID, action); err != nil {
+			return false
+		}
+		return accept == nil || accept(node)
+	})
+}
+
 // storagePeers refreshes this control plane's heartbeat on a shared storage
 // and lists the other control planes using it. remove deletes the heartbeat.
 func (a *apiHandlers) storagePeers(ctx context.Context, row *store.Storage, remove bool) ([]dto.StorageControlPlane, error) {
@@ -158,6 +177,15 @@ func (a *apiHandlers) storagePeers(ctx context.Context, row *store.Storage, remo
 	if err != nil {
 		return nil, err
 	}
+	visible := writers[:0]
+	for _, node := range writers {
+		if checked, grantErr := a.nodeForContext(ctx, node.UUID, store.GrantActionRead); grantErr == nil {
+			visible = append(visible, checked)
+		} else if !errors.Is(grantErr, store.ErrNotFound) {
+			return nil, grantErr
+		}
+	}
+	writers = visible
 	return a.storagePeersOn(ctx, row, remove, writers)
 }
 
@@ -211,7 +239,7 @@ func (a *apiHandlers) storagePeersOn(ctx context.Context, row *store.Storage, re
 }
 
 func (a *apiHandlers) storageControlPlanes(w http.ResponseWriter, r *http.Request) {
-	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	row, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -264,163 +292,16 @@ func (a *apiHandlers) patchStorageSettings(w http.ResponseWriter, r *http.Reques
 	a.getStorageSettings(w, r)
 }
 
-// clearStorageCache evicts an nfs_cache storage's unused node caches, on one
-// node or on all; caches an instance or an active deployment reads stay.
-func (a *apiHandlers) clearStorageCache(w http.ResponseWriter, r *http.Request) {
-	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
-	if err != nil {
-		writeStoreErr(w, err)
-		return
-	}
-	if row.Type != proto.StorageNFSCache {
-		writeProductError(w, http.StatusBadRequest, ErrorStorageTypeInvalid, "only an nfs_cache storage has node caches", nil)
-		return
-	}
-	nodes, err := a.d.Store.NodesForStorage(row)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	only := strings.TrimSpace(r.URL.Query().Get("node_uuid"))
-	if a.d.CallNode == nil {
-		writeProductError(w, http.StatusServiceUnavailable, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
-		return
-	}
-	var freed int64
-	removed := 0
-	failures := []map[string]string{}
-	matched := only == ""
-	for i := range nodes {
-		node := &nodes[i]
-		if only != "" && node.UUID != only {
-			continue
-		}
-		matched = true
-		if a.d.Online != nil && !a.d.Online(node.UUID) {
-			// An offline node with nothing cached here has nothing to clear;
-			// failing on it would stop a switch the server would accept.
-			entries, err := a.d.Store.NodeCacheEntries(row.ID, node.ID)
-			if err == nil {
-				var pending []store.ModelFile
-				pending, err = a.d.Store.PendingCacheDeletions(row.ID, node.ID)
-				if err == nil && len(entries) == 0 && len(pending) == 0 {
-					continue
-				}
-			}
-			message := "node is offline"
-			if err != nil {
-				message = err.Error()
-			}
-			failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": message})
-			continue
-		}
-		func() {
-			release, reserved := a.d.Store.TryEvictNodeCache(node.ID)
-			if !reserved {
-				failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": "cache is being prepared for a launch; retry later"})
-				return
-			}
-			defer release()
-			entries, err := a.d.Store.NodeCacheEntries(row.ID, node.ID)
-			if err != nil {
-				failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": err.Error()})
-				return
-			}
-			pending, err := a.d.Store.PendingCacheDeletions(row.ID, node.ID)
-			if err != nil {
-				failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": err.Error()})
-				return
-			}
-			ids := make([]uint, 0, len(entries)+len(pending))
-			for _, entry := range entries {
-				if entry.Evictable() {
-					ids = append(ids, entry.ID)
-				}
-			}
-			for _, file := range pending {
-				ids = append(ids, file.ID)
-			}
-			for _, id := range ids {
-				file, err := a.d.Store.ModelFileByID(id)
-				if err != nil {
-					failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": err.Error()})
-					continue
-				}
-				if err := a.d.Store.InvalidateCacheDisk(row.ID, node.ID); err != nil {
-					failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": err.Error()})
-					continue
-				}
-				file, err = a.d.Store.BeginCacheDeletion(file)
-				if err != nil {
-					failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": err.Error()})
-					continue
-				}
-				ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-				raw, err := a.d.CallNode(ctx, node.UUID, proto.RPCCacheEvict, map[string]string{"path": file.Path, "eviction_id": file.TransferID})
-				cancel()
-				if err == nil {
-					var result struct {
-						Removed    bool   `json:"removed"`
-						Path       string `json:"path"`
-						EvictionID string `json:"eviction_id"`
-					}
-					if decodeErr := json.Unmarshal(raw, &result); decodeErr != nil || !result.Removed || result.Path != filepath.Clean(file.Path) || result.EvictionID != file.TransferID {
-						err = errors.New("node did not confirm cache removal")
-					}
-				}
-				if err != nil {
-					failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": err.Error()})
-					continue
-				}
-				if err := a.d.Store.InvalidateCacheDisk(row.ID, node.ID); err != nil {
-					failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": err.Error()})
-					continue
-				}
-				if a.d.Store.CompleteCacheDeletion(file) == nil {
-					freed += max(file.SizeBytes, file.Downloaded)
-					removed++
-				} else {
-					failures = append(failures, map[string]string{"node_uuid": node.UUID, "node_name": node.DisplayName(), "message": "cache index deletion failed"})
-				}
-			}
-		}()
-	}
-	if !matched {
-		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "node is unknown or outside storage scope", nil)
-		return
-	}
-	body := map[string]any{"removed": removed, "freed_bytes": freed, "failed": failures}
-	if len(failures) == 0 {
-		writeJSON(w, http.StatusOK, body)
-		return
-	}
-	// A failed clear is a product error too, so a client shows why. The body
-	// keeps the counts and the per-file failures it always returned; the
-	// error counts nodes, since one node can fail on several files.
-	failedNodes := map[string]bool{}
-	for _, f := range failures {
-		failedNodes[f["node_uuid"]] = true
-	}
-	first := failures[0]
-	params := map[string]any{"failed": len(failedNodes), "node": first["node_name"]}
-	body["code"] = messages.ErrorStorageCacheClearFailed
-	body["error"] = fmt.Sprintf("cache could not be cleared on %d node(s); first %s: %s", len(failedNodes), first["node_name"], first["message"])
-	body["params"] = params
-	w.Header().Set(usageErrorHeader, messages.ErrorStorageCacheClearFailed)
-	noteProductError(w, messages.ErrorStorageCacheClearFailed, params)
-	writeJSON(w, http.StatusConflict, body)
-}
-
 // storageUsage combines control-plane managed bytes with each node's statfs
 // snapshot of its models disk. A shared storage is one row of its own and is
 // not counted on any node.
 func (a *apiHandlers) storageUsage(w http.ResponseWriter, r *http.Request) {
-	nodes, err := a.d.Store.FleetNodes()
+	nodes, err := a.d.Store.FleetNodesForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	modelBytesByNode, imageBytesByNode, err := a.d.Store.NodeDiskUsage()
+	modelBytesByNode, imageBytesByNode, err := a.d.Store.NodeDiskUsageForTenant(requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -466,7 +347,7 @@ func (a *apiHandlers) remountStorage(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictJSONBody(w, r, &req) {
 		return
 	}
-	storage, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	storage, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeStoreErr(w, err)
 		return

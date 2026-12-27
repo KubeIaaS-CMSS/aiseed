@@ -12,8 +12,8 @@ import (
 // (aihelper.APIReader); these are the findings the API does not answer on
 // its own, and the reads the task seeds share.
 
-func (a *aiService) NodeProfile(nodeUUID string) (any, error) {
-	n, err := a.store.NodeWithGPUs(nodeUUID)
+func (a *aiService) nodeProfileForTenant(nodeUUID string, tenantID uint) (any, error) {
+	n, err := a.store.NodeWithGPUsForTenant(nodeUUID, tenantID, store.GrantActionRead)
 	if err != nil {
 		return nil, err
 	}
@@ -41,12 +41,8 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-func (a *aiService) GPUTopology(nodeUUID string) (any, error) {
-	n, err := a.store.NodeByUUID(nodeUUID)
-	if err != nil {
-		return nil, err
-	}
-	return a.store.NodeTopology(n.ID), nil
+func (a *aiService) gpuTopologyForTenant(nodeUUID string, tenantID uint) (any, error) {
+	return a.store.NodeTopologyForTenant(nodeUUID, tenantID)
 }
 
 // instanceLaunchCommand reads the entrypoint and argv the instance was created
@@ -68,8 +64,8 @@ func instanceLaunchCommand(in store.Instance) ([]string, string) {
 	return command, spec.CommandMode
 }
 
-func (a *aiService) ModelMeta(modelID uint) (any, error) {
-	m, err := a.store.GetModel(modelID)
+func (a *aiService) modelMetaForTenant(modelID, tenantID uint) (any, error) {
+	m, err := a.store.GetModelForTenant(modelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -81,8 +77,8 @@ func (a *aiService) ModelMeta(modelID uint) (any, error) {
 
 // CompareWithHealthyReplica sets a failed instance beside a running replica
 // of its deployment: when only some replicas fail, what differs is the lead.
-func (a *aiService) CompareWithHealthyReplica(instanceUUID string) (any, error) {
-	in, err := a.store.InstanceByUUID(instanceUUID)
+func (a *aiService) compareWithHealthyReplicaForTenant(instanceUUID string, tenantID uint) (any, error) {
+	in, err := a.store.InstanceByUUIDForTenant(instanceUUID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -147,13 +143,26 @@ func instanceGPUs(in store.Instance) []int {
 // platform API as the user who asked reads it.
 type askEnv struct {
 	*aiService
-	api aihelper.APIReader
+	api      aihelper.APIReader
+	tenantID uint
 }
 
 func (e askEnv) API() aihelper.APIReader { return e.api }
 
+func (e askEnv) CompareWithHealthyReplica(uuid string) (any, error) {
+	return e.aiService.compareWithHealthyReplicaForTenant(uuid, e.tenantID)
+}
+
+func (e askEnv) GPUTopology(uuid string) (any, error) {
+	return e.aiService.gpuTopologyForTenant(uuid, e.tenantID)
+}
+
 // ToolEnv is the tools' environment for a reader of the platform API other
 // than an ask (the MCP endpoint).
 func (a *aiService) ToolEnv(api aihelper.APIReader) aihelper.ToolEnv {
-	return askEnv{aiService: a, api: api}
+	tenantID := uint(0)
+	if scoped, ok := api.(interface{ TenantID() uint }); ok {
+		tenantID = scoped.TenantID()
+	}
+	return askEnv{aiService: a, api: api, tenantID: tenantID}
 }

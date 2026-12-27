@@ -205,7 +205,7 @@ func TestAnUpgradedCardTableLosesTheStoredVerdict(t *testing.T) {
 			_ = sql.Close()
 		}
 	})
-	if err := upgraded.AutoMigrate(&SchemaMigration{}); err != nil {
+	if err := upgraded.AutoMigrate(&SchemaMigration{}, &Storage{}); err != nil {
 		t.Fatal(err)
 	}
 	// The table as the branch builds that stored the verdict left it.
@@ -214,6 +214,7 @@ func TestAnUpgradedCardTableLosesTheStoredVerdict(t *testing.T) {
 		// Later storage migrations run in this upgrade too. Keep their
 		// prerequisite table in its historical shape, without override_only.
 		`CREATE TABLE storage_nodes (id INTEGER PRIMARY KEY, storage_id INTEGER, node_id INTEGER, label_key TEXT, label_value TEXT, path TEXT, cache_path TEXT, cache_max_bytes INTEGER, existing NUMERIC, created_at DATETIME)`,
+		"CREATE TABLE cloud_resource_leases (id INTEGER PRIMARY KEY, tenant_id INTEGER)",
 		"CREATE UNIQUE INDEX idx_node_card ON gpus(node_id, ident)",
 		"CREATE INDEX idx_gpus_vendor ON gpus(vendor)",
 		"CREATE INDEX idx_gpus_schedulable_for_sql ON gpus(schedulable)",
@@ -222,6 +223,7 @@ func TestAnUpgradedCardTableLosesTheStoredVerdict(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	seedHistoricalUsersTable(t, upgraded)
 	var from []migration
 	for _, m := range migrations {
 		if m.Version >= migrationByName(t, "card_schedulable_verdict").Version {

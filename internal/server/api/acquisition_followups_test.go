@@ -30,6 +30,7 @@ func TestEvaluateAcquisitionDeclaredSourcesAndCacheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.SetSetting("network", `{"rewrites":[{"from":"https://huggingface.co","to":"https://hf-mirror.com"}],"http_proxy":"http://proxy.example:7890"}`); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func TestEvaluateAcquisitionDeclaredSourcesAndCacheWire(t *testing.T) {
 			}}}
 			body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","node_uuid":"acq","model_source":{"provider":%q},"quick_params":{},"placement":{}}`, template.ID, tc.provider)
 			rec := httptest.NewRecorder()
-			h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("%d %s", rec.Code, rec.Body.String())
 			}
@@ -108,7 +109,7 @@ func TestEvaluateAcquisitionDeclaredSourcesAndCacheWire(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st}}
 	body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","model_source":{"provider":"unknown"}}`, template.ID)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), ErrorAcquisitionCandidateStale) {
 		t.Fatalf("stale=%d %s", rec.Code, rec.Body.String())
 	}
@@ -150,6 +151,7 @@ func TestEvaluateReusesUnpinnedNodeCopyForAPinnedTemplateSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.DB().Create(&store.GPU{
 		NodeID: node.ID, Index: 0, UUID: "GPU-mirror-0", Name: "NVIDIA H100", Vendor: "nvidia",
 		ComputeCapability: "9.0", ArchID: "sm_90", MemoryTotal: 80 << 30,
@@ -168,7 +170,7 @@ func TestEvaluateReusesUnpinnedNodeCopyForAPinnedTemplateSource(t *testing.T) {
 	body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","node_uuid":%q,"model_id":%d,"quick_params":{},"placement":{}}`,
 		template.ID, node.UUID, registered.ID)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -229,13 +231,14 @@ func TestEvaluateLocalModelOffersNoTemplateProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.DB().Create(&store.GPU{
 		NodeID: node.ID, Index: 0, UUID: "GPU-local-0", Name: "NVIDIA H100", Vendor: "nvidia",
 		ComputeCapability: "9.0", ArchID: "sm_90", MemoryTotal: 80 << 30,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	local, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "Acme/Deploy-FP8", Name: "Deploy-FP8"})
+	local, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "Acme/Deploy-FP8", Name: "Deploy-FP8"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +251,7 @@ func TestEvaluateLocalModelOffersNoTemplateProviders(t *testing.T) {
 		body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","node_uuid":%q,"model_id":%d,%s"quick_params":{},"placement":{}}`,
 			template.ID, node.UUID, local.ID, modelSource)
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 		}

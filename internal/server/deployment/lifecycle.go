@@ -36,10 +36,19 @@ func RestartStrategy(strategy string) (string, error) {
 	return strategy, nil
 }
 
-// CheckLifecycle applies the same preconditions used by Lifecycle. Preview is
-// advisory: every write repeats the state check, including the store's guard.
-func (s *Service) CheckLifecycle(id uint, action string) (*store.Deployment, error) {
-	dep, err := s.d.Store.GetDeployment(id)
+func (s *Service) deploymentForTenant(ctx context.Context, id uint) (*store.Deployment, error) {
+	tenantID := s.tenantID(ctx)
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	return s.d.Store.GetDeploymentForTenant(id, tenantID)
+}
+
+// CheckLifecycle applies the same tenant scope and preconditions used by
+// Lifecycle. Preview is advisory: every write repeats the state check,
+// including the store's guard.
+func (s *Service) CheckLifecycle(ctx context.Context, id uint, action string) (*store.Deployment, error) {
+	dep, err := s.deploymentForTenant(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +81,7 @@ func (s *Service) Lifecycle(ctx context.Context, id uint, action, strategy strin
 			return nil, err
 		}
 	}
-	dep, err := s.CheckLifecycle(id, action)
+	dep, err := s.CheckLifecycle(ctx, id, action)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +104,7 @@ func (s *Service) Lifecycle(ctx context.Context, id uint, action, strategy strin
 		}
 	case ActionRestart:
 		if strategy == RestartRolling {
-			insts, e := s.d.Store.InstancesForDeployment(id)
+			insts, e := s.d.Store.InstancesForDeploymentForTenant(id, dep.TenantID)
 			if e != nil {
 				return nil, e
 			}
@@ -114,7 +123,7 @@ func (s *Service) Lifecycle(ctx context.Context, id uint, action, strategy strin
 		}
 		if errors.Is(err, store.ErrStateChanged) {
 			current := dep.State
-			if fresh, e := s.d.Store.GetDeployment(id); e == nil {
+			if fresh, e := s.d.Store.GetDeploymentForTenant(id, dep.TenantID); e == nil {
 				current = fresh.State
 			}
 			err = conflict(productError(messages.ErrorDeploymentNotActive, "only an active deployment can be restarted", map[string]any{"state": string(current)}))
@@ -130,7 +139,7 @@ func (s *Service) Lifecycle(ctx context.Context, id uint, action, strategy strin
 		result.Deployment = dep
 		return result, nil
 	}
-	result.Deployment, err = s.d.Store.GetDeployment(id)
+	result.Deployment, err = s.d.Store.GetDeploymentForTenant(id, dep.TenantID)
 	return result, err
 }
 
@@ -162,7 +171,10 @@ func (s *Service) CheckRestartStorage(dep *store.Deployment) error {
 	if dep.ModelID == 0 {
 		return nil
 	}
-	insts, err := s.d.Store.InstancesForDeployment(dep.ID)
+	if dep.TenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
+	insts, err := s.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		return err
 	}

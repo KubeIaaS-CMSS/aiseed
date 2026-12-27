@@ -335,11 +335,11 @@ func TestModelURLRoutesRequireAuthentication(t *testing.T) {
 
 func TestDownloadToAnOldAgentIsRefusedOnlyForDirectoryModels(t *testing.T) {
 	st := urlModelStore(t, "api_download_url_agent_gate")
-	directory, err := st.UpsertModel(&store.Model{Source: "url", SourceID: "Qwen/Qwen3-0.6B", SourceURL: "https://mirror.example.com/Qwen/Qwen3-0.6B", Name: "Qwen3-0.6B"})
+	directory, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "url", SourceID: "Qwen/Qwen3-0.6B", SourceURL: "https://mirror.example.com/Qwen/Qwen3-0.6B", Name: "Qwen3-0.6B"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-0.6B", Revision: "main", Name: "Qwen3-0.6B"})
+	hub, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "Qwen/Qwen3-0.6B", Revision: "main", Name: "Qwen3-0.6B"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,6 +347,7 @@ func TestDownloadToAnOldAgentIsRefusedOnlyForDirectoryModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, old)
 	if err := st.SetNodeAgentInfo(old.UUID, "0.9.0", "127.0.0.1", "agent_dial"); err != nil {
 		t.Fatal(err)
 	}
@@ -358,6 +359,7 @@ func TestDownloadToAnOldAgentIsRefusedOnlyForDirectoryModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, current)
 
 	if err := deployment.AdmitModelDownloadNode(directory, old); err == nil {
 		t.Fatal("an old agent was allowed to download from a directory")
@@ -377,11 +379,11 @@ func TestDownloadToAnOldAgentIsRefusedOnlyForDirectoryModels(t *testing.T) {
 
 	h := apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st}}
 	rec := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/models/"+fmt.Sprint(directory.ID)+"/download",
+	request := tenantHTTPRequest(http.MethodPost, "/api/v1/models/"+fmt.Sprint(directory.ID)+"/download",
 		strings.NewReader(fmt.Sprintf(`{"node_uuid":%q}`, old.UUID)))
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", fmt.Sprint(directory.ID))
-	request = request.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+	request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, rctx))
 	h.downloadModel(rec, request)
 	var wire struct {
 		Code string `json:"code"`

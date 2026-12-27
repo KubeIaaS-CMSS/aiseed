@@ -32,6 +32,7 @@ function fakeServer(imageInput: boolean, answer: (body: Record<string, unknown>,
   const asked: Record<string, unknown>[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url === "/api/v1/auth/tenants") return json({active_tenant_id:11, memberships:[]});
     if (url === "/api/v1/auth/me") return json({ id: 7, username: "alice", role: "admin" });
     if (url === "/api/v1/ai/available") return json(imageInput ? { available: true, image_input: true, images: limits } : { available: true, image_input: false });
     if (url === "/api/v1/ai/ask") {
@@ -146,11 +147,11 @@ test("finished threads are kept, listed newest first, reopened and continued", a
   const db = shell();
   await ask("why is node-1 offline?");
   await screen.findByText("re: why is node-1 offline?");
-  await waitFor(async () => assert.equal((await db.list(7)).length, 1));
+  await waitFor(async () => assert.equal((await db.list(7, 11)).length, 1));
   fireEvent.click(screen.getByRole("button", { name: panel.newThread }));
   await ask("cluster status?");
   await screen.findByText("re: cluster status?");
-  await waitFor(async () => assert.equal((await db.list(7)).length, 2));
+  await waitFor(async () => assert.equal((await db.list(7, 11)).length, 2));
 
   fireEvent.click(screen.getByRole("button", { name: panel.history }));
   const list = await screen.findByRole("list", { name: panel.history });
@@ -169,7 +170,7 @@ test("finished threads are kept, listed newest first, reopened and continued", a
   assert.deepEqual(last.history, [{ role: "user", content: "why is node-1 offline?" }, { role: "assistant", content: "re: why is node-1 offline?" }]);
   // Continuing saved into the same thread, not a new one.
   await waitFor(async () => {
-    const kept = await db.list(7);
+    const kept = await db.list(7, 11);
     assert.equal(kept.length, 2);
     assert.equal(kept.find((x) => x.title === "why is node-1 offline?")?.turns.length, 2);
   });
@@ -178,7 +179,7 @@ test("finished threads are kept, listed newest first, reopened and continued", a
   fireEvent.click(screen.getByRole("button", { name: panel.history }));
   const again = await screen.findByRole("list", { name: panel.history });
   fireEvent.click(within(again).getByRole("button", { name: panel.deleteThread.replace("{{title}}", "why is node-1 offline?") }));
-  await waitFor(async () => assert.deepEqual((await db.list(7)).map((x) => x.title), ["cluster status?"]));
+    await waitFor(async () => assert.deepEqual((await db.list(7, 11)).map((x) => x.title), ["cluster status?"]));
   assert.equal(within(again).getAllByRole("listitem").length, 1);
 });
 
@@ -190,10 +191,10 @@ test("threads stored before load are listed, and an empty history says so", asyn
   cleanup();
 
   const db = memoryThreadDB();
-  await db.put({ id: "old", userID: 7, title: "kept question", createdAt: 1, updatedAt: 1, turns: [
+  await db.put({ id: "old", userID: 7, tenantID: 11, title: "kept question", createdAt: 1, updatedAt: 1, turns: [
     { task: "ask", question: "kept question", images: ["data:image/png;base64,iVBORw0KGgo="], status: "done", text: "kept answer", reasoning: "", steps: [], done },
   ] });
-  await db.put({ id: "other", userID: 8, title: "someone else", createdAt: 2, updatedAt: 2, turns: [] });
+  await db.put({ id: "other", userID: 8, tenantID: 11, title: "someone else", createdAt: 2, updatedAt: 2, turns: [] });
   shell(db);
   fireEvent.click(await screen.findByRole("button", { name: panel.history }));
   const list = await screen.findByRole("list", { name: panel.history });

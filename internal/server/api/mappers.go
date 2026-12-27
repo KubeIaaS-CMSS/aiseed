@@ -44,7 +44,7 @@ func (a *apiHandlers) modelDTO(m *store.Model, withNodes bool) dto.Model {
 		d.InputModalities = []string{}
 	}
 	if withNodes {
-		a.fillModelPresence(&d, m.ID)
+		a.fillModelPresence(&d, m.ID, m.TenantID)
 	}
 	return d
 }
@@ -52,7 +52,11 @@ func (a *apiHandlers) modelDTO(m *store.Model, withNodes bool) dto.Model {
 // modelDTOs maps a list of models with where each one's files are, reading
 // the presence facts once for the whole list.
 func (a *apiHandlers) modelDTOs(models []store.Model) []dto.Model {
-	lookup := a.newPresenceLookup(nil)
+	tenantID := uint(0)
+	if len(models) > 0 {
+		tenantID = models[0].TenantID
+	}
+	lookup := a.newPresenceLookup(tenantID, nil)
 	out := make([]dto.Model, 0, len(models))
 	for i := range models {
 		d := a.modelDTO(&models[i], false)

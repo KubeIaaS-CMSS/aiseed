@@ -15,7 +15,7 @@ import (
 func TestOpsStatsCountsTheSchedulingActivity(t *testing.T) {
 	now := time.Now().UTC()
 	ops, st, _ := newTestOpsStats(t, &now)
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: 1, Name: "d", ServedName: "d", Engine: "vllm", State: store.DeployActive})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), ModelID: 1, Name: "d", ServedName: "d", Engine: "vllm", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

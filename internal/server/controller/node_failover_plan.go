@@ -40,7 +40,7 @@ func (c *Controller) planFailover(ctx context.Context, deployment *unitDeploymen
 			}
 		}
 	}
-	model, err := c.store.GetModel(dep.ModelID)
+	model, err := c.modelForDeployment(dep, dep.ModelID)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +267,13 @@ func (c *Controller) writeUnits(dep *store.Deployment, deployment *unitDeploymen
 			if nodes[uuid] != nil {
 				continue
 			}
-			node, err := c.store.NodeWithGPUs(uuid)
+			var node *store.Node
+			var err error
+			if dep.TenantID != 0 {
+				node, err = c.store.NodeWithGPUsForTenant(uuid, dep.TenantID, store.GrantActionUse)
+			} else {
+				node, err = c.store.NodeWithGPUs(uuid)
+			}
 			if err != nil {
 				return err
 			}
@@ -333,5 +339,25 @@ func (c *Controller) writeUnits(dep *store.Deployment, deployment *unitDeploymen
 func (c *Controller) unitFacts(deployment *unitDeployment, listed []planning.ListedRank, perRank int) (planning.UnitSuggestFacts, error) {
 	// A reconcile plans on the server's node snapshot: the status batch that
 	// enqueued it refreshed the snapshot first (settleNodeStatus).
-	return planning.LoadUnitSuggestFactsFromSnapshot(c.store, c.networks.Resolve, deployment.dep, deployment.requirements, listed, c.hub.Online, c.hub.UCXNetlinkHang, 1, perRank)
+	if deployment.dep.TenantID == 0 {
+		return planning.UnitSuggestFacts{}, store.ErrTenantContextRequired
+	}
+	nodes, err := c.store.FleetNodesForTenantAction(deployment.dep.TenantID, store.GrantActionUse)
+	if err != nil {
+		return planning.UnitSuggestFacts{}, err
+	}
+	held, err := planning.HeldGPUs(c.store, deployment.dep.YieldPolicy)
+	if err != nil {
+		return planning.UnitSuggestFacts{}, err
+	}
+	files, err := c.store.ModelFilesForModelForTenant(deployment.dep.ModelID, deployment.dep.TenantID)
+	if err != nil {
+		return planning.UnitSuggestFacts{}, err
+	}
+	facts := planning.LoadNodeFacts(c.store, nil, nodes, deployment.requirements)
+	instances, err := c.store.InstancesForDeploymentForTenant(deployment.dep.ID, deployment.dep.TenantID)
+	if err != nil {
+		return planning.UnitSuggestFacts{}, err
+	}
+	return planning.UnitSuggestFactsFromRows(nodes, held, files, facts, instances, c.networks.Resolve, deployment.dep, deployment.requirements, listed, c.hub.Online, c.hub.UCXNetlinkHang, 1, perRank)
 }

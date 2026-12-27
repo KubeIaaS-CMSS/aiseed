@@ -12,7 +12,7 @@ import (
 
 func TestEditingAnEntryMadeByHandOverTheWire(t *testing.T) {
 	rig := newTokenRig(t)
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)))
 	base := "/api/v1/kube/clusters/" + created["uuid"].(string)
 	apply := "kubectl delete priorityclass aiseed-inference-aiseed-system --ignore-not-found && " + created["apply_command"].(string)
 
@@ -69,7 +69,7 @@ func TestEditingAnEntryMadeByHandOverTheWire(t *testing.T) {
 	}
 
 	// Refusals.
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"other","server_url":"https://gw.example"}`); rec.Code != http.StatusCreated {
+	if rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"other","server_url":"https://gw.example"}`)); rec.Code != http.StatusCreated {
 		t.Fatal(rec.Body)
 	}
 	for _, tc := range []struct {
@@ -113,7 +113,7 @@ func TestEditingAnEntryMadeByHandOverTheWire(t *testing.T) {
 
 func TestEditingAnEntryNeedsAnAdministrator(t *testing.T) {
 	rig := newTokenRig(t)
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody)))
 	base := "/api/v1/kube/clusters/" + created["uuid"].(string)
 	if rec := rig.do("", http.MethodPut, base, `{"name":"x"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous edit = %d", rec.Code)
@@ -136,7 +136,7 @@ func TestEditingAnEntryNeedsAnAdministrator(t *testing.T) {
 
 func TestEditingACloudEntryKeepsItsPoolsAndSelector(t *testing.T) {
 	rig := newKubeSourceRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider))
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", fmt.Sprintf(`{"name":"ack","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, rig.provider)))
 	base := "/api/v1/kube/clusters/" + decodeKube[map[string]any](t, rec)["uuid"].(string)
 	if rec := rig.do(rig.session, http.MethodPut, base, `{"node_selector":"a=b"}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "node pool") {
 		t.Fatalf("selector on a cloud entry = %d %s", rec.Code, rec.Body)
@@ -160,7 +160,7 @@ func TestEditingACloudEntryKeepsItsPoolsAndSelector(t *testing.T) {
 func TestEntriesSharingANamespaceAreNamed(t *testing.T) {
 	rig := newTokenRig(t)
 	create := func(body string) map[string]any {
-		rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", body)
+		rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", body))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("create = %d %s", rec.Code, rec.Body)
 		}

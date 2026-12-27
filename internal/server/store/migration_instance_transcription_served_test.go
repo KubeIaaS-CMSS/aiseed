@@ -102,7 +102,7 @@ func TestTranscriptionObservationRemainsWhenALaterReportOmitsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "asr", State: "active", Engine: "vllm"})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: model.ID, NodeID: node.ID, ServedName: "asr", State: "active", Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func (f fakeModels) entry(name string) ModelEntry {
 
 // List is every name of the table but the unknown ones, the best first and
 // then by name, as Models.List says.
-func (f fakeModels) List() ([]ModelEntry, error) {
+func (f fakeModels) ListForTenant(tenantID uint) ([]ModelEntry, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
@@ -58,7 +58,7 @@ func (f fakeModels) List() ([]ModelEntry, error) {
 	return out, nil
 }
 
-func (f fakeModels) Lookup(name string) (ModelEntry, error) {
+func (f fakeModels) LookupForTenant(tenantID uint, name string) (ModelEntry, error) {
 	if f.failing[name] {
 		return ModelEntry{Name: name}, errors.New("store is down")
 	}

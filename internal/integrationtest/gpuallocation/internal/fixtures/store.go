@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/accelerator"
 	"aiseed.ai/aiseed/internal/engines"
@@ -22,9 +23,10 @@ var worlds atomic.Int64
 // World owns a temporary store, a two-card NVIDIA node and a local model.
 // The reported docker driver is a capability fact, never an invoked runtime.
 type World struct {
-	Store *store.Store
-	Node  *store.Node
-	Model *store.Model
+	Store    *store.Store
+	Node     *store.Node
+	Model    *store.Model
+	TenantID uint
 
 	reports map[string]proto.NodeStatus
 }
@@ -49,12 +51,16 @@ func NewStore(t *testing.T) *store.Store {
 func NewWorld(t *testing.T) World {
 	t.Helper()
 	st := NewStore(t)
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "allocation/model", Revision: "main", Name: "allocation-model", Arch: "Qwen3ForCausalLM", WeightBytes: 8 * GiB,
 		Meta: `{"model_type":"qwen3","num_hidden_layers":1,"hidden_size":256,"num_attention_heads":8,"num_key_value_heads":8,"max_position_embeddings":2048}`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := World{Store: st, Model: model, reports: map[string]proto.NodeStatus{}}
+	w := World{Store: st, Model: model, TenantID: tenant.ID, reports: map[string]proto.NodeStatus{}}
 	w.Node = w.AddNode(t, "allocation-node", 2)
 	return w
 }
@@ -81,6 +87,11 @@ func (w World) AddNode(t *testing.T, name string, cards int) *store.Node {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if w.TenantID != 0 {
+		if _, err := w.Store.GrantTenantResource(w.TenantID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := w.Store.UpsertModelFile(&store.ModelFile{ModelID: w.Model.ID, NodeID: node.ID, State: proto.MFPresent, Path: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +101,7 @@ func (w World) AddNode(t *testing.T, name string, cards int) *store.Node {
 // Deployment creates a ledger owner. Scheduling is exercised by the caller.
 func (w World) Deployment(t *testing.T, name string, limit int64) *store.Deployment {
 	t.Helper()
-	dep := &store.Deployment{Name: name, ServedName: name, ModelID: w.Model.ID, NodeID: w.Node.ID, Engine: engines.VLLM, State: store.DeployActive, Sleepable: true, VRAMLimitBytes: limit}
+	dep := &store.Deployment{TenantID: w.TenantID, Name: name, ServedName: name, ModelID: w.Model.ID, NodeID: w.Node.ID, Engine: engines.VLLM, State: store.DeployActive, Sleepable: true, VRAMLimitBytes: limit}
 	if limit > 0 {
 		dep.PartitionBackend = accelerator.BackendNVIDIALogical
 	}

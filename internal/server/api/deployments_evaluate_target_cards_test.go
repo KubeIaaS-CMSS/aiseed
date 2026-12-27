@@ -23,6 +23,21 @@ type targetEligibleNode struct {
 	} `json:"reasons"`
 }
 
+func grantTargetNode(t *testing.T, st *store.Store, uuid string) {
+	t.Helper()
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := st.NodeWithGPUs(uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func targetEligibleWire(t *testing.T, st *store.Store, body string) map[string]targetEligibleNode {
 	t.Helper()
 	signer, err := auth.NewTokenSigner("amd-target-test", time.Hour)
@@ -57,15 +72,18 @@ func targetEligibleWire(t *testing.T, st *store.Store, body string) map[string]t
 func TestEvaluateEligibleNodesAMDSleepWire(t *testing.T) {
 	h, _ := eligibleNodeFixture(t)
 	uuid := "amd-sleep-card"
-	if _, err := h.d.Store.RegisterNode(uuid, store.HashToken("amd-sleep-token"), uuid); err != nil {
+	grantedNode2085, err := h.d.Store.RegisterNode(uuid, store.HashToken("amd-sleep-token"), uuid)
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, h.d.Store, grantedNode2085)
 	if err := h.d.Store.UpdateNodeStatus(uuid, proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: uuid, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "amd"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "AMD Instinct MI300X", Vendor: "amd", ArchID: "gfx942", MemoryTotalBytes: 96 << 30, Healthy: true}},
 	}); err != nil {
 		t.Fatal(err)
 	}
+	grantTargetNode(t, h.d.Store, uuid)
 	model, err := h.d.Store.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Acme/Deploy-FP8", Revision: "main", Name: "Acme/Deploy-FP8", WeightBytes: 16 << 30})
 	if err != nil {
 		t.Fatal(err)
@@ -82,9 +100,11 @@ func TestEvaluateEligibleNodesAMDSleepWire(t *testing.T) {
 func TestEvaluateEligibleNodesMixedTemplateRuntimeWire(t *testing.T) {
 	h, _ := eligibleNodeFixture(t)
 	uuid := "amd-nvidia-mixed-card"
-	if _, err := h.d.Store.RegisterNode(uuid, store.HashToken("mixed-target-token"), uuid); err != nil {
+	grantedNode3287, err := h.d.Store.RegisterNode(uuid, store.HashToken("mixed-target-token"), uuid)
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, h.d.Store, grantedNode3287)
 	if err := h.d.Store.UpdateNodeStatus(uuid, proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: uuid, OS: "linux", Arch: "amd64", GPUVendor: "", RuntimeDriver: ""},
 		GPUs: []proto.GPUInfo{
@@ -94,6 +114,7 @@ func TestEvaluateEligibleNodesMixedTemplateRuntimeWire(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	grantTargetNode(t, h.d.Store, uuid)
 	catalog := deploymentFlatFixture()
 	catalog.ModelID = "acme/mixed-target-cards"
 	catalog.Specs[0].Name = "amd-only"

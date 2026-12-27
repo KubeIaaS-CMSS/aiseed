@@ -142,6 +142,13 @@ func TestChangePasswordAcceptsUsernameAndPreservesOtherAccountsSessions(t *testi
 	if err := st.DB().Create(&store.User{Username: "zhangsan", PasswordHash: hash, Role: "user"}).Error; err != nil {
 		t.Fatal(err)
 	}
+	var zhangsan store.User
+	if err := st.DB().Where("username = ?", "zhangsan").First(&zhangsan).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureDefaultMembership(&zhangsan); err != nil {
+		t.Fatal(err)
+	}
 	body, _ := json.Marshal(map[string]string{"username": "zhangsan", "password": testPassword})
 	login := httptest.NewRecorder()
 	router.ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(string(body))))

@@ -18,13 +18,15 @@ import (
 )
 
 type fakeAnalytics struct {
-	view     dto.DataRetentionView
-	set      []dto.DataRetention
-	setErr   error
-	status   dto.DataRetentionStatus
-	statErr  error
-	queries  []AnalyticsQuery
-	queryErr error
+	view                dto.DataRetentionView
+	set                 []dto.DataRetention
+	setErr              error
+	status              dto.DataRetentionStatus
+	statErr             error
+	queries             []AnalyticsQuery
+	queryErr            error
+	keyUsageTenantIDs   []uint
+	keyQualityTenantIDs []uint
 }
 
 func (f *fakeAnalytics) Retention() dto.DataRetentionView { return f.view }
@@ -63,11 +65,13 @@ func (f *fakeAnalytics) GPUTime(_ context.Context, q AnalyticsQuery) (dto.GPUTim
 	return dto.GPUTimeAnalytics{}, f.queryErr
 }
 
-func (f *fakeAnalytics) KeyUsage(context.Context) (dto.KeyUsageList, error) {
+func (f *fakeAnalytics) KeyUsageForTenant(_ context.Context, tenantID uint) (dto.KeyUsageList, error) {
+	f.keyUsageTenantIDs = append(f.keyUsageTenantIDs, tenantID)
 	return dto.KeyUsageList{Items: []dto.KeyUsage{{Prefix: "gw-1", Today: dto.UsageCounts{Requests: 2}}}, TimeZone: "UTC"}, f.queryErr
 }
 
-func (f *fakeAnalytics) KeyQuality(context.Context) (dto.KeyQualityList, error) {
+func (f *fakeAnalytics) KeyQualityForTenant(_ context.Context, tenantID uint) (dto.KeyQualityList, error) {
+	f.keyQualityTenantIDs = append(f.keyQualityTenantIDs, tenantID)
 	return dto.KeyQualityList{Items: []dto.KeyQuality{{Prefix: "gw-1", Requests: 2, Error: 1}}, TimeZone: "UTC"}, f.queryErr
 }
 
@@ -249,9 +253,11 @@ func TestAnalyticsRoutes(t *testing.T) {
 		uuid string
 		pool string
 	}{{"n-a", "inference"}, {"n-b", "inference"}, {"n-c", "training"}} {
-		if _, err := st.RegisterNode(n.uuid, store.HashToken("token"), n.uuid); err != nil {
+		grantedNode12025, err := st.RegisterNode(n.uuid, store.HashToken("token"), n.uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode12025)
 		if _, err := st.SetNodeLabels(n.uuid, map[string]string{"pool": n.pool}); err != nil {
 			t.Fatal(err)
 		}
@@ -321,6 +327,12 @@ func TestAnalyticsRoutes(t *testing.T) {
 	}
 	if code, body := call("/api/v1/analytics/key-quality", viewer); code != http.StatusOK || !strings.Contains(body, `"prefix":"gw-1","requests":2,"error":1`) || !strings.Contains(body, `"time_zone":"UTC"`) {
 		t.Fatalf("key quality = %d %s", code, body)
+	}
+	if len(fake.keyUsageTenantIDs) != 2 || fake.keyUsageTenantIDs[0] != 1 || fake.keyUsageTenantIDs[1] != 1 {
+		t.Fatalf("key usage tenant scopes = %v, want the active tenant for both calls", fake.keyUsageTenantIDs)
+	}
+	if len(fake.keyQualityTenantIDs) != 2 || fake.keyQualityTenantIDs[0] != 1 || fake.keyQualityTenantIDs[1] != 1 {
+		t.Fatalf("key quality tenant scopes = %v, want the active tenant for both calls", fake.keyQualityTenantIDs)
 	}
 	bare := Router(Deps{Store: st, AuthSigner: signer})
 	for _, path := range []string{"/api/v1/analytics/usage?from=1&to=2", "/api/v1/analytics/key-usage", "/api/v1/analytics/key-quality"} {

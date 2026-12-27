@@ -56,6 +56,10 @@ GET /api/v1/analytics/key-usage
 GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
 GET /api/v1/auth/me
+GET /api/v1/auth/tenants
+GET /api/v1/platform/audit
+GET /api/v1/tenant/audit
+GET /api/v1/tenant/management
 GET /api/v1/batches
 GET /api/v1/batches/dictionary
 GET /api/v1/batches/{id}
@@ -143,7 +147,7 @@ GET /api/v1/nodes/{uuid}/networks
 GET /api/v1/nodes/{uuid}/pull-proxy
 GET /api/v1/nodes/{uuid}/replicas
 GET /api/v1/notices
-GET /api/v1/peer-transfers
+GET /api/v1/platform/peer-transfers
 GET /api/v1/playground/models
 GET /api/v1/priority-classes
 GET /api/v1/providers
@@ -218,6 +222,7 @@ POST /api/v1/benchmarks/probe
 POST /api/v1/benchmarks/tokenizers/import
 POST /api/v1/benchmarks/{id}/cancel
 POST /api/v1/deployments
+POST /api/v1/auth/tenant/switch
 POST /api/v1/deployments/{id}/catalog-template
 POST /api/v1/deployments/{id}/clone
 POST /api/v1/deployments/{id}/image-sources/refresh
@@ -366,10 +371,32 @@ GET /api/v1/kube/clusters/{uuid}/manifest
 GET /api/v1/metrics/plugins
 GET /api/v1/models/{id}/logo
 GET /api/v1/nodes/{uuid}/fs
+GET /api/v1/nodes/{uuid}/install-command
 GET /api/v1/nodes/{uuid}/ssh
 GET /api/v1/nodes/{uuid}/terminal
 GET /api/v1/nodes/{uuid}/terminal/settings
 GET /api/v1/platform-tokens
+
+GET /api/v1/platform/nodes/{uuid}/host-terminal
+GET /api/v1/platform/tenants
+GET /api/v1/platform/tenants/{tenant_id}/local-accounts
+POST /api/v1/platform/tenants
+PATCH /api/v1/platform/tenants/{tenant_id}
+PATCH /api/v1/platform/tenants/{tenant_id}/local-accounts/{user_id}
+PUT /api/v1/platform/tenants/{tenant_id}/grants
+POST /api/v1/platform/capabilities
+GET /api/v1/tenant/grants
+PUT /api/v1/tenant/grants
+DELETE /api/v1/tenant/grants/{resource_id}
+GET /api/v1/tenant/members
+GET /api/v1/tenant/invitations
+DELETE /api/v1/tenant/invitations/{id}
+POST /api/v1/tenant/local-accounts
+POST /api/v1/tenant/invitations
+POST /api/v1/tenant/invitations/accept
+PATCH /api/v1/tenant/members/{user_id}
+GET /api/v1/tenant/quotas
+PUT /api/v1/tenant/quotas
 GET /api/v1/playground/openapi.json
 GET /api/v1/plugins
 GET /api/v1/plugins/catalog
@@ -509,7 +536,7 @@ func ClassifyRequest(method, pattern, rawQuery string) Impact {
 // Legacy method-based scopes must not treat these as ordinary reads.
 func SensitiveTokenGET(pattern string) bool {
 	switch pattern {
-	case "/api/v1/ssh-key", "/api/v1/kube/clusters/{uuid}/manifest", "/api/v1/slurm/clusters/{uuid}/setup", "/api/v1/nodes/{uuid}/terminal", "/api/v1/nodes/{uuid}/ssh", "/api/v1/experience", "/api/v1/pull/registry-credentials":
+	case "/api/v1/ssh-key", "/api/v1/kube/clusters/{uuid}/manifest", "/api/v1/slurm/clusters/{uuid}/setup", "/api/v1/nodes/{uuid}/terminal", "/api/v1/nodes/{uuid}/install-command", "/api/v1/platform/nodes/{uuid}/host-terminal", "/api/v1/nodes/{uuid}/ssh", "/api/v1/experience", "/api/v1/pull/registry-credentials":
 		return true
 	}
 	return false

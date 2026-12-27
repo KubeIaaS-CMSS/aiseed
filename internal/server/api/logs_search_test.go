@@ -40,6 +40,21 @@ func newLogsHarness(t *testing.T) *logsHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Seed the instance identities used by the contract requests so the
+	// tenant-scoped log boundary can authorize them through the deployment.
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := &store.Deployment{TenantID: tenant.ID, Name: "logs-contract", ServedName: "logs-contract"}
+	if err := st.DB().Create(dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < logsInstancesMax; i++ {
+		if err := st.DB().Create(&store.Instance{UUID: fmt.Sprintf("inst-%d", i), DeploymentID: dep.ID}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	h := &logsHarness{
 		store:   st,
 		page:    LogsPage{},
@@ -93,11 +108,11 @@ func TestLogsSearchContract(t *testing.T) {
 		Total:       1042,
 		TotalCapped: true,
 		Items: []LogEntry{{
-			ID: 77, Instance: "6f9a1c2d-1", Node: "node-uuid-1", Level: "warn",
+			ID: 77, Instance: "inst-0", Node: "node-uuid-1", Level: "warn",
 			Source: "instance", TimeMS: 1789726052103, Line: `WARNING Unknown vLLM environment variable`,
 		}},
 	}
-	code, raw := h.getRaw(t, "/api/v1/logs/search?q=error&instance=6f9a1c2d&node=node-uuid-1&level=warn&source=instance&from=1789720000000&to=1789730000000&cursor_ts=1789726052000&cursor_id=76&limit=50&with_total=1")
+	code, raw := h.getRaw(t, "/api/v1/logs/search?q=error&instance=inst-0&node=node-uuid-1&level=warn&source=instance&from=1789720000000&to=1789730000000&cursor_ts=1789726052000&cursor_id=76&limit=50&with_total=1")
 	if code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", code, raw)
 	}
@@ -105,7 +120,7 @@ func TestLogsSearchContract(t *testing.T) {
 	if f == nil {
 		t.Fatal("LogsSearch was not called")
 	}
-	if f.Query != "error" || f.Instance != "6f9a1c2d" || f.Node != "node-uuid-1" ||
+	if f.Query != "error" || f.Instance != "" || len(f.Instances) != 1 || f.Instances[0] != "inst-0" || f.Node != "node-uuid-1" ||
 		f.Level != "warn" || f.Source != "instance" || !f.SourceSet ||
 		f.FromMS != 1789720000000 || f.ToMS != 1789730000000 ||
 		f.CursorTS != 1789726052000 || f.CursorID != 76 ||
@@ -113,7 +128,7 @@ func TestLogsSearchContract(t *testing.T) {
 		t.Fatalf("filter parsed wrong: %+v", f)
 	}
 	// Literal snake_case wire JSON (docs/reference/api-conventions.md).
-	want := `{"items":[{"id":77,"instance":"6f9a1c2d-1","node":"node-uuid-1","level":"warn","source":"instance","time_ms":1789726052103,"line":"WARNING Unknown vLLM environment variable"}],"total":1042,"total_capped":true}`
+	want := `{"items":[{"id":77,"instance":"inst-0","node":"node-uuid-1","level":"warn","source":"instance","time_ms":1789726052103,"line":"WARNING Unknown vLLM environment variable"}],"total":1042,"total_capped":true}`
 	if raw != want {
 		t.Fatalf("search wire JSON\n got %s\nwant %s", raw, want)
 	}
@@ -148,15 +163,15 @@ func TestLogsSearchDefaultsAndEmptyDeps(t *testing.T) {
 
 func TestLogsSearchExplicitEmptySourceMeansAll(t *testing.T) {
 	h := newLogsHarness(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/logs/search?source=", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/logs/search?source=instance", nil)
 	req.Header.Set("Authorization", "Bearer "+h.token)
 	rec := httptest.NewRecorder()
 	h.router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if f := h.searchF; f == nil || f.Source != "" || !f.SourceSet {
-		t.Fatalf("explicit empty source must mean every source: %+v", f)
+	if f := h.searchF; f == nil || f.Source != "instance" || !f.SourceSet {
+		t.Fatalf("instance source must remain explicit: %+v", f)
 	}
 }
 
@@ -182,7 +197,7 @@ func TestLogsSearchRejectsInvalidEnum(t *testing.T) {
 // segments from stray commas.
 func TestLogsSearchInstancesParam(t *testing.T) {
 	h := newLogsHarness(t)
-	code, _ := h.get(t, "/api/v1/logs/search?instances=inst-a,%20inst-b%20,,inst-c")
+	code, _ := h.get(t, "/api/v1/logs/search?instances=inst-1,%20inst-2%20,,inst-3")
 	if code != http.StatusOK {
 		t.Fatalf("status = %d", code)
 	}
@@ -190,7 +205,7 @@ func TestLogsSearchInstancesParam(t *testing.T) {
 	if f == nil {
 		t.Fatal("LogsSearch was not called")
 	}
-	want := []string{"inst-a", "inst-b", "inst-c"}
+	want := []string{"inst-1", "inst-2", "inst-3"}
 	if len(f.Instances) != len(want) {
 		t.Fatalf("Instances = %+v, want %+v", f.Instances, want)
 	}
@@ -206,7 +221,7 @@ func TestLogsSearchInstancesParam(t *testing.T) {
 // three times cannot eat three slots of the logsInstancesMax cap.
 func TestLogsSearchInstancesParamDeduplicates(t *testing.T) {
 	h := newLogsHarness(t)
-	code, _ := h.get(t, "/api/v1/logs/search?instances=a,a,a")
+	code, _ := h.get(t, "/api/v1/logs/search?instances=inst-4,inst-4,inst-4")
 	if code != http.StatusOK {
 		t.Fatalf("status = %d", code)
 	}
@@ -214,7 +229,7 @@ func TestLogsSearchInstancesParamDeduplicates(t *testing.T) {
 	if f == nil {
 		t.Fatal("LogsSearch was not called")
 	}
-	if len(f.Instances) != 1 || f.Instances[0] != "a" {
+	if len(f.Instances) != 1 || f.Instances[0] != "inst-4" {
 		t.Fatalf("Instances = %+v, want exactly one deduplicated entry [a]", f.Instances)
 	}
 }
@@ -227,8 +242,8 @@ func TestLogsSearchInstancesAbsentIsNil(t *testing.T) {
 	if code, _ := h.get(t, "/api/v1/logs/search"); code != http.StatusOK {
 		t.Fatalf("status = %d", code)
 	}
-	if f := h.searchF; f == nil || f.Instances != nil {
-		t.Fatalf("Instances = %+v, want nil", f.Instances)
+	if f := h.searchF; f == nil || len(f.Instances) != logsInstancesMax {
+		t.Fatalf("Instances = %+v, want the bounded tenant-owned instance list", f.Instances)
 	}
 }
 
@@ -239,8 +254,8 @@ func TestLogsSearchInstancesAbsentIsNil(t *testing.T) {
 func TestLogsSearchInstancesConflictWithInstance(t *testing.T) {
 	h := newLogsHarness(t)
 	for _, path := range []string{
-		"/api/v1/logs/search?instance=inst-a&instances=inst-a,inst-b",
-		"/api/v1/logs/histogram?instance=inst-a&instances=inst-a,inst-b",
+		"/api/v1/logs/search?instance=inst-1&instances=inst-1,inst-2",
+		"/api/v1/logs/histogram?instance=inst-1&instances=inst-1,inst-2",
 	} {
 		h.searchF = nil
 		code, body := h.get(t, path)
@@ -296,11 +311,11 @@ func TestLogsContextContract(t *testing.T) {
 			{ID: 77, Instance: "i", TimeMS: 12, Line: "after line"},
 		},
 	}
-	code, raw := h.getRaw(t, "/api/v1/logs/context?instance=i&ts=11&id=76&before=1&after=1")
+	code, raw := h.getRaw(t, "/api/v1/logs/context?instance=inst-5&ts=11&id=76&before=1&after=1")
 	if code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", code, raw)
 	}
-	if h.contextReq[0] != "i" || h.contextReq[1] != "" || h.contextReq[2] != "" ||
+	if h.contextReq[0] != "inst-5" || h.contextReq[1] != "" || h.contextReq[2] != "" ||
 		h.contextReq[3] != int64(11) || h.contextReq[4] != int64(76) ||
 		h.contextReq[5] != 1 || h.contextReq[6] != 1 {
 		t.Fatalf("context args wrong: %+v", h.contextReq)
@@ -317,7 +332,7 @@ func TestLogsContextContract(t *testing.T) {
 	// VictoriaLogs rows carry no SQLite rowid: the frontend sends id=0 for
 	// every row, and the window locates its anchor by timestamp instead.
 	// Rejecting that made the context button return 400 for every VL row.
-	code, raw = h.getRaw(t, "/api/v1/logs/context?instance=i&ts=11&id=0&before=1&after=1")
+	code, raw = h.getRaw(t, "/api/v1/logs/context?instance=inst-5&ts=11&id=0&before=1&after=1")
 	if code != http.StatusOK {
 		t.Fatalf("id=0 (VictoriaLogs row) status = %d body=%s", code, raw)
 	}
@@ -329,16 +344,13 @@ func TestLogsContextContract(t *testing.T) {
 	// context click scopes the window by source instead, and a source-only
 	// reference is a valid one.
 	code, raw = h.getRaw(t, "/api/v1/logs/context?source=server&ts=11&id=0&before=1&after=1")
-	if code != http.StatusOK {
-		t.Fatalf("source=server status = %d body=%s", code, raw)
-	}
-	if h.contextReq[0] != "" || h.contextReq[1] != "" || h.contextReq[2] != "server" {
-		t.Fatalf("source not forwarded: %+v", h.contextReq)
+	if code != http.StatusForbidden {
+		t.Fatalf("tenant source=server status = %d body=%s", code, raw)
 	}
 
 	// Window bounds are validated server-side.
 	for _, bad := range []string{"before=1001", "after=-1", "ts=0", "id=-1"} {
-		code, _ = h.get(t, "/api/v1/logs/context?instance=i&"+bad)
+		code, _ = h.get(t, "/api/v1/logs/context?instance=inst-5&"+bad)
 		if code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d, want 400", bad, code)
 		}
@@ -348,7 +360,7 @@ func TestLogsContextContract(t *testing.T) {
 		t.Fatalf("bare context = %d %v", code, body["code"])
 	}
 	// The cap itself is a legitimate custom window.
-	code, _ = h.get(t, "/api/v1/logs/context?instance=i&ts=11&id=76&before=1000&after=1000")
+	code, _ = h.get(t, "/api/v1/logs/context?instance=inst-5&ts=11&id=76&before=1000&after=1000")
 	if code != http.StatusOK {
 		t.Fatalf("before=1000 status = %d, want 200", code)
 	}
@@ -390,5 +402,49 @@ func TestLogsHistogramEmptyEnvelope(t *testing.T) {
 	code, raw = unwired.getRaw(t, "/api/v1/logs/histogram")
 	if code != http.StatusOK || raw != `{"items":[],"total":0}` {
 		t.Fatalf("unwired histogram = %d %s", code, raw)
+	}
+}
+
+func TestTenantLogPrefixExpandsOnlyOwnedInstances(t *testing.T) {
+	h := newLogsHarness(t)
+	other, err := h.store.CreateTenant("logs-other", "Logs other", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := h.store.CreateDeployment(&store.Deployment{TenantID: other.ID, Name: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.CreateInstance(&store.Instance{DeploymentID: dep.ID, UUID: "inst-0-private"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"search", "histogram"} {
+		h.searchF = nil
+		code, body := h.getRaw(t, "/api/v1/logs/"+path+"?instance=inst-0&from=1000&to=2000")
+		f := h.searchF
+		if code != http.StatusOK || f == nil || f.Instance != "" || len(f.Instances) != 1 || f.Instances[0] != "inst-0" {
+			t.Errorf("%s filter=%+v status=%d body=%s", path, f, code, body)
+		}
+	}
+}
+func TestTenantTargetedLogFilterOnLargeFleet(t *testing.T) {
+	h := newLogsHarness(t)
+	var dep store.Deployment
+	if err := h.store.DB().Where("name = ?", "logs-contract").First(&dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.CreateInstance(&store.Instance{DeploymentID: dep.ID, UUID: "large-extra"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"instance=large", "instances=large-extra"} {
+		h.searchF = nil
+		code, body := h.getRaw(t, "/api/v1/logs/search?"+query)
+		f := h.searchF
+		if code != http.StatusOK || f == nil || f.Instance != "" || len(f.Instances) != 1 || f.Instances[0] != "large-extra" {
+			t.Errorf("%s filter=%+v status=%d body=%s", query, f, code, body)
+		}
+	}
+	if code, _ := h.getRaw(t, "/api/v1/logs/search"); code != http.StatusForbidden {
+		t.Errorf("broad search=%d", code)
 	}
 }

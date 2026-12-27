@@ -78,7 +78,7 @@ func TestAMetricsPortIsHeldLikeAnyOtherReservedPort(t *testing.T) {
 func TestPDLeaderReservesTheSeparateMetricsPort(t *testing.T) {
 	f := newPDFixture(t, "pd_metrics_port", prefillOneDecodeAcrossNodes)
 	snapshot := `{"extra_args":["--metrics-listen","${AISEED_METRICS_PORT}"],"api":{"metrics":{"port":"separate"}}}`
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.dep.ID).Update("template_snapshot", snapshot).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.dep.ID).Update("template_snapshot", snapshot).Error; err != nil {
 		t.Fatal(err)
 	}
 	insts := f.reconcile(t)

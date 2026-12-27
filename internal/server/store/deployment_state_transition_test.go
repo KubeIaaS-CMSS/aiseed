@@ -26,7 +26,7 @@ func TestDeploymentStateTransitionsPreserveDeletion(t *testing.T) {
 		{DeployDeleting, DeployDeleting, DeployDeleting, nil},
 	} {
 		t.Run(string(tc.from)+"_to_"+string(tc.target), func(t *testing.T) {
-			dep, err := st.CreateDeployment(&Deployment{Name: t.Name(), State: tc.from})
+			dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: t.Name(), State: tc.from})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestDeploymentStateMissingDoesNotPublish(t *testing.T) {
 func TestDeploymentStopChecksDeletionAtWrite(t *testing.T) {
 	st := newTestStore(t)
 	t.Cleanup(func() { _ = st.Close() })
-	dep, err := st.CreateDeployment(&Deployment{State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestDeploymentStopChecksDeletionAtWrite(t *testing.T) {
 func TestDeploymentStateWriteFailureDoesNotPublish(t *testing.T) {
 	st := newTestStore(t)
 	t.Cleanup(func() { _ = st.Close() })
-	dep, err := st.CreateDeployment(&Deployment{State: DeployActive})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

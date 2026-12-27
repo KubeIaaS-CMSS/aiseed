@@ -28,7 +28,8 @@ func TestBenchmarkEntryDefaultsToGatewayAndNamesInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "pd", ModelID: benchmarkChatModel(t, st, "pd").ID, ServedName: "pd-model", State: "active"})
+	grantTestNode(t, st, node)
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "pd", ModelID: benchmarkChatModel(t, st, "pd").ID, ServedName: "pd-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestBenchmarkEntryDefaultsToGatewayAndNamesInstances(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st, AuthSigner: signer, AISecretbox: box, Server: StaticServerSettings{Loopback: "http://127.0.0.1:1"}}}
 	create := func(extra string) (int, benchmarkDTO, map[string]any) {
 		body := fmt.Sprintf(`{"name":"entry","target_kind":"instance","deployment_id":%d%s,"dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":1},"allow_conflict":true}`, dep.ID, extra)
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
+		req := tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		h.createBenchmark(rec, req)
@@ -116,7 +117,7 @@ func TestBenchmarkGatewayCredentialsRemainRevocable(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			})
 			router := Router(deps)
-			request := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", nil)
+			request := tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", nil)
 			var revoke func()
 			if credential == "browser-session" {
 				cookie, _ := sessionLogin(t, router, "password")

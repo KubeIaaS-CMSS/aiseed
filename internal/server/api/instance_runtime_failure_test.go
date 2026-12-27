@@ -47,7 +47,7 @@ func TestInstanceRuntimeFailureWireCompatibility(t *testing.T) {
 
 func TestInstanceRuntimeFailureThroughAuthenticatedRouter(t *testing.T) {
 	h := newLaunchFactsHarness(t, "runtime-failure-wire")
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "runtime-refusal", State: proto.InstStarting}); err != nil {
+	if _, err := h.store.CreateInstance(&store.Instance{UUID: "runtime-refusal", DeploymentID: h.ownedDeployment(t), State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: "runtime-refusal", State: proto.InstFailed, Message: "XDR missing", RuntimeFailure: &proto.RuntimeFailure{Code: proto.ErrorAcceleratorResourceUnavailable, Vendor: "kunlunxin", Resource: "/dev/xdrdrv"}}); err != nil {
@@ -173,7 +173,7 @@ func TestInstanceRuntimeFailureOldRows(t *testing.T) {
 // unchanged.
 func TestInstanceEventCarriesTheFailure(t *testing.T) {
 	h := newLaunchFactsHarness(t, "runtime-failure-event")
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "event-failure", State: proto.InstStarting}); err != nil {
+	if _, err := h.store.CreateInstance(&store.Instance{UUID: "event-failure", DeploymentID: h.ownedDeployment(t), State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	exit := 2

@@ -28,6 +28,8 @@ func TestStorageNewNodeCacheWhileAnotherNodeIsServing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, old)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, storage.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	model, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "model", Name: "model"})
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +39,7 @@ func TestStorageNewNodeCacheWhileAnotherNodeIsServing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "serving", ServedName: "serving", ModelID: model.ID, NodeID: old.ID})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "serving", ServedName: "serving", ModelID: model.ID, NodeID: old.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +51,7 @@ func TestStorageNewNodeCacheWhileAnotherNodeIsServing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, added)
 	signer, token := roleTestToken(t, st, "admin")
 	router := Router(Deps{Store: st, AuthSigner: signer})
 	// Match buildPatchRequest: unchanged global fields are sent with the targets.

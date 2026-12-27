@@ -57,6 +57,9 @@ type LaunchRequest struct {
 	// ExcludeInstanceUUID previews the node without that one instance
 	// (Input.ExcludeInstanceUUID).
 	ExcludeInstanceUUID string
+	// TenantID is the owner of the deployment being planned. It scopes
+	// diagnostic identities while shared-node capacity remains global.
+	TenantID uint
 	// APIPort is the reserved host port of a real launch; a preview passes zero
 	// and gets PreviewAPIPort.
 	APIPort int
@@ -370,6 +373,14 @@ func previewRequestedFeatures(req LaunchRequest) (*proto.RequestedFeatures, erro
 // for the preview and the controller by construction: both spend the catalog's
 // spec and runtime weights, its measured KV cost, and the node's cache fact.
 func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
+	if req.TenantID == 0 && req.Model != nil && req.Model.TenantID != 0 {
+		req.TenantID = req.Model.TenantID
+	}
+	if req.TenantID == 0 && st != nil && req.Source.DeploymentID != 0 {
+		if dep, err := st.GetDeployment(req.Source.DeploymentID); err == nil {
+			req.TenantID = dep.TenantID
+		}
+	}
 	if req.catalogImage == nil && st != nil {
 		req.catalogImage = lookupCatalogImage(st, req.Source.Image)
 	}
@@ -409,6 +420,7 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		ExcludeDeploymentID:  req.ExcludeDeploymentID,
 		ExcludeInstanceUUID:  req.ExcludeInstanceUUID,
 		DeploymentID:         req.Source.DeploymentID,
+		TenantID:             req.TenantID,
 		YieldPolicy:          req.YieldPolicy,
 		ExplainHolders:       req.ExplainHolders,
 		Parallel:             parallel,

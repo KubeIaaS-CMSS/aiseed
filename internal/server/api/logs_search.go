@@ -212,6 +212,79 @@ func validateLogsInstances(f LogsFilter) string {
 	return ""
 }
 
+// scopeLogsFilter confines tenant requests to instance logs that belong to the
+// active tenant. VictoriaLogs is shared and the callback predates tenant
+// context, so the API must materialize the bounded instance allow-list before
+// invoking it. Infrastructure logs are platform-wide and are never exposed to
+// a tenant principal through this endpoint.
+func (a *apiHandlers) scopeLogsFilter(w http.ResponseWriter, r *http.Request, f *LogsFilter) bool {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return false
+	}
+	if code := validateLogsInstances(*f); code != "" {
+		writeProductError(w, http.StatusBadRequest, code, "invalid instances filter", map[string]any{"count": len(f.Instances), "maximum": logsInstancesMax})
+		return false
+	}
+	if f.Source != "" && f.Source != logSourceInstance {
+		writeProductError(w, http.StatusForbidden, ErrorLogsTenantScopeRequired, "tenant log queries are limited to instance logs", map[string]any{"source": f.Source})
+		return false
+	}
+	if f.SourceSet && f.Source == "" {
+		writeProductError(w, http.StatusForbidden, ErrorLogsTenantScopeRequired, "tenant log queries must select instance logs", nil)
+		return false
+	}
+	instances, err := a.d.Store.InstanceUUIDsMatchingForTenant(tenantID, f.Instance, f.Instances, logsInstancesMax)
+	if err != nil {
+		if isTenantLogScopeTooLarge(err) {
+			writeProductError(w, http.StatusForbidden, ErrorLogsTenantScopeRequired, "tenant has too many instances for a bounded log query; select one instance", map[string]any{"maximum": logsInstancesMax})
+			return false
+		}
+		writeErr(w, http.StatusInternalServerError, err)
+		return false
+	}
+	if len(f.Instances) > 0 {
+		// Keep the original order but require every exact UUID to be owned.
+		allowed := make(map[string]bool, len(instances))
+		for _, uuid := range instances {
+			allowed[uuid] = true
+		}
+		for _, uuid := range f.Instances {
+			if !allowed[uuid] {
+				writeErr(w, http.StatusNotFound, tenantNotFoundError())
+				return false
+			}
+		}
+		return true
+	}
+	if f.Instance != "" && len(instances) == 0 {
+		writeErr(w, http.StatusNotFound, tenantNotFoundError())
+		return false
+	}
+	// A raw prefix may match another tenant's instance in the shared backend.
+	f.Instance = ""
+	f.Instances = instances
+	return true
+}
+
+func (a *apiHandlers) scopeLogsContext(w http.ResponseWriter, r *http.Request, instance, node, source string) bool {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return false
+	}
+	if source != "" && source != logSourceInstance || node != "" || instance == "" {
+		writeProductError(w, http.StatusForbidden, ErrorLogsTenantScopeRequired, "tenant log context must name an instance", nil)
+		return false
+	}
+	if _, err := a.d.Store.InstanceByUUIDForTenant(instance, tenantID); err != nil {
+		writeErr(w, http.StatusNotFound, tenantNotFoundError())
+		return false
+	}
+	return true
+}
+
 // logsSearch serves keyword search and the recent-tail default over the
 // partitioned logstore.
 // GET /api/v1/logs/search?q=..&instance=..&node=..&level=warn&source=instance
@@ -229,12 +302,11 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 	if !f.SourceSet {
 		f.Source = logSourceInstance
 	}
-	if code := validateLogsInstances(f); code != "" {
-		writeProductError(w, http.StatusBadRequest, code, "invalid instances filter", map[string]any{"count": len(f.Instances), "maximum": logsInstancesMax})
-		return
-	}
 	if bad, ok := validateLogsFilter(f); !ok {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsFilterInvalid, "invalid log filter value", map[string]any{"value": bad})
+		return
+	}
+	if !a.scopeLogsFilter(w, r, &f) {
 		return
 	}
 	if q := r.URL.Query(); q.Get("from") != "" || q.Get("to") != "" {
@@ -251,6 +323,10 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 	// only way to get this right at the MaxLimit boundary - a limit+1 probe
 	// done here, on top of the store's own clamp, could get silently
 	// clamped right back down and lose the signal.
+	if len(f.Instances) == 0 {
+		writeJSON(w, http.StatusOK, LogsPage{Items: []LogEntry{}})
+		return
+	}
 	page, err := a.d.LogsSearch(f)
 	if err != nil {
 		a.writeLogQueryError(w, err)
@@ -293,6 +369,9 @@ func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsContextInvalid, "context needs a row reference (instance, node or source), ts and a 0-1000 before/after window", nil)
 		return
 	}
+	if !a.scopeLogsContext(w, r, instance, node, source) {
+		return
+	}
 	window, err := a.d.LogsContext(instance, node, source, ts, id, before, after)
 	if err != nil {
 		a.writeLogQueryError(w, err)
@@ -325,8 +404,15 @@ func (a *apiHandlers) logsGroups(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsFilterInvalid, "invalid log filter value", map[string]any{"value": bad})
 		return
 	}
+	if !a.scopeLogsFilter(w, r, &f) {
+		return
+	}
 	by := r.URL.Query().Get("by")
 	limit, _ := strconv.ParseInt(r.URL.Query().Get("limit"), 10, 64)
+	if len(f.Instances) == 0 {
+		writeJSON(w, http.StatusOK, dto.NewList[LogGroup](nil))
+		return
+	}
 	groups, err := a.d.LogsGroups(f, by, int(limit))
 	if err != nil {
 		a.writeLogQueryError(w, err)
@@ -350,17 +436,20 @@ func (a *apiHandlers) logsHistogram(w http.ResponseWriter, r *http.Request) {
 	if !f.SourceSet {
 		f.Source = logSourceInstance
 	}
-	if code := validateLogsInstances(f); code != "" {
-		writeProductError(w, http.StatusBadRequest, code, "invalid instances filter", map[string]any{"count": len(f.Instances), "maximum": logsInstancesMax})
-		return
-	}
 	if bad, ok := validateLogsFilter(f); !ok {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsFilterInvalid, "invalid log filter value", map[string]any{"value": bad})
+		return
+	}
+	if !a.scopeLogsFilter(w, r, &f) {
 		return
 	}
 	bucket, _ := strconv.ParseInt(r.URL.Query().Get("bucket"), 10, 64)
 	if bucket < 1000 || bucket > 24*60*60*1000 {
 		bucket = 60_000
+	}
+	if len(f.Instances) == 0 {
+		writeJSON(w, http.StatusOK, dto.NewList[LogsBucket](nil))
+		return
 	}
 	buckets, err := a.d.LogsHistogram(f, bucket)
 	if err != nil {

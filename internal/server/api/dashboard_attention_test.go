@@ -2,7 +2,7 @@ package api
 
 import (
 	"aiseed.ai/aiseed/internal/server/bus"
-	"context"
+
 	"encoding/json"
 	"fmt"
 	"gorm.io/gorm"
@@ -23,7 +23,7 @@ func TestDashboardFailedModelAttentionMatchesFilteredList(t *testing.T) {
 		t.Fatalf("failed filter matches %v", got)
 	}
 	rec := httptest.NewRecorder()
-	f.handler.dashboardSummary(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/summary", nil))
+	f.handler.dashboardSummary(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/dashboard/summary", nil))
 	if rec.Code != 200 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
@@ -60,7 +60,11 @@ func TestDashboardFailedModelAttentionMatchesFilteredList(t *testing.T) {
 func TestDashboardProviderAttentionFiltersInvalidWithinCategory(t *testing.T) {
 	rig := newTokenRig(t)
 	defer rig.st.Close()
-	for _, p := range []store.Provider{{Name: "public-bad", Kind: "runpod", State: "invalid"}, {Name: "public-good", Kind: "runpod", State: "valid"}, {Name: "private-bad", Kind: "zstack", State: "invalid"}} {
+	var tenant store.Tenant
+	if err := rig.st.DB().Where("slug = ?", "default").First(&tenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []store.Provider{{TenantID: tenant.ID, Name: "public-bad", Kind: "runpod", State: "invalid"}, {TenantID: tenant.ID, Name: "public-good", Kind: "runpod", State: "valid"}, {TenantID: tenant.ID, Name: "private-bad", Kind: "zstack", State: "invalid"}} {
 		if err := rig.st.DB().Create(&p).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -99,10 +103,13 @@ func TestDashboardStorageAttentionExcludesOfflineAndOutOfScope(t *testing.T) {
 		if err := rig.st.DB().Create(&s).Error; err != nil {
 			t.Fatal(err)
 		}
+		grantStorageTestResource(t, rig.st, store.ResourceTypeStorage, s.ID, store.GrantActionRead)
 		if s.Name == "ready" {
 			rig.st.DB().Create(&store.StorageNodeState{StorageID: s.ID, NodeID: online.ID, State: "ready"})
 		}
 	}
+	grantStorageTestResource(t, rig.st, store.ResourceTypeNode, online.ID, store.GrantActionRead)
+	grantStorageTestResource(t, rig.st, store.ResourceTypeNode, offline.ID, store.GrantActionRead)
 	rec := rig.do(rig.session, "GET", "/api/v1/storages?attention=problem", "")
 	var list dto.List[dto.Storage]
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
@@ -207,7 +214,7 @@ func TestDashboardFactsCacheBoundsChurnAndRefreshesWithoutEvents(t *testing.T) {
 	t.Cleanup(func() { f.handler.d.Store.DB().Callback().Query().Remove("test:dashboard-provider-reads") })
 	read := func() dto.DashboardSummary {
 		t.Helper()
-		out, err := f.handler.currentDashboardFacts(context.Background(), nil)
+		out, err := f.handler.currentDashboardFacts(tenantTestContext(t.Context()), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

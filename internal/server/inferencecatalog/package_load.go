@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strings"
 )
 
 // LoadPackage reads a catalog rooted at fsys. It rejects files outside the
@@ -43,6 +44,12 @@ func loadPackage(fsys fs.FS, tolerant bool) (Package, []Skipped, error) {
 	err = fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if isPackageNoiseFile(name, entry) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if name == "." || entry.IsDir() {
 			return nil
@@ -150,6 +157,18 @@ func loadPackage(fsys fs.FS, tolerant bool) (Package, []Skipped, error) {
 		return Package{}, nil, fmt.Errorf("inference catalog manifest says %d models/%d specs, package contains %d/%d", manifest.Models, manifest.Specs, len(modelFiles), statedSpecs)
 	}
 	return Package{Manifest: manifest, Catalog: catalog}, skipped, nil
+}
+
+// isPackageNoiseFile filters filesystem metadata that macOS may add beside
+// real files when a catalog directory is copied or archived. These files do
+// not belong to the package authority boundary and must not affect validation,
+// loading or repacking. Other unexpected hidden files remain rejected.
+func isPackageNoiseFile(name string, entry fs.DirEntry) bool {
+	if name == "." || entry == nil {
+		return false
+	}
+	base := path.Base(name)
+	return strings.HasPrefix(base, "._") || base == ".DS_Store"
 }
 
 func LoadPackageDirectory(root string) (Package, error) {

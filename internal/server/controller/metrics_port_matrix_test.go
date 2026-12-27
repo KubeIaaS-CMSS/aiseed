@@ -49,6 +49,7 @@ func newMetricsEnv(t *testing.T, nodeCount int) *metricsEnv {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node.ID)
 		node.NetworkInventory = managementInventoryJSON(t, fmt.Sprintf("10.1.0.%d", index+10))
 		if err := st.DB().Save(node).Error; err != nil {
 			t.Fatal(err)
@@ -105,7 +106,7 @@ func (e *metricsEnv) deployment(t *testing.T, name, engine string, snapshot map[
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := &store.Deployment{
+	dep := &store.Deployment{TenantID: 1,
 		Name: name, ModelID: e.model.ID, NodeID: nodes[0].ID, ServedName: name, Engine: engine, State: "active",
 		Image: "catalog/metrics-" + engine + ":v1", CatalogSelectionSnapshot: string(raw),
 	}
@@ -462,7 +463,7 @@ func TestMultiNodeUnitReservesTheMetricsPortOnTheLeaderOnly(t *testing.T) {
 func TestEveryPDLeaderHasItsOwnMetricsPort(t *testing.T) {
 	f := newPDFixture(t, "pd_metrics_every_leader", twoPrefillOneDecode)
 	snapshot := `{"extra_args":["--metrics-listen","${AISEED_METRICS_PORT}"],"api":{"metrics":{"port":"separate"}}}`
-	if err := f.st.DB().Model(&store.Deployment{}).Where("id = ?", f.dep.ID).Update("template_snapshot", snapshot).Error; err != nil {
+	if err := f.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", f.dep.ID).Update("template_snapshot", snapshot).Error; err != nil {
 		t.Fatal(err)
 	}
 	insts := f.reconcile(t)

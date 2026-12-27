@@ -51,7 +51,7 @@ func TestScheduledInstanceBindsTheCardsItWasPlacedOn(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/card-binding"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "card-binding", ModelID: model.ID, NodeID: node.ID, ServedName: "card-binding", Engine: "vllm",
 		State: "active", Placement: `{"tp":1,"gpus":[1]}`, QuickParams: `{"max_model_len":512}`,
 	})

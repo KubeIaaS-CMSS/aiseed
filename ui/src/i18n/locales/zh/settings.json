@@ -689,6 +689,7 @@
     "sourceInferenceService": "AISeed 推理服务",
     "deployment": "推理服务",
     "deploymentRequired": "请选择推理服务",
+    "deploymentsLoading": "正在加载推理服务…",
     "deploymentsEmpty": "没有可用的推理服务",
     "deploymentsFailed": "推理服务列表加载失败：{{detail}}",
     "notice": "不配置 AI 也能 100% 使用平台；配置后解锁部署建议、错误诊断和模型问答。",

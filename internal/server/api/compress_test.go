@@ -97,7 +97,7 @@ func TestCompressionPassesUpgradesAndStreams(t *testing.T) {
 		w.(http.Flusher).Flush()
 		<-release
 	})
-	server := httptest.NewServer(r)
+	server := newIPv4TestServer(t, r)
 	defer server.Close()
 	defer close(release)
 

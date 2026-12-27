@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -12,7 +13,11 @@ import (
 // one node - each GPU with its holders - as a one-row page, and none of the
 // fleet-wide lists. It reads that node and its instances only, so opening one
 // node of a large fleet costs the same as on a small one.
-func (a *apiHandlers) schedulingBoardNode(w http.ResponseWriter, uuid string) {
+func (a *apiHandlers) schedulingBoardNode(w http.ResponseWriter, ctx context.Context, uuid string) {
+	if _, err := a.nodeForContext(ctx, uuid, store.GrantActionRead); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	node, err := a.d.Store.NodeWithGPUs(uuid)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
@@ -22,7 +27,7 @@ func (a *apiHandlers) schedulingBoardNode(w http.ResponseWriter, uuid string) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	nameOf, levelOf := a.deploymentLabels()
+	nameOf, levelOf := a.deploymentLabels(ctx)
 	online := node.State == store.NodeStateOnline
 	if a.d.Online != nil {
 		online = a.d.Online(node.UUID)

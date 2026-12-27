@@ -9,43 +9,43 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-// copyModelFile copies a model's files from one location to another. Both
+// copyModelFileForTenant copies a model's files from one location to another. Both
 // ends are a storage plus, for a local storage, a node. The agent has two
 // primitives and this picks one: a copy on one node when a single node can
 // read the source and write the target (a local directory or a mounted NFS
 // on that node), and the node-to-node direct transfer otherwise. A write into
 // a shared storage is executed by one node, the writer.
-func (c *Controller) copyModelFile(ctx context.Context, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error) {
-	model, err := c.store.GetModel(modelID)
+func (c *Controller) copyModelFileForTenant(ctx context.Context, tenantID, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error) {
+	model, err := c.modelForCopy(modelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	srcStorage, err := c.store.StorageByID(src.StorageID)
+	srcStorage, err := c.storageForCopy(src.StorageID, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("source storage: %w", err)
 	}
-	dstStorage, err := c.store.StorageByID(dst.StorageID)
+	dstStorage, err := c.storageForCopy(dst.StorageID, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("target storage: %w", err)
 	}
 	if err := c.store.StorageAcceptsWrites(dstStorage); err != nil {
 		return nil, err
 	}
-	if err := c.checkCopySource(model, srcStorage, src); err != nil {
+	if err := c.checkCopySource(model, srcStorage, src, tenantID); err != nil {
 		return nil, err
 	}
 	if src.StorageID == dst.StorageID && (proto.StorageShared(srcStorage.Type) || src.NodeID == dst.NodeID) {
 		return nil, errors.New("source and target are the same location")
 	}
 	if proto.StorageShared(dstStorage.Type) {
-		return c.copyIntoShared(ctx, model, srcStorage, src, dstStorage, rateLimitKiB)
+		return c.copyIntoShared(ctx, model, srcStorage, src, dstStorage, rateLimitKiB, tenantID)
 	}
-	return c.copyIntoLocal(ctx, model, srcStorage, src, dstStorage, dst, rateLimitKiB)
+	return c.copyIntoLocal(ctx, model, srcStorage, src, dstStorage, dst, rateLimitKiB, tenantID)
 }
 
-func (c *Controller) checkCopySource(model *store.Model, storage *store.Storage, src store.FileRef) error {
+func (c *Controller) checkCopySource(model *store.Model, storage *store.Storage, src store.FileRef, tenantID uint) error {
 	if proto.StorageShared(storage.Type) {
-		row, err := c.store.ModelFileAt(store.FileRef{ModelID: model.ID, StorageID: storage.ID})
+		row, err := c.modelFileAtForCopy(store.FileRef{ModelID: model.ID, StorageID: storage.ID}, tenantID)
 		if err != nil || row.State != proto.MFPresent {
 			return errors.New("the source storage does not hold a complete copy of the model")
 		}
@@ -54,7 +54,10 @@ func (c *Controller) checkCopySource(model *store.Model, storage *store.Storage,
 	if src.NodeID == 0 {
 		return errors.New("a local source storage needs a source node")
 	}
-	row, err := c.store.ModelFileAt(store.FileRef{ModelID: model.ID, StorageID: storage.ID, NodeID: src.NodeID})
+	if _, err := c.nodeByIDForTransfer(src.NodeID, tenantID); err != nil {
+		return err
+	}
+	row, err := c.modelFileAtForCopy(store.FileRef{ModelID: model.ID, StorageID: storage.ID, NodeID: src.NodeID}, tenantID)
 	if err != nil || (row.State != proto.MFPresent && row.State != proto.MFRegistered) {
 		return errors.New("the source node does not hold a complete copy of the model")
 	}
@@ -70,11 +73,11 @@ func (c *Controller) readableOn(storage *store.Storage, src store.FileRef, nodeI
 	return err == nil && state.State == proto.StorageStateReady
 }
 
-func (c *Controller) copyIntoLocal(ctx context.Context, model *store.Model, srcStorage *store.Storage, src store.FileRef, dstStorage *store.Storage, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error) {
+func (c *Controller) copyIntoLocal(ctx context.Context, model *store.Model, srcStorage *store.Storage, src store.FileRef, dstStorage *store.Storage, dst store.FileRef, rateLimitKiB int, tenantID uint) (*store.ModelFile, error) {
 	if dst.NodeID == 0 {
 		return nil, errors.New("a local target storage needs a target node")
 	}
-	node, err := c.store.NodeByID(dst.NodeID)
+	node, err := c.nodeByIDForTransfer(dst.NodeID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +88,7 @@ func (c *Controller) copyIntoLocal(ctx context.Context, model *store.Model, srcS
 		return nil, errors.New("target node is offline")
 	}
 	ref := store.FileRef{ModelID: model.ID, StorageID: dstStorage.ID, NodeID: node.ID}
-	if current, err := c.store.ModelFileAt(ref); err == nil && proto.ModelFileStateReady(current.State) {
+	if current, err := c.modelFileAtForCopy(ref, tenantID); err == nil && proto.ModelFileStateReady(current.State) {
 		return current, nil
 	}
 	if c.readableOn(srcStorage, src, node.ID) {
@@ -101,7 +104,7 @@ func (c *Controller) copyIntoLocal(ctx context.Context, model *store.Model, srcS
 				return nil, err
 			}
 		}
-		row, _ = c.store.ModelFileByID(row.ID)
+		row, _ = c.modelFileByIDForCopy(row.ID, tenantID)
 		_ = c.pushModelFile(node, row, model)
 		return row, nil
 	}
@@ -111,7 +114,7 @@ func (c *Controller) copyIntoLocal(ctx context.Context, model *store.Model, srcS
 		if err != nil {
 			return nil, err
 		}
-		sourceNode = c.firstOnline(ready, 0)
+		sourceNode = c.firstOnline(tenantID, ready, 0)
 		if sourceNode == 0 {
 			return nil, errors.New("no online node can read the source storage")
 		}
@@ -128,18 +131,18 @@ func (c *Controller) copyIntoLocal(ctx context.Context, model *store.Model, srcS
 			return nil, err
 		}
 	}
-	row, _ := c.store.ModelFileAt(ref)
+	row, _ := c.modelFileAtForCopy(ref, tenantID)
 	c.trySyncModelFromPeer(context.WithoutCancel(ctx), node, model, row)
-	return c.store.ModelFileAt(ref)
+	return c.modelFileAtForCopy(ref, tenantID)
 }
 
 // copyIntoShared writes a model into a shared storage through one writer
 // node: a node that can read the source and write the target copies on its
 // own disk; otherwise a writer receives it from a node that can read the
 // source.
-func (c *Controller) copyIntoShared(ctx context.Context, model *store.Model, srcStorage *store.Storage, src store.FileRef, dstStorage *store.Storage, rateLimitKiB int) (*store.ModelFile, error) {
+func (c *Controller) copyIntoShared(ctx context.Context, model *store.Model, srcStorage *store.Storage, src store.FileRef, dstStorage *store.Storage, rateLimitKiB int, tenantID uint) (*store.ModelFile, error) {
 	ref := store.FileRef{ModelID: model.ID, StorageID: dstStorage.ID}
-	if current, err := c.store.ModelFileAt(ref); err == nil && current.State == proto.MFPresent {
+	if current, err := c.modelFileAtForCopy(ref, tenantID); err == nil && current.State == proto.MFPresent {
 		return current, nil
 	}
 	writers, err := c.store.ReadyStorageNodes(dstStorage.ID, true)
@@ -148,7 +151,7 @@ func (c *Controller) copyIntoShared(ctx context.Context, model *store.Model, src
 	}
 	rel := store.SharedModelRelPath(model)
 	for _, writer := range writers {
-		node, err := c.store.NodeByID(writer)
+		node, err := c.nodeByIDForTransfer(writer, tenantID)
 		if err != nil || !c.hub.Online(node.UUID) || !c.readableOn(srcStorage, src, writer) {
 			continue
 		}
@@ -167,15 +170,15 @@ func (c *Controller) copyIntoShared(ctx context.Context, model *store.Model, src
 				return nil, err
 			}
 		}
-		row, _ = c.store.ModelFileByID(row.ID)
+		row, _ = c.modelFileByIDForCopy(row.ID, tenantID)
 		_ = c.pushModelFile(node, row, model)
 		return row, nil
 	}
-	writer := c.firstOnline(writers, 0)
+	writer := c.firstOnline(tenantID, writers, 0)
 	if writer == 0 {
 		return nil, errors.New("no online node can write to the target storage")
 	}
-	node, err := c.store.NodeByID(writer)
+	node, err := c.nodeByIDForTransfer(writer, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +188,7 @@ func (c *Controller) copyIntoShared(ctx context.Context, model *store.Model, src
 		if err != nil {
 			return nil, err
 		}
-		sourceNode = c.firstOnline(ready, writer)
+		sourceNode = c.firstOnline(tenantID, ready, writer)
 	}
 	if sourceNode == 0 {
 		return nil, errors.New("no online node can read the source")
@@ -205,18 +208,18 @@ func (c *Controller) copyIntoShared(ctx context.Context, model *store.Model, src
 			return nil, err
 		}
 	}
-	row, _ = c.store.ModelFileAt(ref)
+	row, _ = c.modelFileAtForCopy(ref, tenantID)
 	c.trySyncModelFromPeer(context.WithoutCancel(ctx), node, model, row)
-	return c.store.ModelFileAt(ref)
+	return c.modelFileAtForCopy(ref, tenantID)
 }
 
 // firstOnline is the first connected node of ids other than except.
-func (c *Controller) firstOnline(ids []uint, except uint) uint {
+func (c *Controller) firstOnline(tenantID uint, ids []uint, except uint) uint {
 	for _, id := range ids {
 		if id == except {
 			continue
 		}
-		node, err := c.store.NodeByID(id)
+		node, err := c.nodeByIDForTransfer(id, tenantID)
 		if err == nil && c.hub.Online(node.UUID) {
 			return id
 		}

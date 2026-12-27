@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/deployment"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -37,19 +38,19 @@ func (a *apiHandlers) dashboardSummary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) buildDashboard(ctx context.Context, labelKey string) (dto.DashboardSummary, error) {
-	nodes, err := a.d.Store.FleetNodes()
+	nodes, err := a.d.Store.FleetNodesForTenant(requestTenantID(ctx))
 	if err != nil {
 		return dto.DashboardSummary{}, err
 	}
 	nodes = a.nodeConnectionViews(nodes)
-	rows, deps, _, err := a.listRows()
+	rows, deps, _, err := a.listRowsForContext(ctx)
 	if err != nil {
 		return dto.DashboardSummary{}, err
 	}
 	states := rows.States()
 	out := summarizeNodes(nodes, labelKey)
 	out.CurrentMetrics = a.dashboardCurrentMetrics(nodes)
-	out.Cards = a.dashboardCards()
+	out.Cards = a.dashboardCards(ctx)
 	out.Deployments.Total = len(deps)
 	for i := range deps {
 		d := &deps[i]
@@ -79,11 +80,16 @@ func (a *apiHandlers) buildDashboard(ctx context.Context, labelKey string) (dto.
 }
 
 func (a *apiHandlers) currentDashboardFacts(ctx context.Context, nodes []store.Node) (dto.DashboardSummary, error) {
+	tenantID := requestTenantID(ctx)
+	revision, err := a.d.Store.TenantGrantRevision(tenantID)
+	if err != nil {
+		return dto.DashboardSummary{}, err
+	}
 	c := &a.overview.dashboard
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	generation := a.dashboardGeneration()
-	if c.value != nil {
+	if c.value != nil && c.tenantID == tenantID && c.revision == revision {
 		age := time.Since(c.at)
 		if age < 10*time.Second && (generation == c.generation || age < 2*time.Second) {
 			return *c.value, nil
@@ -93,6 +99,7 @@ func (a *apiHandlers) currentDashboardFacts(ctx context.Context, nodes []store.N
 	if err != nil {
 		return out, err
 	}
+	c.tenantID, c.revision = tenantID, revision
 	c.value = &out
 	c.generation = generation
 	c.at = time.Now().UTC()
@@ -110,7 +117,7 @@ func (a *apiHandlers) buildDashboardFacts(ctx context.Context, nodes []store.Nod
 	}
 	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("offlineNodes", "/nodes?state=offline", countPointer(offline)))
 	var unusable *int
-	if inventory, e := a.currentGPUInventory(); e == nil {
+	if inventory, e := a.currentGPUInventoryForContext(ctx); e == nil {
 		n := 0
 		filter := gpuListFilter{allocation: map[string]bool{"unusable": true}}
 		for i := range inventory.physical.Items {
@@ -135,19 +142,19 @@ func (a *apiHandlers) buildDashboardFacts(ctx context.Context, nodes []store.Nod
 	}
 	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("failedServices", "/monitor?attention=failed", failed))
 	var failedModels *int
-	if models, e := a.dashboardModels(); e == nil {
+	if models, e := a.dashboardModels(ctx); e == nil {
 		out.Models = models
 		failedModels = countPointer(models.Failed)
 	}
 	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("failedModels", "/models?presence=failed", failedModels))
 	var problemStorages *int
-	if storage, n, e := a.dashboardStorage(); e == nil {
+	if storage, n, e := a.dashboardStorage(ctx); e == nil {
 		out.Storage = storage
 		problemStorages = countPointer(n)
 	}
 	out.Attention.Groups = append(out.Attention.Groups, attentionGroup("problemStorages", "/storage?attention=problem", problemStorages))
 	var public, private *int
-	if providers, e := a.d.Store.ListProviders(); e == nil {
+	if providers, e := a.d.Store.ListProvidersForTenant(requestTenantID(ctx)); e == nil {
 		public, private = countPointer(0), countPointer(0)
 		for _, p := range providers {
 			if providerMatches(p, map[string]bool{"invalid": true}, map[string]bool{"public_cloud": true}) {
@@ -166,8 +173,8 @@ func (a *apiHandlers) buildDashboardFacts(ctx context.Context, nodes []store.Nod
 // dashboardCards is the scheduling overview's fleet summary, read from its
 // cache so a dashboard poll does not rebuild the overview; nil when it cannot
 // be built, which the dashboard shows as unknown rather than as no cards.
-func (a *apiHandlers) dashboardCards() *dto.DashboardCards {
-	snap, err := a.currentOverview()
+func (a *apiHandlers) dashboardCards(ctx context.Context) *dto.DashboardCards {
+	snap, err := a.currentOverviewForContext(ctx)
 	if err != nil {
 		if a.d.Log != nil {
 			a.d.Log.Warn("dashboard card summary unavailable", "error", err)
@@ -353,4 +360,72 @@ func (g capacityGroups) sorted() []dto.CapacityGroup {
 		return out[i].Key < out[j].Key
 	})
 	return out
+}
+
+func (a *apiHandlers) dashboardModels(ctx context.Context) (*dto.DashboardModels, error) {
+	tenantID := requestTenantID(ctx)
+	ids, err := a.d.Store.ModelIDsForTenant(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	files, storages, nodes, err := a.d.Store.ModelPresenceFactsForTenant(ids, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	lookup := presenceLookup{PreparationReads: deployment.NewPreparationReads(a.d.Preparation), files: files, storages: storages, nodes: nodes}
+	out := &dto.DashboardModels{Total: len(ids)}
+	for _, id := range ids {
+		var model dto.Model
+		lookup.fill(&model, id)
+		p := modelPresenceSummary(model)
+		if p.ReadyNodes+p.ReadyStorages > 0 {
+			out.Ready++
+		}
+		if p.InFlight > 0 {
+			out.Preparing++
+		}
+		if modelHasFailedLocations(p) {
+			out.Failed++
+		}
+	}
+	return out, nil
+}
+func (a *apiHandlers) dashboardStorage(ctx context.Context) (*dto.DashboardStorage, int, error) {
+	facts, err := a.d.Store.StorageStatusFactsForTenant(requestTenantID(ctx))
+	if err != nil {
+		return nil, 0, err
+	}
+	out := &dto.DashboardStorage{Rows: []dto.DashboardStorageRow{}}
+	problems := 0
+	for i := range facts.Storages {
+		row := &facts.Storages[i]
+		item := dto.Storage{Nodes: dto.StorageNodes{Problems: []dto.StorageNodeStatus{}}}
+		a.fillStorageNodeStatuses(&item, row, facts.Nodes, facts.Targets[row.ID], facts.States[row.ID], true)
+		problemCount := storageProblemCount(item)
+		if storageHasProblems(item) {
+			problems++
+		}
+		// Shared capacity is one filesystem, reported by any of its ready nodes.
+		if !proto.StorageShared(row.Type) {
+			continue
+		}
+		out.SharedCount++
+		capacity := dto.DashboardStorageRow{ID: row.ID, Name: row.Name, Problems: problemCount}
+		if row.TotalBytes > 0 {
+			total, available := row.TotalBytes, row.AvailableBytes
+			capacity.Total = &total
+			capacity.Available = &available
+		} else {
+			for _, node := range item.Nodes.All {
+				if node.TotalBytes > 0 {
+					total, available := node.TotalBytes, node.AvailableBytes
+					capacity.Total = &total
+					capacity.Available = &available
+					break
+				}
+			}
+		}
+		out.Rows = append(out.Rows, capacity)
+	}
+	return out, problems, nil
 }

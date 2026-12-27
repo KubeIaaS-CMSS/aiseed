@@ -23,6 +23,7 @@ func foreignHeldH20(t *testing.T, st *store.Store, name string, safety int) *sto
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node.ID)
 	held, _ := json.Marshal([]proto.CardProcess{{PID: 41235, Name: "python3", MemoryBytes: 67089334272}})
 	for index := range 2 {
 		card := &store.GPU{NodeID: node.ID, Index: index, UUID: name + "-gpu-" + string(rune('0'+index)), Name: "NVIDIA H20-3e",
@@ -137,7 +138,7 @@ func TestTheReportedPinnedPartitionReplicaStartsBesideTheForeignProcess(t *testi
 			placement := `{"tp":1,"gpus":[0]}`
 			if tc.automatic {
 				placement = `{"tp":1}`
-				other, err := createTestDeployment(t, st, &store.Deployment{Name: "whole-card", ModelID: model.ID, NodeID: node.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
+				other, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "whole-card", ModelID: model.ID, NodeID: node.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -145,7 +146,7 @@ func TestTheReportedPinnedPartitionReplicaStartsBesideTheForeignProcess(t *testi
 					t.Fatal(err)
 				}
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: "beside-gpustack", ModelID: model.ID, NodeID: node.ID, ServedName: "beside-gpustack", Engine: "vllm", State: "active",
 				Placement: placement, QuickParams: `{"max_model_len":512}`,
 				VRAMLimitBytes: 50 << 30, PartitionBackend: accelerator.BackendNVIDIALogical,

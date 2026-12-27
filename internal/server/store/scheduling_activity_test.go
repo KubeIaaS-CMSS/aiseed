@@ -107,7 +107,7 @@ func TestEventObserverSeesCommittedEvents(t *testing.T) {
 // its start, and every other instance's row dated now.
 func TestReplayHandsOverResidencyInOrder(t *testing.T) {
 	s, node, ids := seedResidency(t)
-	never, err := s.CreateDeployment(withPolicy(&Deployment{ModelID: 1, NodeID: node.ID, Name: "resident", ServedName: "resident", Engine: "vllm", State: DeployActive}, yieldpolicy.Never))
+	never, err := s.CreateDeployment(withPolicy(&Deployment{TenantID: testTenantID(t, s), ModelID: 1, NodeID: node.ID, Name: "resident", ServedName: "resident", Engine: "vllm", State: DeployActive}, yieldpolicy.Never))
 	if err != nil {
 		t.Fatal(err)
 	}

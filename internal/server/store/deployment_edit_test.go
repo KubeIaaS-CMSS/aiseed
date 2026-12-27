@@ -17,7 +17,7 @@ func editFixture(t *testing.T, state DeploymentState, insts ...Instance) (*Store
 		t.Fatal(err)
 	}
 	dep, err := st.CreateDeploymentWithRequirements(&Deployment{
-		Name: "edit", ModelID: 1, NodeID: node.ID, Engine: "vllm", State: state, Replicas: 2,
+		TenantID: testTenantID(t, st), Name: "edit", ModelID: 1, NodeID: node.ID, Engine: "vllm", State: state, Replicas: 2,
 		QuickParams: `{"max_model_len":8192}`, RoutingPolicy: "round_robin", PlacementStrategy: PlacementSpread,
 	}, nodelabel.Requirements{"aiseed.ai/vendor": {"nvidia"}})
 	if err != nil {

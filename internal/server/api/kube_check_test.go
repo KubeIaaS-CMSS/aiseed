@@ -117,8 +117,8 @@ func TestKubePrecheckIsForAdministrators(t *testing.T) {
 
 func TestKubeVerifyCommandServesTheCheckByToken(t *testing.T) {
 	rig := newTokenRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		`{"name":"prod","server_url":"https://gw.example:8800/","namespace":"gpu-a"}`)
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		`{"name":"prod","server_url":"https://gw.example:8800/","namespace":"gpu-a"}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}

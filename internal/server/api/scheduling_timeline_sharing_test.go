@@ -37,7 +37,7 @@ func sharingRow(t *testing.T, body string, id uint) (map[string]any, bool) {
 // removal kept, its name in the deleted deployments.
 func (r *timelineRig) addGoneDeployment(name string, gone time.Duration, yieldsTo []time.Duration, to uint) uint {
 	r.t.Helper()
-	dep, err := r.st.CreateDeployment(presetDeployment(&store.Deployment{ModelID: 1, NodeID: r.node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, yieldpolicy.Anytime))
+	dep, err := r.st.CreateDeployment(presetDeployment(&store.Deployment{TenantID: 1, ModelID: 1, NodeID: r.node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, yieldpolicy.Anytime))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestSharingStatsCountADeletedDeploymentsYields(t *testing.T) {
 func TestSharingStatsShareIsOfTheTimeADeploymentExisted(t *testing.T) {
 	r := newTimelineRig(t)
 	born := r.t0.Add(-16 * time.Hour) // 19 h before now, 5 h into a 24 h window
-	if err := r.st.DB().Model(&store.Deployment{}).Where("id = ?", r.shared.ID).Update("created_at", born).Error; err != nil {
+	if err := r.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", r.shared.ID).Update("created_at", born).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := r.st.DB().Model(&store.Instance{}).Where("uuid = ?", "inst-shared").Update("created_at", born.Add(time.Minute)).Error; err != nil {

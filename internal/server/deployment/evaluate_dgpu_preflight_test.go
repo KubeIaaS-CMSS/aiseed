@@ -84,7 +84,7 @@ func dgpuPreflightRig(t *testing.T, name string, cards int, engine, image, args,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("dgpu-node", store.HashToken("dgpu-node"), "dgpu-node"); err != nil {
+	if _, err := registerNodeForTest(t, st, "dgpu-node", store.HashToken("dgpu-node"), "dgpu-node"); err != nil {
 		t.Fatal(err)
 	}
 	status := proto.NodeStatus{Sys: proto.SysInfo{Hostname: "dgpu-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4", RuntimeDriver: "docker",
@@ -113,7 +113,7 @@ func dgpuPreflightRig(t *testing.T, name string, cards int, engine, image, args,
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Deps{Store: st, Online: func(string) bool { return true }}), dto.DeployRequest{Name: "dgpu", ModelID: model.ID, TemplateID: template.ID,
+	return New(Deps{Store: st, TenantID: testTenantIDContext(st), Online: func(string) bool { return true }}), dto.DeployRequest{Name: "dgpu", ModelID: model.ID, TemplateID: template.ID,
 		TemplateSpecSource: "upstream", TemplateSpecName: "fp8-balanced", NodeUUID: "dgpu-node", Placement: map[string]any{}, QuickParams: map[string]any{}, VRAMLimitGiB: 20}
 }
 

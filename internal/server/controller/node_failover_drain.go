@@ -81,7 +81,13 @@ func (c *Controller) drainNamedUnits(ctx context.Context, deployment *unitDeploy
 			if deployment.nodes[rank.NodeUUID] != nil {
 				continue
 			}
-			node, err := c.store.NodeWithGPUs(rank.NodeUUID)
+			var node *store.Node
+			var err error
+			if dep.TenantID != 0 {
+				node, err = c.store.NodeWithGPUsForTenant(rank.NodeUUID, dep.TenantID, store.GrantActionUse)
+			} else {
+				node, err = c.store.NodeWithGPUs(rank.NodeUUID)
+			}
 			if err != nil {
 				return units, err
 			}
@@ -117,7 +123,7 @@ func (c *Controller) chooseDrainSurge(ctx context.Context, deployment *unitDeplo
 	if len(leaving) == 0 {
 		return drainSurge{}, false
 	}
-	model, err := c.store.GetModel(deployment.dep.ModelID)
+	model, err := c.modelForDeployment(deployment.dep, deployment.dep.ModelID)
 	if err != nil {
 		return drainSurge{}, false
 	}

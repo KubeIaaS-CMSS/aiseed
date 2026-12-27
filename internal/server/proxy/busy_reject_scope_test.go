@@ -31,7 +31,7 @@ func (s unreadableInstances) InstancesForDeployment(id uint) ([]store.Instance, 
 func TestUnknownCapacityOnAnotherAllowedDeploymentDisablesBusyRejection(t *testing.T) {
 	rig := newBusyRig(t)
 	rig.p.routes.close()
-	if err := rig.st.DB().Model(&store.Deployment{}).Where("id = ?", rig.deployments["bare"]).Update("served_name", "two").Error; err != nil {
+	if err := rig.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", rig.deployments["bare"]).Update("served_name", "two").Error; err != nil {
 		t.Fatal(err)
 	}
 	rig.p.SetDraining(rig.deployments["bare"], []string{"bare-a"}, true)
@@ -52,7 +52,7 @@ func TestUnknownCapacityOnAnotherAllowedDeploymentDisablesBusyRejection(t *testi
 				t.Fatalf("%s selection = %q, %v; unknown capacity must keep the full known replica available", path, target.instanceUUID, rejection)
 			}
 			rig.p.releaseTarget(target)
-			scope := &store.APIKeyIdentity{Restricted: true, Deployments: map[uint]struct{}{rig.deployments["two"]: {}}}
+			scope := &store.APIKeyIdentity{TenantID: proxyTestTenant(t, rig.st), Restricted: true, Deployments: map[uint]struct{}{rig.deployments["two"]: {}}}
 			if _, _, refusal, _ := rig.p.selectScopedDeploymentInstance(scope, "two", "", declared(0)); refusal == nil || refusal.code != ErrorModelBusy {
 				t.Fatalf("a sibling outside the key's scope changed admission: %v", refusal)
 			}

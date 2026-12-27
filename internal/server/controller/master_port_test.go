@@ -14,7 +14,7 @@ import (
 // there; nothing else holds it back.
 func TestMasterPortHolderIsALeavingLeaderOnTheSameNode(t *testing.T) {
 	leaderNode := &store.Node{ID: 1}
-	multi := &store.Deployment{ID: 1, NNodes: 2}
+	multi := &store.Deployment{TenantID: 1, ID: 1, NNodes: 2}
 	row := func(uuid, state string, node uint, headless bool, nnodes int) store.Instance {
 		return store.Instance{UUID: uuid, State: state, NodeID: node, Headless: headless, NNodes: nnodes}
 	}
@@ -29,7 +29,7 @@ func TestMasterPortHolderIsALeavingLeaderOnTheSameNode(t *testing.T) {
 		{"a leader already stopped", multi, []store.Instance{row("old", proto.InstStopped, 1, false, 2)}, ""},
 		{"a draining follower on the node", multi, []store.Instance{row("old", proto.InstDraining, 1, true, 2)}, ""},
 		{"a draining leader on another node", multi, []store.Instance{row("old", proto.InstDraining, 2, false, 2)}, ""},
-		{"a single-node deployment", &store.Deployment{ID: 2, NNodes: 1}, []store.Instance{row("old", proto.InstDraining, 1, false, 1)}, ""},
+		{"a single-node deployment", &store.Deployment{TenantID: 1, ID: 2, NNodes: 1}, []store.Instance{row("old", proto.InstDraining, 1, false, 1)}, ""},
 	} {
 		got := masterPortHolder(tc.dep, tc.rows, leaderNode)
 		if (got == nil && tc.want != "") || (got != nil && got.UUID != tc.want) {
@@ -49,7 +49,7 @@ func TestDeploymentNodesFailsTheReadRatherThanDroppingANode(t *testing.T) {
 	a, _ := st.RegisterNode("dn-a", store.HashToken("a"), "dn-a")
 	b, _ := st.RegisterNode("dn-b", store.HashToken("b"), "dn-b")
 	c := New(st, &distributedTestHub{online: map[string]bool{}, updates: map[string][]proto.StateUpdate{}}, nil)
-	dep := &store.Deployment{ID: 1, NodeID: a.ID, NodeIDs: fmt.Sprintf("[%d,%d,%d]", a.ID, b.ID, 999)}
+	dep := &store.Deployment{TenantID: 1, ID: 1, NodeID: a.ID, NodeIDs: fmt.Sprintf("[%d,%d,%d]", a.ID, b.ID, 999)}
 	nodes, err := c.deploymentNodes(dep)
 	if err != nil || len(nodes) != 2 || nodes[0].UUID != "dn-a" || nodes[1].UUID != "dn-b" {
 		t.Fatalf("nodes = %+v err=%v, want dn-a, dn-b with the deleted node left out", nodes, err)

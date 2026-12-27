@@ -29,7 +29,7 @@ func createFixture(t *testing.T) (*Service, *store.Store, uint) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("uc-node", store.HashToken("token"), "uc-node"); err != nil {
+	if _, err := registerNodeForTest(t, st, "uc-node", store.HashToken("token"), "uc-node"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.UpdateNodeStatus("uc-node", proto.NodeStatus{
@@ -43,7 +43,7 @@ func createFixture(t *testing.T) (*Service, *store.Store, uint) {
 		t.Fatal(err)
 	}
 	deploy.SetDefaultImage("vllm", "example/vllm:test")
-	return New(Deps{Store: st}), st, model.ID
+	return New(Deps{Store: st, TenantID: testTenantIDContext(st)}), st, model.ID
 }
 
 // The use case creates a deployment from the request type alone - no HTTP

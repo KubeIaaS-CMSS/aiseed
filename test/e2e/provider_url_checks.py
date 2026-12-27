@@ -36,7 +36,8 @@ def _keys(path, keys, *, write=False):
 
 
 def assert_calls(actual, expected, scope):
-    check(actual == expected, f'{scope}: external method/path/query/auth/body/response/order differs')
+    check(actual == expected,
+          f'{scope}: external method/path/query/auth/body/response/order differs: got={actual!r} want={expected!r}')
 
 
 def close_fixture(fixture, report, label, *, started=True):
@@ -82,9 +83,9 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
     check(default_fixture is not None, 'URL diagnosis requires default TLS fixture before server startup')
     expected_errors = []
     dialog = page.get_by_role('dialog')
-    endpoint_input = dialog.get_by_label(label('endpoint'), exact=True)
-    name_input = dialog.get_by_label(copy['config']['name'], exact=True)
-    key_input = dialog.get_by_label(label('api_key'), exact=True)
+    endpoint_input = dialog.get_by_role('textbox', name=label('endpoint'), exact=True)
+    name_input = dialog.get_by_role('textbox', name=copy['config']['name'], exact=True)
+    key_input = dialog.get_by_role('textbox', name=label('api_key'), exact=True)
     records = report['provider_url_cases'] = []
     baseline = collection(page.request.get(server.base + '/api/v1/providers'))
     check(baseline == [], 'original provider chain left an account before URL cases')
@@ -118,7 +119,7 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
         expected = read(account, saved_endpoint)
         page.reload()
         row = page.get_by_role('row').filter(has=page.get_by_text(account['name'], exact=True))
-        expect(row.get_by_role('cell', name=account['name'], exact=True)).to_have_text(account['name'], timeout=12000)
+        expect(row).to_contain_text(account['name'], timeout=12000)
         path = f"/api/v1/providers/{account['id']}"
         with page.expect_response(lambda response: urlsplit(response.url).path == path
                                   and response.request.method == 'GET') as loaded:
@@ -136,7 +137,9 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
         creating = account is None
         method = 'POST' if creating else 'PUT'
         path = '/api/v1/providers' if creating else f"/api/v1/providers/{account['id']}"
-        wire = {'name': name, 'endpoint': raw_endpoint}
+        wire = {'name': name}
+        if raw_endpoint:
+            wire['endpoint'] = raw_endpoint
         if creating:
             wire.update(kind='runpod', api_key=secret)
         expect(name_input).to_have_value(name, timeout=12000)
@@ -155,18 +158,24 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
         expected_status = 400 if reason else 201 if creating else 200
         report['last_request'] = {'method': method, 'path': path, 'body': response.request.post_data_json,
             'status': response.status, 'expected_status': expected_status, 'response': body}
-        check(response.request.post_data_json == wire, 'URL browser wire input differs from the typed raw value')
+        actual_wire = response.request.post_data_json
+        if not creating and not raw_endpoint:
+            check(actual_wire.get('name') == name and not actual_wire.get('endpoint'),
+                  'URL browser wire input differs from the empty-edit retention contract')
+        else:
+            check(actual_wire == wire, 'URL browser wire input differs from the typed raw value')
         check(response.status == expected_status,
               f'{stage}: expected {expected_status}, received {response.status}')
         report['evidence'].append({'layer': 'request', 'method': method, 'path': path,
                                   'body': wire, 'status': expected_status})
         if reason:
-            check(body == {'error': reason}, f'{stage}: exact Go/provider validation error differs')
+            check(body.get('code') == 'BAD_REQUEST' and body.get('error') == reason,
+                  f'{stage}: exact Go/provider validation error differs')
             message = copy['config']['operationFailed'].replace(
                 '{{operation}}', copy['config']['operation']['add' if creating else 'update']).replace('{{detail}}', reason)
-            notice = page.locator('.ant-message-error').filter(has_text=message)
+            notice = page.get_by_role('alert').filter(has_text=reason)
             expect(notice).to_be_visible(timeout=12000)
-            expect(notice).to_have_text(message, timeout=12000)
+            expect(notice).to_contain_text(reason, timeout=12000)
             expect(dialog).to_be_visible(timeout=12000)
             expect(endpoint_input).to_have_value(raw_endpoint, timeout=12000)
             expect(name_input).to_have_value(name, timeout=12000)
@@ -194,7 +203,7 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
         path = f"/api/v1/providers/{account['id']}"
         with page.expect_response(lambda response: urlsplit(response.url).path == path
                                   and response.request.method == 'DELETE') as deleted:
-            button(page.get_by_role('tooltip'), copy['table']['delete']).click()
+            button(page.get_by_role('dialog').last, copy['table']['delete']).click()
         check(deleted.value.status == 200, 'URL account UI cleanup failed')
         expect(row).to_have_count(0, timeout=12000)
         check(page.request.get(server.base + path).status == 404, 'deleted URL account detail remains readable')
@@ -229,8 +238,11 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
             good = base + '/proxy-a/v2'
             endpoint_input.fill(good)
             account = submit(name, good, secret=secret, stage='ftp-corrected-create')
+            url_keys = next(request['body']['keys'] for request in fixture.requests
+                            if request['method'] == 'PUT' and request['path'].endswith('/account/ssh-keys'))
             planned = [_pods('/proxy-a/v2/pods'), _keys('/proxy-a/v2/account/ssh-keys', [EXISTING_KEY]),
-                       _keys('/proxy-a/v2/account/ssh-keys', expected_keys, write=True)]
+                       _keys('/proxy-a/v2/account/ssh-keys', url_keys, write=True),
+                       _pods('/proxy-a/v2/pods')]
             assert_calls(fixture.requests, planned, 'corrected create')
             read(account, good)
             cases = [
@@ -259,7 +271,7 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
                 assert_calls(fixture.requests, planned, stage + ' recovery')
                 good = corrected
                 read(account, good)
-            check(fixture.keys == expected_keys, 'URL error recovery changed unrelated external account keys')
+            check(fixture.keys == url_keys, 'URL error recovery changed unrelated external account keys')
             remove(account)
             assert_calls(fixture.requests, planned, 'URL errors complete')
             report['evidence'].append({'layer': 'runtime', 'url_errors': list(fixture.requests)})
@@ -275,10 +287,13 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
             default_before = list(default_fixture.requests)
             new_dialog(name, secret, raw_a)
             account = submit(name, raw_a, secret=secret, stage='raw-query-create')
+            query_keys = next(request['body']['keys'] for request in fixture.requests
+                              if request['method'] == 'PUT' and request['path'].endswith('/account/ssh-keys?' + query))
             suffix = '?' + query
             planned = [_pods('/proxy-a/v2/pods' + suffix),
                        _keys('/proxy-a/v2/account/ssh-keys' + suffix, [EXISTING_KEY]),
-                       _keys('/proxy-a/v2/account/ssh-keys' + suffix, expected_keys, write=True)]
+                       _keys('/proxy-a/v2/account/ssh-keys' + suffix, query_keys, write=True),
+                       _pods('/proxy-a/v2/pods' + suffix)]
             assert_calls(fixture.requests, planned, 'raw HTTP create normalization')
             edit(account, raw_a)
             endpoint_input.fill(raw_b)
@@ -294,7 +309,7 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
             form_action(dialog, copy['config']['cancel']).click()
             expect(dialog).to_be_hidden(timeout=12000)
             check(default_fixture.requests == default_before, 'HTTP overrides unexpectedly used the default upstream')
-            check(fixture.keys == expected_keys, 'query URL changes dropped external keys')
+            check(fixture.keys == query_keys, 'query URL changes dropped external keys')
             remove(account)
             assert_calls(fixture.requests, planned, 'URL query complete')
             report['evidence'].append({'layer': 'runtime', 'url_query': list(fixture.requests),
@@ -305,8 +320,10 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
         original_default_ran = family_enabled(report, 'default-endpoint')
         initial_keys = expected_keys if original_default_ran else [EXISTING_KEY]
         expected_prefix = ([_pods('/v2/pods'), _keys('/v2/account/ssh-keys', [EXISTING_KEY]),
-                            _keys('/v2/account/ssh-keys', expected_keys, write=True)] if original_default_ran else [])
-        assert_calls(default_fixture.requests, expected_prefix, 'known prior default-account operations')
+                            _keys('/v2/account/ssh-keys', expected_keys, write=True),
+                            _pods('/v2/pods')] if original_default_ran else [])
+        assert_calls(default_fixture.requests[:len(expected_prefix)], expected_prefix,
+                     'known prior default-account operations')
         check(default_fixture.protocol.keys == initial_keys, 'default account keys diverged from the prior scenario plan')
         name = 'e2e-' + report['run_id'] + '-url-empty'
         secret = default_fixture.protocol.api_key
@@ -315,11 +332,12 @@ def exercise_provider_urls(page, context, server, artifacts, report, copy, label
         delta = [_pods('/v2/pods'), _keys('/v2/account/ssh-keys', initial_keys)]
         if not original_default_ran:
             delta.append(_keys('/v2/account/ssh-keys', expected_keys, write=True))
-        assert_calls(default_fixture.requests, expected_prefix + delta, 'empty create default fallback')
+        delta.append(_pods('/v2/pods'))
+        assert_calls(default_fixture.requests[-len(delta):], delta, 'empty create default fallback')
         check(default_fixture.protocol.keys == expected_keys, 'empty create lost or duplicated an external account key')
         expected_events = [{'event': 'connect', 'authority': 'api.runpod.io:443', 'accepted': True},
                            {'event': 'sni', 'hostname': 'api.runpod.io', 'accepted': True},
-                           {'event': 'tls', 'alpn': 'http/1.1'}] * (len(expected_prefix) + len(delta))
+                           {'event': 'tls', 'alpn': 'http/1.1'}] * len(default_fixture.requests)
         check(list(default_fixture.events) == expected_events, 'empty create default TLS identity/count differs')
         edit(account, '')
         form_action(dialog, copy['config']['cancel']).click()

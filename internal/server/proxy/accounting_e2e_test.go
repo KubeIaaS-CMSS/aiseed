@@ -33,7 +33,7 @@ import (
 // wiring an Accountant the test can inspect directly.
 func newAccountingProxy(t *testing.T, upstream http.Handler) (p *Proxy, acct *Accountant, apiKey string, depID uint, closeUpstream func()) {
 	t.Helper()
-	return newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "vllm"})
+	return newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: "vllm"})
 }
 
 // newAccountingProxyFor is newAccountingProxy for a deployment shaped by the
@@ -64,7 +64,9 @@ func newAccountingProxyWithLaunch(t *testing.T, upstream http.Handler, shape *st
 	if err != nil {
 		t.Fatal(err)
 	}
+	proxyEnsureUserMembership(t, st, 9)
 	shape.ModelID, shape.NodeID, shape.ServedName, shape.State = model.ID, node.ID, "omni", "active"
+	shape.TenantID = proxyTestTenant(t, st)
 	dep, err := st.CreateDeployment(shape)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +174,7 @@ func TestProxyAccountingAsleepInstanceCountedAsAsleep503(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "sleepy", Engine: "vllm", State: "active"})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "sleepy", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +373,7 @@ func TestProxyAccountingUpstreamConnectionErrorCountedAs5xx(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "dial", Engine: "vllm", State: "active"})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "dial", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +435,7 @@ func TestProxyDataLaneUnavailableReturns503WithRetryAfter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "lane", Engine: "vllm", State: "active"})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "lane", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -585,7 +587,7 @@ func TestProxyAccountingContractMismatchCountedForResolvedDeployment(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "video", Engine: "vllm", State: "active"})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "video", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +604,7 @@ func TestProxyAccountingContractMismatchCountedForResolvedDeployment(t *testing.
 	// not part of its contract, so this must 404 without ever dispatching.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/playground/v1/audio/voices?model=video", nil)
 	rec := httptest.NewRecorder()
-	p.PlaygroundHandler(nil)(rec, req)
+	p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, st, req))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body.String())
 	}

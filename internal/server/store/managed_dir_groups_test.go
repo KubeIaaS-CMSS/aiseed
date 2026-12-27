@@ -13,15 +13,15 @@ import (
 // is kept, and what is not a group key is never named.
 func TestReleasedManagedDirGroupsNamesOnlyGroupsOfGoneDeployments(t *testing.T) {
 	st := newTestStore(t)
-	live, err := st.CreateDeployment(&Deployment{Name: "live"})
+	live, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "live"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleting, err := st.CreateDeployment(&Deployment{Name: "deleting", State: DeployDeleting})
+	deleting, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "deleting", State: DeployDeleting})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := st.CreateDeployment(&Deployment{Name: "gone"})
+	gone, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "gone"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,11 @@ func addPresentPeer(t *testing.T, st *store.Store, modelID uint, name string) *s
 	if err != nil {
 		t.Fatal(err)
 	}
+	model, err := st.GetModel(modelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantTestNodeForTenant(t, st, node.ID, model.TenantID)
 	reportManagementAddress(t, st, name, "10.0.0.9")
 	if _, err := st.UpsertModelFile(&store.ModelFile{
 		ModelID: modelID, NodeID: node.ID, Path: "/models/" + name, State: proto.MFPresent,
@@ -100,6 +105,7 @@ func TestPeerSourcesFilterTargetAndRespectExplicitChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNodeForTenant(t, st, third.ID, model.TenantID)
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: third.ID, Path: "/models/c", State: proto.MFPresent, SizeBytes: 12}); err != nil {
 		t.Fatal(err)
 	}
@@ -111,24 +117,24 @@ func TestPeerSourcesFilterTargetAndRespectExplicitChoice(t *testing.T) {
 		}
 		return ids
 	}
-	got, err := c.peerSources(model.ID, dst.ID, 0)
+	got, err := c.peerSources(model.ID, dst.ID, 0, model.TenantID)
 	if err != nil || len(got) != 2 || got[0].node.ID != src.ID || got[1].node.ID != third.ID {
 		t.Fatalf("without an explicit choice = %v err=%v", nodes(got), err)
 	}
-	if got, _ := c.peerSources(model.ID, dst.ID, third.ID); len(got) != 1 || got[0].node.ID != third.ID {
+	if got, _ := c.peerSources(model.ID, dst.ID, third.ID, model.TenantID); len(got) != 1 || got[0].node.ID != third.ID {
 		t.Fatalf("with an explicit choice = %v", nodes(got))
 	}
 	// A stale choice that names the target itself, or a node with no copy,
 	// yields no candidate rather than an arbitrary substitute.
-	if got, _ := c.peerSources(model.ID, dst.ID, dst.ID); len(got) != 0 {
+	if got, _ := c.peerSources(model.ID, dst.ID, dst.ID, model.TenantID); len(got) != 0 {
 		t.Fatalf("choice naming the target = %v", nodes(got))
 	}
-	if got, _ := c.peerSources(model.ID, dst.ID, 99); len(got) != 0 {
+	if got, _ := c.peerSources(model.ID, dst.ID, 99, model.TenantID); len(got) != 0 {
 		t.Fatalf("choice naming an unknown node = %v", nodes(got))
 	}
 	// An offline holder is never a source.
 	c = New(st, &modelSyncHub{online: map[string]bool{"dst": true, "third": true}}, nil)
-	if got, _ := c.peerSources(model.ID, dst.ID, 0); len(got) != 1 || got[0].node.ID != third.ID {
+	if got, _ := c.peerSources(model.ID, dst.ID, 0, model.TenantID); len(got) != 1 || got[0].node.ID != third.ID {
 		t.Fatalf("offline source offered: %v", nodes(got))
 	}
 }

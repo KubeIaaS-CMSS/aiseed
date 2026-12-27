@@ -41,10 +41,21 @@ func (w BenchmarkExecutionWrites) PendingServerRuns() ([]BenchmarkRun, error) {
 // cancellation or the end of the execution lifetime got there first; nothing may be sent.
 func (w BenchmarkExecutionWrites) Claim(id uint) (bool, error) {
 	now := time.Now().UTC()
-	result := w.s.db.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", id, "pending").
-		Updates(map[string]any{"state": "running", "started_at": now, "updated_at": now})
-	if result.Error != nil || result.RowsAffected == 0 {
-		return false, result.Error
+	claimed := false
+	err := w.s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&BenchmarkRun{}).Where("id = ? AND state = ?", id, "pending").
+			Updates(map[string]any{"state": "running", "started_at": now, "updated_at": now})
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		claimed = true
+		return transitionBenchmarkQuotaTx(tx, id, now, true)
+	})
+	if err != nil {
+		return false, err
+	}
+	if !claimed {
+		return false, nil
 	}
 	if w.s.Bus != nil {
 		w.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "status")
@@ -103,6 +114,9 @@ func (w BenchmarkExecutionWrites) FailInterrupted(executing []uint, unadmittedPe
 				return result.Error
 			}
 			if result.RowsAffected > 0 {
+				if err := transitionBenchmarkQuotaTx(tx, id, now, false); err != nil {
+					return err
+				}
 				failed = append(failed, id)
 			}
 		}
@@ -116,4 +130,23 @@ func (w BenchmarkExecutionWrites) FailInterrupted(executing []uint, unadmittedPe
 		}
 	}
 	return failed, nil
+}
+
+func transitionBenchmarkQuotaTx(tx *gorm.DB, id uint, now time.Time, promote bool) error {
+	var run BenchmarkRun
+	if err := tx.Select("tenant_id").First(&run, id).Error; err != nil {
+		return err
+	}
+	if promote {
+		return promoteTenantReservationsTx(tx, run.TenantID, "benchmark", id, now)
+	}
+	return releaseTenantReservationsTx(tx, run.TenantID, "benchmark", id, now)
+}
+
+func benchmarkQuotaAmounts(gpus int) map[string]int64 {
+	amounts := map[string]int64{QuotaBatchBenchmarkConcurrency: 1}
+	if gpus > 0 {
+		amounts[QuotaBenchmarkGPUs] = int64(gpus)
+	}
+	return amounts
 }

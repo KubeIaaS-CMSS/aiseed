@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type AIAskRequest, type AIChangeCard, type AIConfig, type AIFinding, type AIHistoryMessage, type AIImageLimit, type AIModelFit, type AIPlatformModel, type AIStreamEvent } from "../api";
+import { api, type AIAskRequest, type AIChangeCard, type AIAvailability, type AIFinding, type AIHistoryMessage, type AIImageLimit, type AIModelFit, type AIStreamEvent } from "../api";
+import { isSessionExpired, subscribeSessionChanges, subscribeTenantChanges } from "../session";
 import { APIError, apiErrorText } from "../apiError";
 import type { LiveStep } from "../components/AIAssistantParts";
 import { keepNewestImages } from "./images";
@@ -19,13 +20,6 @@ export type AssistantSubject =
   | { kind: "model"; id: number; label: string }
   | { kind: "deployment"; id: number; label: string }
   | { kind: "node"; uuid: string; label: string };
-
-/**
- * AssistantModel is what answers: a model this platform serves, named by its
- * served name, or a configured AI service. A platform model needs no address
- * and no key - the server calls its own entry (ADR 0025).
- */
-export type AssistantModel = { kind: "platform"; model: string } | { kind: "service"; id: number };
 
 /** A resource the current page shows, the tasks it offers, and what about it needs attention. */
 export interface PageSubject {
@@ -197,18 +191,8 @@ interface AssistantValue {
   ask: (question: string, subject?: AssistantSubject, images?: string[]) => void;
   /** imageLimit is the image limits of the AI service in use, or null when it does not take images. */
   imageLimit: AIImageLimit | null;
-  /** services are the configured AI services the assistant can answer with. */
-  services: AIConfig[];
-  /** platformModels are the models this platform serves that can answer a chat. */
-  platformModels: AIPlatformModel[];
-  /**
-   * model is what the next ask is answered by: the user's pick, else the
-   * default service (null), else the first model this platform serves when no
-   * service is configured at all.
-   */
-  model: AssistantModel | null;
-  /** setModel picks what answers the next ask; null restores the default service. */
-  setModel: (model: AssistantModel | null) => void;
+  backend: AIAvailability | "loading" | "error" | "forbidden";
+  generation: number;
   /** threads are this account's kept threads, newest first; threadID is the one shown, null for a new one. */
   threads: Thread[];
   threadID: string | null;
@@ -236,15 +220,11 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   const [permissionMode, setPermissionMode] = useState("confirm");
   const [permissionModes, setPermissionModes] = useState<string[]>([]);
   const [imageLimit, setImageLimit] = useState<AIImageLimit | null>(null);
-  const [services, setServices] = useState<AIConfig[]>([]);
-  const [platformModels, setPlatformModels] = useState<AIPlatformModel[]>([]);
-  // The pick starts unset, which means the default service, and only changes
-  // on an explicit choice, so a list refresh never silently moves a
-  // conversation to a different model mid-thread.
-  const [pick, setPick] = useState<AssistantModel | null>(null);
+  const [backend, setBackend] = useState<AssistantValue["backend"]>("loading");
+  const [generation, setGeneration] = useState(0);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadID, setThreadID] = useState<string | null>(null);
-  const store = useRef<{ db: ThreadDB; userID: number } | null>(null);
+  const store = useRef<{ db: ThreadDB; userID: number; tenantID: number } | null>(null);
   const threadIDRef = useRef<string | null>(null);
   threadIDRef.current = threadID;
   // justOpened skips saving a thread that was only opened, not changed.
@@ -258,18 +238,6 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   threadsRef.current = threads;
   const turnsRef = useRef<Turn[]>([]);
   turnsRef.current = turns;
-  // model is what the next ask is answered by: the user's pick, else the
-  // default service, else - when no service is configured at all - the first
-  // model this platform serves, so the assistant works out of the box on a
-  // platform that only deploys its own models.
-  const model = useMemo<AssistantModel | null>(() => {
-    if (pick) return pick;
-    if (services.length === 0 && platformModels.length > 0) return { kind: "platform", model: platformModels[0].id };
-    return null;
-  }, [pick, services, platformModels]);
-  const modelRef = useRef<AssistantModel | null>(model);
-  modelRef.current = model;
-
   // Persist the departing owner's snapshot before its cards unmount. Their
   // abort callbacks may arrive after current turn IDs have been replaced.
   const abandonThread = useCallback((publish = true) => {
@@ -284,7 +252,7 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
     const previous = threadsRef.current.find((thread) => thread.id === id);
     const first = all[0];
     const now = Date.now();
-    const thread: Thread = { id, userID: kept.userID, createdAt: previous?.createdAt ?? now, updatedAt: now, turns: stored,
+    const thread: Thread = { id, userID: kept.userID, tenantID: kept.tenantID, createdAt: previous?.createdAt ?? now, updatedAt: now, turns: stored,
       title: previous?.title ?? titleFrom(first.question || t(`task.${first.task}.title`) + (first.subject ? ` · ${first.subject.label}` : "")) };
     const next = [thread, ...threadsRef.current.filter((saved) => saved.id !== id)];
     const dropped = overflow(next);
@@ -295,53 +263,82 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   abandonRef.current = abandonThread;
   useEffect(() => () => { abandonRef.current(false); active.current?.ac.abort(); }, []);
 
-  // The account's threads load once: who is signed in, then the browser's
-  // store (memory only where IndexedDB is refused).
+  // Invalidate in-flight work before a different principal can receive a response.
+  const identity = useRef(0);
   useEffect(() => {
+    function clear() {
+      identity.current++;
+      active.current?.ac.abort();
+      active.current = null;
+      abandonRef.current(false);
+      store.current = null;
+      threadsRef.current = [];
+      turnsRef.current = [];
+      threadIDRef.current = null;
+      justOpened.current = false;
+      setOpen(false);
+      setTurns([]);
+      setThreads([]);
+      setThreadID(null);
+      setPermissionModes([]);
+      setPermissionMode("confirm");
+      setImageLimit(null);
+      setBackend("loading");
+      setGeneration(identity.current);
+    }
+    const offTenant = subscribeTenantChanges(clear);
+    const offSession = subscribeSessionChanges(clear);
+    return () => { offTenant(); offSession(); };
+  }, []);
+
+  useEffect(() => {
+    if (isSessionExpired()) return;
     let alive = true;
+    const current = () => alive && identity.current === generation;
     (async () => {
-      const userID = await api.me().then((user) => user.id, () => 0);
+      const scope = await Promise.all([api.me(), api.tenants()]).catch(() => null);
+      if (!scope || !current()) return;
+      const [{ id: userID }, { active_tenant_id: tenantID }] = scope;
+      if (!(userID > 0 && tenantID > 0)) return;
       const db = threadDB ?? await openThreadDB().catch(() => memoryThreadDB());
-      const list = await db.list(userID).catch(() => [] as Thread[]);
+      if (!current()) return;
+      const list = await db.list(userID, tenantID).catch(() => [] as Thread[]);
       for (const thread of list) {
+        if (!current()) return;
         if (thread.turns.some((turn) => (turn.changes ?? turn.done?.changes)?.some((card) => card.status === "running"))) {
           thread.turns = thread.turns.map(abandonedStored);
           await db.put(thread).catch(() => {});
         }
       }
-      if (!alive) return;
-      store.current = { db, userID };
+      if (!current()) return;
+      store.current = { db, userID, tenantID };
       setThreads(list.sort(newestFirst));
     })();
     return () => { alive = false; };
-  }, [threadDB]);
+  }, [threadDB, generation]);
 
-  // What can answer - the configured services and the models this platform
-  // serves - is asked each time the panel opens: either may have changed
-  // since. Whether the model in use takes images is asked again when the pick
-  // changes, because the attach button follows it.
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    api.aiConfigs().then(
-      (list) => alive && setServices(list?.items ?? []),
-      () => alive && setServices([]),
-    );
-    api.aiPlatformModels().then(
-      (list) => alive && setPlatformModels(list ?? []),
-      () => alive && setPlatformModels([]),
+    const current = () => alive && identity.current === generation;
+    setBackend("loading");
+    setImageLimit(null);
+    setPermissionModes([]);
+    api.aiAvailable().then(
+      (a) => {
+        if (!current()) return;
+        setBackend(a);
+        setImageLimit(a.available && a.image_input && a.images ? a.images : null);
+        const modes = a.permission_modes ?? [];
+        setPermissionModes(modes);
+        setPermissionMode((mode) => modes.includes(mode) ? mode : a.default_permission_mode ?? "confirm");
+      },
+      (error) => {
+        if (current()) setBackend(error instanceof APIError && error.status === 403 ? "forbidden" : "error");
+      },
     );
     return () => { alive = false; };
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    api.aiAvailable(model?.kind === "service" ? model.id : undefined, model?.kind === "platform" ? model.model : undefined).then(
-      (a) => { if (!alive) return; setImageLimit(a.image_input && a.images ? a.images : null); setPermissionModes(a.permission_modes ?? []); },
-      () => alive && setImageLimit(null),
-    );
-    return () => { alive = false; };
-  }, [open, model]);
+  }, [open, generation]);
 
   // A thread is saved whenever none of its turns is streaming: a finished
   // answer, a stop or an error. Past MAX_THREADS the oldest are dropped.
@@ -359,7 +356,7 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
     setThreads((all) => {
       const previous = all.find((thread) => thread.id === id);
       const thread: Thread = {
-        id, userID: kept.userID, createdAt: previous?.createdAt ?? now, updatedAt: now, turns: stored,
+        id, userID: kept.userID, tenantID: kept.tenantID, createdAt: previous?.createdAt ?? now, updatedAt: now, turns: stored,
         title: titleFrom(first.question || t(`task.${first.task}.title`) + (first.subject ? ` · ${first.subject.label}` : "")),
       };
       const next = [thread, ...all.filter((x) => x.id !== id)];
@@ -397,9 +394,6 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
       (e) => !ac.signal.aborted && update(turn.id, (x) => ({ ...x, facts: { status: "error", message: (e as Error).message } })),
     );
     const body: AIAskRequest = { permission_mode: permissionMode, task: turn.task, ...subjectRefs(turn.subject), locale };
-    const picked = modelRef.current;
-    if (picked?.kind === "platform") body.platform_model = picked.model;
-    else if (picked?.kind === "service") body.config_id = picked.id;
     if (turn.question) body.question = turn.question;
     if (turn.images?.length) body.images = turn.images;
     if (history.length) body.history = history;
@@ -540,8 +534,8 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   }, [update]);
   const pageSubjects = useMemo(() => Object.values(registry).flat(), [registry]);
   const value = useMemo<AssistantValue>(
-    () => ({ permissionMode, setPermissionMode, permissionModes, recordChange, open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, platformModels, model, setModel: setPick, threads, threadID, openThread, deleteThread }),
-    [permissionMode, permissionModes, recordChange, open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, services, platformModels, model, threads, threadID, openThread, deleteThread],
+    () => ({ permissionMode, setPermissionMode, permissionModes, recordChange, open, setOpen, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, backend, generation, threads, threadID, openThread, deleteThread }),
+    [permissionMode, permissionModes, recordChange, open, turns, pageSubjects, start, ask, stop, retry, reset, register, unregister, imageLimit, backend, generation, threads, threadID, openThread, deleteThread],
   );
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }

@@ -12,8 +12,6 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-
-	"aiseed.ai/aiseed/internal/server/bus"
 )
 
 // historicalLineageDB writes a dumped historical schema (testdata, one
@@ -88,14 +86,17 @@ var benchmarkLineageRows = []string{
 // A database from the benchmark branch recorded 37, 38 and 40 under benchmark
 // names, so the image migrations at those numbers were skipped and the image
 // catalog written at startup failed on image_series.common_args.
-func TestBenchmarkLineageV40UpgradeRepairsImageSchema(t *testing.T) {
+func TestHistoricalBenchmarkLineageSQLRepairsImageSchema(t *testing.T) {
 	path := historicalLineageDB(t, "benchmark_lineage_v40.sql", benchmarkLineageRows...)
 
-	st, err := Open(path, bus.New())
+	st, err := openHistoricalSQLStore(t, path)
 	if err != nil {
 		t.Fatalf("open benchmark-lineage database: %v", err)
 	}
-	fresh := newTestStore(t)
+	fresh, err := openHistoricalSQLStore(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	assertLineageConvergesOnFresh(t, st.db, fresh.db)
 	for _, column := range []string{"common_args", "common_env"} {
 		if !columnsOf(t, st.db, "image_series")[column] {
@@ -156,7 +157,7 @@ func TestBenchmarkLineageV40UpgradeRepairsImageSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again, err := Open(path, bus.New())
+	again, err := openHistoricalSQLStore(t, path)
 	if err != nil {
 		t.Fatalf("second start: %v", err)
 	}
@@ -177,16 +178,19 @@ func TestBenchmarkLineageV40UpgradeRepairsImageSchema(t *testing.T) {
 
 // An image-lineage database already ran 37-40 under their current names; the
 // repair must leave those markers (and their timestamps) alone.
-func TestImageLineageV40UpgradeKeepsAppliedImageMigrations(t *testing.T) {
+func TestHistoricalImageLineageSQLKeepsAppliedImageMigrations(t *testing.T) {
 	path := historicalLineageDB(t, "image_lineage_v40.sql",
 		"INSERT INTO image_series (id, name, engine, purpose, framework, common_args, common_env, source, enabled) VALUES (900, 'custom/runtime', 'vllm', 'inference', 'cuda', '[{\"flag\":\"--x\"}]', '[]', 'custom', 1)")
 
-	st, err := Open(path, bus.New())
+	st, err := openHistoricalSQLStore(t, path)
 	if err != nil {
 		t.Fatalf("open image-lineage database: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	fresh := newTestStore(t)
+	fresh, err := openHistoricalSQLStore(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	assertLineageConvergesOnFresh(t, st.db, fresh.db)
 	var applied []SchemaMigration
 	if err := st.db.Where("version BETWEEN 37 AND 40").Order("version").Find(&applied).Error; err != nil || len(applied) != 4 {

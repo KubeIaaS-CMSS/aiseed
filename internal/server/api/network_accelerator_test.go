@@ -32,9 +32,11 @@ func acceleratorNodes(t *testing.T, n *networkAPI) {
 			{"name":"npu6","index":6,"ip":"203.0.113.85","netmask":"255.255.0.0","state":"DOWN"}],
 			"management":{"interface":"br0","ip":"198.51.100.32"}}}`,
 	} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode1511, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode1511)
 		var status proto.NodeStatus
 		if err := json.Unmarshal([]byte(wire), &status); err != nil {
 			t.Fatal(err)
@@ -307,9 +309,11 @@ func TestDistributedDeployOnAscendNeedsAnAcceleratorNetwork(t *testing.T) {
 			"accelerator_ports":[{"name":"npu0","index":0,"ip":"203.0.113.90","netmask":"255.255.0.0","state":"DOWN"}],
 			"management":{"interface":"br0","ip":"198.51.100.33"}}}`,
 	} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode17389, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode17389)
 		var status proto.NodeStatus
 		if err := json.Unmarshal([]byte(wire), &status); err != nil {
 			t.Fatal(err)
@@ -322,7 +326,7 @@ func TestDistributedDeployOnAscendNeedsAnAcceleratorNetwork(t *testing.T) {
 	prepare := func(uuids ...string) (dto.DeployRequest, string, map[string]any) {
 		t.Helper()
 		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: map[string]any{"tp": float64(len(uuids))}}
-		_, err := h.deployments().PrepareDistributedDeployRequest(&req, 1)
+		_, err := h.deployments().PrepareDistributedDeployRequestContext(tenantTestContext(t.Context()), &req, 1)
 		var product *messages.ProductError
 		if errors.As(err, &product) {
 			return req, product.Code(), product.Params()

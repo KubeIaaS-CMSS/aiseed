@@ -52,6 +52,9 @@ func TestStorageDetailListsModelFilesAndNodeCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, gpu3)
+	grantTestNode(t, st, gpu2)
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, cache.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	usage := []proto.PathUsage{
 		{Kind: "models", Path: "/data/models", TotalBytes: 1000, AvailableBytes: 900},
 		{Kind: proto.PathKindStorage, StorageID: cache.ID, Path: "/mnt/aiseed/team-cache", TotalBytes: 500 << 30, AvailableBytes: 200 << 30},
@@ -87,7 +90,7 @@ func TestStorageDetailListsModelFilesAndNodeCapacity(t *testing.T) {
 	}
 	// The deployment's instance on gpu3 reads gpu3's cache entry; that row,
 	// not the storage's shared copy, lists it.
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "q8", ServedName: "q8", ModelID: model.ID, SaveToStorageID: cache.ID})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "q8", ServedName: "q8", ModelID: model.ID, SaveToStorageID: cache.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

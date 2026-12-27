@@ -43,9 +43,9 @@ type ExecutionStore interface {
 	BenchmarkQueuePolicy() store.BenchmarkQueuePolicy
 	GetBenchmarkRun(uint) (*store.BenchmarkRun, error)
 	NodeByUUID(string) (*store.Node, error)
-	GetDeployment(uint) (*store.Deployment, error)
-	InstancesForDeployment(uint) ([]store.Instance, error)
-	InstanceByUUID(string) (*store.Instance, error)
+	GetDeploymentForTenant(uint, uint) (*store.Deployment, error)
+	InstancesForDeploymentForTenant(uint, uint) ([]store.Instance, error)
+	InstanceByUUIDForTenant(string, uint) (*store.Instance, error)
 }
 
 // Deps is what the executor needs from the server.

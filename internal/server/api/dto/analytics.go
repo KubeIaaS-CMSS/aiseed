@@ -381,13 +381,13 @@ type KeyUsageList struct {
 // same seven days as KeyUsage, for the API Keys page. A nil percentile means
 // no request of that key reported a first-token time.
 type KeyQuality struct {
-	Prefix    string   `json:"prefix"`
-	Requests  int64    `json:"requests"`
-	Error     int64    `json:"error"`
+	Prefix   string `json:"prefix"`
+	Requests int64  `json:"requests"`
+	Error    int64  `json:"error"`
 	// Rejections is the count of pre-routing refusals (authentication,
 	// priority, request_input, routing) over the same 7-day window.
-	Rejections int64   `json:"rejections"`
-	TTFTP95MS *float64 `json:"ttft_p95_ms"`
+	Rejections int64    `json:"rejections"`
+	TTFTP95MS  *float64 `json:"ttft_p95_ms"`
 }
 
 // KeyQualityList is every key with requests in the last 7 days.

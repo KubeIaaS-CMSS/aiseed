@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import {
+  authorizeHostTerminal,
   openTerminalSocket,
   terminalPreflight,
   type TerminalInfo,
@@ -29,6 +30,7 @@ interface Props {
   hostname?: string;
   target?: TerminalTarget;
   ref_?: string; // container id for the container target
+  reason?: string;
 }
 
 type Status =
@@ -37,7 +39,7 @@ type Status =
   | { kind: "exited"; code: number; reason: string }
   | { kind: "error"; message: string };
 
-export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_ }: Props) {
+export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_, reason }: Props) {
   const { t } = useTranslation("nodes");
   const { t: tCommon } = useTranslation("common");
   const holder = useRef<HTMLDivElement | null>(null);
@@ -75,7 +77,8 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
     // an unexplained connection failure.
     (async () => {
       try {
-        const pre = await terminalPreflight(nodeUUID);
+        const authorization = target === "host" ? await authorizeHostTerminal(nodeUUID, reason ?? "") : undefined;
+        const pre = authorization?.terminal ?? await terminalPreflight(nodeUUID);
         if (disposed) return;
         setContainerRuntime(target === "container" ? (pre.container_runtime ?? "") : "");
         if (!pre.can_open) {
@@ -90,6 +93,7 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
         sock = openTerminalSocket({
           nodeUUID,
           target,
+          hostCapability: authorization?.capability,
           ref: ref_,
           rows: term.rows,
           cols: term.cols,
@@ -147,7 +151,7 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
       term.dispose();
       termRef.current = null;
     };
-  }, [nodeUUID, target, ref_, attempt, t, tCommon]);
+  }, [nodeUUID, target, ref_, reason, attempt, t, tCommon]);
 
   const label = hostname || nodeUUID;
   const closed = status.kind === "exited" || status.kind === "error";

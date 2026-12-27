@@ -153,7 +153,7 @@ func TestPluginLogsStreamBacklogThenFollows(t *testing.T) {
 	t.Cleanup(func() { streamAuthRecheck = old })
 	plugins := &fakePlugins{follow: make(chan struct{})}
 	rig := newPluginRig(t, plugins)
-	srv := httptest.NewServer(rig.h)
+	srv := newIPv4TestServer(t, rig.h)
 	t.Cleanup(srv.Close)
 	req, _ := http.NewRequest("GET", srv.URL+"/api/v1/plugins/acme_backup/logs", nil)
 	req.Header.Set("Authorization", "Bearer "+rig.session)

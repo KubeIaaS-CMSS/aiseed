@@ -54,7 +54,7 @@ func errorBody(t *testing.T, body string) (code string, params map[string]any) {
 func TestWakeRefusedWhileAProcessOutsideHoldsTheCard(t *testing.T) {
 	// The card is free of co-tenants; only the foreign process holds it.
 	f := newSleepFixture(t)
-	sleeper := f.deployment(t, &store.Deployment{Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
+	sleeper := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
 	f.instance(t, sleeper, "sleeper-1", 1)
 	wf := wakeWaitFixture{sleepFixture: f, sleeper: sleeper}
 	wf.holdOutside(t)
@@ -121,7 +121,7 @@ func TestSleepL1RefusedWhenHostMemoryCannotHoldTheWeights(t *testing.T) {
 			t.Fatalf("model = %+v %v (the fixture's deployments point at model 1)", model, err)
 		}
 		f.h.d.MetricsLatest = latest
-		dep := f.deployment(t, &store.Deployment{Name: "s", ServedName: "s", Engine: "vllm", Sleepable: true})
+		dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "s", ServedName: "s", Engine: "vllm", Sleepable: true})
 		f.instance(t, dep, "inst-1", 0)
 		return f, dep
 	}
@@ -222,9 +222,9 @@ func TestSleepL1RefusedWhenHostMemoryCannotHoldTheWeights(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.h.d.MetricsLatest = metricsFor(f.node.UUID, 64*gib, 60*gib)
-		sleeper := f.deployment(t, &store.Deployment{Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 2})
+		sleeper := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, DesiredSleep: 2})
 		f.instance(t, sleeper, "sleeper-1", 2)
-		newcomer := f.deployment(t, &store.Deployment{Name: "newcomer", ServedName: "newcomer", Engine: "vllm", Sleepable: true})
+		newcomer := f.deployment(t, &store.Deployment{TenantID: 1, Name: "newcomer", ServedName: "newcomer", Engine: "vllm", Sleepable: true})
 		f.instance(t, newcomer, "newcomer-1", 0)
 		wf := wakeWaitFixture{sleepFixture: f, sleeper: sleeper, newcomer: newcomer}
 		status, body := wf.deploymentCall(t, sleeper.ID, "?yield=true")

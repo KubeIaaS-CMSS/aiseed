@@ -21,7 +21,7 @@ import (
 func evaluateForFieldErrors(t *testing.T, h *apiHandlers, body string) (int, map[string]json.RawMessage) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("body is not a JSON object: %s", rec.Body.String())
@@ -336,9 +336,11 @@ func TestEvaluateCollectsIndependentFieldErrors(t *testing.T) {
 
 func evaluateFieldErrorFixture(t *testing.T, st *store.Store) *apiHandlers {
 	t.Helper()
-	if _, err := st.RegisterNode("field-errors-node", store.HashToken("token"), "field-errors-node"); err != nil {
+	grantedNode17703, err := st.RegisterNode("field-errors-node", store.HashToken("token"), "field-errors-node")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode17703)
 	if err := st.UpdateNodeStatus("field-errors-node", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "field-errors-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA GPU", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 16 << 30, Healthy: true}},

@@ -62,9 +62,10 @@ class MainLifecycle(unittest.TestCase):
                         raise OSError("injected report write failure")
                     super().write_json(name, value)
 
-            def prepare(server, token, run_id, report, holder, agent_bin, remember, replicas):
-                if selected_case in ("node-related", "assistant"):
+            def prepare(server, token, run_id, report, holder, agent_bin, remember, replicas, *, sleepable=False):
+                if selected_case in ("node-related", "assistant", "assistant-wake"):
                     self.assertEqual(replicas, 1)
+                self.assertEqual(sleepable, selected_case == "assistant-wake")
                 holder["agent"] = agent
                 holder["stream"] = MagicMock()
                 holder["stream"].stop.return_value = stream_stop
@@ -95,16 +96,18 @@ class MainLifecycle(unittest.TestCase):
                 if business_error:
                     raise AssertionError("primary business failure")
                 report["evidence"] = [{"layer": name} for name in
-                    ("ui", "request", "persistence", "execution", "runtime", "cleanup")]
+                    ("ui", "request", "persistence", "execution", "authorization", "runtime", "cleanup")]
             business.__name__ = {"batch": "test_batch", "related": "test_related", "resources": "test_resources",
-                                 "node-related": "test_node_related", "assistant": "test_assistant"}.get(selected_case, "test_replicas")
+                                 "node-related": "test_node_related", "assistant": "test_assistant",
+                                 "assistant-wake": "test_assistant_wake"}.get(selected_case, "test_replicas")
             # Simulate the bound case definition while exercising real main.
             business.__code__ = business.__code__.replace(
                 co_filename=str(case.ROOT / {"batch": "test/e2e/deployment_batch_browser.py",
                     "related": "test/e2e/model_related_browser.py",
                     "node-related": "test/e2e/node_related_browser.py",
                     "resources": "test/e2e/container_resources_browser.py",
-                    "assistant": "test/e2e/assistant_deployment_browser.py"}.get(selected_case, "test/e2e/deployment_replica_browser.py")))
+                    "assistant": "test/e2e/assistant_deployment_browser.py",
+                    "assistant-wake": "test/e2e/assistant_wake_browser.py"}.get(selected_case, "test/e2e/deployment_replica_browser.py")))
 
             def command(args, **kwargs):
                 if args[:2] == ["docker", "info"]:
@@ -140,6 +143,7 @@ class MainLifecycle(unittest.TestCase):
                         patch.object(case, "test_resources", business),
                         patch.object(case, "test_node_related", business),
                         patch.object(case, "test_assistant", business),
+                        patch.object(case, "test_assistant_wake", business),
                         patch.object(case, "sync_playwright", return_value=playwright),
                         patch.object(case.shutil, "which", return_value="/fixture/docker"),
                         patch.object(case.subprocess, "run", side_effect=run_command),
@@ -232,6 +236,12 @@ class MainLifecycle(unittest.TestCase):
         self.assertEqual(report["status"], "FAIL_TEST")
         self.assertTrue(report["agent_stopped"])
         self.assertTrue(report["server_stopped"])
+
+    def test_assistant_wake_uses_its_bound_case_with_a_sleepable_replica(self):
+        result, report = self.run_main(selected_case="assistant-wake")
+        self.assertEqual(result, 0)
+        self.assertEqual(report["contract"], "aiseed/deployment/replicas-assistant-wake")
+        self.assertTrue(report["environment_cleanup_ok"])
 
     def test_related_uses_its_bound_case_and_cleanup(self):
         result, report = self.run_main(selected_case="related")

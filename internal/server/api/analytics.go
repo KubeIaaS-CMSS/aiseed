@@ -33,8 +33,8 @@ type Analytics interface {
 	Quality(ctx context.Context, q AnalyticsQuery) (dto.QualityAnalytics, error)
 	GPUs(ctx context.Context, q AnalyticsQuery) (dto.GPUAnalytics, error)
 	GPUTime(ctx context.Context, q AnalyticsQuery) (dto.GPUTimeAnalytics, error)
-	KeyUsage(ctx context.Context) (dto.KeyUsageList, error)
-	KeyQuality(ctx context.Context) (dto.KeyQualityList, error)
+	KeyUsageForTenant(context.Context, uint) (dto.KeyUsageList, error)
+	KeyQualityForTenant(context.Context, uint) (dto.KeyQualityList, error)
 }
 
 // AnalyticsQuery is a statistics query's parameters: the range (Unix ms)
@@ -43,6 +43,9 @@ type Analytics interface {
 type AnalyticsQuery struct {
 	FromMS, ToMS int64
 	Granularity  string
+	// TenantID is assigned from the authenticated principal by the route. It
+	// is never read from a query parameter.
+	TenantID     uint
 	DeploymentID uint
 	// APIKeyID filters the usage by key; Keyless asks for the requests
 	// without one; Source is api, playground or "".
@@ -215,6 +218,7 @@ func analyticsRoute[T any](a *apiHandlers, get func(Analytics, context.Context, 
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
+		q.TenantID = requestTenantID(r.Context())
 		var refused *messages.ProductError
 		if q.NodeUUIDs, err = a.labelNodes(r); errors.As(err, &refused) {
 			writeErr(w, http.StatusBadRequest, err)
@@ -240,7 +244,7 @@ func (a *apiHandlers) getKeyUsage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, ErrAnalyticsUnavailable)
 		return
 	}
-	out, err := a.d.Analytics.KeyUsage(r.Context())
+	out, err := a.d.Analytics.KeyUsageForTenant(r.Context(), requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -253,7 +257,7 @@ func (a *apiHandlers) getKeyQuality(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, ErrAnalyticsUnavailable)
 		return
 	}
-	out, err := a.d.Analytics.KeyQuality(r.Context())
+	out, err := a.d.Analytics.KeyQualityForTenant(r.Context(), requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

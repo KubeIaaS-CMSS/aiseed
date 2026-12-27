@@ -133,7 +133,29 @@ class Stream:
         return not self.thread.is_alive()
 
 
-def create(server, token, run_id, report, holder, agent_bin, remember, replicas):
+def grant_fixture_node(server, token, run_id, report, uuid, remember):
+    status, active = http(server.base, "GET", "/api/v1/auth/tenants", token)
+    check(status == 200 and isinstance(active.get("active_tenant_id"), int) and active["active_tenant_id"] > 0,
+          "fixture has no active tenant for its node")
+    tenant = active["active_tenant_id"]
+    reason = "prepare isolated deployment replica fixture"
+    headers = {"X-Aiseed-Access-Reason": reason, "X-Correlation-ID": run_id}
+    status, capability = http(server.base, "POST", "/api/v1/platform/capabilities", token,
+                              {"action": "tenant.grants.write", "target_tenant_id": tenant, "reason": reason},
+                              extra_headers=headers)
+    check(status == 201 and capability.get("capability"), f"fixture grant capability HTTP {status}")
+    proof = capability["capability"]
+    remember(proof)
+    status, grant = http(server.base, "PUT", f"/api/v1/platform/tenants/{tenant}/grants", token,
+                         {"resource_type": "node", "resource_uuid": uuid, "actions": ["read", "use", "manage"]},
+                         extra_headers={**headers, "X-Aiseed-Platform-Capability": proof})
+    check(status == 200 and grant.get("tenant_id") == tenant and grant.get("resource_type") == "node",
+          f"fixture node grant HTTP {status}")
+    report["node_fixture_grant"] = {"tenant_id": tenant, "node_uuid": uuid, "grant_id": grant["id"],
+                                    "correlation_id": run_id}
+
+
+def create(server, token, run_id, report, holder, agent_bin, remember, replicas, *, sleepable=False):
     image = "aiseed/e2e-replicas:" + run_id.lower()
     report["owned_image_tag"] = image
     docker("tag", report["fake_engine_image_id"], image)
@@ -149,6 +171,7 @@ def create(server, token, run_id, report, holder, agent_bin, remember, replicas)
     if isinstance(node_token, str) and bool(node_token.strip()):
         remember(node_token)
     check(isinstance(node_token, str) and bool(node_token.strip()), "invalid node credential")
+    grant_fixture_node(server, token, run_id, report, node["uuid"], remember)
     state = server.work / "agent-state"
     state.mkdir()
     holder["log"] = (server.work / "agent.log").open("w")
@@ -175,6 +198,8 @@ def create(server, token, run_id, report, holder, agent_bin, remember, replicas)
         "placement_mode": "manual", "replicas": replicas, "routing_policy": "failover",
         "container_overrides": {"command_mode": "engine", "env": {
             "FAKE_ENGINE_STREAM_CHUNKS": str(CHUNKS), "FAKE_ENGINE_TPOT_DELAY": "500ms"}}}
+    if sleepable:
+        body["sleepable"] = True
     report["owned_deployment_name"] = body["name"]
     report["fixture_deployment_body"] = body
     status, deployment = http(server.base, "POST", containers.DEPLOYMENTS, token, body)

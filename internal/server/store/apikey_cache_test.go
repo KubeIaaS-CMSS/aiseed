@@ -306,6 +306,8 @@ func TestVerifyAPIKeyConcurrentCallersAgree(t *testing.T) {
 func TestResolveAPIKeyNamesTheKeyAndOwnerOnBothPaths(t *testing.T) {
 	calls := countSlowChecks(t)
 	st := openAPIKeyStore(t)
+	createCredentialOwner(t, st, 7)
+	createCredentialOwner(t, st, 9)
 	key, err := st.CreateAPIKey("gateway", 7)
 	if err != nil {
 		t.Fatal(err)
@@ -336,6 +338,7 @@ func TestResolveAPIKeyNamesTheKeyAndOwnerOnBothPaths(t *testing.T) {
 
 func TestResolveAPIKeyConcurrentWaitersShareTheIdentity(t *testing.T) {
 	st := openAPIKeyStore(t)
+	createCredentialOwner(t, st, 3)
 	key, err := st.CreateAPIKey("gateway", 3)
 	if err != nil {
 		t.Fatal(err)

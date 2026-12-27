@@ -140,3 +140,52 @@ func paramStrings(v any) []string {
 func EventNodeUUIDs(params map[string]any) []string {
 	return paramStrings(params[EventParamNodeUUIDs])
 }
+
+// EventNodeRefsForTenant resolves only the requested page's nodes. An
+// instance fallback must belong to this tenant even on a shared node.
+func (s *Store) EventNodeRefsForTenant(tenantID uint, nodeUUIDs, instanceUUIDs []string) (map[string]NodeRef, map[string]NodeRef, error) {
+	if tenantID == 0 {
+		return nil, nil, ErrTenantContextRequired
+	}
+	var rows []struct {
+		Instance, UUID, Name, Hostname string
+		ID                             uint
+	}
+	if len(nodeUUIDs) > 0 || len(instanceUUIDs) > 0 {
+		err := s.reader().Raw("SELECT '' AS instance,id,uuid,name,hostname FROM nodes WHERE uuid IN (?) "+
+			"UNION ALL SELECT i.uuid AS instance,n.id,n.uuid,n.name,n.hostname FROM instances i "+
+			"JOIN nodes n ON n.id=i.node_id JOIN deployments d ON d.id=i.deployment_id "+
+			"WHERE i.uuid IN (?) AND d.tenant_id = ?", nodeUUIDs, instanceUUIDs, tenantID).Scan(&rows).Error
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(rows) == 0 {
+		return nil, nil, nil
+	}
+	ids := make([]uint, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	granted, err := s.resourceIDsForTenantAction(tenantID, ResourceTypeNode, GrantActionRead, ids...)
+	if err != nil {
+		return nil, nil, err
+	}
+	allowed := map[uint]bool{}
+	for _, id := range granted {
+		allowed[id] = true
+	}
+	byUUID, byInstance := map[string]NodeRef{}, map[string]NodeRef{}
+	for _, row := range rows {
+		if !allowed[row.ID] {
+			continue
+		}
+		ref := NodeRef{UUID: row.UUID, Name: Node{UUID: row.UUID, Name: row.Name, Hostname: row.Hostname}.DisplayName()}
+		if row.Instance != "" {
+			byInstance[row.Instance] = ref
+		} else {
+			byUUID[row.UUID] = ref
+		}
+	}
+	return byUUID, byInstance, nil
+}

@@ -122,7 +122,7 @@ func TestCreateBenchmarkRejectsRetiredAgentTrace(t *testing.T) {
 	signer, _ := auth.NewTokenSigner("benchmark-retired-dataset", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer})
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(`{"target_kind":"external","dataset":{"kind":"agenttrace"}}`))
+	r := tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(`{"target_kind":"external","dataset":{"kind":"agenttrace"}}`))
 	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -168,7 +168,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var startOnce sync.Once
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
@@ -194,7 +194,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	h := Router(withBenchmarkExecutor(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer}))
 	body := `{"name":"x","target_kind":"external","base_url":"` + fixture.URL + `","tokenizer_ref":"` + benchmarkTestTokenizer(t) + `","model":"m","load_origin":"server","num_gpus":4,"dataset":{"kind":"random"}}`
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
+	r := tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
@@ -211,7 +211,7 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("server benchmark did not start its first request")
 	}
-	r = httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
+	r = tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 	r.Header.Set("Authorization", "Bearer "+token)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -230,7 +230,8 @@ func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "managed", ModelID: benchmarkChatModel(t, st, "managed").ID, ServedName: "managed-model", State: "active"})
+	grantTestNode(t, st, node)
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "managed", ModelID: benchmarkChatModel(t, st, "managed").ID, ServedName: "managed-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
 	}
 	observed := make(chan gatewayRequest, 1)
 	var requests atomic.Int32
-	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gateway := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		got := gatewayRequest{method: r.Method, path: r.URL.Path, authorization: r.Header.Get("Authorization")}
 		got.decodeError = json.NewDecoder(r.Body).Decode(&got.body)
@@ -279,7 +280,7 @@ func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
 	defer gateway.Close()
 	h := &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, AuthSigner: signer, AISecretbox: box, Server: StaticServerSettings{Loopback: gateway.URL}}}
 	body := fmt.Sprintf(`{"name":"managed-server","target_kind":"instance","deployment_id":%d,"load_origin":"server","tokenizer_ref":%q,"dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":1,"warmup_requests":1}}`, dep.ID, benchmarkTestTokenizer(t))
-	req := httptest.NewRequest(http.MethodPost, "http://aiseed.example/api/v1/benchmarks", strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "http://aiseed.example/api/v1/benchmarks", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -341,7 +342,7 @@ func TestCancelServerBenchmarkWaitsForInFlightRequestToStop(t *testing.T) {
 	started := make(chan struct{})
 	requestCanceled := make(chan struct{})
 	var requests atomic.Int32
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
@@ -378,7 +379,7 @@ func TestCancelServerBenchmarkWaitsForInFlightRequestToStop(t *testing.T) {
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	h := Router(withBenchmarkExecutor(t, Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: b, AuthSigner: signer}))
 	createBody := fmt.Sprintf(`{"name":"cancel-server","target_kind":"external","base_url":%q,"tokenizer_ref":%q,"model":"m","load_origin":"server","dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":1,"requests_per_point_multiplier":3}}`, fixture.URL, benchmarkTestTokenizer(t))
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(createBody))
+	create := tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(createBody))
 	create.Header.Set("Authorization", "Bearer "+token)
 	create.Header.Set("Content-Type", "application/json")
 	created := httptest.NewRecorder()
@@ -515,7 +516,7 @@ func TestBenchmarkListIncludesOnlyPersistedBestPointSummary(t *testing.T) {
 	signer, _ := auth.NewTokenSigner("benchmark-list-summary", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer})
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/benchmarks", nil)
+	r := tenantHTTPRequest(http.MethodGet, "/api/v1/benchmarks", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -550,7 +551,7 @@ func TestInstanceGPUCountUsesPersistedIndexesAndSpecFallback(t *testing.T) {
 }
 
 func TestBenchmarkModelsProbeServerEndpoint(t *testing.T) {
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
@@ -577,7 +578,7 @@ func TestBenchmarkModelsProbeServerEndpoint(t *testing.T) {
 }
 
 func TestBenchmarkModelsProbeNormalizesV1Suffix(t *testing.T) {
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
@@ -603,7 +604,7 @@ func TestBenchmarkModelsProbeNormalizesV1Suffix(t *testing.T) {
 }
 
 func TestBenchmarkModelsProbe404ReturnsSuggestion(t *testing.T) {
-	fixture := httptest.NewServer(http.NotFoundHandler())
+	fixture := newIPv4TestServer(t, http.NotFoundHandler())
 	defer fixture.Close()
 	st, err := store.Open("file:benchmark_models_404_test?mode=memory&cache=shared", bus.New())
 	if err != nil {
@@ -623,7 +624,7 @@ func TestBenchmarkModelsProbe404ReturnsSuggestion(t *testing.T) {
 }
 
 func TestBenchmarkModelsProbeAutoUsesServer(t *testing.T) {
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"auto-model"}]}`))
 	}))
 	defer fixture.Close()
@@ -645,7 +646,7 @@ func TestBenchmarkModelsProbeAutoUsesServer(t *testing.T) {
 }
 
 func TestBenchmarkModelsProbeEmptyEndpointFails(t *testing.T) {
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"data":[]}`)) }))
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"data":[]}`)) }))
 	defer fixture.Close()
 	st, err := store.Open("file:benchmark_models_empty_test?mode=memory&cache=shared", bus.New())
 	if err != nil {
@@ -665,7 +666,7 @@ func TestBenchmarkModelsProbeEmptyEndpointFails(t *testing.T) {
 }
 
 func TestBenchmarkModelsProbeHTTPError(t *testing.T) {
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "offline", http.StatusServiceUnavailable) }))
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "offline", http.StatusServiceUnavailable) }))
 	defer fixture.Close()
 	st, err := store.Open("file:benchmark_models_http_error_test?mode=memory&cache=shared", bus.New())
 	if err != nil {

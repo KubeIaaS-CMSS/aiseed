@@ -107,6 +107,14 @@ func monitorTestToken(t *testing.T) (*store.Store, *auth.TokenSigner, string) {
 		t.Fatal(err)
 	}
 	st := managementSessionTestStore(t)
+	// The fake service handles these deployments only after the router
+	// checks their ownership. Missing deployment IDs stay absent.
+	for _, id := range []uint{1, 7, 42} {
+		name := "monitor-" + strconv.Itoa(int(id))
+		if err := st.DB().Create(&store.Deployment{ID: id, TenantID: 1, Name: name, ServedName: name}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
@@ -584,6 +592,9 @@ func TestMonitorPickedRange(t *testing.T) {
 	}
 	st := managementSessionTestStore(t)
 	session, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 2, Username: "viewer", Role: "viewer"})
+	if err := st.DB().Create(&store.Deployment{ID: 7, TenantID: 1, Name: "window", ServedName: "window"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	end := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	from := end.Add(-3 * time.Hour)
 	q := "from=" + strconv.FormatInt(from.UnixMilli(), 10) + "&to=" + strconv.FormatInt(end.UnixMilli(), 10)
@@ -632,26 +643,28 @@ func TestMonitorPickedRange(t *testing.T) {
 	}
 }
 
-// The metric browser's series name their nodes and deployments, live or
-// deleted: a deleted one by the name it left, marked so. A series whose node
-// or deployment neither the store nor the deleted records know keeps its
-// labels as they were.
+// Deleted deployments retain tenant identity. Deleted nodes without a
+// verifiable grant, and unknown identities, must not reach the browser.
 func TestMonitorSeriesNamesLiveAndDeletedNodesAndDeployments(t *testing.T) {
 	st, signer, token := monitorTestToken(t)
-	if _, err := st.RegisterNode("node-live", store.HashToken("a"), "host-live"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.RegisterNode("node-gone", store.HashToken("b"), "host-gone"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.DeleteNode("node-gone"); err != nil {
-		t.Fatal(err)
-	}
-	live, err := st.CreateDeployment(&store.Deployment{Name: "live-svc", ServedName: "org/live", State: store.DeployActive})
+	grantedNode25540, err := st.RegisterNode("node-live", store.HashToken("a"), "host-live")
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := st.CreateDeployment(&store.Deployment{Name: "gone-svc", ServedName: "org/gone", State: store.DeployActive})
+	grantTestNode(t, st, grantedNode25540)
+	grantedNode25650, err := st.RegisterNode("node-gone", store.HashToken("b"), "host-gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantTestNode(t, st, grantedNode25650)
+	if err := st.DeleteNode("node-gone"); err != nil {
+		t.Fatal(err)
+	}
+	live, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "live-svc", ServedName: "org/live", State: store.DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "gone-svc", ServedName: "org/gone", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,11 +687,8 @@ func TestMonitorSeriesNamesLiveAndDeletedNodesAndDeployments(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	want := `{"items":[` +
 		`{"labels":{"node":"node-live","node_name":"host-live"},"points":[[1000,1]]},` +
-		`{"labels":{"node":"node-gone","node_deleted":"true","node_name":"host-gone"},"points":[[1000,2]]},` +
-		`{"labels":{"node":"node-unknown"},"points":[[1000,3]]},` +
 		`{"labels":{"deployment":"` + dep(live.ID) + `","deployment_name":"live-svc"},"points":[[1000,4]]},` +
-		`{"labels":{"deployment":"` + dep(gone.ID) + `","deployment_deleted":"true","deployment_name":"gone-svc"},"points":[[1000,5]]},` +
-		`{"labels":{"deployment":"9999"},"points":[[1000,6]]}],"total":6}`
+		`{"labels":{"deployment":"` + dep(gone.ID) + `","deployment_deleted":"true","deployment_name":"gone-svc"},"points":[[1000,5]]}],"total":3}`
 	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
 		t.Fatalf("series = %d\n got %s\nwant %s", rec.Code, got, want)
 	}
@@ -688,7 +698,7 @@ func TestMonitorSeriesNamesLiveAndDeletedNodesAndDeployments(t *testing.T) {
 // a link to it reads as what it was; one never known stays a plain 404.
 func TestMonitorDeploymentDeletedIs404WithItsNames(t *testing.T) {
 	st, signer, token := monitorTestToken(t)
-	gone, err := st.CreateDeployment(&store.Deployment{Name: "gone-svc", ServedName: "org/gone", State: store.DeployActive})
+	gone, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "gone-svc", ServedName: "org/gone", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

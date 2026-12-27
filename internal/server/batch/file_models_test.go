@@ -24,11 +24,11 @@ func newCountedModels(states map[string]ModelState) *countedModels {
 	return &countedModels{fakeModels: fakeModels{states: states, failing: map[string]bool{"broken": true}}, calls: map[string]int{}}
 }
 
-func (c *countedModels) Lookup(name string) (ModelEntry, error) {
+func (c *countedModels) LookupForTenant(tenantID uint, name string) (ModelEntry, error) {
 	c.mu.Lock()
 	c.calls[name]++
 	c.mu.Unlock()
-	return c.fakeModels.Lookup(name)
+	return c.fakeModels.LookupForTenant(tenantID, name)
 }
 
 func (c *countedModels) total() int {

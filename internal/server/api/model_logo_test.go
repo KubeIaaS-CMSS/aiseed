@@ -38,7 +38,7 @@ func TestModelLogoCacheAndEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/models/logo", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/models/logo", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.getModelLogo(rec, req)
@@ -86,7 +86,7 @@ func TestRefreshModelMetadataUpdatesLogoAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", nil)
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.refreshModelMetadata(rec, req)
@@ -112,7 +112,7 @@ func TestModelLogoEndpointRejectsPathTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, ModelLogoDir: t.TempDir()}}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/models/logo", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/models/logo", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
 	h.getModelLogo(rec, req)

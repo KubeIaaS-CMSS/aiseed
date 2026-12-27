@@ -236,7 +236,11 @@ func TestModelArtifactSubfolderIsPartOfImmutableIdentity(t *testing.T) {
 
 func TestDeleteModelRejectsDeploymentReferenceAndCleansDerivedRows(t *testing.T) {
 	s := newTestStore(t)
-	model, err := s.UpsertModel(&Model{Source: "huggingface", SourceID: "org/delete", Revision: "main", Name: "delete"})
+	tenant, err := ensureDefaultTenant(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := s.UpsertModel(&Model{TenantID: tenant.ID, Source: "huggingface", SourceID: "org/delete", Revision: "main", Name: "delete"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +250,7 @@ func TestDeleteModelRejectsDeploymentReferenceAndCleansDerivedRows(t *testing.T)
 	if err := s.DB().Create(&Profile{Fingerprint: "delete-profile", ModelID: model.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	dep, err := s.CreateDeployment(&Deployment{ModelID: model.ID, State: "stopped"})
+	dep, err := s.CreateDeployment(&Deployment{TenantID: tenant.ID, ModelID: model.ID, State: "stopped"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func TestReconcilesShareTheFleetSnapshot(t *testing.T) {
 	c.SetRetryPolicy(0, 3)
 	var deps []*store.Deployment
 	for i := range 6 {
-		dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+		dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1,
 			Name: fmt.Sprintf("%s-%d", model.Name, i), ModelID: model.ID, NodeID: nodes[0].ID, ServedName: fmt.Sprintf("%s-%d", model.Name, i), Engine: "vllm",
 			Placement: `{"tp":1}`, QuickParams: `{"max_model_len":512}`, Replicas: 1, PlacementStrategy: store.PlacementSpread,
 		}, nil)

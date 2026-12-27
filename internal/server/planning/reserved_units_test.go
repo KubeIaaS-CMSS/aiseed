@@ -39,7 +39,8 @@ func reservedNode(t *testing.T, nnodes int, pd bool) (*store.Store, *store.Node,
 	if err != nil {
 		t.Fatal(err)
 	}
-	chat := &store.Deployment{Name: "chat", ModelID: model.ID, NodeID: node.ID, ServedName: "chat", Engine: "vllm", Sleepable: true, State: "active"}
+	chat := &store.Deployment{TenantID: 1, Name: "chat", ModelID: model.ID, NodeID: node.ID, ServedName: "chat", Engine: "vllm", Sleepable: true, State: "active"}
+	chat.TenantID = planningTestTenant(t, st)
 	chat.SetPolicy(yieldpolicy.Defaults(yieldpolicy.Idle))
 	chat, err = st.CreateDeployment(chat)
 	if err != nil {
@@ -58,7 +59,7 @@ func reservedNode(t *testing.T, nnodes int, pd bool) (*store.Store, *store.Node,
 	if pd {
 		placement = `{"pd":{"prefill":{"units":[]},"decode":{"units":[]}}}`
 	}
-	other, err := st.CreateDeployment(&store.Deployment{Name: "wide", ModelID: model.ID, NodeID: node.ID, ServedName: "wide", Engine: "vllm", State: "active", NNodes: nnodes, Placement: placement})
+	other, err := st.CreateDeployment(planningTenantize(t, st, &store.Deployment{TenantID: 1, Name: "wide", ModelID: model.ID, NodeID: node.ID, ServedName: "wide", Engine: "vllm", State: "active", NNodes: nnodes, Placement: placement}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +125,7 @@ func TestAMultiNodeRankRefusedForASleepersCardNamesIt(t *testing.T) {
 	if scheduler.Schedule(req, nodeSnapshot(st, node, true, "", view)).OK {
 		t.Fatal("the sleeper's card was free to a never launch")
 	}
-	reserved := launchReserved(st, node, nodeInstances(t, st, node), req, true, "", view)
+	reserved := launchReserved(st, node, nodeInstances(t, st, node), 0, req, true, "", view)
 	if reserved == nil || !slices.Equal(reserved.GPUIndexes, []int{0}) || len(reserved.Sleepers) != 1 || reserved.Sleepers[0].DeploymentID != chat.ID {
 		t.Fatalf("reserved = %+v, want card 0 kept by chat", reserved)
 	}

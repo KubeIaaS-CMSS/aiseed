@@ -69,7 +69,6 @@ func (r *eventRoutes) noteNode(uuid string) {
 
 func (r *eventRoutes) noteModelFile(key string) {
 	r.mu.Lock()
-	r.unsettled = true
 	if r.modelFiles == nil {
 		r.modelFiles = map[string]struct{}{}
 	}
@@ -143,7 +142,7 @@ func (c *Controller) flushEventRoutes() {
 		}
 	}
 	if len(b.modelFiles) > 0 {
-		var models []uint
+		modelsByTenant := map[uint][]uint{}
 		lost := false
 		for _, key := range b.modelFiles {
 			row, err := c.store.ResolveModelFileKey(key)
@@ -152,19 +151,26 @@ func (c *Controller) flushEventRoutes() {
 				continue
 			}
 			c.cacheModelFileChanged(row)
-			models = append(models, row.ModelID)
+			tenantID, err := c.store.ModelTenantID(row.ModelID)
+			if err != nil {
+				lost = true
+				continue
+			}
+			modelsByTenant[tenantID] = append(modelsByTenant[tenantID], row.ModelID)
 		}
 		if lost {
 			c.enqueueAllDeployments()
 			return
 		}
-		ids, err := c.downloadDependentIDs(models)
-		if err != nil {
-			c.enqueueAllDeployments()
-			return
-		}
-		for _, id := range ids {
-			c.q.add(depKey(id))
+		for tenantID, models := range modelsByTenant {
+			ids, err := c.downloadDependentIDsForTenant(models, tenantID)
+			if err != nil {
+				c.enqueueAllDeployments()
+				return
+			}
+			for _, id := range ids {
+				c.q.add(depKey(id))
+			}
 		}
 	}
 	if b.unsettled {

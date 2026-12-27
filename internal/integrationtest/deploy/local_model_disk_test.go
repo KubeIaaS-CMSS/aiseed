@@ -17,6 +17,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/agent/runtime"
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
 )
 
@@ -88,6 +89,14 @@ func TestExistingModelDirectoryCanBeRegisteredAfterDiskRefusal(t *testing.T) {
 		"name": "existing-weights", "type": "local", "path": storageRoot, "all_nodes": true, "enabled": true,
 	}, http.StatusCreated), &storage); err != nil || storage.ID == 0 {
 		t.Fatalf("storage id=%d err=%v", storage.ID, err)
+	}
+	tenant, err := env.Store().DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Store().GrantTenantResource(tenant.ID, storage.ID, 0, store.ResourceTypeStorage,
+		[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
 	}
 	if err := json.Unmarshal(post("/api/v1/models", map[string]any{
 		"source": "huggingface", "source_id": repo, "revision": "main", "name": "existing-model",

@@ -15,7 +15,7 @@ import (
 func TestDeploymentAdmissionReachesTheDirectoryItself(t *testing.T) {
 	st := urlModelStore(t, "api_admit_url_model")
 	endpoints := []string{}
-	h := New(Deps{Store: st, FetchModelMeta: func(_ context.Context, source, _, _, _ string, candidates []string) (*modelmeta.Meta, error) {
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st), FetchModelMeta: func(_ context.Context, source, _, _, _ string, candidates []string) (*modelmeta.Meta, error) {
 		endpoints = append(endpoints, source+"|"+strings.Join(candidates, ","))
 		return &modelmeta.Meta{}, nil
 	}})
@@ -25,7 +25,7 @@ func TestDeploymentAdmissionReachesTheDirectoryItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := st.RegisterNode("admit-node", store.HashToken("token"), "admit-node")
+	node, err := registerNodeForTest(t, st, "admit-node", store.HashToken("token"), "admit-node")
 	if err != nil {
 		t.Fatal(err)
 	}

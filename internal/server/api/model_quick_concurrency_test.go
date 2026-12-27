@@ -51,7 +51,7 @@ func TestQuickRegistrationConcurrentIdentityReturnsOneModel(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			results[i] = httptest.NewRecorder()
-			h.quickRegisterModel(results[i], httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(fmt.Sprintf(`{"source":"huggingface","source_id":"Org/Concurrent","name":"request-%d"}`, i))))
+			h.quickRegisterModel(results[i], tenantHTTPRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(fmt.Sprintf(`{"source":"huggingface","source_id":"Org/Concurrent","name":"request-%d"}`, i))))
 		}(i)
 	}
 	for range 2 {
@@ -96,7 +96,7 @@ func TestQuickRegistrationPreservesWinnerBeforeUpsertLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	winner := store.Model{Source: "huggingface", SourceID: "Org/Concurrent", Name: "winning request", WeightBytes: 123, ContextLength: 4096}
+	winner := store.Model{TenantID: 1, Source: "huggingface", SourceID: "Org/Concurrent", Name: "winning request", WeightBytes: 123, ContextLength: 4096}
 	var once sync.Once
 	if err := st.DB().Callback().Query().After("gorm:query").Register("test:commit_registration_winner", func(tx *gorm.DB) {
 		if tx.Statement.Table != "models" || !errors.Is(tx.Error, gorm.ErrRecordNotFound) {
@@ -117,7 +117,7 @@ func TestQuickRegistrationPreservesWinnerBeforeUpsertLookup(t *testing.T) {
 		return nil, errors.New("offline")
 	}}}
 	rec := httptest.NewRecorder()
-	h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(`{"source":"huggingface","source_id":"Org/Concurrent","name":"losing request"}`)))
+	h.quickRegisterModel(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(`{"source":"huggingface","source_id":"Org/Concurrent","name":"losing request"}`)))
 	if rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

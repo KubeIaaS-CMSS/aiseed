@@ -64,7 +64,7 @@ func TestAliyunProviderValidationErrorsPreserveStorageAndWireContract(t *testing
 	h := apiHandlers{d: Deps{Store: st, Providers: provider.NewService(st, box)}}
 	request := func(method, path, name string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"kind": "aliyun", "name": name, "endpoint": remote.URL, "public_key": "LTAI-fixture-id", "private_key": "fixture-access-key-secret"})
-		r := httptest.NewRequest(method, path, bytes.NewReader(body))
+		r := tenantHTTPRequest(method, path, bytes.NewReader(body))
 		w := httptest.NewRecorder()
 		if method == http.MethodPost {
 			h.addProvider(w, r)

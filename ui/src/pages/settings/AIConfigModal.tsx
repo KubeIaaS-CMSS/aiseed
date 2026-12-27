@@ -22,6 +22,8 @@ import {
   type AIProxyMode,
 } from "../../api";
 import { OutboundHostAccess, useOutboundHostAccess } from "../../components/OutboundHostAccess";
+import { Button as ActionButton } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
 import { Spinner } from "../../ui-kit/Spinner";
 
 /**
@@ -120,10 +122,15 @@ export default function AIConfigModal({
   const [source, setSource] = useState<FormValues["source"]>("external");
   const [deploymentID, setDeploymentID] = useState<number | undefined>();
   const proxyMode = Form.useWatch("proxy_mode", form) as AIProxyMode | undefined;
-  const outboundAccess = useOutboundHostAccess([baseURL ?? ""], open);
-  const { dictionary, error: dictionaryError, retry } = usePresetDictionary(open);
+  const external = source === "external";
+  const outboundAccess = useOutboundHostAccess(external ? [baseURL ?? ""] : [], open && external);
+  const { dictionary, error: dictionaryError, retry } = usePresetDictionary(open && external);
   const [deployments, setDeployments] = useState<AIDeploymentCandidate[] | null>(null);
   const [deploymentsError, setDeploymentsError] = useState<string | null>(null);
+  const [deploymentAttempt, setDeploymentAttempt] = useState(0);
+  const [loadedModels, setLoadedModels] = useState<string[]>([]);
+  const [modelLoadMessage, setModelLoadMessage] = useState<string | null>(null);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [testing, setTesting] = useState<"text" | "image" | null>(null);
   const [testResult, setTestResult] = useState<AIConfigTestResult | null>(null);
@@ -139,10 +146,17 @@ export default function AIConfigModal({
     setDeploymentID(editing?.deployment_id);
   }, [open, editing]);
   useEffect(() => {
-    if (!open || deployments) return;
+    setDeployments(null);
     setDeploymentsError(null);
-    api.aiDeployments().then((list) => setDeployments(list.items)).catch((e) => setDeploymentsError((e as Error).message));
-  }, [open, deployments]);
+    if (!open || source !== "inference_service") return;
+    const controller = new AbortController();
+    api.aiDeployments(controller.signal).then((list) => {
+      if (!controller.signal.aborted) setDeployments(list.items);
+    }).catch((e) => {
+      if (!controller.signal.aborted) setDeploymentsError((e as Error).message);
+    });
+    return () => controller.abort();
+  }, [open, source, editing?.id, deploymentAttempt]);
 
   const presets = dictionary?.presets ?? [];
   // The stored custom proxy, kept while the field is left blank.
@@ -150,7 +164,14 @@ export default function AIConfigModal({
 
   const onPreset = (value: AIPreset) => {
     const p = presets.find((x) => x.name === value);
-    if (p) form.setFieldsValue({ base_url: p.base_url, model: p.model, image_input: p.image_input });
+    if (p) {
+      form.setFieldsValue({ base_url: p.base_url, model: p.model, image_input: p.image_input });
+      return;
+    }
+    // Custom endpoints have no declared modality contract.  Reset to the
+    // safe default instead of carrying the previous preset's image capability
+    // into a different service.
+    form.setFieldValue("image_input", false);
   };
 
   const first = presets[0];
@@ -187,6 +208,41 @@ export default function AIConfigModal({
     proxy_mode: values.proxy_mode,
     ...(values.proxy_mode === "custom" && values.proxy_url ? { proxy_url: values.proxy_url } : {}),
   });
+
+  const loadModels = async () => {
+    const fields: (keyof FormValues)[] = ["base_url"];
+    if (form.getFieldValue("proxy_mode") === "custom") fields.push("proxy_url");
+    const valid = await form.validateFields(fields).catch(() => null);
+    if (!valid) return;
+    const values = form.getFieldsValue();
+    setLoadingModels(true);
+    setModelLoadMessage(null);
+    try {
+      await outboundAccess.authorize();
+      const result = await api.aiConfigModels({
+        id: editing?.id,
+        base_url: values.base_url,
+        api_key: values.api_key || undefined,
+        ...proxyFields(values),
+      });
+      if (result.outcome === "ok" && result.models?.length) {
+        setLoadedModels(result.models);
+        setModelLoadMessage(t("ai.modelLoaded", { count: result.models.length }));
+      } else {
+        setLoadedModels([]);
+        const key = result.outcome === "connection" ? "ai.modelLoadConnection"
+          : result.outcome === "blocked" ? "ai.modelLoadBlocked"
+            : result.outcome === "auth" ? "ai.modelLoadAuth"
+              : result.models?.length === 0 ? "ai.modelLoadEmpty" : "ai.modelLoadHttp";
+        setModelLoadMessage(t(key));
+      }
+    } catch (e) {
+      setLoadedModels([]);
+      setModelLoadMessage(t("ai.modelLoadConnection"));
+    } finally {
+      setLoadingModels(false);
+    }
+  };
 
   // test asks the endpoint about the values in the form, before they are
   // saved: only the address and the model are required, so an operator can try
@@ -230,40 +286,41 @@ export default function AIConfigModal({
   };
 
   const submit = async () => {
+    if (external ? !dictionary : !deployments?.some(choice => choice.deployment_id === deploymentID)) return;
     // A rejected validation leaves the dialog open on the fields it marked;
     // it is not a failed save, so it shows no message.
     const v = await form.validateFields().catch(() => null);
     if (!v) return;
     setSubmitting(true);
     try {
-      await outboundAccess.authorize();
+      if (external) await outboundAccess.authorize();
       if (editing) {
         await api.updateAIConfig(editing.id, {
           name: v.name,
-          source: v.source,
-          ...(v.source === "inference_service" ? { deployment_id: v.deployment_id } : {
+          source,
+          ...(source === "inference_service" ? { deployment_id: deploymentID } : {
             preset: v.preset,
             base_url: v.base_url,
             model: v.model,
           }),
           is_default: !!v.is_default,
-          ...(v.source === "external" ? { image_input: !!v.image_input, ...proxyFields(v) } : {}),
+          ...(source === "external" ? { image_input: !!v.image_input, ...proxyFields(v) } : {}),
           // Left out unless typed, so the stored key survives the edit.
-          ...(v.api_key ? { api_key: v.api_key } : {}),
+          ...(external && v.api_key ? { api_key: v.api_key } : {}),
         });
         message.success(t("ai.updated"));
       } else {
         await api.createAIConfig({
           name: v.name,
-          source: v.source,
-          ...(v.source === "inference_service" ? { deployment_id: v.deployment_id } : {
+          source,
+          ...(source === "inference_service" ? { deployment_id: deploymentID } : {
             preset: v.preset,
             base_url: v.base_url,
             api_key: v.api_key ?? "",
             model: v.model,
           }),
           is_default: !!v.is_default,
-          ...(v.source === "external" ? { image_input: !!v.image_input, ...proxyFields(v) } : {}),
+          ...(source === "external" ? { image_input: !!v.image_input, ...proxyFields(v) } : {}),
         });
         message.success(t("ai.added"));
       }
@@ -287,12 +344,19 @@ export default function AIConfigModal({
       onCancel={onClose}
       onOk={submit}
       confirmLoading={submitting}
-      okButtonProps={{ disabled: !dictionary || (source === "inference_service" && !deployments) }}
+      okButtonProps={{ disabled: external ? !dictionary : !deployments?.some(choice => choice.deployment_id === deploymentID) }}
       okText={editing ? t("common.save") : t("common.add")}
       cancelText={t("common.cancel")}
       destroyOnHidden
     >
-      {!dictionary && dictionaryError && (
+      <label style={{ display: "block", marginBottom: 16 }}>
+        <span style={{ display: "block", marginBottom: 8 }}>{t("ai.source")}</span>
+        <select aria-label={t("ai.source")} value={source} onChange={(event) => setSource(event.target.value as FormValues["source"])}>
+          <option value="external">{t("ai.sourceExternal")}</option>
+          <option value="inference_service">{t("ai.sourceInferenceService")}</option>
+        </select>
+      </label>
+      {external && !dictionary && dictionaryError && (
         <Alert
           type="error"
           showIcon
@@ -304,8 +368,8 @@ export default function AIConfigModal({
           }
         />
       )}
-      {!dictionary && !dictionaryError && <Spinner label={t("ai.presetsLoading")} />}
-      {dictionary && (
+      {external && !dictionary && !dictionaryError && <Spinner label={t("ai.presetsLoading")} />}
+      {(!external || dictionary) && (
         <>
           <Form
             key={editing ? `edit-${editing.id}` : "add"}
@@ -313,29 +377,26 @@ export default function AIConfigModal({
             layout="vertical"
             initialValues={initialValues}
           >
-            <label style={{ display: "block", marginBottom: 16 }}>
-              <span style={{ display: "block", marginBottom: 8 }}>{t("ai.source")}</span>
-              <select aria-label={t("ai.source")} value={source} onChange={(event) => { const next = event.target.value as FormValues["source"]; setSource(next); form.setFieldValue("source", next); }}>
-                <option value="external">{t("ai.sourceExternal")}</option>
-                <option value="inference_service">{t("ai.sourceInferenceService")}</option>
-              </select>
-            </label>
             <Form.Item label={t("ai.name")} name="name" rules={[{ required: true, whitespace: true, message: t("ai.nameRequired") }]}>
               <Input placeholder={t("ai.namePlaceholder")} />
             </Form.Item>
             {source === "inference_service" ? (
-              <label style={{ display: "block", marginBottom: 16 }}>
-                <span style={{ display: "block", marginBottom: 8 }}>{t("ai.deployment")}</span>
-                <select
-                  aria-label={t("ai.deployment")}
-                  value={deploymentID ?? ""}
-                  onChange={(event) => { const next = event.target.value ? Number(event.target.value) : undefined; setDeploymentID(next); form.setFieldValue("deployment_id", next); }}
-                  disabled={!deployments}
-                >
-                  <option value="">{deploymentsError ? t("ai.deploymentsFailed", { detail: deploymentsError }) : t("ai.deploymentsEmpty")}</option>
-                  {(deployments ?? []).map((deployment) => <option key={deployment.deployment_id} value={deployment.deployment_id}>{deployment.name || deployment.served_name} · {deployment.served_name}</option>)}
-                </select>
-              </label>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: "block" }}>
+                  <span style={{ display: "block", marginBottom: 8 }}>{t("ai.deployment")}</span>
+                  <select
+                    value={deploymentID ?? ""}
+                    onChange={(event) => { const next = event.target.value ? Number(event.target.value) : undefined; setDeploymentID(next); form.setFieldValue("deployment_id", next); }}
+                    disabled={!deployments}
+                  >
+                    <option value="">{deploymentsError ? t("ai.deploymentsFailed", { detail: deploymentsError })
+                      : !deployments ? t("ai.deploymentsLoading")
+                      : deployments.length ? t("ai.deploymentRequired") : t("ai.deploymentsEmpty")}</option>
+                    {(deployments ?? []).map((deployment) => <option key={deployment.deployment_id} value={deployment.deployment_id}>{deployment.name || deployment.served_name} · {deployment.served_name}</option>)}
+                  </select>
+                </label>
+                {deploymentsError && <ActionButton type="button" size="sm" variant="link" onClick={() => setDeploymentAttempt(value => value + 1)}>{t("ai.retry")}</ActionButton>}
+              </div>
             ) : (
               <>
             <Form.Item label={t("ai.preset")} name="preset" rules={[{ required: true }]}>
@@ -356,6 +417,21 @@ export default function AIConfigModal({
             <Form.Item label={t("ai.model")} name="model" rules={[{ required: true, whitespace: true, message: t("ai.modelRequired") }]}>
               <Input placeholder={first?.model || undefined} />
             </Form.Item>
+            <ActionButton type="button" size="sm" variant="link" onClick={() => void loadModels()} loading={loadingModels}>{t("ai.modelLoad")}</ActionButton>
+            {modelLoadMessage && <Notice tone={loadedModels.length ? "info" : "warning"} role="status" title={modelLoadMessage} />}
+            {loadedModels.length > 0 && (
+              <label style={{ display: "block", marginBottom: 16 }}>
+                <span style={{ display: "block", marginBottom: 8 }}>{t("ai.modelPick")}</span>
+                <select
+                  aria-label={t("ai.modelPick")}
+                  value=""
+                  onChange={(event) => form.setFieldValue("model", event.target.value)}
+                >
+                  <option value="" disabled>{t("ai.modelPick")}</option>
+                  {loadedModels.map((model) => <option key={model} value={model}>{model}</option>)}
+                </select>
+              </label>
+            )}
             <Form.Item
               label={t("ai.upstreamKey")}
               name="api_key"
@@ -364,7 +440,7 @@ export default function AIConfigModal({
               <Input.Password placeholder={editing ? t("ai.keyKeep") : "sk-…"} autoComplete="new-password" />
             </Form.Item>
             <Form.Item label={t("ai.proxy")} name="proxy_mode" extra={proxyMode ? t(`ai.proxyModeHint.${proxyMode}`) : undefined}>
-              <Select options={dictionary.proxy_modes.map((mode) => ({ value: mode, label: t(`ai.proxyMode.${mode}`) }))} />
+              <Select options={dictionary?.proxy_modes.map((mode) => ({ value: mode, label: t(`ai.proxyMode.${mode}`) }))} />
             </Form.Item>
             {proxyMode === "custom" && (
               <Form.Item

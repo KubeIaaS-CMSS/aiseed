@@ -27,7 +27,7 @@ func TestInstanceMeasurementsRemainLocal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := s.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active"})
+	dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

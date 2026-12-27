@@ -97,7 +97,7 @@ func TestTransferServedNameRefusalsMoveNothing(t *testing.T) {
 	}
 
 	// A nameless source has nothing to give.
-	nameless, err := st.CreateDeployment(&Deployment{Name: "nameless"})
+	nameless, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "nameless"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestTransferServedNameRefusalsMoveNothing(t *testing.T) {
 	}
 
 	// A deleting deployment is out of the move, on either side.
-	deleting, err := st.CreateDeployment(&Deployment{Name: "going", ServedName: "going", State: DeployDeleting})
+	deleting, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "going", ServedName: "going", State: DeployDeleting})
 	if err != nil {
 		t.Fatal(err)
 	}

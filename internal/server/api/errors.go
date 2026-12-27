@@ -45,6 +45,7 @@ const (
 	ErrorAuthenticationRequired                 = "AUTHENTICATION_REQUIRED"
 	ErrorManagementOriginRejected               = "MANAGEMENT_ORIGIN_REJECTED"
 	ErrorAdministratorRequired                  = "ADMINISTRATOR_REQUIRED"
+	ErrorTenantRoleRequired                     = "TENANT_ROLE_REQUIRED"
 	ErrorServerDialAddressNotApplicable         = messages.ErrorServerDialAddressNotApplicable
 	ErrorServerURLNotApplicable                 = messages.ErrorServerURLNotApplicable
 	ErrorHostAddressRequired                    = "HOST_ADDRESS_REQUIRED"
@@ -66,6 +67,7 @@ const (
 	ErrorNodeInstallExistingAgentSelf           = "NODE_INSTALL_EXISTING_AGENT_SELF"
 	ErrorNodeInstallExistingAgentSameDir        = "NODE_INSTALL_EXISTING_AGENT_SAME_DIR"
 	ErrorNodeInstallDirUntraversable            = "NODE_INSTALL_DIR_UNTRAVERSABLE"
+	ErrorNodeInstallCommandUnavailable          = "NODE_INSTALL_COMMAND_UNAVAILABLE"
 	ErrorNodeStoreUnavailable                   = "NODE_STORE_UNAVAILABLE"
 	ErrorNodeConnectionDiagnosticsInput         = "NODE_CONNECTION_DIAGNOSTICS_INPUT"
 	ErrorNodeConnectionSettingsUnavailable      = "NODE_CONNECTION_SETTINGS_UNAVAILABLE"
@@ -101,6 +103,7 @@ const (
 	ErrorLogsContextInvalid                     = "LOGS_CONTEXT_INVALID"
 	ErrorLogsFilterInstancesConflict            = "LOGS_FILTER_INSTANCES_CONFLICT"
 	ErrorLogsFilterInstancesTooMany             = "LOGS_FILTER_INSTANCES_TOO_MANY"
+	ErrorLogsTenantScopeRequired                = "LOGS_TENANT_SCOPE_REQUIRED"
 	ErrorTerminalTargetUnsupported              = "TERMINAL_TARGET_UNSUPPORTED"
 	ErrorProviderActionInvalid                  = "PROVIDER_ACTION_INVALID"
 	ErrorDigestImageUnsupported                 = "DIGEST_IMAGE_UNSUPPORTED"

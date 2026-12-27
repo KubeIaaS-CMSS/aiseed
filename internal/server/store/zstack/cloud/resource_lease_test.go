@@ -86,6 +86,29 @@ func TestCloudResourceLeaseDeletionOnlyAcceptsPendingReservations(t *testing.T) 
 	}
 }
 
+func TestCloudResourceLeaseRejectsHostFromAnotherProvider(t *testing.T) {
+	s := newTestStore(t)
+	first, err := s.CreateProvider(&store.Provider{Name: "first", Kind: "zstack", CredsCipher: "cipher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.CreateProvider(&store.Provider{Name: "second", Kind: "zstack", CredsCipher: "cipher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &cloudstore.CloudHost{ProviderID: first.ID, ExternalID: "host-1"}
+	if err := s.DB().Create(host).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err = cloudstore.New(s.DB()).CreateCloudResourceLease(&cloudstore.CloudResourceLease{
+		OperationID: "wrong-provider", ProviderID: second.ID, CloudHostID: host.ID,
+		ResourceType: "gpu", ResourceID: "gpu-1", Amount: 1, Unit: "device",
+	})
+	if !errors.Is(err, cloudstore.ErrCloudConflict) {
+		t.Fatalf("host from another provider accepted: %v", err)
+	}
+}
+
 func int64p(v int64) *int64 { return &v }
 
 func newTestStore(t *testing.T) *store.Store {

@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"testing"
 
 	"aiseed.ai/aiseed/internal/accelerator"
@@ -23,7 +24,7 @@ func eligibleNodeFixture(t *testing.T) (*Service, uint) {
 	t.Cleanup(func() { _ = st.Close() })
 	online := func(uuid string, gpu proto.GPUInfo) {
 		t.Helper()
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		if _, err := registerNodeForTest(t, st, uuid, store.HashToken("token"), uuid); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
@@ -36,7 +37,7 @@ func eligibleNodeFixture(t *testing.T) (*Service, uint) {
 	online("eligible-node", proto.GPUInfo{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true})
 	online("chip-old-node", proto.GPUInfo{Index: 0, Name: "NVIDIA A100", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 40 << 30, Healthy: true})
 	online("vendor-node", proto.GPUInfo{Index: 0, Name: "Ascend 910B", Vendor: "ascend", ArchID: "910B", MemoryTotalBytes: 64 << 30, Healthy: true})
-	if _, err := st.RegisterNode("offline-node", store.HashToken("token"), "offline-node"); err != nil {
+	if _, err := registerNodeForTest(t, st, "offline-node", store.HashToken("token"), "offline-node"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.UpdateNodeStatus("offline-node", proto.NodeStatus{
@@ -68,7 +69,7 @@ func eligibleNodeFixture(t *testing.T) (*Service, uint) {
 		t.Fatal(err)
 	}
 	deploy.SetDefaultImage("vllm", "example/vllm:test")
-	return New(Deps{Store: st}), template.ID
+	return New(Deps{Store: st, TenantID: testTenantIDContext(st)}), template.ID
 }
 
 // The five cases the plan names: requirement mismatch, vendor mismatch,
@@ -76,7 +77,7 @@ func eligibleNodeFixture(t *testing.T) (*Service, uint) {
 // once, which is exactly what the dropdown renders.
 func TestEvaluateEligibleNodesFilterAMDFeatureRequirements(t *testing.T) {
 	h, _ := eligibleNodeFixture(t)
-	if _, err := h.d.Store.RegisterNode("amd-feature-node", store.HashToken("amd-feature-token"), "amd-feature-node"); err != nil {
+	if _, err := registerNodeForTest(t, h.d.Store, "amd-feature-node", store.HashToken("amd-feature-token"), "amd-feature-node"); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.d.Store.UpdateNodeStatus("amd-feature-node", proto.NodeStatus{
@@ -86,7 +87,7 @@ func TestEvaluateEligibleNodesFilterAMDFeatureRequirements(t *testing.T) {
 		t.Fatal(err)
 	}
 	features := []accelerator.Feature{accelerator.FeatureMultiNode, accelerator.FeaturePD, accelerator.FeatureDataParallel}
-	nodes, _, _ := h.evaluateEligibleNodes(templateSelection{}, nil, nil, true, func(node *store.Node) map[int]planning.TargetCardRequest {
+	nodes, _, _ := h.evaluateEligibleNodes(context.Background(), templateSelection{}, nil, nil, true, func(node *store.Node) map[int]planning.TargetCardRequest {
 		return eligibleRequestsForTest(node, planning.TargetRequest{Features: features, CommandKnown: true})
 	})
 	byUUID := make(map[string]struct {
@@ -118,7 +119,7 @@ func TestEvaluateEligibleNodesFilterAMDFeatureRequirements(t *testing.T) {
 func TestEvaluateEligibleNodesSkipsAMDFeatureWorkWithoutOwnedAMD(t *testing.T) {
 	h, _ := eligibleNodeFixture(t)
 	called := false
-	h.evaluateEligibleNodes(templateSelection{}, nil, nil, true, func(node *store.Node) map[int]planning.TargetCardRequest {
+	h.evaluateEligibleNodes(context.Background(), templateSelection{}, nil, nil, true, func(node *store.Node) map[int]planning.TargetCardRequest {
 		called = true
 		return eligibleRequestsForTest(node, planning.TargetRequest{Features: []accelerator.Feature{accelerator.FeatureMultiNode}, CommandKnown: true})
 	})

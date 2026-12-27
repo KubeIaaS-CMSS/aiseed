@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -79,6 +78,7 @@ func newMonitorFixtureBase(t *testing.T) monitorFixture {
 	if err != nil {
 		t.Fatalf("register node: %v", err)
 	}
+	grantMonitorNode(t, st, node)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: "gpu3", GPUVendor: "nvidia", GPUDriver: "550.90"},
 		GPUs: []proto.GPUInfo{{
@@ -93,7 +93,7 @@ func newMonitorFixtureBase(t *testing.T) monitorFixture {
 	}
 
 	dep, err := st.CreateDeployment(&store.Deployment{
-		Name: "Qwen3-32B", Engine: "vllm", Replicas: 1, NodeID: node.ID, State: store.DeployActive,
+		TenantID: appDefaultTenantID(t, st), Name: "Qwen3-32B", Engine: "vllm", Replicas: 1, NodeID: node.ID, State: store.DeployActive,
 	})
 	if err != nil {
 		t.Fatalf("create deployment: %v", err)
@@ -148,7 +148,7 @@ func TestMonitorServiceOverviewEndToEnd(t *testing.T) {
 	fx := buildMonitorFixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	out, err := svc.Overview(context.Background(), time.Hour)
+	out, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatalf("Overview: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestMonitorServiceDeploymentEndToEnd(t *testing.T) {
 	fx := buildMonitorFixture(t)
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
 
-	out, err := svc.Deployment(context.Background(), fx.dep.ID, time.Hour)
+	out, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour)
 	if err != nil {
 		t.Fatalf("Deployment: %v", err)
 	}
@@ -273,7 +273,7 @@ func TestMonitorServiceReportsTheDeploymentHealthCheck(t *testing.T) {
 		return newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, health, nil)
 	}
 
-	off, err := newSvc().Overview(context.Background(), time.Hour)
+	off, err := newSvc().Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatalf("Overview: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestMonitorServiceReportsTheDeploymentHealthCheck(t *testing.T) {
 	if err := fx.st.SetDeploymentHealthCheck(fx.dep.ID, true, 15); err != nil {
 		t.Fatalf("SetDeploymentHealthCheck: %v", err)
 	}
-	on, err := newSvc().Overview(context.Background(), time.Hour)
+	on, err := newSvc().Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatalf("Overview: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestMonitorServiceReportsTheDeploymentHealthCheck(t *testing.T) {
 		t.Fatalf("health asked for %v, want only deployment %d", asked, fx.dep.ID)
 	}
 
-	dep, err := newSvc().Deployment(context.Background(), fx.dep.ID, time.Hour)
+	dep, err := newSvc().Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour)
 	if err != nil {
 		t.Fatalf("Deployment: %v", err)
 	}
@@ -325,11 +325,11 @@ func TestMonitorDisconnectedReplicaRetainsObservation(t *testing.T) {
 		if err := fx.st.SetNodeState(fx.node.UUID, tc.nodeState); err != nil {
 			t.Fatal(err)
 		}
-		got, err := svc.Deployment(context.Background(), fx.dep.ID, time.Hour)
+		got, err := svc.Deployment(monitorTenantContext(t.Context()), fx.dep.ID, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
-		overview, err := svc.Overview(context.Background(), time.Hour)
+		overview, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}

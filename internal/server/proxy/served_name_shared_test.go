@@ -30,7 +30,7 @@ func TestSharedServedNameRoutesToTheNewestDeploymentThatCanAnswer(t *testing.T) 
 		t.Fatal(err)
 	}
 	for i, uuid := range []string{"older", "newer"} {
-		dep := legacySharedNameDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active", Sleepable: true, Replicas: 1})
+		dep := legacySharedNameDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "shared", Engine: "vllm", State: "active", Sleepable: true, Replicas: 1})
 		spec, _ := json.Marshal(proto.InstanceDesiredState{UUID: uuid, DesiredState: "running", Sleepable: true, APIPort: 30021 + i})
 		if _, err := st.CreateInstance(&store.Instance{UUID: uuid, DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30021 + i, DesiredStateJSON: string(spec)}); err != nil {
 			t.Fatal(err)
@@ -84,6 +84,13 @@ func TestSharedServedNameRoutesToTheNewestDeploymentThatCanAnswer(t *testing.T) 
 // refuses a served name in use.
 func legacySharedNameDeployment(t *testing.T, st *store.Store, d *store.Deployment) *store.Deployment {
 	t.Helper()
+	// Bypass name uniqueness only; the row still belongs to the model's
+	// explicitly recorded tenant, as a valid rollout candidate must.
+	model, err := st.GetModel(d.ModelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.TenantID = model.TenantID
 	if err := st.DB().Create(d).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -283,7 +283,9 @@ func TestNamedStorageFilesNode(t *testing.T) {
 	rig := newStorageFilesRig(t)
 	expectError(t, rig.do(rig.admin, http.MethodGet, rig.url(rig.local, "?path=files"), nil), http.StatusBadRequest, ErrorStorageFileNodeRequired)
 	expectError(t, rig.do(rig.admin, http.MethodPost, rig.url(rig.local, "/mkdir"), strings.NewReader(`{"path":"files/d"}`)), http.StatusBadRequest, ErrorStorageFileNodeRequired)
-	expectError(t, rig.do(rig.admin, http.MethodGet, rig.url(rig.local, "?node_uuid=nope"), nil), http.StatusConflict, ErrorStorageUnavailableOnNode)
+	// A tenant must not learn whether an ungranted node exists; the route uses
+	// the same 404 boundary as other tenant-scoped resource reads.
+	expectError(t, rig.do(rig.admin, http.MethodGet, rig.url(rig.local, "?node_uuid=nope"), nil), http.StatusNotFound, "NOT_FOUND")
 
 	rig.setOnline(rig.n1.UUID, false)
 	expectError(t, rig.do(rig.admin, http.MethodGet, rig.url(rig.local, "?node_uuid="+rig.n1.UUID), nil), http.StatusConflict, ErrorNodeOffline)

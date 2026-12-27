@@ -15,14 +15,11 @@ import (
 	cloudstore "aiseed.ai/aiseed/internal/server/store/zstack/cloud"
 )
 
-// TODO: Add recovery for reserve_pending/release_pending leases after Cloud timeouts
-// or process restarts, including reservations made before an instance is saved.
-// No automatic reconciliation is scheduled; controller retries alone do not
-// resolve these states. Decide how to trigger observation and resume cleanup.
-//
 // ReconcileCloudResourceLeases classifies interrupted provider writes by
 // reading the provider state. It never retries a write: an unresolved value is
-// kept protected until the observed state is unambiguous.
+// kept protected until the observed state is unambiguous. The provider service
+// invokes this hook during application startup; a later retry is still safe
+// when the provider is temporarily unavailable.
 func (s *Service) ReconcileCloudResourceLeases(ctx context.Context) error {
 	s.resourceMu.Lock()
 	defer s.resourceMu.Unlock()
@@ -74,20 +71,32 @@ func (s *Service) reconcileGPULease(lease cloudstore.CloudResourceLease, observa
 	switch state {
 	case "disabled":
 		if lease.IsReservationPending() {
-			return s.cloudStore.SetCloudResourceLeaseState(lease.ID, cloudstore.CloudLeaseReserved, "confirmed_reserved")
+			return s.store.ConfirmCloudGPUReservation(lease)
 		}
 	case "enabled":
-		return s.cloudStore.SetCloudResourceLeaseState(lease.ID, cloudstore.CloudLeaseReleased, "confirmed_released")
+		return s.store.FinishCloudGPU(lease, false, "confirmed_released")
 	}
 	return nil
 }
 
-func (s *Service) releaseInstanceLeases(ctx context.Context, instanceUUID string) error {
+func (s *Service) releaseInstanceLeases(ctx context.Context, deploymentID uint, nodeUUID, instanceUUID string) error {
+	if deploymentID == 0 || nodeUUID == "" || instanceUUID == "" {
+		return cloudstore.ErrCloudConflict
+	}
 	s.resourceMu.Lock()
 	defer s.resourceMu.Unlock()
 	leases, err := s.cloudStore.CloudResourceLeasesForInstance(instanceUUID)
 	if err != nil {
 		return err
+	}
+	// Validate the entire set before changing any card in a multi-GPU request.
+	for _, lease := range leases {
+		if lease.DeploymentID != deploymentID || lease.NodeUUID != nodeUUID || lease.TenantID == 0 {
+			return cloudstore.ErrCloudConflict
+		}
+		if _, err := s.store.GetDeploymentForTenant(deploymentID, lease.TenantID); err != nil {
+			return err
+		}
 	}
 	for _, lease := range leases {
 		if err := s.releaseCloudResourceLease(ctx, lease.ID); err != nil {
@@ -220,13 +229,17 @@ func parsePCIHex(value string, maxDigits int) (uint64, bool) {
 	return parsed, err == nil
 }
 
-// ReserveCloudResources records ownership before the provider write. A rejected
+// reserveCloudResources records ownership before the provider write. A rejected
 // initial request removes its pending record; uncertain requests remain protected
 // and can be resumed by the same operation.
-func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceUUID, operationID string, mutations []ResourceMutation) ([]cloudstore.CloudResourceLease, error) {
+func (s *Service) reserveCloudResources(ctx context.Context, req provider.InferenceNodeCreateRequest, mutations []ResourceMutation) ([]cloudstore.CloudResourceLease, error) {
 	s.resourceMu.Lock()
 	defer s.resourceMu.Unlock()
-	if strings.TrimSpace(nodeUUID) == "" || strings.TrimSpace(instanceUUID) == "" || strings.TrimSpace(operationID) == "" || len(mutations) == 0 {
+	nodeUUID, instanceUUID, operationID := req.NodeUUID, req.InstanceUUID, req.InstanceUUID
+	if req.DeploymentID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	if strings.TrimSpace(nodeUUID) == "" || strings.TrimSpace(instanceUUID) == "" || len(mutations) == 0 || len(req.GPUIndexes) != len(mutations) {
 		return nil, fmt.Errorf("invalid Cloud resource reservation")
 	}
 	if err := ctx.Err(); err != nil {
@@ -235,6 +248,14 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 	host, err := s.cloudStore.CloudHostByNodeUUID(nodeUUID)
 	if err != nil {
 		return nil, err
+	}
+	dep, err := s.store.GetDeployment(req.DeploymentID)
+	if err != nil {
+		return nil, err
+	}
+	tenantID := dep.TenantID
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
 	}
 	gpuIDs := make([]string, len(mutations))
 	seen := make(map[string]bool, len(mutations))
@@ -275,10 +296,13 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 		operation := operationID + "/" + fmt.Sprint(index)
 		existing, lookupErr := s.cloudStore.CloudResourceLeaseByOperation(operation)
 		if lookupErr == nil {
-			if !leaseMatchesMutation(existing, host, nodeUUID, instanceUUID, mutation) {
+			if existing.TenantID != tenantID || existing.DeploymentID != dep.ID || !leaseMatchesMutation(existing, host, nodeUUID, instanceUUID, mutation) {
 				return compensate(cloudstore.ErrCloudConflict)
 			}
 			if existing.State == cloudstore.CloudLeaseReserved {
+				if _, err := s.store.ReserveCloudGPU(existing, req.GPUIndexes[index]); err != nil {
+					return compensate(err)
+				}
 				created = append(created, *existing)
 				continue
 			}
@@ -308,11 +332,11 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 		if shared {
 			state = cloudstore.CloudLeaseReserved
 		}
-		lease, err := s.cloudStore.CreateCloudResourceLease(&cloudstore.CloudResourceLease{
-			OperationID: operation, ProviderID: host.ProviderID, CloudHostID: host.ID,
+		lease, err := s.store.ReserveCloudGPU(&cloudstore.CloudResourceLease{DeploymentID: dep.ID,
+			OperationID: operation, TenantID: tenantID, ProviderID: host.ProviderID, CloudHostID: host.ID,
 			NodeUUID: nodeUUID, InstanceUUID: instanceUUID, ResourceType: strings.ToLower(strings.TrimSpace(mutation.ResourceType)), ResourceID: mutation.ResourceID,
 			Amount: 1, Unit: "device", State: state,
-		})
+		}, req.GPUIndexes[index])
 		if err != nil {
 			return compensate(err)
 		}
@@ -331,7 +355,7 @@ func (s *Service) ReserveCloudResources(ctx context.Context, nodeUUID, instanceU
 		if err := s.applyResourceMutation(ctx, host.ProviderID, mutation); err != nil {
 			var apiErr *apiclient.APIError
 			if lookupErr == cloudstore.ErrNotFound && errors.As(err, &apiErr) && !apiErr.OutcomeUnknown {
-				if deleteErr := s.cloudStore.DeletePendingCloudResourceLease(lease.ID); deleteErr != nil {
+				if deleteErr := s.store.FinishCloudGPU(*lease, true, ""); deleteErr != nil {
 					err = errors.Join(err, fmt.Errorf("remove rejected Cloud reservation: %w", deleteErr))
 				}
 			} else {
@@ -377,10 +401,13 @@ func (s *Service) releaseCloudResourceLease(ctx context.Context, leaseID uint) e
 	if err != nil {
 		return err
 	}
+	if lease.TenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
 	if lease.State == cloudstore.CloudLeaseReleased {
 		return nil
 	}
-	if lease.State != cloudstore.CloudLeaseReserved &&
+	if !lease.IsReservationPending() && lease.State != cloudstore.CloudLeaseReserved &&
 		lease.State != cloudstore.CloudLeaseReleasePending {
 		return fmt.Errorf("Cloud resource lease %d has unknown release outcome", lease.ID)
 	}
@@ -393,7 +420,7 @@ func (s *Service) releaseCloudResourceLease(ctx context.Context, leaseID uint) e
 	}
 	for _, holder := range holders {
 		if holder.ID != lease.ID {
-			return s.cloudStore.SetCloudResourceLeaseState(lease.ID, cloudstore.CloudLeaseReleased, "")
+			return s.store.FinishCloudGPU(*lease, false, "")
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -419,13 +446,29 @@ func (s *Service) releaseCloudResourceLease(ctx context.Context, leaseID uint) e
 	if err != nil {
 		return err
 	}
+	// A lost response may have already restored the GPU. Only remove
+	// our own marker; an operator's change must not be overwritten.
+	owned := hasGPUOwnershipDescription(observation.Description, ownership)
+	switch strings.ToLower(strings.TrimSpace(observation.State)) {
+	case "enabled":
+		if !owned {
+			return s.store.FinishCloudGPU(*lease, false, "confirmed_released")
+		}
+		return cloudstore.ErrCloudConflict
+	case "disabled":
+		if !owned {
+			return cloudstore.ErrCloudConflict
+		}
+	default:
+		return cloudstore.ErrCloudConflict
+	}
 	description := removeGPUOwnershipDescription(observation.Description, ownership)
 	mutation.Description = &description
 	if err := s.applyResourceMutation(ctx, lease.ProviderID, mutation); err != nil {
 		_ = s.cloudStore.SetCloudResourceLeaseState(lease.ID, cloudstore.CloudLeaseReleasePending, "release_unknown")
 		return err
 	}
-	return s.cloudStore.SetCloudResourceLeaseState(lease.ID, cloudstore.CloudLeaseReleased, "")
+	return s.store.FinishCloudGPU(*lease, false, "")
 }
 
 // CPU and memory lease accounting is deferred; deployments reserve assigned GPUs.

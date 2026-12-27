@@ -13,15 +13,39 @@ import (
 // active service using the model inherits ownership; independent downloads have
 // no service owner and are never considered here.
 func (c *Controller) withdrawDeploymentDownloads(ctx context.Context, deploymentID uint) error {
-	rows, err := c.store.DownloadsForDeployment(deploymentID)
+	owner, err := c.store.GetDeployment(deploymentID)
+	var ownerTenantID uint
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		deleted, err := c.store.DeletedDeployments([]uint{deploymentID})
+		if err != nil {
+			return err
+		}
+		ownerTenantID = deleted[deploymentID].TenantID
+	case err != nil:
+		return err
+	default:
+		ownerTenantID = owner.TenantID
+	}
+	if ownerTenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
+	rows, err := c.store.DownloadsForDeploymentForTenant(deploymentID, ownerTenantID)
 	if err != nil || len(rows) == 0 {
 		return err
+	}
+	// A stale association is not proof of ownership. Validate the whole set
+	// before cancelling a transfer or assigning it to another deployment.
+	for _, row := range rows {
+		if _, err := c.store.ModelFileByIDForTenant(row.ID, ownerTenantID); err != nil {
+			return err
+		}
 	}
 	modelIDs := make([]uint, 0, len(rows))
 	for _, row := range rows {
 		modelIDs = append(modelIDs, row.ModelID)
 	}
-	deps, err := c.downloadDependents(modelIDs)
+	deps, err := c.downloadDependentsForTenant(modelIDs, ownerTenantID)
 	if err != nil {
 		return err
 	}
@@ -74,14 +98,14 @@ func (c *Controller) withdrawDeploymentDownloads(ctx context.Context, deployment
 		if nodeID == 0 {
 			continue
 		}
-		node, err := c.store.NodeByID(nodeID)
+		node, err := c.nodeByIDForTransfer(nodeID, ownerTenantID)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		model, err := c.store.GetModel(row.ModelID)
+		model, err := c.modelForCopy(row.ModelID, ownerTenantID)
 		if err != nil {
 			return err
 		}
@@ -110,7 +134,7 @@ func (c *Controller) deploymentNeedsDownload(dep *store.Deployment, row *store.M
 		if row.NodeID != 0 && nodeID != row.NodeID {
 			continue
 		}
-		node, err := c.store.NodeByID(nodeID)
+		node, err := c.nodeByIDForTransfer(nodeID, dep.TenantID)
 		if err != nil {
 			return false, err
 		}

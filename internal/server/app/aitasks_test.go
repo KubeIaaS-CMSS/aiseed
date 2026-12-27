@@ -28,7 +28,7 @@ func TestDeploymentContextCarriesTheSchedulersRefusal(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 	f.st.AddDeploymentEventCode(f.dep.ID, store.EventKindSchedule, "pool_no_fit", map[string]any{"scheduler": map[string]any{"code": "pool_no_fit", "params": map[string]any{"busy": 4}}})
 
-	c, err := f.ai.deploymentContext(f.dep.ID)
+	c, err := f.ai.deploymentContext(f.dep.TenantID, f.dep.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestDeploymentContextCarriesTheSchedulersRefusal(t *testing.T) {
 			t.Fatalf("prompt lacks %q:\n%s", want, p)
 		}
 	}
-	if _, err := f.ai.deploymentContext(9999); err == nil {
+	if _, err := f.ai.deploymentContext(f.dep.TenantID, 9999); err == nil {
 		t.Fatal("unknown deployment should fail")
 	}
 }
@@ -52,7 +52,7 @@ func TestDeploymentContextCarriesTheSchedulersRefusal(t *testing.T) {
 // A node health check sees each card's level by the UI's rule, the fast
 // interconnect, what runs there, and only the node's and agent's warnings -
 // not the instances' own log lines.
-func TestNodeContextCarriesHealthTopologyAndInfraWarnings(t *testing.T) {
+func TestNodeContextCarriesGrantedHealthWithoutPlatformLogs(t *testing.T) {
 	f := newAIFixture(t, "app_ai_node_context")
 	if err := f.st.SetNodeState(f.node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestNodeContextCarriesHealthTopologyAndInfraWarnings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := f.ai.nodeContext(f.node.UUID)
+	c, err := f.ai.nodeContext(f.dep.TenantID, f.node.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,19 +100,19 @@ func TestNodeContextCarriesHealthTopologyAndInfraWarnings(t *testing.T) {
 	if len(c.FastCliques) != 1 || len(c.Instances) != 1 || c.Scheduling != "schedulable" {
 		t.Fatalf("context = %+v", c)
 	}
-	if len(c.Logs) != 2 || !strings.Contains(c.Logs[0].Line, "[agent] nvidia-smi") || !strings.Contains(c.Logs[1].Line, "[node] kernel") {
-		t.Fatalf("logs = %+v", c.Logs)
+	if len(c.Logs) != 0 {
+		t.Fatalf("platform logs entered tenant context: %+v", c.Logs)
 	}
 	p := c.Prompt()
-	for _, want := range []string{"Check this node's health", "level=error code=XID_79", "fallen off the bus", "fast interconnect groups: [[0 1]]", ".items[].points[-1][1]", "Do not re-read this node",
-		"pci 0000:1b:00.0 H100 level=ok code= can_serve=no (" + accelerator.CardPassedThrough + ")", "can_serve=no (in use outside the platform: python3 pid 4242)",
+	for _, want := range []string{"Check this node's health", "level=error code=XID_79", "fast interconnect groups: [[0 1]]", ".items[].points[-1][1]", "Do not re-read this node",
+		"pci 0000:1b:00.0 H100 level=ok code= can_serve=no (" + accelerator.CardPassedThrough + ")",
 		"container runtime cannot use the accelerators: " + accelerator.RuntimeGPUBlockedRuntimeUnconfigured,
 		"container runtime: udocker", "runtime passed over for runveil (udocker): docker (" + accelerator.RuntimeGPUBlockedPluginMissing + ")"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, p)
 		}
 	}
-	if strings.Contains(p, "engine traceback") || strings.Contains(p, "routine info") {
+	if strings.Contains(p, "engine traceback") || strings.Contains(p, "routine info") || strings.Contains(p, "python3") || strings.Contains(p, "4242") || strings.Contains(p, "NVRM") || strings.Contains(p, "fallen off the bus") {
 		t.Fatalf("prompt carries instance or info lines:\n%s", p)
 	}
 }
@@ -124,7 +124,7 @@ func TestPrepareLaysOutFirstTurnsAndFollowUps(t *testing.T) {
 	f.configureLLM(t, &scriptedLLM{})
 	in := f.instance(t, "ai-prep-inst", proto.InstFailed, "engine exited", nil)
 
-	first, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "only on gpu 1?", Locale: "zh"})
+	first, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "only on gpu 1?", Locale: "zh"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestPrepareLaysOutFirstTurnsAndFollowUps(t *testing.T) {
 		t.Fatalf("first turn = %+v", first.messages)
 	}
 
-	follow, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "and the fix?",
+	follow, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "and the fix?",
 		History: []aihelper.Message{{Role: "user", Content: "diagnose"}, {Role: "assistant", Content: "OOM"}, {Role: "tool", Content: "dropped"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -147,17 +147,17 @@ func TestPrepareLaysOutFirstTurnsAndFollowUps(t *testing.T) {
 
 	// A free question about a subject is seeded like the subject's task
 	// under the general prompt; it follows the user's language.
-	ask, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskAsk, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "why?", Locale: "en"})
+	ask, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "why?", Locale: "en"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(ask.messages[0].Content, aihelper.SystemAsk) || !strings.Contains(ask.messages[0].Content, "different language") || !strings.Contains(ask.messages[1].Content, "engine exited") {
 		t.Fatalf("ask = %+v", ask.messages)
 	}
-	if _, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskNodeHealth, Target: aihelper.Target{NodeUUID: "nope"}}); err == nil {
+	if _, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskNodeHealth, Target: aihelper.Target{NodeUUID: "nope"}}); err == nil {
 		t.Fatal("unknown node should fail")
 	}
-	health, err := f.ai.prepare(aihelper.AskRequest{Task: aihelper.TaskNodeHealth, Target: aihelper.Target{NodeUUID: f.node.UUID}, Locale: "zh"})
+	health, err := f.ai.prepare(aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskNodeHealth, Target: aihelper.Target{NodeUUID: f.node.UUID}, Locale: "zh"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestAskDeploymentUnscheduledRuns(t *testing.T) {
 	f := newAIFixture(t, "app_ai_ask_unscheduled")
 	llm := &scriptedLLM{turns: []string{finalTurn}}
 	f.configureLLM(t, llm)
-	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskDeploymentUnscheduled, Target: aihelper.Target{DeploymentID: f.dep.ID}}); err != nil {
+	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskDeploymentUnscheduled, Target: aihelper.Target{DeploymentID: f.dep.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(llm.reqs[0].Messages[0].Content, aihelper.SystemSchedulingDiagnosis) || !strings.Contains(llm.reqs[0].Messages[1].Content, "(none recorded)") {

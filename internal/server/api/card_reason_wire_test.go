@@ -20,9 +20,12 @@ import (
 // JSON these fields are declared in.
 func TestACardThatTakesNoWorkSaysWhyOnTheWire(t *testing.T) {
 	n := newNetworkAPI(t)
-	if _, err := n.store.RegisterNode("reasons", store.HashToken("reasons"), "reasons"); err != nil {
+	grantedNode715, err := n.store.RegisterNode("reasons", store.HashToken("reasons"), "reasons")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode715)
+	n.grantNode("reasons")
 	ok := true
 	cards := []proto.GPUInfo{
 		// Somebody else's process holds it: nothing ails the card.
@@ -122,9 +125,12 @@ func TestACardThatTakesNoWorkSaysWhyOnTheWire(t *testing.T) {
 // give — a client used to cut it out of an English display string.
 func TestANodeSaysWhyItsRuntimeCannotUseItsCardsOnTheWire(t *testing.T) {
 	n := newNetworkAPI(t)
-	if _, err := n.store.RegisterNode("blocked", store.HashToken("blocked"), "blocked"); err != nil {
+	grantedNode5059, err := n.store.RegisterNode("blocked", store.HashToken("blocked"), "blocked")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, n.store, grantedNode5059)
+	n.grantNode("blocked")
 	failed := false
 	if err := n.store.UpdateNodeStatus("blocked", proto.NodeStatus{
 		GPUProbeOK: &failed, GPUProbeError: "nvidia-smi: no answer within 10s",
@@ -158,9 +164,12 @@ func TestANodeSaysWhichRuntimeItPassedOverOnTheWire(t *testing.T) {
 	n := newNetworkAPI(t)
 	ok := true
 	for _, uuid := range []string{"fallback", "plain"} {
-		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode6695, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode6695)
+		n.grantNode(uuid)
 	}
 	if err := n.store.UpdateNodeStatus("fallback", proto.NodeStatus{
 		GPUProbeOK: &ok,
@@ -215,9 +224,12 @@ func TestANodeSaysWhySlurmWillNotRunJobsOnTheWire(t *testing.T) {
 		{"running", []proto.GPUInfo{card(0), card(1)}, proto.SysInfo{SlurmNode: "gpu-4"}},
 		{"plain", []proto.GPUInfo{card(0)}, proto.SysInfo{}},
 	} {
-		if _, err := n.store.RegisterNode(tc.uuid, store.HashToken(tc.uuid), tc.uuid); err != nil {
+		grantedNode9546, err := n.store.RegisterNode(tc.uuid, store.HashToken(tc.uuid), tc.uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, n.store, grantedNode9546)
+		n.grantNode(tc.uuid)
 		tc.sys.GPUVendor, tc.sys.RuntimeDriver = "nvidia", "docker"
 		if err := n.store.UpdateNodeStatus(tc.uuid, proto.NodeStatus{GPUProbeOK: &ok, GPUs: tc.cards, Sys: tc.sys}); err != nil {
 			t.Fatal(err)

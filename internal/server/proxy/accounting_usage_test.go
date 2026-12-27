@@ -179,7 +179,7 @@ func TestGatewayCountsAReplyWhoseClientLeftAfterItsLastEvent(t *testing.T) {
 		case <-release:
 		}
 	})
-	p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "callable"})
+	p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{TenantID: 1, Engine: "callable"})
 	defer closeUpstream()
 	defer close(release)
 	var records []uxrecord.Request

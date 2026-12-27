@@ -242,7 +242,9 @@ func TestCachedRefreshContextIsNotTheRequests(t *testing.T) {
 	}
 	clock.Advance(11 * time.Second)
 
+	type tenantKey struct{}
 	type seen struct {
+		tenant      any
 		err         error
 		hasDeadline bool
 	}
@@ -251,16 +253,19 @@ func TestCachedRefreshContextIsNotTheRequests(t *testing.T) {
 	build := func(ctx context.Context) (int, error) {
 		<-proceed
 		_, ok := ctx.Deadline()
-		ctxSeen <- seen{err: ctx.Err(), hasDeadline: ok}
+		ctxSeen <- seen{tenant: ctx.Value(tenantKey{}), err: ctx.Err(), hasDeadline: ok}
 		return 2, nil
 	}
-	reqCtx, cancel := context.WithCancel(context.Background())
+	reqCtx, cancel := context.WithCancel(context.WithValue(context.Background(), tenantKey{}, uint(7)))
 	if _, err := cache.Get(reqCtx, "cluster", "", "1h", build); err != nil {
 		t.Fatal(err)
 	}
 	cancel() // the request is over before the refresh gets going
 	close(proceed)
 	got := <-ctxSeen
+	if got.tenant != uint(7) {
+		t.Errorf("refresh lost tenant: %v", got.tenant)
+	}
 	if got.err != nil || !got.hasDeadline {
 		t.Fatalf("refresh context: err=%v deadline=%v, want alive and bounded", got.err, got.hasDeadline)
 	}

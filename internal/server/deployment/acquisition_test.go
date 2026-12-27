@@ -1,10 +1,12 @@
 package deployment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/acquisition"
@@ -37,7 +39,7 @@ type saveToRig struct {
 func newSaveToRig(t *testing.T) *saveToRig {
 	t.Helper()
 	st := newAcquisitionStore(t)
-	node, err := st.RegisterNode("gpu-a", store.HashToken("a"), "gpu-a")
+	node, err := registerNodeForTest(t, st, "gpu-a", store.HashToken("a"), "gpu-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +52,16 @@ func newSaveToRig(t *testing.T) *saveToRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Model selection now runs with an explicit tenant scope. Give the test
+	// tenant the same storage grant a production deployment would require;
+	// otherwise the NFS row is intentionally invisible to ModelSourceOn.
+	tenantID := testTenantIDContext(st)(context.Background())
+	if _, err := st.GrantTenantResource(tenantID, nfs.ID, 0, store.ResourceTypeStorage,
+		[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	return &saveToRig{st: st, node: node, model: model, nfs: nfs,
-		h: New(Deps{Store: st, Online: func(string) bool { return true }})}
+		h: New(Deps{Store: st, TenantID: testTenantIDContext(st), Online: func(string) bool { return true }})}
 }
 
 func (r *saveToRig) nfsState(t *testing.T, state string, writable bool) {
@@ -149,7 +159,7 @@ func TestResolveSaveToStorage(t *testing.T) {
 	})
 	t.Run("a storage that does not apply to a target node is a preference, not a refusal", func(t *testing.T) {
 		r := newSaveToRig(t)
-		other, err := r.st.RegisterNode("gpu-b", store.HashToken("b"), "gpu-b")
+		other, err := registerNodeForTest(t, r.st, "gpu-b", store.HashToken("b"), "gpu-b")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +275,7 @@ func TestStartSharedModelDownload(t *testing.T) {
 // from where the model happens to be.
 func TestPreviewSaveToStorageIDMatchesTheCreate(t *testing.T) {
 	st := newAcquisitionStore(t)
-	node, err := st.RegisterNode("gpu3", store.HashToken("t"), "gpu3")
+	node, err := registerNodeForTest(t, st, "gpu3", store.HashToken("t"), "gpu3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +288,7 @@ func TestPreviewSaveToStorageIDMatchesTheCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st, Online: func(string) bool { return true }})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st), Online: func(string) bool { return true }})
 	local := st.DefaultLocalStorageID()
 
 	if got := h.previewSaveToStorageID(nil, model, node); got != 0 {
@@ -314,7 +324,7 @@ func TestPreviewSaveToStorageIDMatchesTheCreate(t *testing.T) {
 // add the model to; one that already holds it is listed as present instead.
 func TestStorageFactsDoNotOfferSavingWhereTheModelIs(t *testing.T) {
 	st := newAcquisitionStore(t)
-	node, err := st.RegisterNode("gpu3", store.HashToken("t"), "gpu3")
+	node, err := registerNodeForTest(t, st, "gpu3", store.HashToken("t"), "gpu3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +353,7 @@ func TestStorageFactsDoNotOfferSavingWhereTheModelIs(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: holding.ID, Path: "Qwen/Qwen3-0.6B", State: proto.MFPresent, SizeBytes: 10}); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	ids := func(present []acquisition.StoragePresence, targets []acquisition.StorageTarget) (p, tg []uint) {
 		for _, x := range present {
 			p = append(p, x.StorageID)

@@ -20,7 +20,7 @@ import (
 
 func (a *apiHandlers) cloneDeployment(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	original, err := a.d.Store.GetDeployment(id)
+	original, err := a.deploymentForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -69,12 +69,12 @@ func (a *apiHandlers) cloneDeployment(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) getDeployment(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	dep, err := a.d.Store.GetDeployment(id)
+	dep, err := a.deploymentForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, dep.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -94,7 +94,7 @@ func (a *apiHandlers) getDeployment(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) setRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	dep, err := a.d.Store.GetDeployment(id)
+	dep, err := a.deploymentForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -130,7 +130,7 @@ func (a *apiHandlers) stopDeployment(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) deleteDeployment(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	dep, err := a.d.Store.GetDeployment(id)
+	dep, err := a.deploymentForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -151,9 +151,9 @@ func (a *apiHandlers) deleteDeployment(w http.ResponseWriter, r *http.Request) {
 		// best-effort and not waited on - that is what force means - so an
 		// unreachable node is logged and the delete proceeds regardless.
 		nodeUUIDs := map[string]bool{}
-		if insts, err := a.d.Store.InstancesForDeployment(id); err == nil {
+		if insts, err := a.d.Store.InstancesForDeploymentForTenant(id, requestTenantID(r.Context())); err == nil {
 			for _, inst := range insts {
-				if node, err := a.d.Store.NodeByID(inst.NodeID); err == nil && node.UUID != "" {
+				if node, err := a.nodeForTenantIDByID(inst.NodeID, requestTenantID(r.Context())); err == nil && node.UUID != "" {
 					nodeUUIDs[node.UUID] = true
 				}
 			}
@@ -200,7 +200,7 @@ type takeoverRequest struct {
 // moment after — a target without a ready replica is refused instead of
 // taking the name into silence.
 func (a *apiHandlers) takeoverDeployment(w http.ResponseWriter, r *http.Request) {
-	to, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	to, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -220,7 +220,7 @@ func (a *apiHandlers) takeoverDeployment(w http.ResponseWriter, r *http.Request)
 		writeProductError(w, http.StatusBadRequest, ErrorTakeoverSelf, "a deployment cannot take over its own served name", nil)
 		return
 	}
-	from, err := a.d.Store.GetDeployment(req.FromDeploymentID)
+	from, err := a.deploymentForRequest(r.Context(), req.FromDeploymentID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -232,7 +232,7 @@ func (a *apiHandlers) takeoverDeployment(w http.ResponseWriter, r *http.Request)
 		writeProductError(w, http.StatusConflict, ErrorTakeoverTargetNotReady, "only an active deployment with a ready replica can take over a served name", map[string]any{"state": string(to.State)})
 		return
 	}
-	insts, err := a.d.Store.InstancesForDeployment(to.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(to.ID, to.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -264,7 +264,7 @@ func (a *apiHandlers) takeoverDeployment(w http.ResponseWriter, r *http.Request)
 	}
 	a.operatorEvent(r, to.ID, store.EventServedNameTakenOver, map[string]any{"served_name": name, "from_deployment": from.Name})
 	a.operatorEvent(r, from.ID, store.EventServedNameHandedOver, map[string]any{"served_name": name, "to_deployment": to.Name})
-	updated, err := a.d.Store.GetDeployment(to.ID)
+	updated, err := a.deploymentForRequest(r.Context(), to.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

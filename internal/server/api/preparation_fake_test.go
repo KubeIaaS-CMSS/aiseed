@@ -17,7 +17,7 @@ type testPreparation struct {
 	copies *prepobs.Copies
 	phases map[store.FileRef]string
 	nodes  map[uint][]uint
-	retry  func(context.Context, store.FileRef) error
+	retry  func(context.Context, uint, store.FileRef) error
 	// generation counts place's changes of nodes.
 	generation uint64
 }
@@ -47,9 +47,9 @@ func (p *testPreparation) place(depID uint, nodes ...uint) {
 
 func (p *testPreparation) PreparationGeneration() uint64 { return p.generation }
 
-func (p *testPreparation) RetryCacheCopy(ctx context.Context, ref store.FileRef) error {
+func (p *testPreparation) RetryCacheCopy(ctx context.Context, tenantID uint, ref store.FileRef) error {
 	if p.retry == nil {
 		return &planning.CacheRetryBlocked{Detail: "no retry in this test"}
 	}
-	return p.retry(ctx, ref)
+	return p.retry(ctx, tenantID, ref)
 }

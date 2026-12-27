@@ -69,7 +69,7 @@ func TestFlatTemplateWeightSourcePrefersReachableNodeCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	node, err := st.RegisterNode("source-node", store.HashToken("token"), "source-node")
+	node, err := registerNodeForTest(t, st, "source-node", store.HashToken("token"), "source-node")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +80,21 @@ func TestFlatTemplateWeightSourcePrefersReachableNodeCopy(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: hf.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/acme"}); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := (New(Deps{Store: st})).selectWeightSource(deploymentFlatFixture().Specs[0], node.ID, nil)
+	selected, err := (New(Deps{Store: st, TenantID: testTenantIDContext(st)})).selectWeightSource(deploymentFlatFixture().Specs[0], node.ID, nil)
 	if err != nil || selected.Provider != "huggingface" {
 		t.Fatalf("source=%+v err=%v", selected, err)
+	}
+	other := store.Tenant{Slug: "weights", Name: "Weights", Status: store.TenantStatusActive}
+	if err := st.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertModel(&store.Model{TenantID: other.ID, Source: "modelscope", SourceID: "Acme/Deploy-FP8", Revision: "weights-revision", Name: "other-ms"}); err != nil {
+		t.Fatal(err)
+	}
+	service := New(Deps{Store: st, TenantID: func(context.Context) uint { return other.ID }})
+	selected, err = service.selectWeightSource(deploymentFlatFixture().Specs[0], node.ID, nil)
+	if err != nil || selected.Provider != "modelscope" || selected.Revision != "weights-revision" {
+		t.Fatalf("other tenant source=%+v err=%v", selected, err)
 	}
 }
 
@@ -92,7 +104,7 @@ func TestFlatTemplateSubfolderReusesCompleteRepositoryOnTargetNode(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	node, err := st.RegisterNode("whole-source-node", store.HashToken("token"), "whole-source-node")
+	node, err := registerNodeForTest(t, st, "whole-source-node", store.HashToken("token"), "whole-source-node")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +116,7 @@ func TestFlatTemplateSubfolderReusesCompleteRepositoryOnTargetNode(t *testing.T)
 		t.Fatal(err)
 	}
 	spec := store.InferenceSpecRow{Name: "fl2va", WeightSources: `[{"provider":"modelscope","repo_id":"MiniMax/MiniMax-H3","revision":"commit","subfolder":"FL2VA"}]`}
-	selected, err := (New(Deps{Store: st})).selectWeightSource(spec, node.ID, nil)
+	selected, err := (New(Deps{Store: st, TenantID: testTenantIDContext(st)})).selectWeightSource(spec, node.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +136,7 @@ func TestTemplateWeightModelReusesEquivalentCrossSourceArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	got, err := h.resolveTemplateWeightModel(weightSource{Provider: "modelscope", RepoID: "Acme/Cross", Revision: "ms-rev"}, original, "vllm", "fp8", 16<<30)
 	if err != nil || got.ID != model.ID {
 		t.Fatalf("got=%+v err=%v", got, err)
@@ -137,7 +149,7 @@ func TestDeploymentPrefersReadyEquivalentArtifactOnTargetNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	node, err := st.RegisterNode("target-node", store.HashToken("token"), "target-node")
+	node, err := registerNodeForTest(t, st, "target-node", store.HashToken("token"), "target-node")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +165,7 @@ func TestDeploymentPrefersReadyEquivalentArtifactOnTargetNode(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: modelscope.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/acme-target"}); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	selection := &templateSelection{
 		NodeID: node.ID, Model: original,
 		Spec:   &store.InferenceSpecRow{Engine: "vllm", Quantization: "bf16", WeightBytes: 16 << 30},
@@ -179,7 +191,7 @@ func TestFlatTemplateSelectionSnapshotAndModelRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	model, _ := st.InferenceModelByModelID(fixture.ModelID)
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{TemplateID: model.ID, NodeUUID: "node", Placement: map[string]any{}}
 	selection, err := h.applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "GeForce RTX 4090", Vendor: "nvidia", CC: 8.9}, HBMBytes: 24 << 30, CardCount: 1})
 	if err != nil {
@@ -223,7 +235,7 @@ func TestTemplateExplicitModelKeepsUnpinnedRegistrationOfTheSameRepository(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{TemplateID: catalogModel.ID, TemplateSpecName: "fp8-balanced"}
 	selection, err := h.applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
 	if err != nil {
@@ -262,7 +274,7 @@ func TestTemplateExplicitModelFromAnotherRepositoryStillConflicts(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{TemplateID: catalogModel.ID, TemplateSpecName: "fp8-balanced"}
 	selection, err := h.applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
 	if err != nil {
@@ -294,7 +306,7 @@ func TestTemplateQuantizedRepositoryIsNotInterchangeableWithTheBaseModel(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{TemplateID: catalogModel.ID, TemplateSpecName: "fp8-balanced"}
 	selection, err := h.applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
 	if err != nil {
@@ -328,7 +340,7 @@ func TestTemplateAcceptsAModelDeclaredByAnotherProviderRepository(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{TemplateID: catalogModel.ID, TemplateSpecName: "fp8-balanced"}
 	selection, err := h.applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
 	if err != nil {
@@ -356,7 +368,7 @@ func TestFlatTemplateSelectionRejectsUnsupportedGPUWithReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	model, _ := st.InferenceModelByModelID("acme/deploy")
-	_, err = (New(Deps{Store: st})).applyTemplateDefaults(
+	_, err = (New(Deps{Store: st, TenantID: testTenantIDContext(st)})).applyTemplateDefaults(
 		&dto.DeployRequest{TemplateID: model.ID, TemplateSpecName: "fp8-balanced"},
 		templateHardware{GPU: chipmatch.GPU{Name: "NVIDIA V100", Vendor: "nvidia", CC: 7}},
 	)
@@ -414,7 +426,7 @@ func TestFlatTemplateAutomaticSelectionIsNotDeviated(t *testing.T) {
 	}
 	model, _ := st.InferenceModelByModelID(fixture.ModelID)
 	req := &dto.DeployRequest{TemplateID: model.ID}
-	selection, err := (New(Deps{Store: st})).applyTemplateDefaults(req, templateHardware{GPU: chipmatch.GPU{Vendor: "nvidia", CC: 9.0}})
+	selection, err := (New(Deps{Store: st, TenantID: testTenantIDContext(st)})).applyTemplateDefaults(req, templateHardware{GPU: chipmatch.GPU{Vendor: "nvidia", CC: 9.0}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +447,7 @@ func TestFlatTemplatePreservesExplicitImageOverride(t *testing.T) {
 	}
 	model, _ := st.InferenceModelByModelID(fixture.ModelID)
 	req := dto.DeployRequest{TemplateID: model.ID, TemplateSpecName: "fp8-balanced", Image: "custom/vllm:cuda"}
-	if _, err := (New(Deps{Store: st})).applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}}); err != nil {
+	if _, err := (New(Deps{Store: st, TenantID: testTenantIDContext(st)})).applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}}); err != nil {
 		t.Fatal(err)
 	}
 	if req.Image != "custom/vllm:cuda" {
@@ -499,7 +511,7 @@ func TestFlatTemplateComponentsBecomeImmutableModelBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	catalogModel, _ := st.InferenceModelByModelID(target.ModelID)
-	h := New(Deps{Store: st})
+	h := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	req := dto.DeployRequest{TemplateID: catalogModel.ID, TemplateSpecName: "fp8-balanced"}
 	selection, err := h.applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
 	if err != nil {

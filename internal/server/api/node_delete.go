@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/provision"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -24,6 +25,18 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	if parseErr != nil {
 		writeRelatedDeletionInputError(w)
 		return
+	}
+	tenantID := requestTenantID(r.Context())
+	if len(ids) > 0 {
+		principal, ok := requestPrincipal(r)
+		if !ok || tenantID == 0 {
+			writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before deleting deployments", nil)
+			return
+		}
+		if !auth.TenantRoleAllows(principal.TenantRole, auth.TenantRoleOperator) {
+			writeProductError(w, http.StatusForbidden, ErrorTenantRoleRequired, "tenant role does not permit deployment deletion", map[string]any{"required_role": auth.TenantRoleOperator})
+			return
+		}
 	}
 	force := false
 	if values, present := r.URL.Query()["force"]; present {
@@ -62,7 +75,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(ids) > 0 {
-		if err := a.d.Store.CheckNodeRelatedDeletion(uuid, ids); err != nil {
+		if err := a.d.Store.CheckNodeRelatedDeletionForTenant(uuid, ids, tenantID); err != nil {
 			if errors.Is(err, store.ErrStateChanged) {
 				writeRelatedDeletionChanged(w)
 			} else {
@@ -107,7 +120,13 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.d.Store.DeleteNodeWithStoppedDeployments(uuid, ids); err != nil {
+	var deleteErr error
+	if len(ids) == 0 {
+		deleteErr = a.d.Store.DeleteNode(uuid)
+	} else {
+		deleteErr = a.d.Store.DeleteNodeWithStoppedDeploymentsForTenant(uuid, ids, tenantID)
+	}
+	if err := deleteErr; err != nil {
 		if errors.Is(err, store.ErrStateChanged) {
 			writeRelatedDeletionChanged(w)
 			return
@@ -166,7 +185,7 @@ func (a *apiHandlers) writeNodeDeleteError(w http.ResponseWriter, err error) {
 
 func (a *apiHandlers) nodeDeletionPreview(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	rows, err := a.d.Store.NodeDeletionPlan(uuid)
+	rows, err := a.d.Store.NodeDeletionPlanForTenant(uuid, requestTenantID(r.Context()))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -188,5 +207,16 @@ func (a *apiHandlers) nodeDeletionPreview(w http.ResponseWriter, r *http.Request
 			break
 		}
 	}
-	writeJSON(w, http.StatusOK, relatedDeletionDTO(rows, idle, false))
+	out := relatedDeletionDTO(rows, idle, false)
+	if principal, ok := requestPrincipal(r); !ok || !auth.TenantRoleAllows(principal.TenantRole, auth.TenantRoleOperator) {
+		out.CanDeleteWithRelated = false
+		out.EligibleIDs = []uint{}
+		for i := range out.RelatedDeployments {
+			if out.RelatedDeployments[i].CanDelete {
+				out.RelatedDeployments[i].CanDelete = false
+				out.RelatedDeployments[i].ReasonCode = ErrorTenantRoleRequired
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

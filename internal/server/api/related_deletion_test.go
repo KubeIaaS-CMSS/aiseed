@@ -5,13 +5,89 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
+	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/provision"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+func TestRelatedNodeDeletionDoesNotReadOrCascadeAcrossTenants(t *testing.T) {
+	calls := 0
+	rig := newTokenRig(t, func(d *Deps) {
+		d.NodeInstaller = nodeUninstallerStub{uninstall: func(context.Context, provision.SSHProbeRequest) error {
+			calls++
+			return errors.New("unexpected uninstall")
+		}}
+	})
+	t.Cleanup(func() { _ = rig.st.Close() })
+	other, err := rig.st.CreateTenant("another-node-tenant", "Another tenant", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := rig.st.RegisterNode("tenant-shared-cascade", "hash", "Shared node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantTestNode(t, rig.st, node)
+	if _, err := rig.st.GrantTenantResource(other.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionManage}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	create := func(tenant uint, name string) *store.Deployment {
+		t.Helper()
+		d, err := rig.st.CreateDeployment(&store.Deployment{TenantID: tenant, Name: name, ServedName: name, NodeID: node.ID, State: store.DeployStopped})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	own, foreign := create(1, "own-stopped-deployment"), create(other.ID, "other-tenant-private-name")
+	path := "/api/v1/nodes/" + node.UUID
+	preview := rig.do(rig.session, http.MethodGet, path+"/deletion-preview", "")
+	if preview.Code != http.StatusOK || !strings.Contains(preview.Body.String(), own.Name) || strings.Contains(preview.Body.String(), foreign.Name) ||
+		!strings.Contains(preview.Body.String(), fmt.Sprintf(`"eligible_ids":[%d]`, own.ID)) {
+		t.Fatalf("preview crossed tenant ownership: %d %s", preview.Code, preview.Body)
+	}
+	deleteSelected := func(session string, id uint) (int, string) {
+		t.Helper()
+		res := rig.do(session, http.MethodDelete, fmt.Sprintf("%s?cascade_deployment_ids=%d", path, id), "")
+		return res.Code, res.Body.String()
+	}
+	code, body := deleteSelected(rig.session, foreign.ID)
+	unknownCode, unknown := deleteSelected(rig.session, foreign.ID+1000)
+	if code != http.StatusConflict || code != unknownCode || body != unknown || !strings.Contains(body, messages.ErrorRelatedDeploymentChanged) || calls != 0 {
+		t.Fatalf("foreign cascade reached the node or disclosed existence: %d %s; %d %s; calls=%d", code, body, unknownCode, unknown, calls)
+	}
+	if _, err := rig.st.GetDeployment(foreign.ID); err != nil {
+		t.Fatal(err)
+	}
+	signer, err := auth.NewTokenSigner("tenant-viewer-fixture", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer, err := managementSessionTestToken(t, rig.st, signer, auth.Claims{Username: "viewer-platform-admin", Role: "admin", TenantRole: auth.TenantRoleViewer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewerRouter := Router(Deps{Store: rig.st, AuthSigner: signer})
+	if out := platformTestRequest(viewerRouter, viewer, "", http.MethodDelete, fmt.Sprintf("%s?cascade_deployment_ids=%d", path, own.ID), "", ""); out.Code != http.StatusForbidden {
+		t.Fatalf("account admin overrode tenant viewer: %d %s", out.Code, out.Body)
+	}
+	if out := rig.do(rig.session, http.MethodDelete, fmt.Sprintf("%s?force=true&cascade_deployment_ids=%d", path, own.ID), ""); out.Code != http.StatusOK {
+		t.Fatalf("own stopped deployment cannot be removed: %d %s", out.Code, out.Body)
+	}
+	if _, err := rig.st.GetDeployment(own.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("selected deployment was not removed: %v", err)
+	}
+	if _, err := rig.st.GetDeployment(foreign.ID); err != nil {
+		t.Fatalf("unselected foreign deployment was removed: %v", err)
+	}
+}
 
 func TestRelatedDeletionPreviewAuthenticationMethodsAndMissing(t *testing.T) {
 	rig := newTokenRig(t)
@@ -35,7 +111,7 @@ func TestRelatedModelDeletionPreviewAndExplicitSelectionWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := rig.st.CreateDeployment(&store.Deployment{Name: "stopped", ServedName: "stopped", ModelID: m.ID, State: store.DeployStopped})
+	d, err := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "stopped", ServedName: "stopped", ModelID: m.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +150,7 @@ func TestRelatedModelDeletionRejectsInstanceAddedAfterPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := rig.st.CreateDeployment(&store.Deployment{Name: "stopped", ServedName: "stopped", ModelID: m.ID, State: store.DeployStopped})
+	d, err := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "stopped", ServedName: "stopped", ModelID: m.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +168,7 @@ func TestRelatedModelDeletionRejectsInstanceAddedAfterPreview(t *testing.T) {
 }
 func TestRelatedNodeDeletionUninstallFailureRetainsSelectedDeployments(t *testing.T) {
 	st, n := nodeDeleteFixture(t)
-	d, err := st.CreateDeployment(&store.Deployment{Name: "stopped", ServedName: "stopped", NodeID: n.ID, State: store.DeployStopped})
+	d, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "stopped", ServedName: "stopped", NodeID: n.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +183,7 @@ func TestRelatedNodeDeletionUninstallFailureRetainsSelectedDeployments(t *testin
 }
 func TestRelatedNodeDeletionRechecksAfterSSH(t *testing.T) {
 	st, n := nodeDeleteFixture(t)
-	d, err := st.CreateDeployment(&store.Deployment{Name: "stopped", ServedName: "stopped", NodeID: n.ID, State: store.DeployStopped})
+	d, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "stopped", ServedName: "stopped", NodeID: n.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +205,7 @@ func TestRelatedNodeDeletionRechecksAfterSSH(t *testing.T) {
 }
 func TestRelatedNodeDeletionRejectsIneligibleBeforeSSH(t *testing.T) {
 	st, n := nodeDeleteFixture(t)
-	d, err := st.CreateDeployment(&store.Deployment{Name: "active", ServedName: "active", NodeID: n.ID, State: store.DeployActive})
+	d, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "active", ServedName: "active", NodeID: n.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -87,6 +87,21 @@ func TestStoreOpenRetainsSQLiteFileLocks(t *testing.T) {
 	}
 }
 
+func TestValidateTenantDatabaseRetainsLiveSQLiteLocks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "management.db")
+	openSQLiteLockStore(t, path, securefile.OwnerMode)
+	alias := filepath.Join(t.TempDir(), "same-database.db")
+	if err := os.Link(path, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{path, alias} {
+		if err := ValidateTenantDatabase(name); err != nil {
+			t.Fatalf("validate live database %s: %v", name, err)
+		}
+		assertSQLiteStoreLocks(t, path, "after tenant startup validation")
+	}
+}
+
 func TestExternalSQLiteReadPreservesLiveStoreSidecars(t *testing.T) {
 	for _, mode := range []os.FileMode{securefile.OwnerMode, securefile.GroupMode} {
 		t.Run(fmt.Sprintf("mode=%#o", mode), func(t *testing.T) {
@@ -148,7 +163,7 @@ func TestModelDeletionSeesExternalDeploymentCommits(t *testing.T) {
 	}
 	var deployments []*Deployment
 	for _, state := range []DeploymentState{DeployActive, DeployStopped} {
-		dep, err := s.CreateDeployment(&Deployment{ModelID: model.ID, State: state})
+		dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), ModelID: model.ID, State: state})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +202,7 @@ func TestExternalDeploymentRemovalPreservesModelReferencePolicy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := s.CreateDeployment(&Deployment{ModelID: model.ID, State: state})
+			dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), ModelID: model.ID, State: state})
 			if err != nil {
 				t.Fatal(err)
 			}

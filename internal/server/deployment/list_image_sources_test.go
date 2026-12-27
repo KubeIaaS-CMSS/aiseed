@@ -47,7 +47,7 @@ func TestListsReadTemplateSpecImagesOncePerListAndOncePerPage(t *testing.T) {
 		}
 		fromTemplate = append(fromTemplate, created)
 	}
-	if _, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm", State: store.DeployActive}); err != nil {
+	if _, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm", State: store.DeployActive}); err != nil {
 		t.Fatal(err)
 	}
 

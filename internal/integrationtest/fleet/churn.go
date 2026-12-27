@@ -3,9 +3,12 @@ package fleet
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -303,13 +306,34 @@ func (c Churn) pollReadEndpoints(report *Report, stop <-chan struct{}, done chan
 		case <-time.After(200 * time.Millisecond):
 		}
 		if c.Reads {
-			if took, err := c.Client.Discard("/api/v1/deployments"); err == nil {
-				report.DeploymentLatency.Add(took)
-			} else {
-				report.ReadFailures = append(report.ReadFailures, err.Error())
+			var deployments apiwire.List[deploymentView]
+			started := time.Now()
+			resp, err := c.Client.Get("/api/v1/deployments")
+			if err == nil {
+				if resp.StatusCode != http.StatusOK {
+					payload, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<12))
+					_ = resp.Body.Close()
+					err = fmt.Errorf("GET /api/v1/deployments: status %d: %s", resp.StatusCode, strings.TrimSpace(string(payload)))
+				} else {
+					err = json.NewDecoder(resp.Body).Decode(&deployments)
+					_ = resp.Body.Close()
+				}
 			}
-			if took, err := c.Client.Discard("/api/v1/deployments/1/events?limit=50"); err == nil {
-				report.EventLatency.Add(took)
+			if err == nil {
+				took := time.Since(started)
+				report.DeploymentLatency.Add(took)
+				// Pick a deployment that is still present. Churn deletes
+				// deployments as soon as their round completes, so a fixed ID
+				// eventually becomes a valid 404 by design rather than a read
+				// failure in this probe.
+				if len(deployments.Items) > 0 {
+					path := "/api/v1/deployments/" + strconv.FormatUint(uint64(deployments.Items[0].ID), 10) + "/events?limit=50"
+					if eventTook, eventErr := c.Client.Discard(path); eventErr == nil {
+						report.EventLatency.Add(eventTook)
+					} else {
+						report.ReadFailures = append(report.ReadFailures, eventErr.Error())
+					}
+				}
 			} else {
 				report.ReadFailures = append(report.ReadFailures, err.Error())
 			}

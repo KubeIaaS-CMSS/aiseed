@@ -54,7 +54,7 @@ func (a *apiHandlers) wakeInstance(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -92,17 +92,17 @@ func (a *apiHandlers) wakeInstance(w http.ResponseWriter, r *http.Request) {
 // the mode needs (409, the deployment's state). It writes the response on
 // refusal.
 func (a *apiHandlers) instanceSleepTarget(w http.ResponseWriter, r *http.Request, sleeping bool) (*store.Deployment, []store.Instance, bool) {
-	inst, err := a.d.Store.InstanceByUUID(chi.URLParam(r, "uuid"))
+	inst, err := a.instanceForRequest(r.Context(), chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return nil, nil, false
 	}
-	dep, err := a.d.Store.GetDeployment(inst.DeploymentID)
+	dep, err := a.deploymentForRequest(r.Context(), inst.DeploymentID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return nil, nil, false
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return nil, nil, false

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/monitorapi"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -26,11 +27,11 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "chat", ServedName: "chat-served", State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: "chat", ServedName: "chat-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateAPIKey("chat-app", 1); err != nil {
+	if _, err := st.CreateAPIKey("chat-app", 0); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := st.ListAPIKeys()
@@ -38,6 +39,22 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 		t.Fatalf("keys = %v, %v", keys, err)
 	}
 	key := keys[len(keys)-1]
+	var foreignTenant store.Tenant
+	if err := st.DB().Create(&foreignTenant).Error; err != nil {
+		t.Fatal(err)
+	}
+	foreignDep, err := st.CreateDeployment(&store.Deployment{TenantID: foreignTenant.ID, Name: "foreign", ServedName: "foreign-served", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.CreateAPIKeyForTenant("foreign-key", 0, foreignTenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignKeys, err := st.ListAPIKeysForTenant(foreignTenant.ID)
+	if err != nil || len(foreignKeys) == 0 {
+		t.Fatalf("foreign keys = %v, %v", foreignKeys, err)
+	}
 
 	path := filepath.Join(t.TempDir(), "ux.db")
 	ux, err := uxstore.Open(path, uxstore.Options{})
@@ -55,10 +72,22 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 			EngineQueueMS: uxrecord.Unknown, EnginePrefillMS: uxrecord.Unknown, EngineDecodeMS: uxrecord.Unknown, Weight: 1,
 		})
 	}
+	ux.Observe(uxrecord.Request{
+		ID: "foreign", Trace: tracecontext.Span{Trace: trace}, ReceivedMS: now.Add(-time.Minute).UnixMilli(),
+		DeploymentID: foreignDep.ID, APIKeyID: foreignKeys[0].ID, Stream: true, Status: 200,
+		DispatchMS: 1, FirstByteMS: 20, FirstThinkMS: uxrecord.Unknown, FirstAnswerMS: 30, LastChunkMS: 300, EndMS: 301,
+		Usage: true, PromptTokens: 1000, CompletionTokens: 50, CachedTokens: 600, ReasoningTokens: uxrecord.Unknown,
+		EngineQueueMS: uxrecord.Unknown, EnginePrefillMS: uxrecord.Unknown, EngineDecodeMS: uxrecord.Unknown, Weight: 1,
+	})
 	ux.ObserveRejection(uxrecord.Rejection{
 		ID: "gw-1", ReceivedMS: now.Add(-2 * time.Minute).UnixMilli(), Path: "/v1/chat/completions",
 		Stage: uxrecord.RejectionRouting, Code: "MODEL_NOT_FOUND", Status: http.StatusNotFound,
 		APIKeyID: key.ID, UserID: 1, Source: uxrecord.SourceAPI, Weight: 1,
+	})
+	ux.ObserveRejection(uxrecord.Rejection{
+		ID: "foreign-gw", ReceivedMS: now.Add(-2 * time.Minute).UnixMilli(), Path: "/v1/chat/completions",
+		Stage: uxrecord.RejectionRouting, Code: "MODEL_NOT_FOUND", Status: http.StatusNotFound,
+		APIKeyID: foreignKeys[0].ID, UserID: 1, Source: uxrecord.SourceAPI, Weight: 1,
 	})
 	// Close flushes; reopen to read what was written.
 	if err := ux.Close(); err != nil {
@@ -72,7 +101,7 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 
 	live := func(id uint, limit int) uxrecord.LiveSnapshot { return uxrecord.LiveSnapshot{Waiting: int(id)} }
 	src := newRequestSource(st, live, ux)
-	ctx := context.Background()
+	ctx := auth.WithPrincipal(context.Background(), auth.Principal{TenantID: appDefaultTenantID(t, st)})
 
 	if !src.DeploymentExists(dep.ID) || src.DeploymentExists(dep.ID+100) {
 		t.Fatal("DeploymentExists does not follow the store")
@@ -95,6 +124,14 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	total, withUsage, withCache, err := src.Coverage(ctx, 0, from, to)
 	if err != nil || total != 3 || withUsage != 3 || withCache != 3 {
 		t.Fatalf("coverage = %d %d %d, %v", total, withUsage, withCache, err)
+	}
+	foreignCells, err := src.Grid(ctx, foreignDep.ID, uxrecord.GridIO, from, to)
+	if err != nil || len(foreignCells) != 0 {
+		t.Fatalf("foreign grid = %+v, %v", foreignCells, err)
+	}
+	foreignTotal, foreignUsage, foreignCache, err := src.Coverage(ctx, foreignDep.ID, from, to)
+	if err != nil || foreignTotal != 0 || foreignUsage != 0 || foreignCache != 0 {
+		t.Fatalf("foreign coverage = %d %d %d, %v", foreignTotal, foreignUsage, foreignCache, err)
 	}
 
 	// Lookup finds the trace across deployments and a request by id; a
@@ -130,7 +167,7 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	}
 	// A live deployment by its served name, a deleted one by the name it
 	// left, marked deleted; one neither knows is left out.
-	gone, err := st.CreateDeployment(&store.Deployment{Name: "old", ServedName: "old-served", State: "active"})
+	gone, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: "old", ServedName: "old-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +184,7 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 		t.Fatalf("names = %v", names)
 	}
 	// Names are cached for the TTL: a new key shows up only after it.
-	if _, err := st.CreateAPIKey("batch", 1); err != nil {
+	if _, err := st.CreateAPIKey("batch", 0); err != nil {
 		t.Fatal(err)
 	}
 	if len(src.KeyNames()) != len(names) {
@@ -156,5 +193,23 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	src.namesAt = time.Time{}
 	if len(src.KeyNames()) != len(names)+1 {
 		t.Fatal("names not refreshed after the TTL")
+	}
+}
+
+func TestRequestSourceRejectsMissingTenantContext(t *testing.T) {
+	st, err := store.Open("file:app_request_source_missing_tenant?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	source := newRequestSource(st, nil, nil)
+	if _, err := source.allowedDeployments(context.Background()); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("missing tenant context error = %v", err)
+	}
+	if _, err := source.filterRejections(context.Background(), []uxrecord.Rejection{{ID: "foreign"}}); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("unscoped rejection filtering error = %v", err)
+	}
+	if _, err := source.filterRequests(context.Background(), []uxrecord.Request{{ID: "foreign"}}); !errors.Is(err, store.ErrTenantContextRequired) {
+		t.Fatalf("unscoped request filtering error = %v", err)
 	}
 }

@@ -93,9 +93,9 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
     infos, tables, families = _public_schema(kinds, locale)
     by_kind = {info['kind']: info for info in infos}
     labels = {row['label'] for rows in tables.values() for row in rows}
-    name_control = dialog.get_by_label(copy['config']['name'], exact=True)
+    name_control = dialog.get_by_role('textbox', name=copy['config']['name'], exact=True)
     original_name = name_control.input_value()
-    kind_control = dialog.get_by_label(copy['config']['type'], exact=True)
+    kind_control = dialog.get_by_role('combobox', name=copy['config']['type'], exact=True)
     writes, transitions = [], []
 
     def sent(request):
@@ -107,24 +107,30 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
 
     def assert_defaults(kind):
         report['last_step'] = 'provider-conditional-defaults-' + kind
-        expect(dialog.locator('.ant-select-selection-item')).to_have_text(caption(kind))
+        expect(kind_control).to_contain_text(caption(kind))
         expect(name_control).to_have_value(original_name)
         expected = tables[kind]
         current_labels = {row['label'] for row in expected}
         for row in expected:
-            control = dialog.get_by_label(row['label'], exact=True)
+            control = dialog.get_by_role('textbox', name=row['label'], exact=True)
             expect(control).to_have_count(1)
             expect(control).to_be_visible()
             expect(control).to_be_enabled()
-            expect(control).to_have_attribute('type', row['type'])
+            if row['type'] == 'password':
+                expect(control).to_have_attribute('type', 'password')
+            else:
+                check(control.get_attribute('type') in (None, 'text'),
+                      f"conditional text field type differs: {control.get_attribute('type')!r}")
             expect(control).to_have_value(row['default'])
             check((control.get_attribute('aria-required') == 'true') == row['required'],
                   'conditional required flag differs from the real schema')
         for label in labels - current_labels:
-            expect(dialog.get_by_label(label, exact=True)).to_have_count(0)
+            expect(dialog.get_by_role('textbox', name=label, exact=True)).to_have_count(0)
         # The kind combobox and name input are the two stable controls. This
         # also detects obsolete credential inputs left mounted without labels.
-        expect(dialog.locator('.provider-config-form input')).to_have_count(len(expected) + 2)
+        # The rebuilt form uses accessible textboxes directly; the old Ant
+        # form exposed an additional hidden combobox input in this count.
+        expect(dialog.get_by_role('textbox')).to_have_count(len(expected) + 1)
         for hint, present in (('autodlProOnly', kind == 'autodl'), ('runpodSecureOnly', kind == 'runpod')):
             hint_control = dialog.get_by_text(copy['config'][hint], exact=True)
             if present:
@@ -143,7 +149,7 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
             if row['path'] == ['endpoint']:
                 value = 'https://conditional-' + kind + '.invalid/' + str(visit)
             artifacts.remember(value)
-            control = dialog.get_by_label(row['label'], exact=True)
+            control = dialog.get_by_role('textbox', name=row['label'], exact=True)
             control.fill(value)
             expect(control).to_have_value(value)
         check(not writes, 'typing a conditional provider draft sent a provider mutation')
@@ -164,15 +170,13 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
                     'display:getComputedStyle(e).display, visibility:getComputedStyle(e).visibility, '
                     'width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height}))')}
         expect(kind_control).to_have_attribute('role', 'combobox')
-        selector = dialog.locator('.ant-select-selector')
-        expect(selector).to_have_count(1)
-        expect(selector).to_be_visible()
-        selector.click()
+        expect(kind_control).to_have_count(1)
+        expect(kind_control).to_be_visible()
+        kind_control.click()
         controls = kind_control.get_attribute('aria-controls')
-        check(bool(controls), 'provider kind select has no controlled popup')
-        popup = page.locator('[id=' + json.dumps(controls) + ']').locator('..')
-        option = popup.locator('.ant-select-item-option').filter(
-            has_text=re.compile('^' + re.escape(caption(kind)) + '$'))
+        popup = page.get_by_role('listbox').last
+        expect(popup).to_be_visible()
+        option = popup.get_by_role('option', name=caption(kind), exact=True)
         expect(option).to_have_count(1)
         option.click()
         expect(kind_control).to_have_attribute('aria-expanded', 'false')
@@ -180,13 +184,12 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
         # The combobox shows that option's caption and no other, and reopening the popup marks
         # exactly that one option as selected.
         chosen = caption(kind)
-        expect(dialog.locator('.ant-select-selection-item')).to_have_count(1)
-        expect(dialog.locator('.ant-select-selection-item')).to_have_text(chosen)
-        selector.click()
-        popup = page.locator('[id=' + json.dumps(kind_control.get_attribute('aria-controls')) + ']').locator('..')
-        selected = popup.locator('.ant-select-item-option-selected')
+        expect(kind_control).to_contain_text(chosen)
+        kind_control.click()
+        popup = page.get_by_role('listbox').last
+        selected = popup.get_by_role('option', name=chosen, exact=True)
         expect(selected).to_have_count(1)
-        expect(selected).to_have_text(chosen)
+        expect(selected).to_have_attribute('aria-selected', 'true')
         page.keyboard.press('Escape')
         expect(kind_control).to_have_attribute('aria-expanded', 'false')
         assert_defaults(kind)

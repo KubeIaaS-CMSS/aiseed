@@ -3,6 +3,8 @@ package store
 import (
 	"encoding/json"
 
+	"gorm.io/gorm"
+
 	"aiseed.ai/aiseed/internal/accelerator"
 
 	"aiseed.ai/aiseed/pkg/topoparse"
@@ -37,6 +39,10 @@ type OnlineGPUGroup struct {
 // nowhere else. The splits add at
 // most a handful of rows per node and model.
 func (s *Store) OnlineGPUGroups() ([]OnlineGPUGroup, error) {
+	return s.onlineGPUGroups(s.reader())
+}
+
+func (s *Store) onlineGPUGroups(db *gorm.DB) ([]OnlineGPUGroup, error) {
 	var rows []struct {
 		OnlineGPUGroup
 		Ownership    string
@@ -46,16 +52,14 @@ func (s *Store) OnlineGPUGroups() ([]OnlineGPUGroup, error) {
 		Allowed      bool
 		Count        int
 	}
-	err := s.reader().Raw(`SELECT n.id AS node_id, n.framework AS framework, g.vendor AS vendor, g.name AS name,
+	err := db.Table("gpus AS g").Select(` n.id AS node_id, n.framework AS framework, g.vendor AS vendor, g.name AS name,
 		g.arch_id AS arch_id, g.compute_capability AS compute_capability,
 		g.ownership AS ownership, g.health_status AS health_status, g.foreign_processes <> '' AS held,
 		g.scheduling_stopped AS stopped, g.scheduling_allowed_at IS NOT NULL AS allowed,
-		COUNT(*) AS count, MAX(g.memory_total) AS max_memory
-		FROM gpus g JOIN nodes n ON n.id = g.node_id
-		WHERE n.state = ?
-		GROUP BY n.id, n.framework, g.vendor, g.name, g.arch_id, g.compute_capability,
-			g.ownership, g.health_status, g.foreign_processes <> '',
-			g.scheduling_stopped, g.scheduling_allowed_at IS NOT NULL`, NodeStateOnline).Scan(&rows).Error
+		COUNT(*) AS count, MAX(g.memory_total) AS max_memory`).Joins("JOIN nodes n ON n.id = g.node_id").Where("n.state = ?", NodeStateOnline).
+		Group(`n.id, n.framework, g.vendor, g.name, g.arch_id, g.compute_capability,
+ g.ownership, g.health_status, g.foreign_processes <> '',
+ g.scheduling_stopped, g.scheduling_allowed_at IS NOT NULL`).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

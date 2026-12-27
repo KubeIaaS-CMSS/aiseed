@@ -23,6 +23,11 @@ func (a *apiHandlers) schedulingHistory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	filter := store.SchedulingHistoryFilter{Before: before, Limit: limit}
+	filter.TenantID = requestTenantID(r.Context())
+	if filter.TenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return
+	}
 	query := r.URL.Query()
 	invalid := func(field, reason string) {
 		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, field+" "+reason, map[string]any{"field": field})
@@ -87,10 +92,15 @@ func (a *apiHandlers) schedulingHistory(w http.ResponseWriter, r *http.Request) 
 			params[i] = map[string]any{}
 		}
 		note(ev.DeploymentID)
-		note(store.EventForDeployment(ev.Data))
+		if target := store.EventForDeployment(ev.Data); target != 0 {
+			// Keep the id in the name lookup. DeploymentNamesForTenant will
+			// include a live or deleted target owned by this tenant and omit a
+			// known foreign target.
+			note(target)
+		}
 	}
 	// A failed attempt's coded reason, worded as the timeline words it.
-	limits, err := a.eventMemoryLimits(events, params)
+	limits, err := a.eventMemoryLimits(filter.TenantID, events, params)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -98,12 +108,12 @@ func (a *apiHandlers) schedulingHistory(w http.ResponseWriter, r *http.Request) 
 	for i, ev := range events {
 		eventRuntimeFailure(params[i], ev.InstanceUUID, limits)
 	}
-	names, err := a.d.Store.DeploymentNames(ids)
+	names, err := a.d.Store.DeploymentNamesForTenant(ids, filter.TenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	nodes, err := a.historyNodes(events, params)
+	nodes, err := a.historyNodes(filter.TenantID, events, params)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -119,10 +129,12 @@ func (a *apiHandlers) schedulingHistory(w http.ResponseWriter, r *http.Request) 
 			item.Deployment, item.DeploymentDeleted = name.Name, name.Deleted
 		}
 		if target := store.EventForDeployment(ev.Data); target != 0 {
-			item.Target = &dto.SchedulingHistoryDeployment{ID: target}
 			if name, ok := names[target]; ok {
-				item.Target.Name, item.Target.Deleted = name.Name, name.Deleted
+				item.Target = &dto.SchedulingHistoryDeployment{ID: target, Name: name.Name, Deleted: name.Deleted}
 			}
+		}
+		if item.Target == nil {
+			delete(item.Params, "for_deployment")
 		}
 		if actor, ok := item.Params["actor"].(string); ok {
 			item.Actor = actor

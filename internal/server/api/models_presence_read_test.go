@@ -25,6 +25,7 @@ func TestModelPresenceReadWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, node)
 	model, err := rig.st.UpsertModel(&store.Model{Source: "local", SourceID: "/m/presence", Name: "presence", README: "must not leave this read"})
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +46,9 @@ func TestModelPresenceReadWire(t *testing.T) {
 	}
 	user := store.User{Username: "presence-reader", PasswordHash: admin.PasswordHash, Role: "user"}
 	if err := rig.st.DB().Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.EnsureDefaultMembership(&user); err != nil {
 		t.Fatal(err)
 	}
 	login := rig.do("", http.MethodPost, "/api/v1/auth/login", `{"username":"presence-reader","password":"aiseed-test-password-2026"}`)
@@ -125,7 +129,7 @@ func TestModelPresenceReadIsTargetedAndUsesConstantBatchQueries(t *testing.T) {
 		queries.Store(0)
 		statements = nil
 		rec := httptest.NewRecorder()
-		f.handler.modelPresence(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models/presence?ids="+strings.Join(parts, ","), nil))
+		f.handler.modelPresence(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models/presence?ids="+strings.Join(parts, ","), nil))
 		var result map[uint]dto.ModelPresenceSummary
 		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
 			t.Fatalf("read=%d %s", rec.Code, rec.Body)
@@ -151,8 +155,11 @@ func TestModelPresenceReadIsTargetedAndUsesConstantBatchQueries(t *testing.T) {
 		t.Fatalf("off-page model leaked: %v", single)
 	}
 	many, all := read(occupied)
-	if few != 4 || many != few {
-		t.Fatalf("queries for one/two models = %d/%d; want fixed four", few, many)
+	// The tenant-scoped path keeps the same constant batch shape while adding
+	// one ownership and two grant reads; it must not grow with the number of
+	// models on the page.
+	if few != 7 || many != few {
+		t.Fatalf("queries for one/two models = %d/%d; want fixed seven", few, many)
 	}
 	for _, m := range models {
 		if m.Source != "local" {

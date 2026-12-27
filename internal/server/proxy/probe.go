@@ -75,7 +75,7 @@ func (p *Proxy) Probe(ctx context.Context, deploymentID uint, path string, paylo
 // sleep and node liveness. Its target has no alternate-replica retry attempt.
 func (p *Proxy) ProbeForInstance(ctx context.Context, deploymentID uint, instanceUUID, path string, payload map[string]any) ProbeReply {
 	ctx = probeAdmission(ctx, path)
-	dep, err := p.store.GetDeployment(deploymentID)
+	dep, err := p.deploymentForScope(keyScopeFrom(ctx), deploymentID)
 	if err != nil {
 		return ProbeReply{NoReplica: true}
 	}
@@ -144,7 +144,7 @@ func (p *Proxy) probeTarget(ctx context.Context, id uint) (servedName string, tg
 			}
 		}
 	}
-	dep, err := p.store.GetDeployment(id)
+	dep, err := p.deploymentForScope(keyScopeFrom(ctx), id)
 	if err != nil || dep == nil {
 		return "", target{}, false
 	}

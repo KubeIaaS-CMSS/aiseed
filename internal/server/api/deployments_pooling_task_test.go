@@ -42,7 +42,7 @@ func TestRawPoolingDeploymentMaterializesTask(t *testing.T) {
 			h := &apiHandlers{d: Deps{Store: st}}
 			body := fmt.Sprintf(`{"name":"raw-pooling","model_id":%d,"node_uuid":"pooling-node","engine":"vllm","image":"vllm/vllm-openai:v%s","quick_params":{"max_model_len":512}}`, model.ID, tc.version)
 			previewResponse := httptest.NewRecorder()
-			h.evaluate(previewResponse, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(previewResponse, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if previewResponse.Code != http.StatusOK {
 				t.Fatalf("evaluate=%d: %s", previewResponse.Code, previewResponse.Body.String())
 			}
@@ -58,7 +58,7 @@ func TestRawPoolingDeploymentMaterializesTask(t *testing.T) {
 				t.Errorf("pooling preview lost task intent: %v", argv)
 			}
 			response := httptest.NewRecorder()
-			h.createDeployment(response, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(response, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if response.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", response.Code, response.Body.String())
 			}

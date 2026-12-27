@@ -1051,6 +1051,8 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-bin", type=Path, default=ROOT / "bin/aiseed")
+    parser.add_argument("--browser-executable", type=Path,
+                        help="Chromium/Chrome executable; defaults to the installed Chrome channel")
     parser.add_argument("--artifact-dir", type=Path)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
     parser.add_argument("--session-idle-timeout", default="90s",
@@ -1090,7 +1092,11 @@ def main():
         report["health"] = server.start()
         report["base_url"], report["owned_server_pid"] = server.base, server.process.pid
         with sync_playwright() as play:
-            browser = play.chromium.launch(channel="chrome", headless=True)
+            browser = play.chromium.launch(
+                channel=None if args.browser_executable else "chrome",
+                executable_path=str(args.browser_executable) if args.browser_executable else None,
+                headless=True,
+            )
             context = browser.new_context(viewport=report["viewport"], locale="zh-CN" if args.locale == "zh" else "en-US", timezone_id="UTC")
             context.set_default_timeout(10000)
             report["browser_version"] = browser.version

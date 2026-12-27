@@ -16,7 +16,7 @@ func TestEvaluationBaseDistinguishesMissingFromStoreFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	s := New(Deps{Store: st})
+	s := New(Deps{Store: st, TenantID: testTenantIDContext(st)})
 	for _, id := range []uint{0, 98765} {
 		base, err := s.evaluationLaunchBase(id)
 		if err != nil || base != nil {

@@ -48,7 +48,7 @@ func TestDeleteImageRejectsOfficialAndRunningReference(t *testing.T) {
 	if err := s.DB().Create(image).Error; err != nil {
 		t.Fatal(err)
 	}
-	dep, err := s.CreateDeployment(&Deployment{State: "active"})
+	dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

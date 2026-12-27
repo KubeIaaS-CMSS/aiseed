@@ -22,7 +22,7 @@ func TestPreviousAttemptWireAfterRetryExhaustion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "exhausted", ServedName: "exhausted", State: store.DeployActive, NodeID: node.ID, Replicas: 2})
+	dep, err := f.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "exhausted", ServedName: "exhausted", State: store.DeployActive, NodeID: node.ID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestPreviousAttemptWireAfterRetryExhaustion(t *testing.T) {
 	}
 	check(instanceRequest(f.handler.getInstance, "exhausted-2", "").Body.Bytes(), true)
 	// A standalone JSON response must not smuggle the derived verdict into storage.
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/instances?q=healthy-sibling", nil)
+	req := tenantHTTPRequest(http.MethodGet, "/api/v1/instances?q=healthy-sibling", nil)
 	out := httptest.NewRecorder()
 	f.handler.listInstances(out, req)
 	if strings.Contains(out.Body.String(), `"previous_attempt"`) {

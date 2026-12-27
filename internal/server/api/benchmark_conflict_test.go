@@ -61,7 +61,8 @@ func (a *benchmarkAdmission) managedTarget(t *testing.T, name string) (*store.De
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := a.store.CreateDeployment(&store.Deployment{Name: name, ModelID: benchmarkChatModel(t, a.store, name).ID, ServedName: name + "-served", State: "active"})
+	grantTestNode(t, a.store, node)
+	dep, err := a.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ModelID: benchmarkChatModel(t, a.store, name).ID, ServedName: name + "-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func (a *benchmarkAdmission) activeRun(t *testing.T, run store.BenchmarkRun) *st
 
 func (a *benchmarkAdmission) create(t *testing.T, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1/api/v1/benchmarks", strings.NewReader(body))
+	req := tenantHTTPRequest(http.MethodPost, "http://127.0.0.1:1/api/v1/benchmarks", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+a.token)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -131,7 +132,7 @@ func TestBenchmarkAdmissionFlagsEachKindOfOverlap(t *testing.T) {
 	firstDeployment, sharedNode := a.managedTarget(t, "node-a")
 	// A second deployment on the same node is the gap the older checks had:
 	// nothing about the load origin or the target deployment matches.
-	secondDeployment, err := a.store.CreateDeployment(&store.Deployment{Name: "second", ModelID: firstDeployment.ModelID, ServedName: "second-served", State: "active"})
+	secondDeployment, err := a.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "second", ModelID: firstDeployment.ModelID, ServedName: "second-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

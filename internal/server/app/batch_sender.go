@@ -18,7 +18,7 @@ type batchSender struct {
 }
 
 func (s batchSender) Send(ctx context.Context, owner batch.Owner, path string, body []byte) batch.Reply {
-	r := s.proxy.Do(ctx, uxrecord.Caller{APIKeyID: owner.APIKeyID, UserID: owner.UserID, Source: uxrecord.SourceBatch}, path, body, proxy.WithPriorityClass(owner.PriorityClass))
+	r := s.proxy.Do(ctx, uxrecord.Caller{TenantID: owner.TenantID, APIKeyID: owner.APIKeyID, UserID: owner.UserID, Source: uxrecord.SourceBatch}, path, body, proxy.WithPriorityClass(owner.PriorityClass))
 	return batch.Reply{Status: r.Status, RequestID: r.RequestID, Body: r.Body, RetryAfter: r.RetryAfter, TooLarge: r.TooLarge, Err: r.Err}
 }
 
@@ -40,6 +40,6 @@ func priorityClassExists(st *store.Store) batch.PriorityClasses {
 func batchAuth(px *proxy.Proxy) batch.Authenticate {
 	return func(r *http.Request) (batch.Owner, bool) {
 		caller, ok := px.Identify(r)
-		return batch.Owner{UserID: caller.UserID, APIKeyID: caller.APIKeyID}, ok
+		return batch.Owner{TenantID: caller.TenantID, UserID: caller.UserID, APIKeyID: caller.APIKeyID}, ok
 	}
 }

@@ -30,7 +30,7 @@ func TestTemplateExportRejectsPartialAndMixedBoundCards(t *testing.T) {
 				node.GPUs = node.GPUs[:1]
 			}
 			mustCreateRow(t, f.st.DB().Save(node).Error)
-			if _, err := loadTemplateSource(f.st, f.deployment.ID, nil); err == nil {
+			if _, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil); err == nil {
 				t.Fatal("accepted incomplete or heterogeneous facts as two identical tested cards")
 			}
 		})
@@ -57,7 +57,7 @@ func TestTemplateExportRefusesSavedEditsThatTheInstanceHasNotRun(t *testing.T) {
 			if err := f.st.EditDeployment(read, nil, store.DeploymentEdit{Next: &next, Apply: store.EditApplyNone}); err != nil {
 				t.Fatal(err)
 			}
-			_, err = loadTemplateSource(f.st, read.ID, nil)
+			_, err = loadTemplateSource(f.st, f.deployment.TenantID, read.ID, nil)
 			assertTemplateReason(t, err, templateexport.ReasonLaunchChanged)
 		})
 	}
@@ -67,7 +67,7 @@ func TestTemplateExportRequiresTheImmutableExecutableAndRechecksAfterProbing(t *
 	t.Run("missing executable", func(t *testing.T) {
 		f := newTemplateFixture(t)
 		mustCreateRow(t, f.st.DB().Model(&store.Instance{}).Where("id = ?", f.instance.ID).Update("spec", "").Error)
-		_, err := loadTemplateSource(f.st, f.deployment.ID, nil)
+		_, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil)
 		assertTemplateReason(t, err, templateexport.ReasonLaunchMissing)
 	})
 	t.Run("changed while probing", func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestTemplateExportRequiresTheImmutableExecutableAndRechecksAfterProbing(t *
 			f.update(t, "extra_args", "--seed 999")
 			return templateexport.ProbeReply{HTTPStatus: 200, InstanceUUID: f.instance.UUID}
 		}}
-		_, err := exporter.Export(context.Background(), f.deployment.ID, nil)
+		_, err := exporter.Export(context.Background(), f.deployment.TenantID, f.deployment.ID, nil)
 		assertTemplateReason(t, err, templateexport.ReasonLaunchChanged)
 	})
 }
@@ -102,7 +102,7 @@ func TestTemplateExportUsesTheExecutedSnapshotAfterCatalogChanges(t *testing.T) 
 	// A later catalog sync may remove/rename that spec and change its launch.
 	mustCreateRow(t, f.st.DB().Model(&store.InferenceSpecRow{}).Where("model_id = ?", row.ID).Updates(map[string]any{"name": "replacement", "pre_start_argv": `["echo","changed"]`, "weight_sources": `[{"provider":"huggingface","repo_id":"changed/weights"}]`}).Error)
 	mustCreateRow(t, f.st.DB().Model(&store.InferenceModel{}).Where("id = ?", row.ID).Update("unsupported", `[{"gpus":{"vendor":"nvidia","name":"^NVIDIA H20$"},"reason":"changed rule"}]`).Error)
-	source, err := loadTemplateSource(f.st, f.deployment.ID, nil)
+	source, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestTemplateExportSupportsAnExecutedCallableWithoutTopologyFlags(t *testing
 	exporter := catalogTemplates{store: f.st, probe: func(_ context.Context, _ uint, instance, _ string, _ map[string]any) templateexport.ProbeReply {
 		return templateexport.ProbeReply{HTTPStatus: 200, InstanceUUID: instance}
 	}}
-	out, err := exporter.Export(context.Background(), f.deployment.ID, nil)
+	out, err := exporter.Export(context.Background(), f.deployment.TenantID, f.deployment.ID, nil)
 	if err != nil || !out.Verified || !out.Saveable {
 		t.Fatalf("executed callable export: %+v %v", out, err)
 	}
@@ -219,7 +219,7 @@ func TestTemplateExportDoesNotRestoreExplicitlyUnsetEnvironment(t *testing.T) {
 	f.installSnapshot(t, deploy.CatalogSelection{Env: map[string]string{"REMOVED": "template-value", "SERVICE_PORT": "${API_PORT}"}})
 	f.update(t, "container_overrides", `{"env":{"HF_TOKEN":"secret"},"env_unset":["REMOVED"]}`)
 	f.persistRuntimeLaunchAt(t, 31001)
-	source, err := loadTemplateSource(f.st, f.deployment.ID, []string{"REMOVED"})
+	source, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, []string{"REMOVED"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestTemplateExportUsesCapturedTensorParallelismRatherThanGPUCount(t *testin
 	f := newTemplateFixture(t)
 	f.update(t, "quick_params", `{"max_model_len":4096,"gpu_memory_utilization":0.9,"data_parallel_size":2}`)
 	f.persistAllocatedRuntimeLaunch(t, 30000, []int{0, 1}, parallelism.Spec{TP: 1, PP: 1, NNodes: 1})
-	source, err := loadTemplateSource(f.st, f.deployment.ID, nil)
+	source, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestTemplateExportKeepsUnsetTemplateDefaultsOutWhenUserEnvIsExcluded(t *tes
 	f.update(t, "container_overrides", `{"env_unset":["REPLACED"],"env":{"REPLACED":"new-user-value"}}`)
 	f.persistRuntimeLaunch(t)
 	for _, include := range [][]string{nil, {"REPLACED"}} {
-		source, err := loadTemplateSource(f.st, f.deployment.ID, include)
+		source, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, include)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -286,7 +286,7 @@ func TestTemplateExportRejectsChecksFromAnotherReplica(t *testing.T) {
 	exporter := catalogTemplates{store: f.st, probe: func(context.Context, uint, string, string, map[string]any) templateexport.ProbeReply {
 		return templateexport.ProbeReply{HTTPStatus: 200, InstanceUUID: "another-replica"}
 	}}
-	out, err := exporter.Export(context.Background(), f.deployment.ID, nil)
+	out, err := exporter.Export(context.Background(), f.deployment.TenantID, f.deployment.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestTemplateExportAcceptsAliasLessInstancesWhicheverWayTheyWereNamed(t *tes
 			if got := deploy.ServedModelName(desired.ResolvedLaunch); got != want {
 				t.Fatalf("fixture launch names the model %q, want %q: %v", got, want, desired.Argv)
 			}
-			if _, err := loadTemplateSource(f.st, f.deployment.ID, nil); err != nil {
+			if _, err := loadTemplateSource(f.st, f.deployment.TenantID, f.deployment.ID, nil); err != nil {
 				t.Fatalf("export refused the instance's own launch: %v", err)
 			}
 		})

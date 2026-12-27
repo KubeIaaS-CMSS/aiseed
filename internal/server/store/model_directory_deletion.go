@@ -15,20 +15,28 @@ func (m ModelFile) AdoptedDirectory() bool {
 	return m.Acquisition == proto.ModelAcquireRegistered || m.Acquisition == proto.ModelAcquireImported
 }
 
+// HasDirectoryDeletionIntent distinguishes the authoritative directory from
+// individual cache evictions. Shared directories persist their executor.
+func (m ModelFile) HasDirectoryDeletionIntent() bool {
+	return m.State == proto.MFDeleting && m.TransferID != "" &&
+		((m.NodeID == 0 && m.WriterNodeID != 0) || (m.NodeID != 0 && m.AdoptedDirectory()))
+}
+
 // DirectoryDeletionTarget snapshots the selected executor and shared root
 // before inspection. Shared configuration is compared in the intent transaction;
 // once committed, the pending deletion fences changes to its effective path.
 type DirectoryDeletionTarget struct {
-	NodeID  uint
-	Storage Storage
-	Root    string
+	NodeID   uint
+	Storage  Storage
+	Root     string
+	TenantID uint // Recheck request grants at the same boundary as the intent.
 }
 
 // BeginDirectoryDeletion withdraws the inspected directory and its current
 // caches atomically, before any remote mutation. The caller holds its resource
 // reservation; subsequent readers also see the durable deleting states.
 func (s *Store) BeginDirectoryDeletion(expected ModelFile, target DirectoryDeletionTarget) (*ModelFile, error) {
-	if !expected.AdoptedDirectory() || target.NodeID == 0 || (expected.NodeID != 0 && expected.NodeID != target.NodeID) {
+	if target.NodeID == 0 || (expected.NodeID != 0 && (!expected.AdoptedDirectory() || expected.NodeID != target.NodeID)) {
 		return nil, ErrStateChanged
 	}
 	if expected.State == proto.MFDeleting {
@@ -36,7 +44,7 @@ func (s *Store) BeginDirectoryDeletion(expected ModelFile, target DirectoryDelet
 		if err != nil {
 			return nil, err
 		}
-		if !sameModelFileIdentity(expected, *current) || current.TransferID == "" {
+		if !sameModelFileIdentity(expected, *current) || !current.HasDirectoryDeletionIntent() {
 			return nil, ErrStateChanged
 		}
 		return current, nil
@@ -54,8 +62,16 @@ func (s *Store) BeginDirectoryDeletion(expected ModelFile, target DirectoryDelet
 		}
 		rows := []ModelFile{*current}
 		if current.NodeID == 0 {
+			if err := checkSharedModelRemovalPaths(tx, *current); err != nil {
+				return err
+			}
 			if err := tx.Where("model_id = ? AND storage_id = ?", current.ModelID, current.StorageID).Find(&rows).Error; err != nil {
 				return err
+			}
+			if target.TenantID != 0 {
+				if err := checkSharedDirectoryDeletionGrants(tx, target, current.ID, rows); err != nil {
+					return err
+				}
 			}
 		}
 		for _, row := range rows {
@@ -87,7 +103,8 @@ func (s *Store) BeginDirectoryDeletion(expected ModelFile, target DirectoryDelet
 // retries thereafter name one exact row; heartbeat traffic never scans it.
 func (s *Store) PendingDirectoryDeletions() ([]ModelFile, error) {
 	var rows []ModelFile
-	err := s.db.Where("state = ? AND acquisition IN ?", proto.MFDeleting, []string{proto.ModelAcquireRegistered, proto.ModelAcquireImported}).Order("id asc").Find(&rows).Error
+	err := s.db.Where("state = ? AND transfer_id <> '' AND ((node_id = 0 AND writer_node_id <> 0) OR (node_id <> 0 AND acquisition IN ?))",
+		proto.MFDeleting, []string{proto.ModelAcquireRegistered, proto.ModelAcquireImported}).Order("id asc").Find(&rows).Error
 	return rows, err
 }
 

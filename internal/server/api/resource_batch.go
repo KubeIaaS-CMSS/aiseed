@@ -72,7 +72,7 @@ func (a *apiHandlers) modelBatchIDs(r *http.Request, req dto.BatchRequest) ([]ui
 	if err != nil {
 		return nil, err
 	}
-	models, err := a.d.Store.ListModels()
+	models, err := a.modelsForRequest(r.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (a *apiHandlers) deploymentBatchIDs(r *http.Request, req dto.BatchRequest) 
 	if err != nil {
 		return nil, err
 	}
-	rows, deps, _, err := a.listRows()
+	rows, deps, _, err := a.listRowsForContext(r.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +170,7 @@ func (a *apiHandlers) modelBatch(w http.ResponseWriter, r *http.Request, preview
 	if preview {
 		items := make([]dto.BatchItem, 0, len(ids))
 		for _, id := range ids {
-			model, err := service.CheckModelRegistrationDeletion(id)
+			model, err := service.CheckModelRegistrationDeletion(r.Context(), id)
 			item := dto.BatchItem{ID: id, Status: "eligible"}
 			if model != nil {
 				item.Name = model.Name
@@ -214,7 +214,7 @@ func (a *apiHandlers) batchDeploymentAction(action string, preview bool) http.Ha
 		if preview {
 			items := make([]dto.BatchItem, 0, len(ids))
 			for _, id := range ids {
-				dep, err := service.CheckLifecycle(id, action)
+				dep, err := service.CheckLifecycle(r.Context(), id, action)
 				item := dto.BatchItem{ID: id, Status: "eligible"}
 				if dep != nil {
 					item.Name = dep.Name

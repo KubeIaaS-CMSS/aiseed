@@ -22,7 +22,7 @@ func TestModelListWithoutPageAppliesFiltersAndOrder(t *testing.T) {
 		"source_id=qwen/QWEN3-8B", "source_id=org/nothing", "sort=published_at", "",
 	} {
 		rec := httptest.NewRecorder()
-		f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models?"+query, nil))
+		f.handler.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models?"+query, nil))
 		var full []dto.Model
 		if err := unmarshalList(rec.Body.Bytes(), &full); err != nil {
 			t.Fatalf("%s: %v %s", query, err, rec.Body.String())
@@ -41,7 +41,7 @@ func TestModelListWithoutPageAppliesFiltersAndOrder(t *testing.T) {
 	}
 	// Unpaged rows stay whole: the presence list is not cut to a summary.
 	rec := httptest.NewRecorder()
-	f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models?q=qwen", nil))
+	f.handler.listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models?q=qwen", nil))
 	var full []dto.Model
 	if err := unmarshalList(rec.Body.Bytes(), &full); err != nil || len(full) != 1 || len(full[0].Nodes) == 0 {
 		t.Fatalf("q=qwen unpaged = %s", rec.Body.String())

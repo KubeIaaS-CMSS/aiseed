@@ -74,10 +74,12 @@ func imageCopyFixture(t *testing.T, name string) (*Controller, *store.Store, *st
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, target.ID)
 	holder, err := st.RegisterNode(name+"-holder", store.HashToken(name+"h"), name+"-holder")
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, holder.ID)
 	// Both agents reported their management address: the path a copy between
 	// two nodes takes is decided from it.
 	for i, node := range []*store.Node{target, holder} {
@@ -116,7 +118,7 @@ func imageCopyFixture(t *testing.T, name string) (*Controller, *store.Store, *st
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: target.ID, State: proto.MFPresent, Path: "/models/" + name}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: name, ModelID: model.ID, NodeID: target.ID, ServedName: name, Engine: "vllm", State: "active",
 		Image: image.ImageRef, Placement: `{"tp":1,"gpus":[0]}`, QuickParams: `{"max_model_len":512}`,
 	})
@@ -337,6 +339,7 @@ func anotherHolder(t *testing.T, st *store.Store, hub *copyTestHub, image *store
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node.ID)
 	if err := st.DB().Model(node).Update("network_inventory", managementInventoryJSON(t, ip)).Error; err != nil {
 		t.Fatal(err)
 	}

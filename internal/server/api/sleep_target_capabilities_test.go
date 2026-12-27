@@ -25,7 +25,7 @@ func TestSleepTargetPolicyUsesSelectedGPUOnMixedNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	setSleepFixtureGPUVendor(t, f, f.node.GPUs[0].ID, "amd")
-	dep := f.deployment(t, &store.Deployment{Name: "mixed", ServedName: "mixed", Engine: "vllm", Sleepable: true})
+	dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "mixed", ServedName: "mixed", Engine: "vllm", Sleepable: true})
 	inst := f.instance(t, dep, "mixed-nv", 0)
 	if err := f.st.DB().Model(&store.Instance{}).Where("id = ?", inst.ID).Update("GPUIndexes", "[1]").Error; err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestSleepTargetPolicyRefusesRestrictedVendorSleepButAllowsWake(t *testing.T
 		t.Run(vendor, func(t *testing.T) {
 			f := newSleepFixture(t)
 			setSleepFixtureGPUVendor(t, f, f.node.GPUs[0].ID, vendor)
-			dep := f.deployment(t, &store.Deployment{
+			dep := f.deployment(t, &store.Deployment{TenantID: 1,
 				Name: "legacy-" + vendor, ServedName: "legacy-" + vendor, Engine: "vllm",
 				Sleepable: true, DesiredSleep: 1,
 			})
@@ -85,7 +85,7 @@ func TestSleepTargetPolicyRefusesRestrictedVendorSleepButAllowsWake(t *testing.T
 func TestInstanceSleepTargetPolicyRejectsRestrictedVendorWithoutChangingIntentAndAllowsWake(t *testing.T) {
 	f := newSleepFixture(t)
 	setSleepFixtureGPUVendor(t, f, f.node.GPUs[0].ID, "apple")
-	dep := f.deployment(t, &store.Deployment{
+	dep := f.deployment(t, &store.Deployment{TenantID: 1,
 		Name: "legacy-amd-instance", ServedName: "legacy-amd-instance", Engine: "vllm",
 		Sleepable: true, DesiredSleep: 1,
 	})
@@ -139,7 +139,7 @@ func TestSleepTargetUnresolvedSelectionFailsClosedOnlyWhenNodeHasRestrictedVendo
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSleepFixture(t)
 			setSleepFixtureGPUVendor(t, f, f.node.GPUs[0].ID, tc.vendor)
-			dep := f.deployment(t, &store.Deployment{Name: "unresolved", ServedName: "unresolved", Engine: "vllm", Sleepable: true})
+			dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "unresolved", ServedName: "unresolved", Engine: "vllm", Sleepable: true})
 			inst := f.instance(t, dep, "unresolved-1", 0)
 			if err := f.st.DB().Model(&store.Instance{}).Where("id = ?", inst.ID).Update("GPUIndexes", tc.indexes).Error; err != nil {
 				t.Fatal(err)

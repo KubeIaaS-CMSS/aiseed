@@ -63,16 +63,43 @@ func DecryptAIKey(box *auth.Secretbox, value string) (string, error) {
 // CreateAIConfig stores an LLM endpoint config. If it's the first or marked
 // default, it becomes the default (unsetting others).
 func (s *Store) CreateAIConfig(c *AIConfig) (*AIConfig, error) {
+	if c == nil {
+		return nil, ErrNotFound
+	}
+	// Legacy single-tenant writers explicitly create in the installation's
+	// default tenant. Unassigned rows are never shared by read-time fallback.
+	if c.TenantID == 0 {
+		tenant, err := ensureDefaultTenant(s.db)
+		if err != nil {
+			return nil, err
+		}
+		c.TenantID = tenant.ID
+	}
+	return s.createAIConfig(c, c.TenantID)
+}
+
+// CreateAIConfigForTenant stores an integration owned by tenantID.
+func (s *Store) CreateAIConfigForTenant(tenantID uint, c *AIConfig) (*AIConfig, error) {
+	if c == nil || tenantID == 0 {
+		return nil, ErrNotFound
+	}
+	c.TenantID = tenantID
+	return s.createAIConfig(c, tenantID)
+}
+
+func (s *Store) createAIConfig(c *AIConfig, tenantID uint) (*AIConfig, error) {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&AIConfig{}).Count(&count).Error; err != nil {
+		query := tx.Model(&AIConfig{}).Where("tenant_id = ?", tenantID)
+		if err := query.Count(&count).Error; err != nil {
 			return err
 		}
 		if count == 0 {
 			c.IsDefault = true
 		}
 		if c.IsDefault {
-			if err := tx.Model(&AIConfig{}).Where("is_default = ?", true).Update("is_default", false).Error; err != nil {
+			query = tx.Model(&AIConfig{}).Where("tenant_id = ? AND is_default = ?", tenantID, true)
+			if err := query.Update("is_default", false).Error; err != nil {
 				return err
 			}
 		}
@@ -95,6 +122,15 @@ func (s *Store) ListAIConfigs() ([]AIConfig, error) {
 	return cs, err
 }
 
+func (s *Store) ListAIConfigsForTenant(tenantID uint) ([]AIConfig, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var cs []AIConfig
+	err := s.db.Where("tenant_id = ?", tenantID).Order("id desc").Find(&cs).Error
+	return cs, err
+}
+
 // ListAIDeploymentSources returns deployment rows for the AI assistant picker.
 // The API layer applies the inference contract and lifecycle rules; keeping
 // the broad deployment read here avoids adding another direct ListDeployments
@@ -102,6 +138,15 @@ func (s *Store) ListAIConfigs() ([]AIConfig, error) {
 func (s *Store) ListAIDeploymentSources() ([]Deployment, error) {
 	var deployments []Deployment
 	err := s.db.Order("id desc").Find(&deployments).Error
+	return deployments, err
+}
+
+func (s *Store) ListAIDeploymentSourcesForTenant(tenantID uint) ([]Deployment, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var deployments []Deployment
+	err := s.db.Where("tenant_id = ?", tenantID).Order("id desc").Find(&deployments).Error
 	return deployments, err
 }
 
@@ -129,6 +174,21 @@ func (s *Store) DefaultAIConfig() (*AIConfig, error) {
 	return &c, nil
 }
 
+func (s *Store) DefaultAIConfigForTenant(tenantID uint) (*AIConfig, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var c AIConfig
+	err := s.db.Where("tenant_id = ? AND is_default = ?", tenantID, true).First(&c).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 // AIConfigByID reads one config, or ErrNotFound.
 func (s *Store) AIConfigByID(id uint) (*AIConfig, error) {
 	var c AIConfig
@@ -136,6 +196,20 @@ func (s *Store) AIConfigByID(id uint) (*AIConfig, error) {
 		return nil, ErrNotFound
 	}
 	if err := s.db.First(&c, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (s *Store) AIConfigByIDForTenant(id, tenantID uint) (*AIConfig, error) {
+	var c AIConfig
+	if id == 0 || tenantID == 0 {
+		return nil, ErrNotFound
+	}
+	if err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&c).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrNotFound
 		}
@@ -169,12 +243,27 @@ type AIConfigPatch struct {
 // because a second default is the only way to move the assistant elsewhere and
 // removing a service is the way to stop using the assistant.
 func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) {
+	return s.updateAIConfig(id, 0, patch)
+}
+
+func (s *Store) UpdateAIConfigForTenant(id, tenantID uint, patch AIConfigPatch) (*AIConfig, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return s.updateAIConfig(id, tenantID, patch)
+}
+
+func (s *Store) updateAIConfig(id, tenantID uint, patch AIConfigPatch) (*AIConfig, error) {
 	var out AIConfig
 	if id == 0 {
 		return nil, ErrNotFound
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.First(&out, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		query := tx
+		if tenantID != 0 {
+			query = query.Where("tenant_id = ?", tenantID)
+		}
+		if err := query.First(&out, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
@@ -220,14 +309,16 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 		}
 		if patch.IsDefault != nil {
 			if *patch.IsDefault {
-				if err := tx.Model(&AIConfig{}).Where("is_default = ? AND id <> ?", true, id).Update("is_default", false).Error; err != nil {
+				q := tx.Model(&AIConfig{}).Where("tenant_id = ? AND is_default = ? AND id <> ?", out.TenantID, true, id)
+				if err := q.Update("is_default", false).Error; err != nil {
 					return err
 				}
 			}
 			updates["is_default"] = *patch.IsDefault
 		}
 		if len(updates) > 0 {
-			if err := tx.Model(&AIConfig{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			q := tx.Model(&AIConfig{}).Where("id = ? AND tenant_id = ?", id, out.TenantID)
+			if err := q.Updates(updates).Error; err != nil {
 				return err
 			}
 		}
@@ -250,18 +341,34 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 // back so the console can say which service the assistant moved to instead of
 // letting the privacy notice change host unannounced.
 func (s *Store) DeleteAIConfig(id uint) (uint, error) {
+	return s.deleteAIConfig(id, 0)
+}
+
+func (s *Store) DeleteAIConfigForTenant(id, tenantID uint) (uint, error) {
+	if tenantID == 0 {
+		return 0, ErrTenantContextRequired
+	}
+	return s.deleteAIConfig(id, tenantID)
+}
+
+func (s *Store) deleteAIConfig(id, tenantID uint) (uint, error) {
 	var promoted uint
 	if id == 0 {
 		return 0, ErrNotFound
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var row AIConfig
-		if err := tx.First(&row, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		query := tx
+		if tenantID != 0 {
+			query = query.Where("tenant_id = ?", tenantID)
+		}
+		if err := query.First(&row, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
 		}
-		deleted := tx.Delete(&AIConfig{}, id)
+		deleteQuery := tx.Where("id = ? AND tenant_id = ?", id, row.TenantID)
+		deleted := deleteQuery.Delete(&AIConfig{})
 		if deleted.Error != nil {
 			return deleted.Error
 		}
@@ -272,7 +379,8 @@ func (s *Store) DeleteAIConfig(id uint) (uint, error) {
 			return nil
 		}
 		var survivor AIConfig
-		err := tx.Order("id desc").First(&survivor).Error
+		survivorQuery := tx.Where("tenant_id = ?", row.TenantID).Order("id desc")
+		err := survivorQuery.First(&survivor).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// The last service is gone: nothing is configured, which is a
 			// state the product supports.

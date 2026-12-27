@@ -73,7 +73,7 @@ func respStatus(r *http.Response) any {
 func TestCollectorMetricsReachAuthenticatedAPI(t *testing.T) {
 	env := testenv.New(t)
 	node := env.AddNode("metrics-node", testenv.WithGPUs(1, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"))
-	node.Prober.SetMetrics([]gpu.Metric{{Index: 0, UUID: "metric-gpu-0", Vendor: "nvidia", Values: map[string]float64{"aiseed_gpu_utilization": 73}}})
+	node.Prober.SetMetrics([]gpu.Metric{{Index: 0, UUID: "GPU-metrics-node-0", Vendor: "nvidia", Values: map[string]float64{"aiseed_gpu_utilization": 73}}})
 	env.WaitNodeOnline(t, "metrics-node")
 	api := env.API(t)
 	var last []apiwire.MetricSeries

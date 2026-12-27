@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 
 	"github.com/go-chi/chi/v5"
 
@@ -28,7 +30,7 @@ func (a *apiHandlers) listModels(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	models, err := a.d.Store.ListModels()
+	models, err := a.modelsForRequest(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -100,6 +102,7 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 		Source: req.Source, SourceID: req.SourceID, Revision: req.Revision,
 		Name: req.Name, Arch: req.Arch,
 	}
+	entity.TenantID = requestTenantID(r.Context())
 	// A browser can reach Hugging Face through the operator's local proxy even
 	// when the control-plane server cannot. Keep that metadata and avoid
 	// repeating the remote fetch, which otherwise blocks registration until the
@@ -150,6 +153,10 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelIDInvalid, "invalid model id", nil)
 		return
 	}
+	if _, err := a.modelForRequest(r.Context(), id); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	ids, err := relatedDeletionIDs(r)
 	if err != nil {
 		writeRelatedDeletionInputError(w)
@@ -187,6 +194,10 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 // and input modalities. Empty operations are accepted, but they mean "none
 // declared": the next template deployment of the model fills them again.
 func (a *apiHandlers) updateModelInferenceConfig(w http.ResponseWriter, r *http.Request) {
+	if _, err := a.modelForRequest(r.Context(), parseUint(chi.URLParam(r, "id"))); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	var req struct {
 		Operations      []inferenceapi.Operation `json:"operations"`
 		InputModalities []string                 `json:"input_modalities"`
@@ -227,7 +238,7 @@ func (a *apiHandlers) updateModelInferenceConfig(w http.ResponseWriter, r *http.
 
 func (a *apiHandlers) getModel(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	m, err := a.d.Store.GetModel(id)
+	m, err := a.modelForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -242,11 +253,27 @@ func (a *apiHandlers) syncModelToNode(w http.ResponseWriter, r *http.Request) {
 	}
 	id := parseUint(chi.URLParam(r, "id"))
 	nodeUUID := chi.URLParam(r, "uuid")
+	if a.d.Store != nil {
+		if _, err := a.modelForRequest(r.Context(), id); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+		if _, err := a.nodeForRequest(r, nodeUUID, store.GrantActionUse); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+	}
 	var req struct {
 		SourceNode   string `json:"source_node"`
 		RateLimitKiB *int   `json:"rate_limit_kib_s"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+	if a.d.Store != nil && strings.TrimSpace(req.SourceNode) != "" {
+		if _, err := a.nodeForRequest(r, req.SourceNode, store.GrantActionUse); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+	}
 	rate := -1
 	if req.RateLimitKiB != nil {
 		rate = *req.RateLimitKiB
@@ -255,7 +282,11 @@ func (a *apiHandlers) syncModelToNode(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelSyncUnavailable, "rate_limit_kib_s must be non-negative", nil)
 		return
 	}
-	mf, err := a.d.ModelTransfers.Sync(r.Context(), id, nodeUUID, req.SourceNode, rate)
+	var (
+		mf  *store.ModelFile
+		err error
+	)
+	mf, err = a.d.ModelTransfers.SyncForTenant(r.Context(), requestTenantID(r.Context()), id, nodeUUID, req.SourceNode, rate)
 	if err != nil {
 		writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
 		return
@@ -276,8 +307,24 @@ func (a *apiHandlers) probeModelToNode(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelSyncUnavailable, "source_node is required for direct model probe", nil)
 		return
 	}
-	if err := a.d.ModelTransfers.Probe(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"), req.SourceNode); err != nil {
-		writeErr(w, http.StatusConflict, err)
+	if a.d.Store != nil {
+		if _, err := a.modelForRequest(r.Context(), parseUint(chi.URLParam(r, "id"))); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+		if _, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionUse); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+		if _, err := a.nodeForRequest(r, req.SourceNode, store.GrantActionUse); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+	}
+	var probeErr error
+	probeErr = a.d.ModelTransfers.ProbeForTenant(r.Context(), requestTenantID(r.Context()), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"), req.SourceNode)
+	if probeErr != nil {
+		writeErr(w, http.StatusConflict, probeErr)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"state": "ready"})
@@ -290,7 +337,21 @@ func (a *apiHandlers) cancelModelSync(w http.ResponseWriter, r *http.Request) {
 	}
 	id := parseUint(chi.URLParam(r, "id"))
 	nodeUUID := chi.URLParam(r, "uuid")
-	mf, err := a.d.ModelTransfers.Cancel(r.Context(), id, nodeUUID)
+	if a.d.Store != nil {
+		if _, err := a.modelForRequest(r.Context(), id); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+		if _, err := a.nodeForRequest(r, nodeUUID, store.GrantActionUse); err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+	}
+	var (
+		mf  *store.ModelFile
+		err error
+	)
+	mf, err = a.d.ModelTransfers.CancelForTenant(r.Context(), requestTenantID(r.Context()), id, nodeUUID)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
@@ -360,10 +421,77 @@ func (a *apiHandlers) modelDeletionPreview(w http.ResponseWriter, r *http.Reques
 		writeProductError(w, http.StatusBadRequest, ErrorModelIDInvalid, "invalid model id", nil)
 		return
 	}
-	rows, err := a.d.Store.ModelDeletionPlan(id)
+	rows, err := a.d.Store.ModelDeletionPlanForTenant(id, requestTenantID(r.Context()))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, relatedDeletionDTO(rows, len(rows) == 0, true))
+}
+
+func requestTenantID(ctx context.Context) uint {
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok {
+		return 0
+	}
+	return principal.TenantID
+}
+
+func (a *apiHandlers) nodeForTenantID(uuid string, tenantID uint, action string) (*store.Node, error) {
+	return a.d.Store.NodeWithGPUsForTenant(uuid, tenantID, action)
+}
+
+func (a *apiHandlers) nodeForContext(ctx context.Context, uuid, action string) (*store.Node, error) {
+	return a.nodeForTenantID(uuid, requestTenantID(ctx), action)
+}
+
+// nodeForTenantIDByID is the ID-shaped counterpart used by read models that
+// already carry a node foreign key. The initial ID lookup only resolves the
+// UUID; the tenant-scoped lookup remains the authorization boundary.
+func (a *apiHandlers) nodeForTenantIDByID(id, tenantID uint) (*store.Node, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	if id == 0 {
+		return nil, store.ErrNotFound
+	}
+	node, err := a.d.Store.NodeByID(id)
+	if err != nil {
+		return nil, err
+	}
+	return a.d.Store.NodeWithGPUsForTenant(node.UUID, tenantID, store.GrantActionRead)
+}
+
+func (a *apiHandlers) modelForRequest(ctx context.Context, id uint) (*store.Model, error) {
+	return a.d.Store.GetModelForTenant(id, requestTenantID(ctx))
+}
+
+func (a *apiHandlers) deploymentForRequest(ctx context.Context, id uint) (*store.Deployment, error) {
+	return a.d.Store.GetDeploymentForTenant(id, requestTenantID(ctx))
+}
+
+// deploymentVisibleForRequest also recognizes a deleted deployment's
+// tenant-owned tombstone. Historical scheduling and sharing views retain
+// those rows by name, while live-resource handlers continue to use
+// deploymentForRequest and therefore return not found.
+func (a *apiHandlers) deploymentVisibleForRequest(ctx context.Context, id uint) bool {
+	tenantID := requestTenantID(ctx)
+	names, err := a.d.Store.DeploymentNamesForTenant([]uint{id}, tenantID)
+	if err != nil {
+		return false
+	}
+	_, ok := names[id]
+	return ok
+}
+
+func (a *apiHandlers) instanceForRequest(ctx context.Context, uuid string) (*store.Instance, error) {
+	return a.d.Store.InstanceByUUIDForTenant(uuid, requestTenantID(ctx))
+}
+
+func (a *apiHandlers) modelsForRequest(ctx context.Context, sourceIDs ...string) ([]store.Model, error) {
+	return a.d.Store.ListModelsForTenant(requestTenantID(ctx), sourceIDs...)
+}
+
+func (a *apiHandlers) modelFileAtForRequest(ctx context.Context, ref store.FileRef) (*store.ModelFile, error) {
+	return a.d.Store.ModelFileAtForTenant(ref, requestTenantID(ctx))
 }

@@ -38,7 +38,7 @@ func TestPlanLaunchPassesTheEffectiveImageToCompatibilityResolution(t *testing.T
 	}
 	controller := request
 	controller.APIPort = 31000
-	controller.Source = LaunchSourceFromDeployment(&store.Deployment{ID: 71, Image: image})
+	controller.Source = LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, ID: 71, Image: image})
 	preview := request
 	preview.Preview = true
 	preview.Source = LaunchSourceFromRequest(image, deploy.ContainerOverrides{}, deploy.ResourceLayer{})

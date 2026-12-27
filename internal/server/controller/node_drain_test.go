@@ -166,7 +166,7 @@ func TestCordonKeepsNewReplicasOffTheNode(t *testing.T) {
 	if _, err := st.SetNodeScheduling(host.UUID, store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("replicas", 2).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("replicas", 2).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(ctx, dep.ID); err != nil {

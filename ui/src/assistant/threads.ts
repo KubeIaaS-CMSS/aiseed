@@ -1,7 +1,7 @@
 import type { LiveStep } from "../components/AIAssistantParts";
 import type { AIChangeCard, AIStreamEvent, AIFinding, AIModelFit } from "../api";
 
-/** MAX_THREADS is how many threads a browser keeps per account; the oldest goes first. */
+/** MAX_THREADS is how many threads a browser keeps per tenant; the oldest goes first. */
 export const MAX_THREADS = 30;
 /** TITLE_LENGTH bounds a thread's title, taken from its first question. */
 export const TITLE_LENGTH = 40;
@@ -29,19 +29,20 @@ export interface StoredTurn {
   message?: string;
 }
 
-/** Thread is one conversation with the assistant, kept in this browser for one account. */
+/** Thread is one conversation with the assistant, kept in this browser for one account and tenant. */
 export interface Thread {
   id: string;
   userID: number;
+  tenantID: number;
   title: string;
   createdAt: number;
   updatedAt: number;
   turns: StoredTurn[];
 }
 
-/** ThreadDB is where the browser keeps an account's threads. */
+/** ThreadDB is where the browser keeps an account's threads, scoped by tenant. */
 export interface ThreadDB {
-  list(userID: number): Promise<Thread[]>;
+  list(userID: number, tenantID: number): Promise<Thread[]>;
   put(thread: Thread): Promise<void>;
   remove(ids: string[]): Promise<void>;
 }
@@ -70,8 +71,8 @@ export function overflow(threads: Thread[], limit = MAX_THREADS): string[] {
 export function memoryThreadDB(): ThreadDB {
   const rows = new Map<string, Thread>();
   return {
-    async list(userID) {
-      return [...rows.values()].filter((thread) => thread.userID === userID);
+    async list(userID, tenantID) {
+      return [...rows.values()].filter((thread) => thread.userID === userID && thread.tenantID === tenantID);
     },
     async put(thread) {
       rows.set(thread.id, thread);
@@ -84,7 +85,9 @@ export function memoryThreadDB(): ThreadDB {
 
 const DB_NAME = "aiseed-assistant";
 const STORE = "threads";
+const DB_VERSION = 2;
 const BY_USER = "userID";
+const BY_SCOPE = "userTenant";
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -108,17 +111,21 @@ function done(tx: IDBTransaction): Promise<void> {
  */
 export async function openThreadDB(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<ThreadDB> {
   if (!factory) throw new Error("IndexedDB is not available");
-  const open = factory.open(DB_NAME, 1);
+  const open = factory.open(DB_NAME, DB_VERSION);
   open.onupgradeneeded = () => {
-    const store = open.result.createObjectStore(STORE, { keyPath: "id" });
-    store.createIndex(BY_USER, BY_USER);
+    const db = open.result;
+    const store = db.objectStoreNames.contains(STORE)
+      ? open.transaction!.objectStore(STORE)
+      : db.createObjectStore(STORE, { keyPath: "id" });
+    if (!store.indexNames.contains(BY_USER)) store.createIndex(BY_USER, BY_USER);
+    if (!store.indexNames.contains(BY_SCOPE)) store.createIndex(BY_SCOPE, ["userID", "tenantID"]);
   };
   const db = await request(open);
   // Another tab upgrading the schema must not be blocked by this one.
   db.onversionchange = () => db.close();
   return {
-    async list(userID) {
-      return request(db.transaction(STORE).objectStore(STORE).index(BY_USER).getAll(userID)) as Promise<Thread[]>;
+    async list(userID, tenantID) {
+      return request(db.transaction(STORE).objectStore(STORE).index(BY_SCOPE).getAll([userID, tenantID])) as Promise<Thread[]>;
     },
     async put(thread) {
       const tx = db.transaction(STORE, "readwrite");

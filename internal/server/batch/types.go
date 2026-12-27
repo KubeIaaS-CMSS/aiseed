@@ -96,8 +96,9 @@ const (
 )
 
 // Owner is who a request acts for. A caller sees the files and batches its
-// user created; an administrator of the console (All) sees every user's.
+// user created; an administrator of the console (All) sees every user's within the active tenant.
 type Owner struct {
+	TenantID uint
 	UserID   uint
 	APIKeyID uint
 	All      bool
@@ -112,9 +113,18 @@ func (o Owner) Sees(userID, keyID uint) bool {
 	return o.All || (o.UserID == userID && (userID != 0 || o.APIKeyID == keyID))
 }
 
+// SeesTenant applies the tenant boundary before the principal check.
+func (o Owner) SeesTenant(tenantID, userID, keyID uint) bool {
+	if o.TenantID == 0 || o.TenantID != tenantID {
+		return false
+	}
+	return o.Sees(userID, keyID)
+}
+
 // File is a stored file's metadata.
 type File struct {
 	ID        string
+	TenantID  uint
 	UserID    uint
 	APIKeyID  uint
 	Purpose   string
@@ -128,6 +138,7 @@ type File struct {
 // Batch is a batch's state.
 type Batch struct {
 	ID               string
+	TenantID         uint
 	UserID           uint
 	APIKeyID         uint
 	Endpoint         string
@@ -189,7 +200,7 @@ type Warning struct {
 
 // Owner is the owner a batch acts for when it sends requests.
 func (b Batch) Owner() Owner {
-	return Owner{UserID: b.UserID, APIKeyID: b.APIKeyID, PriorityClass: b.PriorityClass}
+	return Owner{TenantID: b.TenantID, UserID: b.UserID, APIKeyID: b.APIKeyID, PriorityClass: b.PriorityClass}
 }
 
 // Progress is an executor checkpoint: the requests with a result so far and
@@ -226,23 +237,23 @@ var (
 // checkpoint, never per request.
 type Repo interface {
 	CreateFile(f File) error
-	GetFile(id string) (File, error)
 	ListFiles(owner Owner, purpose, after string, limit int) ([]File, error)
-	DeleteFile(id string) error
 	CreateBatch(b Batch) error
-	GetBatch(id string) (Batch, error)
 	ListBatchesAfter(owner Owner, after string, limit int) ([]Batch, error)
 	ListBatchesPage(owner Owner, statuses []string, offset, limit int) ([]Batch, int, error)
 	// CountByStatus counts the owner's batches in each of the statuses; a
 	// status with none is absent.
 	CountByStatus(owner Owner, statuses []string) (map[string]int, error)
 	Unfinished() ([]Batch, error)
-	Start(id string, at time.Time) (bool, error)
-	SaveProgress(id string, p Progress) error
-	RequestCancel(id string, at time.Time) (Batch, error)
-	BeginFinalize(id string, at time.Time) error
-	Finish(id string, f Finish) error
 	DeleteOutputsBefore(cutoff time.Time) ([]string, error)
+	GetFileForTenant(tenantID uint, id string) (File, error)
+	DeleteFileForTenant(tenantID uint, id string) error
+	GetBatchForTenant(tenantID uint, id string) (Batch, error)
+	StartForTenant(tenantID uint, id string, at time.Time) (bool, error)
+	SaveProgressForTenant(tenantID uint, id string, p Progress) error
+	RequestCancelForTenant(tenantID uint, id string, at time.Time) (Batch, error)
+	BeginFinalizeForTenant(tenantID uint, id string, at time.Time) error
+	FinishForTenant(tenantID uint, id string, f Finish) error
 }
 
 // ModelState is what a served model name is on the platform, judged from the
@@ -331,15 +342,10 @@ func (e ModelEntry) Serves(endpoint string) bool {
 	return false
 }
 
-// Models looks a served model name up among the platform's deployments, and
-// lists every name a batch can be sent to. Both answer from the same rule, so
-// the list a client chooses from and the check a create makes agree.
+// Models resolves served names within one tenant for creation and execution.
 type Models interface {
-	// Lookup is the name's entry, ModelUnknown when no deployment serves it.
-	Lookup(name string) (ModelEntry, error)
-	// List is every served name of a deployment that is not being deleted,
-	// none ModelUnknown, in the order of ModelStates and then by name.
-	List() ([]ModelEntry, error)
+	LookupForTenant(tenantID uint, name string) (ModelEntry, error)
+	ListForTenant(tenantID uint) ([]ModelEntry, error)
 }
 
 // Reply is what sending one request came to.

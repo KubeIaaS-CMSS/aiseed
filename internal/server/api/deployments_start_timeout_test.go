@@ -63,7 +63,7 @@ func TestDeploymentStartTimeoutRequestContract(t *testing.T) {
 			// not answer under the name the first holds.
 			creates++
 			body := fmt.Sprintf(`{"name":"timeout","served_name":"timeout-%d","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","quick_params":{}%s}`, creates, modelID, extra)
-			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			var out map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 				t.Fatalf("body is not JSON: %s", rec.Body)
@@ -76,7 +76,7 @@ func TestDeploymentStartTimeoutRequestContract(t *testing.T) {
 			t.Fatalf("out-of-range create = %d %v, want 400 %s", status, out, ErrorFieldInvalid)
 		}
 		var count int64
-		if err := st.DB().Model(&store.Deployment{}).Count(&count).Error; err != nil || count != 0 {
+		if err := st.DB().Model(&store.Deployment{TenantID: 1}).Count(&count).Error; err != nil || count != 0 {
 			t.Fatalf("a refused create stored %d deployments (err=%v)", count, err)
 		}
 

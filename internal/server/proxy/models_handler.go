@@ -30,7 +30,7 @@ func (p *Proxy) ModelsHandler() http.HandlerFunc {
 			OwnedBy string `json:"owned_by"`
 		}
 		out := []model{}
-		for _, name := range p.routes.servedNames(identity.Allows) {
+		for _, name := range p.routes.servedNamesForIdentity(identity) {
 			out = append(out, model{ID: name, Object: "model", OwnedBy: "aiseed"})
 		}
 		w.Header().Set("Content-Type", "application/json")

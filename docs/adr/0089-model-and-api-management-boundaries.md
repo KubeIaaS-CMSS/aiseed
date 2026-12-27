@@ -2,7 +2,7 @@
 
 日期：2026-12-09 · 状态：已接受（演进边界；有效期与续期已实施，其余能力按独立增量交付）
 
-关联：取代 [ADR 0088](0088-shared-node-enrollment-token.md) 中未实施的通用 Cluster、租户预留、复合注册身份及迁移终态；保留其共享注册令牌、节点身份、凭证安全和安装行为。沿用 [ADR 0073](0073-personal-inference-keys-and-batch-ownership.md) 的用户归属、[ADR 0032](0032-typed-columns-json-as-opaque-snapshot.md) 的持久化约束、[ADR 0042](0042-gateway-request-records.md) 的请求记录、[ADR 0043](0043-health-by-probe-not-rules.md) 的健康边界与 [ADR 0071](0071-installable-extensions.md) 的核心/插件分工。不取代 [ADR 0083](0083-ha-via-external-store-and-leases.md) 的独立高可用提议。
+关联：取代 [ADR 0088](0088-shared-node-enrollment-token.md) 中未实施的通用 Cluster、租户预留、复合注册身份及迁移终态；保留其共享注册令牌、节点身份、凭证安全和安装行为。沿用 [ADR 0073](0073-personal-inference-keys-and-batch-ownership.md) 的用户归属、[ADR 0032](0032-typed-columns-json-as-opaque-snapshot.md) 的持久化约束、[ADR 0042](0042-gateway-request-records.md) 的请求记录、[ADR 0043](0043-health-by-probe-not-rules.md) 的健康边界与 [ADR 0071](0071-installable-extensions.md) 的核心/插件分工；多租户身份、资源归属和隔离以 [ADR 0103](0103-tenant-identity-and-resource-governance.md) 为准。不取代 [ADR 0083](0083-ha-via-external-store-and-leases.md) 的独立高可用提议。
 
 ## 背景
 
@@ -57,13 +57,13 @@ TokenHub 的核心流程是接入已有模型 API，再按公共模型、路由�
 
 通用执行点与商业策略归属继续遵守 ADR 0071，不为这项改进另建并行策略体系、结算系统或分布式计数基础设施。
 
-### 7. 撤回通用 Cluster 与租户预留
+### 7. 撤回通用 Cluster 与租户预留的实现假设
 
 ADR 0088 中以下未实施设计不再生效：通用 `clusters` 表、`nodes.cluster_id`、`owner_user_id` 租户预留、Kubernetes/Slurm 退化为通用配置子表、按 cluster 的注册令牌表和管理路径、复合注册幂等键，以及对应默认归属回填和迁移门禁。
 
 当前站点级共享注册、全局节点 UUID 与现有 Kubernetes/Slurm 接入实体保持不变；这不代表已有租户隔离，也不授权开放一个尚未实现的通用 Cluster 功能。
 
-以后只有多个互不信任的主体确实需要共享平台时，才对节点/GPU、文件、部署、终端、日志、评测和管理 API 进行完整隔离设计。届时重新选择组织模型，不承诺一定采用 Project、Cluster 或 owner 预留，也不把本次撤回解释成永远不支持多租户。
+当时撤回的是未经确认的实现预留，不是对多租户设计的永久否定。现已由 ADR 0103 定义组织、身份、资源、配额和审计边界；本 ADR 中“当前站点没有租户隔离”仍是代码现状描述，不能覆盖 0103 的后续实施契约。
 
 ### 8. 其他扩展按问题触发
 
@@ -73,8 +73,13 @@ ADR 0088 中以下未实施设计不再生效：通用 `clusters` 表、`nodes.c
 
 - **沿用现有部署与身份对象**：减少重复事实及授权迁移。代价是当前不承诺跨部署替换仍保持调用身份连续；出现该需求时需要专门设计。
 - **观察事实而非永久认证标记**：结果有明确来源和有效范围，避免旧评测为新配置背书。代价是用户需要看到未验证和配置差异。
-- **撤回组织预留**：避免提前固定所有权与迁移方向。代价是以后真正建设多租户时仍需完整设计；当前站点不能宣传租户隔离。
+- **撤回组织预留**：避免把未实施的 Cluster 字段混入当时的 API 管理改动。代价是当前代码仍不能宣传租户隔离；后续多租户设计现由 ADR 0103 统一承接。
+
 - **渐进交付**：可以先改善凭证和诊断，但不由此承诺所有协议都已受同一种限流或配额保护。
+
+### 租户一致性说明
+
+本 ADR 保留当前单租户 API 管理的渐进交付范围，但所有后续模型、部署、API key、请求记录、批处理、评测和节点使用权限的实现必须先继承 active tenant，再应用本 ADR 的用户和部署规则。若本 ADR 的“用户归属”“全站管理”或“名字范围”与 ADR 0103 冲突，以 ADR 0103 为准。
 
 ## 后果与验证
 

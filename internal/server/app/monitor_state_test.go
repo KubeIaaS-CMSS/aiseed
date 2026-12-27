@@ -20,7 +20,7 @@ func TestMonitorServiceStateKeepsReadyReplicaAboveHistoricalFailure(t *testing.T
 		t.Fatal(err)
 	}
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
-	out, err := svc.Overview(context.Background(), time.Hour)
+	out, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestMonitorServiceStateKeepsReadyReplicaAboveHistoricalFailure(t *testing.T
 		t.Fatal(err)
 	}
 	svc = newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
-	out, err = svc.Overview(context.Background(), time.Hour)
+	out, err = svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil || len(out.Services) != 1 || out.Services[0].State != "stopped" {
 		t.Fatalf("stopped intent with an old running snapshot = %+v, error %v", out.Services, err)
 	}
@@ -58,7 +58,7 @@ func TestMonitorServiceStateStartsWhileModelIsDownloadingWithoutInstances(t *tes
 		t.Fatal(err)
 	}
 	dep, err := fx.st.CreateDeployment(&store.Deployment{
-		Name: "monitor-downloading", ModelID: model.ID, Engine: "vllm", Replicas: 1,
+		TenantID: appDefaultTenantID(t, fx.st), Name: "monitor-downloading", ModelID: model.ID, Engine: "vllm", Replicas: 1,
 		NodeID: fx.node.ID, SaveToStorageID: file.StorageID, State: store.DeployActive,
 	})
 	if err != nil {
@@ -67,7 +67,7 @@ func TestMonitorServiceStateStartsWhileModelIsDownloadingWithoutInstances(t *tes
 	read := func(preparation deployment.ModelPreparation) dto.MonitorServiceRow {
 		t.Helper()
 		svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, preparation)
-		out, err := svc.Overview(context.Background(), time.Hour)
+		out, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestMonitorServiceStateStartsWhileModelIsDownloadingWithoutInstances(t *tes
 		t.Fatalf("failed download = %q, want failed", row.State)
 	}
 	dep, err = fx.st.CreateDeployment(&store.Deployment{
-		Name: "monitor-unpinned", ModelID: model.ID, Engine: "vllm", Replicas: 1,
+		TenantID: appDefaultTenantID(t, fx.st), Name: "monitor-unpinned", ModelID: model.ID, Engine: "vllm", Replicas: 1,
 		SaveToStorageID: file.StorageID, State: store.DeployActive,
 	})
 	if err != nil {
@@ -104,7 +104,7 @@ func TestMonitorServiceStateStartsWhileModelIsDownloadingWithoutInstances(t *tes
 func TestMonitorServiceStatePreservesAnExpiredSchedulingRefusal(t *testing.T) {
 	fx := newMonitorFixtureBase(t)
 	dep, err := fx.st.CreateDeployment(&store.Deployment{
-		Name: "monitor-stalled", Engine: "vllm", Replicas: 1, State: store.DeployActive,
+		TenantID: appDefaultTenantID(t, fx.st), Name: "monitor-stalled", Engine: "vllm", Replicas: 1, State: store.DeployActive,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestMonitorServiceStatePreservesAnExpiredSchedulingRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
-	out, err := svc.Overview(context.Background(), time.Hour)
+	out, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func (monitorPreparationNodes) ModelCopyObservation(*store.ModelFile) (proto.Mod
 func (monitorPreparationNodes) CachePhase(store.FileRef) string             { return "" }
 func (p monitorPreparationNodes) PreparationNodes(*store.Deployment) []uint { return p }
 func (monitorPreparationNodes) PreparationGeneration() uint64               { return 0 }
-func (monitorPreparationNodes) RetryCacheCopy(context.Context, store.FileRef) error {
+func (monitorPreparationNodes) RetryCacheCopy(context.Context, uint, store.FileRef) error {
 	panic("monitoring must not mutate preparation")
 }
 
@@ -155,7 +155,7 @@ func TestMonitorServiceStateCountsAnOrderedReplicaAsNotReady(t *testing.T) {
 	read := func() dto.MonitorServiceRow {
 		t.Helper()
 		svc := newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)
-		out, err := svc.Overview(context.Background(), time.Hour)
+		out, err := svc.Overview(monitorTenantContext(t.Context()), time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}

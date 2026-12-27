@@ -594,6 +594,17 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 	if err != nil {
 		e.t.Fatalf("create pending node %q: %v", name, err)
 	}
+	// The production enrollment path deliberately creates no tenant grant.
+	// This harness represents the legacy single-tenant test installation, so
+	// make the default tenant's access explicit before the agent connects.
+	tenant, err := e.Store().DefaultTenant()
+	if err != nil {
+		e.t.Fatalf("load default tenant for node %q: %v", name, err)
+	}
+	if _, err := e.Store().GrantTenantResource(tenant.ID, pending.ID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Now().UTC(), nil); err != nil {
+		e.t.Fatalf("grant default tenant access to node %q: %v", name, err)
+	}
 	o := nodeOptions{driverName: runtime.DriverDocker}
 	for _, f := range options {
 		f(&o)

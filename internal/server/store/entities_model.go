@@ -5,7 +5,11 @@ import "time"
 // Model is an original model (source + repo id + revision). Weight/arch
 // metadata is filled by the estimate/modelhub packages.
 type Model struct {
-	ID       uint   `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
+	// TenantID is the ownership boundary for a model registration. Model files
+	// derive their tenant through this model row, so they do not duplicate the
+	// same fact in a second column.
+	TenantID uint   `gorm:"index:idx_model_tenant"`
 	Source   string `gorm:"size:32;index:idx_model_lookup,priority:1"`  // huggingface | modelscope | local | url
 	SourceID string `gorm:"size:255;index:idx_model_lookup,priority:2"` // e.g. Qwen/Qwen3-8B
 	Revision string `gorm:"size:64;index:idx_model_lookup,priority:3"`

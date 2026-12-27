@@ -48,6 +48,7 @@ func TestEvaluateForecastsTemplateComponents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.DB().Create(&store.GPU{NodeID: node.ID, Index: 0, UUID: "GPU-h-0", Name: "NVIDIA H100", Vendor: "nvidia",
 		ComputeCapability: "9.0", ArchID: "sm_90", MemoryTotal: 80 << 30}).Error; err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func TestEvaluateForecastsTemplateComponents(t *testing.T) {
 		t.Helper()
 		body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","node_uuid":%q,"quick_params":{},"placement":{}}`, templateID, node.UUID)
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 		}
@@ -97,6 +98,7 @@ func TestEvaluateForecastsTemplateComponents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, nfs.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	if err := st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
 		{ID: nfs.ID, State: proto.StorageStateReady, Path: nfs.Path, Writable: true},
 	}}); err != nil {

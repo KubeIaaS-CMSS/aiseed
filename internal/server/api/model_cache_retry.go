@@ -21,13 +21,22 @@ func (a *apiHandlers) retryModelCache(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "storage_id is required", map[string]any{"field": "storage_id", "detail": "storage_id is required"})
 		return
 	}
-	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
+	modelID := parseUint(chi.URLParam(r, "id"))
+	if _, err := a.modelForRequest(r.Context(), modelID); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionUse)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
-	ref := store.FileRef{ModelID: parseUint(chi.URLParam(r, "id")), NodeID: node.ID, StorageID: request.StorageID}
-	if _, err := a.d.Store.ModelFileAt(ref); err != nil {
+	if _, err := a.storageForRequest(r, request.StorageID); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	ref := store.FileRef{ModelID: modelID, NodeID: node.ID, StorageID: request.StorageID}
+	if _, err := a.modelFileAtForRequest(r.Context(), ref); err != nil {
 		writeStoreErr(w, err)
 		return
 	}
@@ -36,7 +45,7 @@ func (a *apiHandlers) retryModelCache(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var blocked *planning.CacheRetryBlocked
-	switch err := a.d.Preparation.RetryCacheCopy(r.Context(), ref); {
+	switch err := a.d.Preparation.RetryCacheCopy(r.Context(), requestTenantID(r.Context()), ref); {
 	case err == nil:
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
 	case errors.As(err, &blocked):

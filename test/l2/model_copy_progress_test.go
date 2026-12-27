@@ -45,6 +45,7 @@ func TestModelCopyProgressSurvivesServerRestart(t *testing.T) {
 		if err := json.Unmarshal(body, &result); err != nil || result.ID == 0 {
 			t.Fatalf("storage: %s %v", body, err)
 		}
+		grantPlatformResource(t, h.base, h.adminToken, fmt.Sprint(result.ID), "storage", []string{"read", "use", "manage"})
 		return result.ID
 	}
 	sourceStorage, targetStorage := createStorage("copy-source", sourceRoot), createStorage("copy-target", targetRoot)

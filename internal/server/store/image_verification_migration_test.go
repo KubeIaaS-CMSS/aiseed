@@ -25,6 +25,7 @@ func TestImageIDVerificationColumnsAreDropped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	seedHistoricalUsersTable(t, gdb)
 	st := &Store{db: gdb, Bus: bus.New()}
 	if err := st.migrate(); err != nil {
 		t.Fatal(err)

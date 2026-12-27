@@ -88,6 +88,7 @@ func TestIdentityReadsSkipTheWholeFleet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, r.st, store.ResourceTypeStorage, storage.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	image, err := r.st.UpsertImage(&store.Image{ImageRef: "example/identity:1", Engine: "vllm", Enabled: true})
 	if err != nil {
 		t.Fatal(err)

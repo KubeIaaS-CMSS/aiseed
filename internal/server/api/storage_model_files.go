@@ -16,17 +16,18 @@ import (
 // page: the shared copy of each model first, then node rows (local copies or
 // nfs_cache node caches) by model and node name.
 func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) {
-	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	row, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
-	files, err := a.d.Store.ModelFilesInStorage(row.ID)
+	tenantID := requestTenantID(r.Context())
+	files, err := a.d.Store.ModelFilesInStorageForTenant(row.ID, tenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	deployments, err := a.d.Store.DeploymentsReadingFiles(row.ID)
+	deployments, err := a.d.Store.DeploymentsReadingFilesForTenant(row.ID, tenantID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -40,7 +41,7 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 		if n, ok := nodes[id]; ok {
 			return n
 		}
-		n, err := a.d.Store.NodeByID(id)
+		n, err := a.nodeForTenantIDByID(id, tenantID)
 		if err != nil {
 			n = nil
 		}
@@ -51,7 +52,7 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 	for _, mf := range files {
 		model, ok := models[mf.ModelID]
 		if !ok {
-			if m, err := a.d.Store.GetModel(mf.ModelID); err == nil {
+			if m, err := a.modelForRequest(r.Context(), mf.ModelID); err == nil {
 				model = m
 			}
 			models[mf.ModelID] = model

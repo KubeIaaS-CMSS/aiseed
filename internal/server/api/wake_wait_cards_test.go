@@ -74,9 +74,9 @@ func TestWakeYieldPutsAReplicaSpanningCardsToSleepOnce(t *testing.T) {
 	for _, sleeperCards := range []string{"[1]", "[0,1]"} {
 		t.Run(sleeperCards, func(t *testing.T) {
 			f := wakeCardsFixture(t)
-			wide := f.deployment(t, &store.Deployment{Name: "wide", ServedName: "wide", Engine: "vllm", Sleepable: true, Replicas: 1})
+			wide := f.deployment(t, &store.Deployment{TenantID: 1, Name: "wide", ServedName: "wide", Engine: "vllm", Sleepable: true, Replicas: 1})
 			f.replica(t, wide, "wide-1", "[0,1]", false)
-			sleeper := f.deployment(t, &store.Deployment{Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, Replicas: 1})
+			sleeper := f.deployment(t, &store.Deployment{TenantID: 1, Name: "sleeper", ServedName: "sleeper", Engine: "vllm", Sleepable: true, Replicas: 1})
 			f.replica(t, sleeper, "sleeper-1", sleeperCards, true)
 
 			status, body := f.deploymentCall(t, sleeper.ID, "?yield=true")
@@ -98,12 +98,12 @@ func TestWakeYieldPutsAReplicaSpanningCardsToSleepOnce(t *testing.T) {
 // replica of it on a card the wake does not need stays awake.
 func TestWakeYieldPutsEachReplicaOnTheNeededCardsToSleepOnce(t *testing.T) {
 	f := wakeCardsFixture(t)
-	pair := f.deployment(t, &store.Deployment{Name: "pair", ServedName: "pair", Engine: "vllm", Sleepable: true, Replicas: 2})
+	pair := f.deployment(t, &store.Deployment{TenantID: 1, Name: "pair", ServedName: "pair", Engine: "vllm", Sleepable: true, Replicas: 2})
 	f.replica(t, pair, "pair-1", "[0]", false)
 	f.replica(t, pair, "pair-2", "[1]", false)
-	big := f.deployment(t, &store.Deployment{Name: "big", ServedName: "big", Engine: "vllm", Sleepable: true, Replicas: 1})
+	big := f.deployment(t, &store.Deployment{TenantID: 1, Name: "big", ServedName: "big", Engine: "vllm", Sleepable: true, Replicas: 1})
 	f.replica(t, big, "big-1", "[0,1]", true)
-	narrow := f.deployment(t, &store.Deployment{Name: "narrow", ServedName: "narrow", Engine: "vllm", Sleepable: true, Replicas: 1})
+	narrow := f.deployment(t, &store.Deployment{TenantID: 1, Name: "narrow", ServedName: "narrow", Engine: "vllm", Sleepable: true, Replicas: 1})
 	f.replica(t, narrow, "narrow-1", "[1]", true)
 
 	status, body := f.deploymentCall(t, narrow.ID, "?yield=true")

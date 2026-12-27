@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 
@@ -323,10 +325,14 @@ func buildWorld(t *rapid.T, w acquisitionWorld) *worldFixture {
 	f.target = worldNode(t, st, worldTargetNode, w.Shape.TargetGPUs, w.Shape.CardMemoryGiB, w.Shape.BusyTarget, w.Shape.TargetDGPU)
 	f.peer = worldNode(t, st, worldPeerNode, w.Shape.PeerGPUs, w.Shape.CardMemoryGiB, false, false)
 	online := map[string]bool{f.target.UUID: true, f.peer.UUID: true}
-	f.svc = New(Deps{Store: st, Online: func(uuid string) bool { return online[uuid] }})
+	f.svc = New(Deps{Store: st, TenantID: testTenantIDContext(st), Online: func(uuid string) bool { return online[uuid] }})
 	f.nfs, err = st.CreateStorage(&store.Storage{Name: "team-models", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/models", Export: "nfs.example.internal:/models"}, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(testTenantIDContext(st)(context.Background()), f.nfs.ID, 0, store.ResourceTypeStorage,
+		[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ApplyStorageStatus(f.target.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
@@ -367,7 +373,7 @@ func buildWorld(t *rapid.T, w acquisitionWorld) *worldFixture {
 }
 
 func worldNode(t *rapid.T, st *store.Store, name string, gpus int, memoryGiB int64, busy, dgpu bool) *store.Node {
-	node, err := st.RegisterNode(name, store.HashToken(name), name)
+	node, err := registerNodeForTest(t, st, name, store.HashToken(name), name)
 	if err != nil {
 		t.Fatal(err)
 	}

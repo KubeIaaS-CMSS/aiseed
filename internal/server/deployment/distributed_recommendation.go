@@ -53,7 +53,7 @@ func (r *rankRefusal) productError() error {
 func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployRequest, dp int, eng deploy.Engine, launch deploy.Materialized, selection templateSelection, model *store.Model) ([]*store.Node, error) {
 	// The trials judge the placement as planning does (requestPlacement below),
 	// not as parsed here.
-	nodes, _, err := s.distributedNodes(req)
+	nodes, _, err := s.distributedNodes(ctx, req)
 	if err != nil {
 		return nil, err
 	}

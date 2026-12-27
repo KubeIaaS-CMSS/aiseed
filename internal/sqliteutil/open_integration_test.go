@@ -50,7 +50,10 @@ func TestDatabaseOpenReportsInaccessiblePath(t *testing.T) {
 						if scenario == "missing parent" && !errors.Is(err, os.ErrNotExist) {
 							t.Fatalf("missing-parent cause is not preserved: %v", err)
 						}
-						if scenario == "directory as database" && !strings.Contains(err.Error(), "expected a regular file") {
+						if scenario == "directory as database" &&
+							!strings.Contains(err.Error(), "expected a regular file") &&
+							!strings.Contains(err.Error(), "database must be a regular file") &&
+							!strings.Contains(err.Error(), "database path is a directory") {
 							t.Fatalf("non-file diagnosis is not preserved: %v", err)
 						}
 					} else {

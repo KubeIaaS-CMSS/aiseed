@@ -139,7 +139,7 @@ func TestDeploymentDesiredStateMigrationBackfillsAlongsideLegacyState(t *testing
 	}
 }
 
-func TestLegacyUpgradePreservesStoppedDeploymentAndOrdinaryInstance(t *testing.T) {
+func TestLegacyUpgradeRefusesUnknownDeploymentOwnership(t *testing.T) {
 	db := openUpgradeCompatibilityDB(t,
 		`CREATE TABLE nodes (id INTEGER PRIMARY KEY, uuid TEXT)`,
 		`CREATE TABLE gpus (id INTEGER PRIMARY KEY, node_id INTEGER, "index" INTEGER, uuid TEXT)`,
@@ -158,18 +158,12 @@ func TestLegacyUpgradePreservesStoppedDeploymentAndOrdinaryInstance(t *testing.T
 		}
 	}
 	st := &Store{db: db}
-	for attempt := 0; attempt < 2; attempt++ {
-		if err := st.migrate(); err != nil {
-			t.Fatalf("start %d: %v", attempt, err)
-		}
-		dep, err := st.GetDeployment(1)
-		if err != nil || dep.State != DeployStopped {
-			t.Fatalf("deployment=%+v err=%v", dep, err)
-		}
-		var ordinary int64
-		if err := db.Model(&Instance{}).Where("uuid = ? AND role = ''", "legacy-ordinary").Count(&ordinary).Error; err != nil || ordinary != 1 {
-			t.Fatalf("ordinary=%d err=%v", ordinary, err)
-		}
+	if err := st.migrate(); !errors.Is(err, ErrTenantContextRequired) {
+		t.Fatalf("legacy schema without resource ownership migrated: %v", err)
+	}
+	var markers int64
+	if err := db.Model(&SchemaMigration{}).Where("version = ?", 269).Count(&markers).Error; err != nil || markers != 0 {
+		t.Fatalf("deployment tenant migration marker = %d err=%v; failed migration must roll back", markers, err)
 	}
 }
 

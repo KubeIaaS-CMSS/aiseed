@@ -1,6 +1,8 @@
 package imagecatalog
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,10 +16,10 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-// The server seeds the official catalog on every start, writing each series'
-// common_args/common_env. A database from the benchmark branch (37, 38 and 40
-// recorded under benchmark names) lacked those columns, so the start failed.
-func TestSyncSeedAfterBenchmarkLineageV40Upgrade(t *testing.T) {
+// Old single-tenant databases are outside the multi-tenant installation
+// boundary (ADR 0103). Startup must reject the historical benchmark lineage
+// before migrations or catalog seeding mutate the file.
+func TestSyncSeedRejectsBenchmarkLineageWithoutTenantMigration(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "store", "testdata", "benchmark_lineage_v40.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -43,29 +45,19 @@ func TestSyncSeedAfterBenchmarkLineageV40Upgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st, err := store.Open(path, bus.New())
-	if err != nil {
-		t.Fatalf("open benchmark-lineage database: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	result, err := SyncSeed(st)
-	if err != nil {
-		t.Fatalf("seed after upgrade: %v", err)
-	}
-	if result.Created == 0 {
-		t.Fatalf("seed created no series or images: %+v", result)
-	}
-	series, err := st.ListImageSeries()
+	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	withArgs := 0
-	for _, row := range series {
-		if row.CommonArgs != "" && row.CommonArgs != "[]" {
-			withArgs++
-		}
+	st, err := store.Open(path, bus.New())
+	if st != nil {
+		_ = st.Close()
 	}
-	if withArgs == 0 {
-		t.Fatalf("no seeded series kept its common args across %d series", len(series))
+	if !errors.Is(err, store.ErrSchemaIncompatible) {
+		t.Fatalf("historical benchmark lineage admitted: store=%v err=%v", st != nil, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("rejected historical database changed: %v", err)
 	}
 }

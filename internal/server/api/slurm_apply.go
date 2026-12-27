@@ -28,13 +28,13 @@ const slurmApplyTimeout = provider.SlurmApplyTimeout + 90*time.Second
 
 // slurmSourceAccounts reads the cloud accounts the given entries were made
 // from, by id; none is read when no entry has a source.
-func (a *apiHandlers) slurmSourceAccounts(rows []store.SlurmCluster) map[uint]store.Provider {
+func (a *apiHandlers) slurmSourceAccounts(ctx context.Context, rows []store.SlurmCluster) map[uint]store.Provider {
 	out := map[uint]store.Provider{}
 	for _, c := range rows {
 		if c.ProviderID == nil {
 			continue
 		}
-		list, err := a.d.Store.ListProviders()
+		list, err := a.d.Store.ListProvidersForTenant(requestTenantID(ctx))
 		if err != nil {
 			return out
 		}
@@ -166,7 +166,7 @@ func nonNil(s []string) []string {
 // platform can run it, answering the request itself when it cannot. A revoked
 // entry can be removed (its scripts stay served for that) but not applied.
 func (a *apiHandlers) slurmEntryForOperation(w http.ResponseWriter, r *http.Request, remove bool) (*store.SlurmCluster, provider.SlurmApplyTarget, bool) {
-	c, err := a.d.Store.SlurmClusterByUUID(chi.URLParam(r, "uuid"))
+	c, err := a.d.Store.SlurmClusterByUUIDForTenantAction(chi.URLParam(r, "uuid"), requestTenantID(r.Context()), store.GrantActionManage)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

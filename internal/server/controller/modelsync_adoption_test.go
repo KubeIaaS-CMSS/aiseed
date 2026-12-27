@@ -11,16 +11,16 @@ import (
 )
 
 func TestModelSyncAdoptionAndTerminalEventsKeepTheSameOwner(t *testing.T) {
-	st, _, src, dst, mf := setupModelSyncController(t)
+	st, model, src, dst, mf := setupModelSyncController(t)
 	key := store.ModelFileKey(mf.ID)
 	for i := 0; i < 30; i++ {
 		if err := st.DB().Model(&store.ModelFile{}).Where("id = ?", mf.ID).Updates(map[string]any{"state": proto.MFFailed, "transfer_id": "prior"}).Error; err != nil {
 			t.Fatal(err)
 		}
-		hub := &modelSyncHub{copyResult: &proto.ModelSyncCopyResult{InProgress: true, TransferID: "adopted"}}
+		hub := &modelSyncHub{online: map[string]bool{src.UUID: true, dst.UUID: true}, copyResult: &proto.ModelSyncCopyResult{InProgress: true, TransferID: "adopted"}}
 		c := New(st, hub, nil)
 		ctx, cancel := context.WithCancel(context.Background())
-		run := &modelSyncRun{transferID: "requested", cancel: cancel}
+		run := &modelSyncRun{tenantID: model.TenantID, transferID: "requested", cancel: cancel}
 		c.syncs.register(key, run)
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -49,14 +49,14 @@ func TestModelSyncLateAdoptionCannotOverwriteReplacement(t *testing.T) {
 	if err := st.BeginModelSync(store.FileRef{ModelID: model.ID, NodeID: dst.ID}, src.ID, "replacement", 12); err != nil {
 		t.Fatal(err)
 	}
-	hub := &modelSyncHub{copyResult: &proto.ModelSyncCopyResult{InProgress: true, TransferID: "stale-receiver"}}
+	hub := &modelSyncHub{online: map[string]bool{src.UUID: true, dst.UUID: true}, copyResult: &proto.ModelSyncCopyResult{InProgress: true, TransferID: "stale-receiver"}}
 	c := New(st, hub, nil)
 	oldCtx, oldCancel := context.WithCancel(context.Background())
 	oldCancel()
 	replacementCtx, replacementCancel := context.WithCancel(context.Background())
 	defer replacementCancel()
-	oldRun := &modelSyncRun{transferID: "old-request", cancel: oldCancel}
-	replacement := &modelSyncRun{transferID: "replacement", cancel: replacementCancel}
+	oldRun := &modelSyncRun{tenantID: model.TenantID, transferID: "old-request", cancel: oldCancel}
+	replacement := &modelSyncRun{tenantID: model.TenantID, transferID: "replacement", cancel: replacementCancel}
 	c.syncs.register(key, replacement)
 	// An already buffered InProgress reply may arrive after the old run was
 	// released and a replacement acquired the same model-file slot.

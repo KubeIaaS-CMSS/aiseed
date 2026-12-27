@@ -58,6 +58,7 @@ func TestNodesHTTPSeesExternalCommitWithoutWaitingForWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.DB().Model(&store.Node{}).Where("id = ?", node.ID).Update("name", "committed").Error; err != nil {
 		t.Fatal(err)
 	}

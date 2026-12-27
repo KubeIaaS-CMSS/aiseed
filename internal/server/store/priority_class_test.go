@@ -230,7 +230,7 @@ func TestPriorityClassLifecycle(t *testing.T) {
 // A class a live key names, as its class or its ceiling, is bound; a revoked
 // key binds nothing.
 func TestPriorityClassesBound(t *testing.T) {
-	st := newTestStore(t)
+	st := openAPIKeyStore(t)
 	for _, c := range []*PriorityClass{{Name: "gold", Value: 30}, {Name: "silver", Value: 10}, {Name: "bronze", Value: 5}} {
 		if err := st.CreatePriorityClass(c); err != nil {
 			t.Fatal(err)
@@ -293,9 +293,10 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 	}
 	now := time.Now()
 	for _, b := range []*Batch{
-		{ID: "batch_running", Endpoint: "/v1/chat/completions", InputFileID: "file-a", CompletionWindow: "24h", Status: BatchInProgress, PriorityClass: "copper", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
-		{ID: "batch_done", Endpoint: "/v1/chat/completions", InputFileID: "file-b", CompletionWindow: "24h", Status: BatchCompleted, PriorityClass: "tin", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+		{TenantID: testTenantID(t, st), ID: "batch_running", Endpoint: "/v1/chat/completions", InputFileID: "file-a", CompletionWindow: "24h", Status: BatchInProgress, PriorityClass: "copper", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+		{TenantID: testTenantID(t, st), ID: "batch_done", Endpoint: "/v1/chat/completions", InputFileID: "file-b", CompletionWindow: "24h", Status: BatchCompleted, PriorityClass: "tin", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
 	} {
+		seedBatchInput(t, st, b)
 		if err := st.CreateBatch(b, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -334,18 +335,19 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 func TestRowsNamingAGoneClassAreRefused(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Now()
-	err := st.CreateBatch(&Batch{ID: "batch_gone", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "gone", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil)
+	seedBatchInput(t, st, &Batch{InputFileID: "f", TenantID: testTenantID(t, st)})
+	err := st.CreateBatch(&Batch{TenantID: testTenantID(t, st), ID: "batch_gone", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "gone", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil)
 	if !errors.Is(err, ErrPriorityClassGone) {
 		t.Fatalf("batch err = %v", err)
 	}
-	if _, err := st.GetBatch("batch_gone"); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetBatchForTenant("batch_gone", testTenantID(t, st)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a refused batch was written: %v", err)
 	}
 	if _, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "gone", PriorityClass: "gone"}, BenchmarkConflictStart); !errors.Is(err, ErrPriorityClassGone) {
 		t.Fatalf("run err = %v", err)
 	}
 	// A class that exists, and none at all, are written.
-	if err := st.CreateBatch(&Batch{ID: "batch_high", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: priority.High, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
+	if err := st.CreateBatch(&Batch{TenantID: testTenantID(t, st), ID: "batch_high", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: priority.High, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "none"}, BenchmarkConflictStart); err != nil {

@@ -60,7 +60,7 @@ func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, change
 			return nil
 		}
 		var taken Model
-		err := modelIdentityQuery(tx, &Model{Source: current.Source, SourceID: sourceID, Revision: current.Revision, ArtifactSubfolder: current.ArtifactSubfolder}).
+		err := modelIdentityQuery(tx, &Model{TenantID: current.TenantID, Source: current.Source, SourceID: sourceID, Revision: current.Revision, ArtifactSubfolder: current.ArtifactSubfolder}).
 			Where("id <> ?", id).Select("id").First(&taken).Error
 		if err == nil {
 			return &ModelSourceIDTakenError{ModelID: taken.ID}
@@ -97,6 +97,20 @@ func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, change
 // rank artifacts, and the config.json and README text a row carries would
 // otherwise be read on every keystroke. No ids yields no models, never all.
 func (s *Store) ModelArtifactsBySourceIDs(sourceIDs ...string) ([]Model, error) {
+	return s.modelArtifactsBySourceIDs(0, sourceIDs...)
+}
+
+// ModelArtifactsBySourceIDsForTenant returns matching model identities owned
+// by the requested tenant. Source ids are public repository identities, but
+// the registered model and its local copies are tenant-owned resources.
+func (s *Store) ModelArtifactsBySourceIDsForTenant(tenantID uint, sourceIDs ...string) ([]Model, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return s.modelArtifactsBySourceIDs(tenantID, sourceIDs...)
+}
+
+func (s *Store) modelArtifactsBySourceIDs(tenantID uint, sourceIDs ...string) ([]Model, error) {
 	ids := make([]string, 0, len(sourceIDs))
 	for _, id := range sourceIDs {
 		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
@@ -107,13 +121,17 @@ func (s *Store) ModelArtifactsBySourceIDs(sourceIDs ...string) ([]Model, error) 
 		return nil, nil
 	}
 	var ms []Model
-	err := modelArtifactsBySourceIDsQuery(s.db, ids).Find(&ms).Error
+	query := modelArtifactsBySourceIDsQuery(s.db, ids)
+	if tenantID != 0 {
+		query = query.Where("tenant_id = ?", tenantID)
+	}
+	err := query.Find(&ms).Error
 	return ms, err
 }
 
 // modelArtifactsBySourceIDsQuery reads through idx_model_source_id_lower; the
 // ids must already be case-folded.
 func modelArtifactsBySourceIDsQuery(db *gorm.DB, ids []string) *gorm.DB {
-	return db.Model(&Model{}).Select("id", "source", "source_id", "revision", "artifact_subfolder").
+	return db.Model(&Model{}).Select("id", "tenant_id", "source", "source_id", "revision", "artifact_subfolder").
 		Where("lower(source_id) IN ?", ids).Order("id desc")
 }

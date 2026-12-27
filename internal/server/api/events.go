@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -71,6 +73,9 @@ func (a *apiHandlers) events(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
+			if !a.eventVisibleToTenant(r, ev) {
+				continue
+			}
 			if ev.Topic == "node" && ev.Reason == store.NodeChangeStatus {
 				if statusFlush != nil {
 					continue
@@ -94,6 +99,73 @@ func (a *apiHandlers) events(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(": ping\n\n"))
 			fl.Flush()
 		}
+	}
+}
+
+// eventVisibleToTenant keeps the notification stream inside the selected
+// tenant. Bus events intentionally carry only topic/key/reason, so the stream
+// resolves the small resource identity at the boundary before forwarding it.
+// Unknown topics are suppressed for tenant sessions; a later ordinary poll
+// still refreshes the page without leaking a resource identifier.
+func (a *apiHandlers) eventVisibleToTenant(r *http.Request, ev bus.Event) bool {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 || a.d.Store == nil {
+		return false
+	}
+	id, _ := strconv.ParseUint(ev.Key, 10, 32)
+	switch ev.Topic {
+	case "deployment":
+		if _, err := a.d.Store.GetDeploymentForTenant(uint(id), tenantID); err == nil {
+			return true
+		}
+		// A delete event may arrive after the live row is gone. Resolve the
+		// tombstone inside the active tenant before forwarding it; treating a
+		// globally missing row as visible would leak another tenant's ID.
+		_, err := a.d.Store.DeletedDeploymentForTenant(uint(id), tenantID)
+		return err == nil
+	case "instance":
+		if _, err := a.d.Store.InstanceByUUIDForTenant(ev.Key, tenantID); err == nil {
+			return true
+		}
+		return false
+	case "model", "inference-template":
+		if ev.Topic == "inference-template" {
+			return true
+		}
+		if _, err := a.d.Store.GetModelForTenant(uint(id), tenantID); err == nil {
+			return true
+		}
+		return false
+	case "benchmark":
+		if _, err := a.d.Store.GetBenchmarkRunForTenant(uint(id), tenantID); err == nil {
+			return true
+		}
+		return false
+	case "provider":
+		if _, err := a.d.Store.GetProviderForTenant(uint(id), tenantID); err == nil {
+			return true
+		}
+		return false
+	case "ai":
+		if _, err := a.d.Store.AIConfigByIDForTenant(uint(id), tenantID); err == nil {
+			return true
+		}
+		return false
+	case "storage", store.StorageCacheTopic:
+		if _, err := a.d.Store.StorageByIDForTenant(uint(id), tenantID); err == nil {
+			return true
+		}
+		return false
+	case "node":
+		// Node events carry the node UUID. A tenant may receive a refresh only
+		// when its active grant exposes that node; forwarding the UUID for every
+		// node would disclose another tenant's inventory through the SSE stream.
+		_, err := a.d.Store.NodeWithGPUsForTenant(ev.Key, tenantID, store.GrantActionRead)
+		return err == nil
+	case "management-session", "setting", "pull-settings", "inference_catalog":
+		return true
+	default:
+		return false
 	}
 }
 

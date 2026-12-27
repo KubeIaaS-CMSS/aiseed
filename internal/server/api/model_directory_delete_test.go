@@ -34,7 +34,7 @@ func TestRegisteredDirectoryDeletionRechecksEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			m, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "example", Name: "example"})
+			m, err := st.UpsertModel(&store.Model{TenantID: 1, Source: "local", SourceID: "example", Name: "example"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +59,7 @@ func TestRegisteredDirectoryDeletionRechecksEvidence(t *testing.T) {
 					return nil, nil
 				}
 			}
-			req := httptest.NewRequest(http.MethodDelete, "/", nil)
+			req := tenantHTTPRequest(http.MethodDelete, "/", nil)
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(m.ID), "uuid": node.UUID}))
 			rec := httptest.NewRecorder()
 			h.evictModelNode(rec, req)

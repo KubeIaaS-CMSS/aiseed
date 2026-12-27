@@ -226,7 +226,7 @@ func TestEvictModelFileRejectsActiveDeploymentAndIsIdempotent(t *testing.T) {
 	if _, err := st.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, SizeBytes: 100, Downloaded: 80, Path: "evict"}); err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: node.ID, State: "active"})
+	deployment, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: model.ID, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestEvictModelFileRejectsDistributedDeploymentParticipant(t *testing.T) {
 	if _, err := st.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: worker.ID, State: proto.MFPresent, SizeBytes: 200, Downloaded: 180, Path: "evict"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: leader.ID, NodeIDs: "[" + fmt.Sprint(leader.ID) + "," + fmt.Sprint(worker.ID) + "]", State: "active"}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: model.ID, NodeID: leader.ID, NodeIDs: "[" + fmt.Sprint(leader.ID) + "," + fmt.Sprint(worker.ID) + "]", State: "active"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CheckModelFileEviction(FileRef{ModelID: model.ID, NodeID: worker.ID}); !errors.Is(err, ErrReferenced) {
@@ -286,7 +286,7 @@ func TestEvictModelFileFailsClosedOnMalformedDistributedNodes(t *testing.T) {
 	if _, err := st.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: worker.ID, State: proto.MFPresent, Path: "evict"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: leader.ID, NodeIDs: "not-json", State: "active"}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: model.ID, NodeID: leader.ID, NodeIDs: "not-json", State: "active"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CheckModelFileEviction(FileRef{ModelID: model.ID, NodeID: worker.ID}); !errors.Is(err, ErrReferenced) {
@@ -348,7 +348,7 @@ func TestEvictModelFileRejectsWhereAPoolReplicaRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: created.ID, NodeIDs: "[" + fmt.Sprint(created.ID) + "]", State: "active"})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: model.ID, NodeID: created.ID, NodeIDs: "[" + fmt.Sprint(created.ID) + "]", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

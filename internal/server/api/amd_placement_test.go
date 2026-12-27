@@ -27,9 +27,11 @@ func TestAMDDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 		if index == 9 {
 			driver = "docker"
 		}
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		grantedNode786, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode786)
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 			Sys:  proto.SysInfo{Hostname: uuid, OS: "linux", Arch: "amd64", RuntimeDriver: driver, GPUVendor: "amd", Framework: "rocm"},
 			GPUs: []proto.GPUInfo{{Index: 0, Name: "AMD Instinct MI300X", Vendor: "amd", ArchID: "gfx942", MemoryTotalBytes: 96 << 30, Healthy: true}},
@@ -45,7 +47,7 @@ func TestAMDDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st}}
 	body := fmt.Sprintf(`{"name":"amd-default","model_id":%d,"engine":"sglang","target_vendor":"amd","image":"example/amd:sglang","placement_mode":"auto","quick_params":{}}`, model.ID)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var result dto.EvaluateResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
@@ -71,7 +73,7 @@ func TestAMDDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 	request["node_uuid"] = result.SelectedNode.UUID
 	raw, _ := json.Marshal(request)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create after default evaluation=%d %s", created.Code, created.Body.String())
 	}

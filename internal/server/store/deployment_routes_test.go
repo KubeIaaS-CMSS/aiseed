@@ -20,7 +20,7 @@ func TestDeploymentRouteReads(t *testing.T) {
 	}
 	var deps []uint
 	for i := 0; i < 3; i++ {
-		d, err := s.CreateDeployment(&Deployment{Name: fmt.Sprintf("route-%d", i), ModelID: 1, NodeID: a.ID, State: DeployActive})
+		d, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s), Name: fmt.Sprintf("route-%d", i), ModelID: 1, NodeID: a.ID, State: DeployActive})
 		if err != nil {
 			t.Fatal(err)
 		}

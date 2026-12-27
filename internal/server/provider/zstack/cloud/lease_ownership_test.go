@@ -23,7 +23,7 @@ func testSharedGPUStaysDisabledUntilLastConsumerStops(t *testing.T, protocol str
 	st, svc, fixture := newCloudRuntimeFixtureForGPUProtocol(t, protocol)
 	fixture.description.Store("operator note")
 	for _, instance := range []string{"first", "second"} {
-		if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: instance, GPUIndexes: []int{0}}); err != nil {
+		if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: instance, GPUIndexes: []int{0}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,7 +33,7 @@ func testSharedGPUStaysDisabledUntilLastConsumerStops(t *testing.T, protocol str
 	if got := fixture.description.Load().(string); got != "operator note\n被aiseed-192.0.2.100使用中" {
 		t.Fatalf("shared GPU description = %q", got)
 	}
-	stop := provider.InferenceNodeStopRequest{NodeUUID: "cloud-node", InstanceUUID: "first", State: "stopped"}
+	stop := provider.InferenceNodeStopRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "first", State: "stopped"}
 	if err := svc.AfterInstanceTerminal(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestGPUAdmissionReadsCurrentCloudAllocation(t *testing.T) {
 			st, svc, fixture := newCloudRuntimeFixtureForGPUProtocol(t, tc.protocol)
 			fixture.allocated.Store(tc.allocated)
 			fixture.gpu.Store(!tc.allocated)
-			if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "rejected", GPUIndexes: []int{0}}); err == nil {
+			if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "rejected", GPUIndexes: []int{0}}); err == nil {
 				t.Fatal("stale available snapshot admitted a currently occupied GPU")
 			}
 			leases, err := cloudstore.New(st.DB()).CloudResourceLeasesForInstance("rejected")
@@ -80,7 +80,7 @@ func TestGPUAdmissionReadsCurrentCloudAllocation(t *testing.T) {
 }
 
 func TestGPUReleasedAfterInstallationCanBeReserved(t *testing.T) {
-	st, svc, _ := newCloudRuntimeFixture(t)
+	st, svc, fixture := newCloudRuntimeFixture(t)
 	ledger := cloudstore.New(st.DB())
 	host, err := ledger.CloudHostByNodeUUID("cloud-node")
 	if err != nil {
@@ -99,7 +99,7 @@ func TestGPUReleasedAfterInstallationCanBeReserved(t *testing.T) {
 	if err := ledger.SaveCloudHostSnapshot(*host); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "now-free", GPUIndexes: []int{0}}); err != nil {
+	if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "now-free", GPUIndexes: []int{0}}); err != nil {
 		t.Fatalf("installation baseline overrode live availability: %v", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestUncertainGPUWriteBlocksNewReservation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{NodeUUID: "cloud-node", InstanceUUID: "new", GPUIndexes: []int{0}}); err == nil || fixture.writes.Load() != 0 {
+	if err := svc.BeforeCreate(t.Context(), provider.InferenceNodeCreateRequest{DeploymentID: fixture.deploymentID, NodeUUID: "cloud-node", InstanceUUID: "new", GPUIndexes: []int{0}}); err == nil || fixture.writes.Load() != 0 {
 		t.Fatalf("new reservation bypassed an uncertain write: %v", err)
 	}
 }

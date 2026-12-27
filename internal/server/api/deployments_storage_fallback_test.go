@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
@@ -19,13 +20,13 @@ func TestCreateFallsBackLocallyOutsidePreferredNFSCache(t *testing.T) {
 	h, model, node, cache := storageFallbackFixture(t)
 	body := fmt.Sprintf(`{"model_id":%d,"node_uuid":%q,"engine":"vllm","image":"vllm/vllm-openai:latest","model_source":{"storage_id":%d}}`, model.ID, node.UUID, cache.ID)
 	preview := httptest.NewRecorder()
-	h.evaluate(preview, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(preview, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var evaluated dto.EvaluateResponse
 	if err := json.Unmarshal(preview.Body.Bytes(), &evaluated); err != nil || preview.Code != http.StatusOK || !evaluated.OK {
 		t.Fatalf("evaluate=%d %s err=%v", preview.Code, preview.Body.String(), err)
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d %s; expected local fallback outside the NFS-cache scope", created.Code, created.Body.String())
 	}
@@ -56,7 +57,7 @@ func TestCreateOutsideDefaultNFSCacheFetchesIntoLocalStorageAtStart(t *testing.T
 	}
 	body := fmt.Sprintf(`{"model_id":%d,"node_uuid":%q,"engine":"vllm","image":"vllm/vllm-openai:latest","model_source":{"provider":"huggingface"}}`, model.ID, node.UUID)
 	preview := httptest.NewRecorder()
-	h.evaluate(preview, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(preview, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	var evaluated dto.EvaluateResponse
 	if err := json.Unmarshal(preview.Body.Bytes(), &evaluated); err != nil || preview.Code != http.StatusOK || !evaluated.OK {
 		t.Fatalf("evaluate=%d %s err=%v", preview.Code, preview.Body.String(), err)
@@ -65,7 +66,7 @@ func TestCreateOutsideDefaultNFSCacheFetchesIntoLocalStorageAtStart(t *testing.T
 		t.Fatalf("expected the form's single local storage target: %s", preview.Body.String())
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d %s; expected public download into local storage", created.Code, created.Body.String())
 	}
@@ -103,7 +104,7 @@ func TestStorageFallbackPreservesExplicitDestinationAndMountFailures(t *testing.
 			}
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":%q,"engine":"vllm","image":"vllm/vllm-openai:latest","model_source":{%s"storage_id":%d}}`, model.ID, node.UUID, tc.source, cache.ID)
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			var refusal struct {
 				Code string `json:"code"`
 			}
@@ -147,6 +148,17 @@ func storageFallbackFixture(t *testing.T) (*apiHandlers, *store.Model, *store.No
 	}
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: cache.ID,
 		Path: "example/model", State: proto.MFPresent, SizeBytes: 1 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, actions, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, cache.ID, 0, store.ResourceTypeStorage, actions, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return &apiHandlers{d: Deps{Store: st}}, model, node, cache

@@ -37,7 +37,7 @@ func (p *Proxy) inferenceOpenAccess() bool {
 	if r := p.openAccess.reading.Load(); r != nil && time.Since(r.readAt) < inferenceOpenAccessTTL {
 		return r.open
 	}
-	open, err := p.store.InferenceOpenAccess()
+	open, err := p.store.InferenceOpenAccessAllowed()
 	// An unreadable setting is closed, and closing it is also what gets cached:
 	// the next request retries after the TTL, so a transient failure cannot
 	// pin the gateway shut for longer than that.

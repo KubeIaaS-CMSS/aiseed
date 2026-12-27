@@ -201,6 +201,11 @@ func TestZStackCloudDeploymentReservesGPUUntilAgentConfirmsRemoval(t *testing.T)
 		t.Fatalf("install must return a compute node: %+v, err=%v", installed, err)
 	}
 	nodeUUID := installed.NodeUUID
+	installedNode, err := env.Store().NodeByUUID(nodeUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantDefaultTenantNode(t, env, installedNode)
 	env.Eventually(t, 30*time.Second, func() bool {
 		var node dto.Node
 		if err := json.Unmarshal(requestJSON(t, env, "GET", "/api/v1/nodes/"+nodeUUID, "", http.StatusOK), &node); err != nil {

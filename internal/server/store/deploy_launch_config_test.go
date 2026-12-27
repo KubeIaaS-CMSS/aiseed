@@ -15,7 +15,7 @@ func TestUpdateDeploymentLaunchConfigWritesThreeColumnsAndPublishes(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	dep, err := s.CreateDeployment(&Deployment{
+	dep, err := s.CreateDeployment(&Deployment{TenantID: testTenantID(t, s),
 		Name: "launch-config", ServedName: "launch-config", Engine: "vllm", State: DeployActive,
 		QuickParams:              `{"max_model_len":4096}`,
 		ExtraArgs:                "--max-model-len 8192 --foo",

@@ -4,7 +4,8 @@
 E2E standard: test/e2e/browser-e2e-testing-standard.md
 Run: make test-e2e-deployment-replicas REPLICA_CASE=scale LOCALE=en
 After build: python3 test/e2e/deployment_replicas.py --case scale --locale en
-Cases: scale, drain, immediate, batch, related, node-related, resources, assistant (independent server/DB/agent per invocation).
+Cases: scale, drain, immediate, batch, related, node-related, resources, assistant, assistant-sources,
+assistant-wake (independent server/DB/agent per invocation).
 Requires explicit DOCKER_HOST for a dedicated local unix-socket Docker daemon
 (shared default socket is refused), Chrome, Playwright and aiseed/fake-engine:test with
 STREAM_CHUNKS support. Synthetic A100x2 facts enable scheduling only; drain fills both whole-card
@@ -36,6 +37,8 @@ from model_related_browser import test_related
 from node_related_browser import test_node_related
 from container_resources_browser import test_resources
 from assistant_deployment_browser import test_assistant
+from assistant_model_sources_browser import test_assistant_sources
+from assistant_wake_browser import test_assistant_wake
 IMAGE = "aiseed/fake-engine:test"
 
 def require_dedicated_daemon(host, context=""):
@@ -56,13 +59,15 @@ def main():
     parser.add_argument("--target-ref", default="HEAD", help="Source reference recorded as the comparison target")
     parser.add_argument("--artifact-dir", type=Path)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
-    parser.add_argument("--case", choices=["scale", "drain", "immediate", "batch", "related", "node-related", "resources", "assistant"], required=True)
+    parser.add_argument("--case", choices=["scale", "drain", "immediate", "batch", "related", "node-related",
+                                          "resources", "assistant", "assistant-sources", "assistant-wake"], required=True)
     parser.add_argument("--mutation", help="Product mutation label recorded in evidence")
     parser.add_argument("--check-family", choices=FAMILIES, default="all",
                         help="Isolate new checks for mutation diagnostics; formal en/zh must use all")
     args = parser.parse_args()
     browser_case = {"batch": test_batch, "related": test_related, "node-related": test_node_related,
-                    "resources": test_resources, "assistant": test_assistant}.get(args.case, test_replicas)
+                    "resources": test_resources, "assistant": test_assistant,
+                    "assistant-sources": test_assistant_sources, "assistant-wake": test_assistant_wake}.get(args.case, test_replicas)
     require_dedicated_daemon(os.environ.get("DOCKER_HOST"), os.environ.get("DOCKER_CONTEXT", ""))
     os.umask(0o077)
     check(shutil.which("docker") is not None, "docker is required for this lane")
@@ -101,6 +106,10 @@ def main():
         "target_sha": subprocess.check_output(["git", "rev-parse", args.target_ref], cwd=ROOT, text=True).strip(),
         "execution": ("API creates the initial fixture deployment; browser stops it and explicitly deletes its node and stopped deployment; real agent and Docker run the audited fake-engine; synthetic GPU facts only"
                       if args.case == "node-related" else
+                      "Browser changes assistant's saved model source and sends a question to the container; API stops the agent deployment for the failure assertion"
+                      if args.case == "assistant-sources" else
+                      "Browser calls a saved internal assistant source while sleep is held and after the hold is released; engine state and container identity are independently observed"
+                      if args.case == "assistant-wake" else
                       "API creates the initial fixture deployment; browser mutates replicas; real agent and Docker launch the audited fake-engine; synthetic GPU facts only"),
         "runtime": "real engine and gateway requests; no real GPU compute or vendor driver",
         "not_covered": manifest["missing"],
@@ -155,8 +164,10 @@ def main():
         report["preflight"] = "PASS"
         report["last_step"] = "fixture admin authenticated"
         report["step"] = "real agent and fixture resources creation"
-        data = replica_fixture.create(server, token, run_id, report, holder,
-                                         agent_bin, artifacts.remember, 1 if args.case in ("scale", "batch", "related", "node-related", "resources", "assistant") else 2)
+        replicas = 1 if args.case in ("scale", "batch", "related", "node-related", "resources",
+                                      "assistant", "assistant-sources", "assistant-wake") else 2
+        data = replica_fixture.create(server, token, run_id, report, holder, agent_bin,
+                                      artifacts.remember, replicas, sleepable=args.case == "assistant-wake")
         report["last_step"] = "fixture resources created"
         report["step"] = "browser setup and login"
         save_report()

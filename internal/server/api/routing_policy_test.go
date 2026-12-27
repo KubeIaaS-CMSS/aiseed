@@ -47,7 +47,7 @@ func TestRoutingPolicyRoutesUseManagementAuthAndWireErrors(t *testing.T) {
 	}
 	defer st.Close()
 	router := Router(Deps{AuthSigner: signer, Store: st})
-	userToken, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 2, Username: "member", Role: "user"})
+	userToken, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 2, Username: "member", Role: "user", TenantRole: auth.TenantRoleOperator})
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/routing-policies", nil)
 	request.Header.Set("Authorization", "Bearer "+userToken)
 	recorder := httptest.NewRecorder()
@@ -70,7 +70,7 @@ func TestRoutingPolicyRoutesUseManagementAuthAndWireErrors(t *testing.T) {
 	if recorder.Code == http.StatusForbidden {
 		t.Fatal("regular management user was incorrectly blocked by admin-only routing middleware")
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "routing-contract", ServedName: "routing-contract", State: store.DeployActive})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "routing-contract", ServedName: "routing-contract", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestSetRoutingPolicyHTTPContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "contract", State: store.DeployActive})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "contract", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestSetRoutingPolicyHTTPContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 2, Username: "member", Role: "user"})
+	token, err := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 2, Username: "member", Role: "user", TenantRole: auth.TenantRoleOperator})
 	if err != nil {
 		t.Fatal(err)
 	}

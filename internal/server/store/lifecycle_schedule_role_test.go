@@ -85,7 +85,11 @@ func TestLifecycleScheduleRoleMigration(t *testing.T) {
 
 func TestLifecycleScheduleRoleRoundTrip(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeployment(&Deployment{Name: "pd", ServedName: "pd", State: DeployActive})
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "pd", ServedName: "pd", State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,6 +45,7 @@ func newRemountFixture(t *testing.T) *remountFixture {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, n)
 		if name != "offline" {
 			if err := st.SetNodeState(n.UUID, store.NodeStateOnline); err != nil {
 				t.Fatal(err)
@@ -63,6 +64,7 @@ func newRemountFixture(t *testing.T) *remountFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, st, store.ResourceTypeStorage, f.storage.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	report := func(name, state, options string) {
 		t.Helper()
 		if err := st.ApplyStorageStatus(f.nodes[name].ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{
@@ -86,7 +88,7 @@ func newRemountFixture(t *testing.T) *remountFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "reader", ServedName: "reader", ModelID: model.ID, State: store.DeployActive})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "reader", ServedName: "reader", ModelID: model.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

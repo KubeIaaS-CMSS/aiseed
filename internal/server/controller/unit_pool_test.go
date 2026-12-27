@@ -36,6 +36,7 @@ func poolFixture(t *testing.T, name string, n, gpus int) (*store.Store, *distrib
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node.ID)
 		status := proto.NodeStatus{Sys: proto.SysInfo{Hostname: uuid, Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "12.4"}}
 		for g := 0; g < gpus; g++ {
 			status.GPUs = append(status.GPUs, proto.GPUInfo{Index: g, UUID: fmt.Sprintf("%s-gpu-%d", uuid, g), Name: "NVIDIA A100-SXM4-80GB", Vendor: "nvidia",
@@ -55,7 +56,7 @@ func poolFixture(t *testing.T, name string, n, gpus int) (*store.Store, *distrib
 
 func poolDeployment(t *testing.T, st *store.Store, model *store.Model, nodeID uint, replicas int, strategy store.PlacementStrategy, reqs map[string][]string) *store.Deployment {
 	t.Helper()
-	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1,
 		Name: model.Name, ModelID: model.ID, NodeID: nodeID, ServedName: model.Name, Engine: "vllm",
 		Placement: `{"tp":1}`, QuickParams: `{"max_model_len":512}`, Replicas: replicas, PlacementStrategy: strategy,
 	}, reqs)
@@ -181,7 +182,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	filler, err := st.CreateDeployment(&store.Deployment{Name: "filler", ModelID: model.ID, Engine: "vllm", Replicas: nodeCount * perNode})
+	filler, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "filler", ModelID: model.ID, Engine: "vllm", Replicas: nodeCount * perNode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,6 +195,14 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 		hub.online[uuid] = true
 	}
 	if err := db.CreateInBatches(&nodes, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	grants := make([]store.TenantResourceGrant, 0, len(nodes))
+	for _, node := range nodes {
+		grants = append(grants, store.TenantResourceGrant{TenantID: 1, ResourceType: store.ResourceTypeNode, ResourceID: node.ID,
+			Actions: store.ResourceGrantActions{Read: true, Use: true, Manage: true, Terminal: true}, Status: store.GrantStatusActive, ValidFrom: time.Now().UTC(), Version: 1})
+	}
+	if err := db.CreateInBatches(&grants, 500).Error; err != nil {
 		t.Fatal(err)
 	}
 	var cards []store.GPU
@@ -234,7 +243,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 	// Two GPUs per replica; only the last node has them free. Excluding it
 	// leaves 999 candidates and no room anywhere.
 	last := nodes[nodeCount-1]
-	full, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{Name: "full", ModelID: model.ID, Engine: "vllm", Replicas: 1,
+	full, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1, Name: "full", ModelID: model.ID, Engine: "vllm", Replicas: 1,
 		Placement: `{"tp":2}`, QuickParams: `{"max_model_len":512}`, PlacementStrategy: store.PlacementSpread}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -272,7 +281,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 	}
 
 	// The same shape without the rack requirement finds the free node first.
-	open, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{Name: "open", ModelID: model.ID, Engine: "vllm", Replicas: 1,
+	open, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1, Name: "open", ModelID: model.ID, Engine: "vllm", Replicas: 1,
 		Placement: `{"tp":2}`, QuickParams: `{"max_model_len":512}`, PlacementStrategy: store.PlacementSpread}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +303,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 // changes to the deployment keep that memory.
 func TestPoolFollowsEditedRequirements(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "pool_edit", 2, 1)
-	occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
+	occupant, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +350,7 @@ func TestPoolFollowsEditedRequirements(t *testing.T) {
 // requirements change, the next batch tries it again.
 func TestWaitingPoolSitsOutStatusBatchesForABackoff(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "pool_backoff", 1, 1)
-	occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
+	occupant, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}

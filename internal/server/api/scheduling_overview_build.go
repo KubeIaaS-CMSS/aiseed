@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"sort"
 	"time"
 
@@ -16,7 +17,21 @@ const overviewYieldWindow = time.Hour
 // the ledger of every node (planning.FleetCards) and the fleet's contention,
 // each read once. Nothing here is per node.
 func (a *apiHandlers) buildOverview(now time.Time) (*dto.SchedulingOverview, error) {
-	nodes, err := a.d.Store.FleetNodes()
+	return a.buildOverviewContext(withPlatformInventoryContext(context.Background()), now)
+}
+
+func (a *apiHandlers) buildOverviewContext(ctx context.Context, now time.Time) (*dto.SchedulingOverview, error) {
+	tenantID := requestTenantID(ctx)
+	if tenantID == 0 && !isPlatformInventoryContext(ctx) {
+		return nil, store.ErrTenantContextRequired
+	}
+	var nodes []store.Node
+	var err error
+	if isPlatformInventoryContext(ctx) {
+		nodes, err = a.d.Store.FleetNodes()
+	} else {
+		nodes, err = a.d.Store.FleetNodesForTenant(tenantID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -26,11 +41,20 @@ func (a *apiHandlers) buildOverview(now time.Time) (*dto.SchedulingOverview, err
 		}
 		return nodes[i].UUID < nodes[j].UUID
 	})
-	ledger, err := planning.FleetCards(a.d.Store, nodes)
-	if err != nil {
-		return nil, err
+	var ledger *planning.FleetLedger
+	var deployments []store.Deployment
+	var pressure overviewPressure
+	_, scopedDeployments, instances, rowsErr := a.listRowsForContext(ctx)
+	if rowsErr != nil {
+		return nil, rowsErr
 	}
-	pressure, err := a.overviewPressure(now)
+	deployments = scopedDeployments
+	sort.Slice(deployments, func(i, j int) bool { return deployments[i].ID < deployments[j].ID })
+	sort.Slice(instances, func(i, j int) bool { return instances[i].ID < instances[j].ID })
+	ledger, err = planning.FleetCardsFromRows(a.d.Store, nodes, instances, deployments)
+	if err == nil {
+		pressure, err = a.overviewPressureContext(ctx, deployments, now)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -161,17 +185,31 @@ type overviewPressure struct {
 }
 
 func (a *apiHandlers) overviewPressure(now time.Time) (overviewPressure, error) {
+	return a.overviewPressureContext(context.Background(), nil, now)
+}
+
+func (a *apiHandlers) overviewPressureContext(_ context.Context, deployments []store.Deployment, now time.Time) (overviewPressure, error) {
 	p := overviewPressure{waiting: map[uint]bool{}, waitingOn: map[uint]int{}, held: map[uint]int{}, yields: map[uint]int{}}
+	owned := make(map[uint]bool, len(deployments))
+	for _, dep := range deployments {
+		owned[dep.ID] = true
+	}
 	waiting, err := a.d.Store.InstancesWakeWaiting()
 	if err != nil {
 		return p, err
 	}
 	for _, in := range waiting {
+		if len(owned) > 0 && !owned[in.DeploymentID] {
+			continue
+		}
 		p.waiting[in.DeploymentID] = true
 		p.waitingOn[in.NodeID]++
 	}
 	if a.d.WakeHeld != nil {
 		for id, n := range a.d.WakeHeld() {
+			if len(owned) > 0 && !owned[id] {
+				continue
+			}
 			if n > 0 {
 				p.held[id] = n
 				p.heldTotal += n
@@ -183,7 +221,7 @@ func (a *apiHandlers) overviewPressure(now time.Time) (overviewPressure, error) 
 		return p, err
 	}
 	for _, ev := range events {
-		if store.IsYield(ev) {
+		if store.IsYield(ev) && (len(owned) == 0 || owned[ev.DeploymentID]) {
 			p.yields[ev.DeploymentID]++
 			p.yieldTotal++
 		}

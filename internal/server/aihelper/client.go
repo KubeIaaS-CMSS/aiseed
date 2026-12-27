@@ -145,7 +145,9 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []ToolDef) 
 		return Message{}, Usage{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.ep.APIKey)
+	if c.ep.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.ep.APIKey)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return Message{}, Usage{}, err

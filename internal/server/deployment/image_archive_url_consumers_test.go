@@ -21,11 +21,11 @@ const (
 // registry sources keep their order.
 func TestForecastPullRefsLeaveOutTheArchiveURL(t *testing.T) {
 	st, _ := imageWithSources(t, "file:api_forecast_url_test?mode=memory&cache=shared", []string{"quay.io/team/runner:v1", consumerArchiveURL})
-	node, err := st.RegisterNode("archive-forecast", store.HashToken("token"), "archive-forecast")
+	node, err := registerNodeForTest(t, st, "archive-forecast", store.HashToken("token"), "archive-forecast")
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Service{d: Deps{Store: st}}
+	h := Service{d: Deps{Store: st, TenantID: testTenantIDContext(st)}}
 	facts := h.evaluateNodeAcquisition(context.Background(), []string{node.UUID}, consumerCanonical, nil, nil, store.SourceRules{}, nil)
 	if len(facts) != 1 || facts[0].ImagePlan != "pull" {
 		t.Fatalf("forecast = %+v", facts)

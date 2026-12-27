@@ -41,11 +41,11 @@ func TestImportStorageModelsReportsPathConflict(t *testing.T) {
 			if err := r.st.ApplyStorageStatus(r.node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: r.nfs.ID, State: proto.StorageStateReady, Path: root, Writable: true}}}); err != nil {
 				t.Fatal(err)
 			}
-			owner, err := r.st.UpsertModel(&store.Model{Source: "modelscope", SourceID: rel, Revision: "main"})
+			owner, err := r.st.UpsertModel(&store.Model{TenantID: 1, Source: "modelscope", SourceID: rel, Revision: "main"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			good, err := r.st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/other", Revision: "main"})
+			good, err := r.st.UpsertModel(&store.Model{TenantID: 1, Source: "huggingface", SourceID: "org/other", Revision: "main"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +77,7 @@ func TestImportStorageModelsReportsPathConflict(t *testing.T) {
 				}
 				return json.Marshal(registerPathResponse{Path: dir, SizeBytes: size, Metadata: &report})
 			}
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"items":[{"rel_path":"%s","model_id":%d},{"rel_path":"org/other","model_id":%d},{"rel_path":"../outside","model_id":%d}]}`, rel, r.model.ID, good.ID, good.ID)))
+			req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"items":[{"rel_path":"%s","model_id":%d},{"rel_path":"org/other","model_id":%d},{"rel_path":"../outside","model_id":%d}]}`, rel, r.model.ID, good.ID, good.ID)))
 			route := chi.NewRouteContext()
 			route.URLParams.Add("id", fmt.Sprint(r.nfs.ID))
 			rec := httptest.NewRecorder()
@@ -184,7 +184,7 @@ func TestImportStorageModelsBindsTheRenamedHolder(t *testing.T) {
 		t.Fatalf("scan candidate = %+v", scan.Candidates)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"items":[{"rel_path":"%s","source":"local","source_id":"%s"}]}`, rel, rel)))
+	req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"items":[{"rel_path":"%s","source":"local","source_id":"%s"}]}`, rel, rel)))
 	route := chi.NewRouteContext()
 	route.URLParams.Add("id", fmt.Sprint(r.nfs.ID))
 	rec := httptest.NewRecorder()

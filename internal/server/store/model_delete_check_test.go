@@ -22,7 +22,7 @@ func TestCheckDeleteModelDoesNotMutateAndSharesDeleteGuards(t *testing.T) {
 	if _, err := st.GetModel(model.ID); err != nil {
 		t.Fatal("preview deleted record")
 	}
-	dep, err := st.CreateDeployment(&Deployment{Name: "reference", ModelID: model.ID, State: DeployStopped})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: "reference", ModelID: model.ID, State: DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}

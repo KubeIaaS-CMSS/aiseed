@@ -117,9 +117,12 @@ func (c *Controller) acquireLocalModel(ctx context.Context, node *store.Node, de
 // disk reserve requires it (planning.CachePlan, the same decision admission
 // made).
 func (c *Controller) fillNodeCache(ctx context.Context, node *store.Node, dep *store.Deployment, storage *store.Storage, model *store.Model, src store.ModelSource) error {
+	if dep == nil || dep.TenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
 	loc := src.Location
 	ref := store.FileRef{ModelID: model.ID, StorageID: storage.ID, NodeID: node.ID}
-	c.cacheCopies.claim(dep.ID, ref)
+	c.cacheCopies.claimForTenant(dep.ID, ref, dep.TenantID)
 	resuming := loc.File != nil && loc.File.Acquisition == proto.ModelAcquireCopy && loc.File.State == proto.MFAbsent
 	if loc.File != nil && !resuming {
 		if refusal := planning.SourceRefusal(src, node, model); refusal != nil {
@@ -146,7 +149,7 @@ func (c *Controller) fillNodeCache(ctx context.Context, node *store.Node, dep *s
 	if resuming {
 		// Only entries in the current directory reserve its budget. A
 		// suspended copy in an old directory must pay the full new size.
-		entries, err := c.store.NodeCacheEntries(storage.ID, node.ID)
+		entries, err := c.store.NodeCacheEntriesForTenant(storage.ID, node.ID, dep.TenantID)
 		if err != nil {
 			return err
 		}
@@ -159,17 +162,17 @@ func (c *Controller) fillNodeCache(ctx context.Context, node *store.Node, dep *s
 	}
 	// An earlier admission may have lost its removal acknowledgement. Finish
 	// that durable intent before asking the planner to budget a replacement.
-	pending, err := c.store.PendingCacheDeletions(storage.ID, node.ID)
+	pending, err := c.store.PendingCacheDeletionsForTenant(storage.ID, node.ID, dep.TenantID)
 	if err != nil {
 		return err
 	}
 	for _, deleting := range pending {
-		if err := c.evictCacheRow(ctx, node, deleting.ID); err != nil {
+		if err := c.evictCacheRowForTenant(ctx, node, deleting.ID, dep.TenantID); err != nil {
 			c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 			return nil //nolint:nilerr // The failed eviction is already scheduled for retry with retryBackoff.
 		}
 	}
-	plan, err := planning.CachePlan(c.store, storage, eff, node, need)
+	plan, err := planning.CachePlanForTenant(c.store, storage, eff, node, need, dep.TenantID)
 	if err != nil {
 		return err
 	}
@@ -179,7 +182,7 @@ func (c *Controller) fillNodeCache(ctx context.Context, node *store.Node, dep *s
 	}
 	for _, id := range plan.Evict {
 		c.evictions.Set(ref, prepobs.PhaseEvicting, c.now())
-		if err := c.evictCacheRow(ctx, node, id); err != nil {
+		if err := c.evictCacheRowForTenant(ctx, node, id, dep.TenantID); err != nil {
 			if errors.Is(err, errCacheEvictionBusy) {
 				c.q.addAfter(depKey(dep.ID), groupPollInterval)
 				return nil
@@ -206,12 +209,23 @@ func (c *Controller) fillNodeCache(ctx context.Context, node *store.Node, dep *s
 // moment old), and an entry on a node that is not connected is left alone:
 // dropping only its row would orphan the files.
 func (c *Controller) evictCacheRow(ctx context.Context, node *store.Node, id uint) error {
+	tenantID, err := c.store.ModelFileTenantID(id)
+	if err != nil {
+		return err
+	}
+	return c.evictCacheRowForTenant(ctx, node, id, tenantID)
+}
+
+func (c *Controller) evictCacheRowForTenant(ctx context.Context, node *store.Node, id, tenantID uint) error {
+	if tenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
 	release, reserved := c.store.TryEvictNodeCache(node.ID)
 	if !reserved {
 		return errCacheEvictionBusy
 	}
 	defer release()
-	row, err := c.store.ModelFileByID(id)
+	row, err := c.store.ModelFileByIDForTenant(id, tenantID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}

@@ -69,3 +69,32 @@ func TestNodeCacheEntriesReserveRelativeCopyUntilAgentReports(t *testing.T) {
 		t.Fatalf("pending relative copy lost its budget: %+v %v", entries, err)
 	}
 }
+
+func TestNodeCacheEntriesForTenantDoesNotCrossModelOwnership(t *testing.T) {
+	f := newStorageFixture(t)
+	other := Tenant{Slug: "tenant-b", Name: "Tenant B", Status: TenantStatusActive}
+	if err := f.st.db.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	modelB, err := f.st.UpsertModel(&Model{TenantID: other.ID, Source: "local", SourceID: "tenant-b-model", Name: "tenant-b-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: f.model.ID, StorageID: f.cache.ID, NodeID: f.n1.ID, Path: f.cache.CachePath + "/tenant-a", State: proto.MFPresent, SizeBytes: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: modelB.ID, StorageID: f.cache.ID, NodeID: f.n1.ID, Path: f.cache.CachePath + "/tenant-b", State: proto.MFPresent, SizeBytes: 20}); err != nil {
+		t.Fatal(err)
+	}
+	entriesA, err := f.st.NodeCacheEntriesForTenant(f.cache.ID, f.n1.ID, f.tenant)
+	if err != nil || len(entriesA) != 1 || entriesA[0].SizeBytes != 10 {
+		t.Fatalf("tenant A entries=%+v err=%v", entriesA, err)
+	}
+	entriesB, err := f.st.NodeCacheEntriesForTenant(f.cache.ID, f.n1.ID, other.ID)
+	if err != nil || len(entriesB) != 1 || entriesB[0].SizeBytes != 20 {
+		t.Fatalf("tenant B entries=%+v err=%v", entriesB, err)
+	}
+	if _, err := f.st.NodeCacheEntriesForTenant(f.cache.ID, f.n1.ID, 0); err != ErrTenantContextRequired {
+		t.Fatalf("zero tenant error=%v", err)
+	}
+}

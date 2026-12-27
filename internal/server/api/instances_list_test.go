@@ -86,7 +86,7 @@ func TestInstancePageRejectsMalformedQueries(t *testing.T) {
 	f := newListFixture(t, 0)
 	for _, query := range []string{"page=0", "page_size=201", "page=x", "state=asleep", "page=1&state=running,bogus"} {
 		rec := httptest.NewRecorder()
-		f.handler.listInstances(rec, httptest.NewRequest(http.MethodGet, "/api/v1/instances?"+query, nil))
+		f.handler.listInstances(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/instances?"+query, nil))
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400: %s", query, rec.Code, rec.Body.String())
 		}
@@ -109,7 +109,7 @@ func TestInstancePageHugePageIsEmpty(t *testing.T) {
 					t.Fatalf("%s panicked: %v", query, p)
 				}
 			}()
-			f.handler.listInstances(rec, httptest.NewRequest(http.MethodGet, "/api/v1/instances?"+query, nil))
+			f.handler.listInstances(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/instances?"+query, nil))
 		}()
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s = %d: %s", query, rec.Code, rec.Body.String())
@@ -158,7 +158,7 @@ func TestInstanceListFiltersWithoutPaging(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	f.handler.listInstances(rec, httptest.NewRequest(http.MethodGet, "/api/v1/instances?state=foo", nil))
+	f.handler.listInstances(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/instances?state=foo", nil))
 	want := `{"code":"LIST_FILTER_INVALID","error":"unknown state filter \"foo\"","params":{"name":"state","value":"foo"}}`
 	if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("state=foo = %d %s, want 400 %s", rec.Code, rec.Body.String(), want)

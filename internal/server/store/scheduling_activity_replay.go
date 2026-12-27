@@ -177,8 +177,18 @@ func (s *Store) observedPage(rows []InstanceEvent, removed map[string]instancePl
 		}
 	}
 	out := make([]ObservedEvent, 0, len(rows))
+	deploymentIDs := make([]uint, 0, len(rows))
+	seenDeployments := map[uint]bool{}
+	for _, row := range rows {
+		if row.DeploymentID != 0 && !seenDeployments[row.DeploymentID] {
+			seenDeployments[row.DeploymentID] = true
+			deploymentIDs = append(deploymentIDs, row.DeploymentID)
+		}
+	}
+	tenantByDeployment := s.deploymentTenants(deploymentIDs)
 	for i, row := range rows {
 		if ev, ok := observedEvent(row, eventCards(named[i], placed)); ok {
+			ev.TenantID = tenantByDeployment[ev.DeploymentID]
 			out = append(out, ev)
 		}
 	}
@@ -192,6 +202,7 @@ func (s *Store) replayResidency(r ActivityReplay, ids []uint, replayed map[strin
 		return err
 	}
 	var out []ObservedEvent
+	tenantByDeployment := s.deploymentTenants(ids)
 	for _, inst := range insts {
 		if inst.EventsFrom != "" || replayed[inst.UUID] {
 			continue // a follower sleeps and wakes with its leader
@@ -217,7 +228,7 @@ func (s *Store) replayResidency(r ActivityReplay, ids []uint, replayed map[strin
 			if at.Before(r.Since) {
 				at = r.Since
 			}
-			out = append(out, ObservedEvent{ID: ev.ID, At: at, DeploymentID: inst.DeploymentID, InstanceUUID: inst.UUID, Residency: &ev})
+			out = append(out, ObservedEvent{ID: ev.ID, At: at, DeploymentID: inst.DeploymentID, TenantID: tenantByDeployment[inst.DeploymentID], InstanceUUID: inst.UUID, Residency: &ev})
 		}
 	}
 	sortObserved(out)
@@ -235,15 +246,49 @@ func (s *Store) replayLiveRows(r ActivityReplay, replayed map[string]bool, now t
 		return err
 	}
 	var out []ObservedEvent
+	ids := make([]uint, 0, len(rows))
+	seen := map[uint]bool{}
+	for _, row := range rows {
+		if row.DeploymentID != 0 && !seen[row.DeploymentID] {
+			seen[row.DeploymentID] = true
+			ids = append(ids, row.DeploymentID)
+		}
+	}
+	tenantByDeployment := s.deploymentTenants(ids)
 	for _, row := range rows {
 		if !replayed[row.UUID] {
-			out = append(out, seedEvents(row.UUID, row.DeploymentID, now, row.State, row.Phase, row.SleepLevel)...)
+			for _, ev := range seedEvents(row.UUID, row.DeploymentID, now, row.State, row.Phase, row.SleepLevel) {
+				ev.TenantID = tenantByDeployment[row.DeploymentID]
+				out = append(out, ev)
+			}
 		}
 	}
 	if len(out) > 0 && r.Residency != nil {
 		r.Residency(out)
 	}
 	return nil
+}
+
+func (s *Store) deploymentTenants(ids []uint) map[uint]uint {
+	out := make(map[uint]uint, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	var rows []Deployment
+	if err := s.reader().Select("id", "tenant_id").Where("id IN ?", ids).Find(&rows).Error; err == nil {
+		for _, row := range rows {
+			out[row.ID] = row.TenantID
+		}
+	}
+	var deleted []DeletedDeployment
+	if err := s.reader().Select("id", "tenant_id").Where("id IN ?", ids).Find(&deleted).Error; err == nil {
+		for _, row := range deleted {
+			if _, ok := out[row.ID]; !ok {
+				out[row.ID] = row.TenantID
+			}
+		}
+	}
+	return out
 }
 
 // seedEvents are the events that leave an instance's machine in the state

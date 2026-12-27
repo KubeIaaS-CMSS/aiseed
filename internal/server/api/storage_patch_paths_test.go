@@ -64,6 +64,7 @@ func TestStoragePatchPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantTestNode(t, st, node)
 			row := &store.Storage{Name: "legacy", Type: tc.storageType, Enabled: true, AllNodes: true, Path: "/srv/models/original"}
 			if tc.storageType == proto.StorageNFSCache {
 				row.Export, row.CachePath = "nfs:/models", "/srv/models/original-cache"
@@ -78,6 +79,7 @@ func TestStoragePatchPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			grantStorageTestResource(t, st, store.ResourceTypeStorage, row.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 			previousDefault, err := st.DefaultStorage()
 			if err != nil {
 				t.Fatal(err)

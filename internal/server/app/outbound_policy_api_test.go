@@ -105,6 +105,9 @@ func TestRunningAppOutboundPolicyAPIControlsAndPersistsAccess(t *testing.T) {
 	if err := application.store.DB().Create(&viewer).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := application.store.EnsureDefaultMembership(&viewer); err != nil {
+		t.Fatal(err)
+	}
 	code, body = status(t, http.MethodPost, base+"/api/v1/auth/login", "",
 		[]byte(`{"username":"policy-viewer","password":"aiseed-test-password-2026"}`))
 	if code != http.StatusOK {

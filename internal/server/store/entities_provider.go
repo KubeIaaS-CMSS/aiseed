@@ -4,7 +4,11 @@ import "time"
 
 // Provider is a configured cloud account (credentials AES-GCM encrypted).
 type Provider struct {
-	ID          uint   `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
+	// TenantID is the ownership boundary for a provider account and its
+	// discovered instances. ProviderInstance derives its tenant through this
+	// parent rather than duplicating the fact.
+	TenantID    uint   `gorm:"index:idx_provider_tenant;not null;default:0"`
 	Name        string `gorm:"size:64"`       // user label
 	Kind        string `gorm:"size:32;index"` // runpod | compshare | autodl | vast
 	CredsCipher string `gorm:"type:text"`     // ciphertext (AES-GCM, base64) of JSON provider.Credentials

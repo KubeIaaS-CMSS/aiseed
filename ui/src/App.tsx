@@ -17,6 +17,8 @@ import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import SessionBoundary from "./components/SessionBoundary";
 import UserMenu from "./components/UserMenu";
+import TenantSwitcher from "./components/TenantSwitcher";
+import { TenantProvider } from "./components/tenantContext";
 import AppErrorBoundary from "./components/AppErrorBoundary";
 import LanguageSwitcher from "./components/LanguageSwitcher";
 import ThemeSwitcher from "./components/ThemeSwitcher";
@@ -56,6 +58,7 @@ const EvaluationComparePage = lazy(() => import("./pages/evaluations/EvaluationC
 const APIKeysPage = lazy(() => import("./pages/APIKeysPage"));
 const CloudProvidersPage = lazy(() => import("./pages/CloudProvidersPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const TenantManagementPage = lazy(() => import("./pages/TenantManagementPage"));
 const LogsPage = lazy(() => import("./pages/LogsPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 const ImagesPage = lazy(() => import("./pages/ImagesPage"));
@@ -112,6 +115,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
   };
 
   return (
+    <TenantProvider>
     <AssistantProvider>
     <div className="app-shell">
       <header className="app-header">
@@ -122,6 +126,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
           <UpdateNotice />
           <NoticeBell />
           <ExtensionHeaderItems />
+          <TenantSwitcher />
           <AssistantHeaderButton />
           <ThemeSwitcher light />
           <LanguageSwitcher light />
@@ -170,6 +175,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
             <Route path="/apikeys" element={<APIKeysPage />} />
             <Route path="/logs" element={<LogsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/tenant" element={<TenantManagementPage />} />
             {/* Console extensions' pages (ui/src/extensions); none in the community build. */}
             {extensionRoutes().map((route) => (
               <Route key={route.path} path={route.path} element={<ExtensionRoutePage route={route} notFound={<NotFoundPage />} />} />
@@ -183,6 +189,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
       <AssistantPanel />
     </div>
     </AssistantProvider>
+    </TenantProvider>
   );
 }
 

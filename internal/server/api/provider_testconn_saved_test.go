@@ -58,7 +58,7 @@ func savedTestconnRequest(id uint, body string) *http.Request {
 	if body != "" {
 		reader = strings.NewReader(body)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/"+strconv.FormatUint(uint64(id), 10)+"/test", reader)
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/"+strconv.FormatUint(uint64(id), 10)+"/test", reader)
 	return req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": strconv.FormatUint(uint64(id), 10)}))
 }
 
@@ -202,7 +202,7 @@ func TestSavedProviderTestUnknownProviderIs404(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: provider.NewService(st, nil)}}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers/999/test", nil)
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/providers/999/test", nil)
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": "999"}))
 	rec := httptest.NewRecorder()
 	h.testSavedProviderConnection(rec, req)

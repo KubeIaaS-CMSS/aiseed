@@ -106,6 +106,11 @@ func TestAKillForMemoryNamesTheLimitItHappenedAt(t *testing.T) {
 // names none. The params of each entry, exactly as on the wire.
 func TestSchedulingHistoryNamesTheLimitAnAttemptWasKilledAt(t *testing.T) {
 	rig := newScheduleRig(t)
+	node := &store.Node{UUID: "gpu-1", Name: "gpu-1"}
+	if err := rig.st.DB().Create(node).Error; err != nil {
+		t.Fatal(err)
+	}
+	grantTestNode(t, rig.st, node)
 	spec, err := json.Marshal(proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{
 		Resources: &proto.ContainerResources{MemoryBytes: 512 << 20, MemorySource: proto.ContainerResourceSourceDeployment}}})
 	if err != nil {

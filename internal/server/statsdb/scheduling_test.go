@@ -115,6 +115,42 @@ func TestSchedulingQueriesUseThePrimaryKey(t *testing.T) {
 	}
 }
 
+func TestSchedulingRowsAreTenantScopedAfterMigration(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	h := hourMS(30, 0)
+	if err := s.ReplaceSchedulingHoursForTenant(ctx, 11, []SchedulingHour{{
+		HourMS: h, Reasons: map[string]int64{"queued": 3},
+		Cards:       []SchedulingCard{{NodeUUID: "tenant-a", GPU: 0, Switches: 4}},
+		Deployments: []SchedulingDeployment{{DeploymentID: 101, AwakeSeconds: 5}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceSchedulingHoursForTenant(ctx, 22, []SchedulingHour{{
+		HourMS: h, Reasons: map[string]int64{"queued": 7},
+		Cards:       []SchedulingCard{{NodeUUID: "tenant-b", GPU: 0, Switches: 8}},
+		Deployments: []SchedulingDeployment{{DeploymentID: 202, AwakeSeconds: 9}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	r := Range{From: h, To: h + hourSpanMS}
+	a, err := s.SchedulingReasonsForTenant(ctx, 11, r)
+	if err != nil || len(a) != 1 || a[0].Events != 3 {
+		t.Fatalf("tenant A reasons=%+v err=%v", a, err)
+	}
+	b, err := s.SchedulingReasonsForTenant(ctx, 22, r)
+	if err != nil || len(b) != 1 || b[0].Events != 7 {
+		t.Fatalf("tenant B reasons=%+v err=%v", b, err)
+	}
+	all, err := s.SchedulingReasons(ctx, r)
+	if err != nil || len(all) != 1 || all[0].Events != 10 {
+		t.Fatalf("aggregate reasons=%+v err=%v", all, err)
+	}
+	if _, err := s.SchedulingReasonsForTenant(ctx, 0, r); err != ErrTenantContextRequired {
+		t.Fatalf("zero tenant error=%v", err)
+	}
+}
+
 func queryPlan(t *testing.T, db *sql.DB, q string) string {
 	t.Helper()
 	rows, err := db.Query(`EXPLAIN QUERY PLAN ` + q)

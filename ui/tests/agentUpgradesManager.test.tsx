@@ -5,8 +5,9 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import type { AgentUpgradeCounts, AgentUpgradeCreate, AgentUpgradeItem, AgentUpgradePreview, AgentUpgradeRun } from "../src/agentUpgradesTypes";
 
-const { i18n, locale } = await createI18n(["nodes"]);
+const { i18n, locale } = await createI18n(["nodes", "tenant"]);
 const k = locale.nodes.batchUpgrade;
+const reasonLabel = locale.tenant.management.accessReason;
 class Events {
   static listeners = new Map<string, Set<EventListener>>();
   addEventListener(topic: string, listener: EventListener) { const entries = Events.listeners.get(topic) ?? new Set<EventListener>(); entries.add(listener); Events.listeners.set(topic, entries); }
@@ -33,7 +34,7 @@ function run(over: Partial<AgentUpgradeRun> = {}): AgentUpgradeRun { return { id
 function item(over: Partial<AgentUpgradeItem> = {}): AgentUpgradeItem { return { run_id: 7, node_uuid: "node-a", name: "node outside current page", from_version: "dev-old", target_version: "dev-target", current_version: "dev-old", phase: "waiting_registration", ...over }; }
 function preview(): AgentUpgradePreview {
   const nodes = Array.from({ length: 25 }, (_, i) => ({ node_uuid: `node-${i}`, name: `fleet-${i}`, from_version: "dev-old", os: "linux", arch: "amd64", transport: "push", eligibility: "eligible" }));
-  return { target_version: "dev-target", manifest_fingerprint: "sha256:sealed", node_uuids: nodes.map((node) => node.node_uuid), nodes, counts: { eligible: 25 } };
+  return { target_version: "dev-target", manifest_fingerprint: "sha256:sealed", capability_snapshot: "preview-snapshot", node_uuids: nodes.map((node) => node.node_uuid), nodes, counts: { eligible: 25 } };
 }
 function backend(initial: AgentUpgradeRun[] = []) {
   const state = { blocker: undefined as AgentUpgradePreview["blocked_by_item"], runs: initial, items: [item()], previews: [] as unknown[], created: [] as AgentUpgradeCreate[], stopped: 0, released: [] as string[] };
@@ -45,9 +46,9 @@ function backend(initial: AgentUpgradeRun[] = []) {
   };
   api.agentUpgradePreview = async (body) => { state.previews.push(body); return preview(); };
   api.createAgentUpgrade = async (body) => { state.created.push(body); const value = run(); state.runs = [value]; return value; };
-  api.stopAgentUpgrade = async () => { state.stopped++; const value = run({ state: "stopping", stop_requested_at: "2026-10-29T00:00:00Z", counts: counts({ queued: 0, cancelled: 1, processed: 1 }) }); state.runs = [value]; return value; };
+  api.stopAgentUpgrade = async (id, reason) => { assert.equal(id, 7); assert.equal(reason, "Pause fleet maintenance"); state.stopped++; const value = run({ state: "stopping", stop_requested_at: "2026-10-29T00:00:00Z", counts: counts({ queued: 0, cancelled: 1, processed: 1 }) }); state.runs = [value]; return value; };
   api.continueAgentUpgradePreview = async () => preview();
-  api.releaseAgentUpgrade = async (_id, _uuid, note) => { state.released.push(note); state.runs = [run({ state: "finished", counts: counts({ total: 1, processed: 1, unconfirmed: 1, active: 0, queued: 0 }) })]; state.items = [item({ phase: "unconfirmed", verified_at: "2026-10-29T01:00:00Z", verification_note: note })]; };
+  api.releaseAgentUpgrade = async (id, uuid, note, reason) => { assert.equal(id, 7); assert.equal(uuid, "node-a"); assert.equal(reason, "Resolve stale reservation"); state.released.push(note); state.runs = [run({ state: "finished", counts: counts({ total: 1, processed: 1, unconfirmed: 1, active: 0, queued: 0 }) })]; state.items = [item({ phase: "unconfirmed", verified_at: "2026-10-29T01:00:00Z", verification_note: note })]; };
   return state;
 }
 function mount(isAdmin = true, requestedRunID?: number, selectedNodeUUIDs = preview().node_uuids, onStarted?: () => void) {
@@ -57,7 +58,9 @@ function mount(isAdmin = true, requestedRunID?: number, selectedNodeUUIDs = prev
 test("the selected node preview requires consent and submits every snapshot UUID exactly once", async () => {
   const state = backend();
   let finish!: () => void;
-  api.createAgentUpgrade = async (body) => {
+  api.createAgentUpgrade = async (body, snapshot, reason) => {
+    assert.equal(snapshot, preview().capability_snapshot);
+    assert.equal(reason, "Maintenance window");
     state.created.push(body); await new Promise<void>((resolve) => { finish = resolve; });
     const value = run({ counts: counts({ total: body.node_uuids.length, queued: body.node_uuids.length - 1 }) });
     state.items = body.node_uuids.map((uuid, index) => item({ node_uuid: uuid, name: `fleet-${index}`, phase: index ? "queued" : "waiting_registration" }));
@@ -71,6 +74,8 @@ test("the selected node preview requires consent and submits every snapshot UUID
   const start = within(modal).getByRole("button", { name: k.start }) as HTMLButtonElement;
   assert.equal(start.disabled, true);
   await user.click(within(modal).getByRole("checkbox", { name: k.acknowledge }));
+  assert.equal(start.disabled, true, "consent alone does not include an access reason");
+  await user.type(within(modal).getByRole("textbox", { name: reasonLabel }), "Maintenance window");
   start.focus(); await user.keyboard("{Enter}");
   fireEvent.click(start);
   await waitFor(() => assert.equal(state.created.length, 1));
@@ -92,6 +97,7 @@ test("a lost create response can retry with the same idempotency key and a refre
   await user.click(screen.getByRole("button", { name: k.selected }));
   const modal = await screen.findByRole("dialog"); await within(modal).findByText("fleet-0");
   await user.click(within(modal).getByRole("checkbox"));
+  await user.type(within(modal).getByRole("textbox", { name: reasonLabel }), "Maintenance window");
   await user.click(within(modal).getByRole("button", { name: k.start }));
   await within(modal).findByText("response lost");
   await user.click(within(modal).getByRole("button", { name: k.start }));
@@ -101,18 +107,16 @@ test("a lost create response can retry with the same idempotency key and a refre
   await waitFor(() => assert.equal((within(modal).getByRole("checkbox") as HTMLInputElement).checked, false));
 });
 
-test("persisted partial results survive remount and read-only users can inspect without mutation actions", async () => {
-  const blocker = { run_id: 7, node_uuid: "node-a", name: "unconfirmed node", reason: "unconfirmed" };
+test("persisted partial results survive a platform administrator remount", async () => {
   backend([run({ state: "finished", counts: counts({ total: 2, processed: 2, succeeded: 1, unconfirmed: 1, queued: 0, active: 0 }) })]);
-  const user = userEvent.setup(); const view = mount(false);
+  const user = userEvent.setup(); const view = mount();
   await user.click(screen.getByRole("button", { name: k.history }));
   await screen.findByText(k.processingNotSuccess);
-  assert.ok(!screen.queryByRole("button", { name: k.selected }));
   const details = screen.getAllByRole("button", { name: k.details }); await user.click(details[0]);
   await screen.findByText("node outside current page");
   assert.ok(!screen.queryByRole("button", { name: k.stop }));
   assert.ok(!screen.queryByRole("button", { name: k.release }));
-  view.unmount(); mount(false);
+  view.unmount(); mount();
   await user.click(screen.getByRole("button", { name: k.history }));
   assert.ok(await screen.findByText(k.processingNotSuccess));
 });
@@ -122,6 +126,8 @@ test("stop cancels only queued nodes and preserves the active observation", asyn
   await screen.findByText("node outside current page");
   await user.click(screen.getByRole("button", { name: k.stop }));
   await screen.findByText(k.stopConfirm);
+  assert.equal((screen.getAllByRole("button", { name: k.stop }).at(-1) as HTMLButtonElement).disabled, true);
+  await user.type(screen.getByRole("textbox", { name: reasonLabel }), "Pause fleet maintenance");
   await user.click(screen.getAllByRole("button", { name: k.stop }).at(-1)!);
   await waitFor(() => assert.equal(state.stopped, 1));
   assert.equal(state.runs[0].counts.active, 1);
@@ -138,13 +144,15 @@ test("unconfirmed release requires an inspection note and failed release retains
   const user = userEvent.setup(); mount(true, 7);
   await user.click(await screen.findByRole("button", { name: k.release }));
   const modal = screen.getAllByRole("dialog").at(-1)!;
+  assert.equal((within(modal).getByRole("button", { name: k.release }) as HTMLButtonElement).disabled, true);
+  await user.type(within(modal).getByRole("textbox", { name: reasonLabel }), "Resolve stale reservation");
   await user.click(within(modal).getByRole("button", { name: k.release }));
   assert.ok(await within(modal).findByText(k.noteRequired)); assert.equal(calls, 0);
   const note = "Checked process and logs: previous operation ended";
   await user.type(within(modal).getByRole("textbox", { name: k.releaseNote }), note);
   await user.click(within(modal).getByRole("button", { name: k.release }));
   await within(modal).findByText("node still busy");
-  assert.equal((within(modal).getByRole("textbox") as HTMLTextAreaElement).value, note);
+  assert.equal((within(modal).getByRole("textbox", { name: k.releaseNote }) as HTMLTextAreaElement).value, note);
   await user.click(within(modal).getByRole("button", { name: k.release }));
   await waitFor(() => assert.deepEqual(state.released, [note]));
 });
@@ -181,6 +189,7 @@ test("a paused run can preview an atomic handoff after all uncertain attempts ar
   const modal = screen.getAllByRole("dialog").at(-1)!;
   await within(modal).findByText("fleet-0");
   await user.click(within(modal).getByRole("checkbox"));
+  await user.type(within(modal).getByRole("textbox", { name: reasonLabel }), "Maintenance window");
   await user.click(within(modal).getByRole("button", { name: k.start }));
   await waitFor(() => assert.equal(state.created.length, 1));
   assert.equal(continued, 1);
@@ -286,6 +295,7 @@ test("refresh keeps the reviewed selection even when the list selection changes"
   await waitFor(() => assert.equal(state.previews.length, 2));
   assert.deepEqual(state.previews, [{ node_uuids: selected }, { node_uuids: selected }]);
   await user.click(within(modal).getByRole("checkbox", { name: k.acknowledge }));
+  await user.type(within(modal).getByRole("textbox", { name: reasonLabel }), "Maintenance window");
   await user.click(within(modal).getByRole("button", { name: k.start }));
   await waitFor(() => assert.equal(started, 1));
   assert.deepEqual(state.created[0].node_uuids, selected);
@@ -335,14 +345,19 @@ test("the result action column appears only for unresolved rows and disappears a
   assert.ok(!within(drawer).queryByRole("button", { name: k.release }));
 });
 
-test("viewers do not receive an empty result action column even when a row needs admin verification", async () => {
+test("a tenant viewer cannot request platform results using a known batch ID", async () => {
   const state = backend([run({ state: "finished", counts: counts({ total: 1, processed: 1, unconfirmed: 1, queued: 0, active: 0 }) })]);
   state.items = [item({ phase: "unconfirmed" })];
+  let reads = 0;
+  const { agentUpgradeRuns, agentUpgradeRun, agentUpgradeItems } = api;
+  api.agentUpgradeRuns = (...args) => { reads++; return agentUpgradeRuns(...args); };
+  api.agentUpgradeRun = (...args) => { reads++; return agentUpgradeRun(...args); };
+  api.agentUpgradeItems = (...args) => { reads++; return agentUpgradeItems(...args); };
   mount(false, 7);
-  await screen.findByText("node outside current page");
-  const drawer = screen.getByRole("dialog", { name: i18n.t("nodes:batchUpgrade.runTitle", { id: 7 }) });
-  assert.ok(!within(drawer).queryByRole("columnheader", { name: k.columns.action }));
-  assert.ok(!within(drawer).queryByRole("button", { name: k.release }));
+  await act(async () => Events.emit("agent_upgrade"));
+  assert.equal(reads, 0);
+  assert.ok(!screen.queryByRole("button", { name: k.history }));
+  assert.ok(!screen.queryByRole("dialog"));
 });
 
 test("an attempt the system settled shows why in the reader's language, and only an operator's release shows a note", async () => {

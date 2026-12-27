@@ -13,11 +13,14 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-// Deps is what the deployment use cases read and call. Every function may be
-// nil: the use case then reads what the store recorded instead.
+// Deps is what the deployment use cases read and call. Optional live readers
+// fall back to the recorded state; tenant-scoped use cases require TenantID.
 type Deps struct {
 	Store *store.Store
-	Log   *slog.Logger
+	// TenantID derives the authenticated tenant for resource resolution.
+	// A missing resolver cannot authorize a tenant-scoped operation.
+	TenantID func(context.Context) uint
+	Log      *slog.Logger
 	// Online reports whether a node's agent is connected.
 	Online func(uuid string) bool
 	// UCXNetlinkHang is the live fact a node's agent last reported about its
@@ -68,6 +71,17 @@ type Service struct{ d Deps }
 
 // New is the deployment use cases over d.
 func New(d Deps) *Service { return &Service{d: d} }
+
+func (s *Service) tenantID(ctx context.Context) uint {
+	if s.d.TenantID == nil {
+		return 0
+	}
+	return s.d.TenantID(ctx)
+}
+
+func (s *Service) modelForTenant(id, tenantID uint) (*store.Model, error) {
+	return s.d.Store.GetModelForTenant(id, tenantID)
+}
 
 // networks is the network service Deps names, or one over the store.
 func (s *Service) networks() *network.Service {

@@ -29,7 +29,7 @@ CLOSED_KEYS = {'ended_at', 'duration_sec', 'close_reason'}
 def socket_contract(url, node):
     parts = urlsplit(url)
     query = parse_qs(parts.query, keep_blank_values=True)
-    require(parts.path == '/api/v1/nodes/' + node + '/terminal', 'wrong host WS node')
+    require(parts.path == '/api/v1/platform/nodes/' + node + '/host-terminal', 'wrong host WS node')
     require(set(query) == {'target', 'rows', 'cols'} and query['target'] == ['host'],
             'host WS must have exact target/geometry and no ref/token')
     for key in ('rows', 'cols'):

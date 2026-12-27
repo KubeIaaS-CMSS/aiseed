@@ -41,11 +41,12 @@ func newTokenizerFixture(t *testing.T, dsn string) *tokenizerFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, admission.store, node)
 	model, err := admission.store.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/model", Revision: "main", Name: "model", Operations: `[{"type":"openai.chat"}]`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := admission.store.CreateDeployment(&store.Deployment{Name: "tokenizer", ServedName: "tokenizer-served", State: "active", ModelID: model.ID})
+	deployment, err := admission.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "tokenizer", ServedName: "tokenizer-served", State: "active", ModelID: model.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func (f *tokenizerFixture) autoRequest(loadOrigin string) benchmarkTokenizerRequ
 // part is returned.
 func (f *tokenizerFixture) resolve(t *testing.T, req benchmarkTokenizerRequest) string {
 	t.Helper()
-	ref, err := f.admission.handlers.resolveBenchmarkTokenizer(context.Background(), req)
+	ref, err := f.admission.handlers.resolveBenchmarkTokenizer(tenantTestContext(t.Context()), req)
 	if err != nil {
 		t.Fatalf("resolve %q: %v", req.Source, err)
 	}
@@ -260,7 +261,7 @@ func TestBenchmarkTokenizerAutoUsesTheRecordedArtifactDirectory(t *testing.T) {
 	// The target deployment is what carries the model identity into the
 	// resolver, so this request measures the sparse artifact.
 	request := f.autoRequest(f.node.UUID)
-	request.Deployment = &store.Deployment{ID: f.deployment.ID, ModelID: saved.ID}
+	request.Deployment = &store.Deployment{TenantID: 1, ID: f.deployment.ID, ModelID: saved.ID}
 	if got := f.resolve(t, request); got != want {
 		t.Fatalf("ref = %q, want %q", got, want)
 	}
@@ -361,6 +362,7 @@ func TestBenchmarkTokenizerAutoResolvesTheLoadOriginNodesOwnCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, f.admission.store, origin)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tokenizer.json")
 	if _, err := f.admission.store.UpsertModelFile(&store.ModelFile{ModelID: f.model.ID, NodeID: origin.ID, Path: dir, State: proto.MFPresent}); err != nil {
@@ -405,7 +407,7 @@ func TestResolveBenchmarkTokenizerSourceRules(t *testing.T) {
 		},
 		{
 			name:    "the engine named on its own has no fallback",
-			request: benchmarkTokenizerRequest{Source: benchmarkTokenizerSourceEngine, TargetKind: "instance", LoadOrigin: "server", Deployment: &store.Deployment{}, Node: f.node},
+			request: benchmarkTokenizerRequest{Source: benchmarkTokenizerSourceEngine, TargetKind: "instance", LoadOrigin: "server", Deployment: &store.Deployment{TenantID: 1}, Node: f.node},
 			want:    "engine:",
 		},
 		{
@@ -415,7 +417,7 @@ func TestResolveBenchmarkTokenizerSourceRules(t *testing.T) {
 		},
 		{
 			name:    "the engine of a deployment with tokenize turned off is refused",
-			request: benchmarkTokenizerRequest{Source: benchmarkTokenizerSourceEngine, TargetKind: "instance", LoadOrigin: "server", Deployment: &store.Deployment{TokenizeDisabled: true}, Node: f.node},
+			request: benchmarkTokenizerRequest{Source: benchmarkTokenizerSourceEngine, TargetKind: "instance", LoadOrigin: "server", Deployment: &store.Deployment{TenantID: 1, TokenizeDisabled: true}, Node: f.node},
 			wantErr: ErrorBenchmarkTokenizerSourceInvalid,
 		},
 		{
@@ -446,7 +448,7 @@ func TestResolveBenchmarkTokenizerSourceRules(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := f.admission.handlers.resolveBenchmarkTokenizer(context.Background(), tc.request)
+			got, err := f.admission.handlers.resolveBenchmarkTokenizer(tenantTestContext(t.Context()), tc.request)
 			if tc.wantErr != "" {
 				var productErr *messages.ProductError
 				if !errors.As(err, &productErr) || productErr.Code() != tc.wantErr {
@@ -466,7 +468,7 @@ func TestResolveBenchmarkTokenizerSourceRules(t *testing.T) {
 // names a repository keeps it.
 func TestCreateBenchmarkTokenizerSourceContract(t *testing.T) {
 	f := newTokenizerFixture(t, "benchmark_tokenizer_create_contract")
-	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{Name: "contract", ServedName: "contract-served", State: "active", ModelID: f.model.ID})
+	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "contract", ServedName: "contract-served", State: "active", ModelID: f.model.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +558,7 @@ func TestCreateBenchmarkAgenticRequiresAResolvableTokenizer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID, TokenizeDisabled: true})
+	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID, TokenizeDisabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +635,7 @@ func TestBenchmarkTokenizerAutoSkipsTheEngineOfADeploymentWithTokenizeOff(t *tes
 	off := *request.Deployment
 	off.TokenizeDisabled = true
 	request.Deployment = &off
-	got, err := f.admission.handlers.resolveBenchmarkTokenizer(context.Background(), request)
+	got, err := f.admission.handlers.resolveBenchmarkTokenizer(tenantTestContext(t.Context()), request)
 	if err != nil || got != f.repositoryRef(t) {
 		t.Fatalf("ref = %q err = %v, want the repository %q", got, err, f.repositoryRef(t))
 	}
@@ -647,7 +649,7 @@ func TestCreateBenchmarkAgenticUsesTheEngineWhenNothingElseResolves(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID})
+	deployment, err := f.admission.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "agentic", ServedName: "agentic-served", State: "active", ModelID: local.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -352,11 +352,14 @@ func (c *Controller) reconcileDeployment(ctx context.Context, id uint) error {
 		c.forgetDeployment(id, true) // deleted
 		return nil
 	}
+	if dep.TenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
 	if _, err := c.store.NodeByID(dep.NodeID); err != nil {
 		return fmt.Errorf("deployment %d: node %d not found", id, dep.NodeID)
 	}
 
-	insts, _ := c.store.InstancesForDeployment(id)
+	insts, _ := c.store.InstancesForDeploymentForTenant(id, dep.TenantID)
 	// A deployment's partition - whole cards or a slice, its backend, its SM
 	// share - is part of the instance's desired spec and cannot change
 	// in place: dGPU cache files and GPU claims are keyed by instance UUID.

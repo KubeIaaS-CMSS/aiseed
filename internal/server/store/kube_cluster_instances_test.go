@@ -41,7 +41,7 @@ func TestKubeNodesWithInstances(t *testing.T) {
 	}
 	deployment := func(name string) *Deployment {
 		t.Helper()
-		d, err := st.CreateDeployment(&Deployment{Name: name})
+		d, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}

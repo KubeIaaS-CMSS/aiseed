@@ -83,7 +83,7 @@ func (a *apiHandlers) getProvider(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errNoProviders)
 		return
 	}
-	p, err := a.d.Store.GetProvider(parseUint(chi.URLParam(r, "id")))
+	p, err := a.d.Store.GetProviderForTenant(parseUint(chi.URLParam(r, "id")), requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -139,7 +139,7 @@ func (a *apiHandlers) updateProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
-	p, err := a.d.Store.GetProvider(id)
+	p, err := a.d.Store.GetProviderForTenant(id, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -180,7 +180,7 @@ func (a *apiHandlers) syncProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// What a sync found is what the account's instance list shows: its own instances, as stored.
-	own, err := a.d.Store.AccountInstances(id)
+	own, err := a.d.Store.AccountInstancesForTenant(id, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -205,14 +205,14 @@ func (a *apiHandlers) syncProvider(w http.ResponseWriter, r *http.Request) {
 // /hpc-clusters).
 func (a *apiHandlers) providerInstances(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	pis, err := a.d.Store.AccountInstances(id)
+	pis, err := a.d.Store.AccountInstancesForTenant(id, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	var caps provider.Capabilities
 	if a.d.Providers != nil {
-		if p, err := a.d.Store.GetProvider(id); err == nil {
+		if p, err := a.d.Store.GetProviderForTenant(id, requestTenantID(r.Context())); err == nil {
 			caps, _ = a.d.Providers.KindCapabilities(p.Kind)
 		}
 	}
@@ -540,4 +540,38 @@ func syncedAt(t *time.Time) string {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+func (a *apiHandlers) deleteProvider(w http.ResponseWriter, r *http.Request) {
+	if a.d.Providers == nil {
+		writeErr(w, http.StatusServiceUnavailable, errNoProviders)
+		return
+	}
+	id := parseUint(chi.URLParam(r, "id"))
+	if _, err := a.d.Store.GetProviderForTenant(id, requestTenantID(r.Context())); err != nil {
+		// DELETE remains idempotent after the resource has already been removed,
+		// while an existing provider owned by another tenant still answers 404.
+		if isStoreNotFound(err) {
+			if _, lookupErr := a.d.Store.GetProvider(id); isStoreNotFound(lookupErr) {
+				writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+				return
+			}
+		}
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err := a.d.Providers.PreDeleteCheck(r.Context(), id); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, provider.ErrProviderInUse) {
+			status = http.StatusConflict
+		}
+		writeErr(w, status, err)
+		return
+	}
+	if err := a.d.Store.DeleteProviderForTenant(id, requestTenantID(r.Context())); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	a.d.Providers.ForgetAccount(id)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }

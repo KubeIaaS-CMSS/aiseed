@@ -26,7 +26,7 @@ import (
 const scanPageTimeout = 50 * time.Second
 
 func (a *apiHandlers) scanStorage(w http.ResponseWriter, r *http.Request) {
-	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	row, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -40,7 +40,7 @@ func (a *apiHandlers) scanStorage(w http.ResponseWriter, r *http.Request) {
 		Limit  int    `json:"limit"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
-	node, err := a.storageReadNode(row)
+	node, err := a.storageReadNode(r.Context(), row)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
@@ -65,7 +65,7 @@ func (a *apiHandlers) scanStorage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.annotateScan(row, node, page))
+	writeJSON(w, http.StatusOK, a.annotateScanForTenant(row, node, page, requestTenantID(r.Context())))
 }
 
 // scanSighting is what a scan page tells about the directories this control
@@ -108,21 +108,32 @@ func (a *apiHandlers) goneFromStorage(ctx context.Context, row *store.Storage, n
 }
 
 // storageReadNode is an online node on which the storage is ready.
-func (a *apiHandlers) storageReadNode(row *store.Storage) (*store.Node, error) {
+func (a *apiHandlers) storageReadNode(ctx context.Context, row *store.Storage) (*store.Node, error) {
 	if a.d.CallNode == nil {
 		return nil, productError(ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
 	}
-	return a.pickStorageNode(row, false, nil)
+	return a.pickStorageNodeForTenant(ctx, row, false, nil)
 }
 
 // annotateScan marks what this control plane already has: a directory the
 // storage already records, and the existing model a new import would bind to.
 func (a *apiHandlers) annotateScan(row *store.Storage, node *store.Node, page proto.StorageScanResult) dto.StorageScanResult {
+	return a.annotateScanForTenant(row, node, page, 0)
+}
+
+func (a *apiHandlers) annotateScanForTenant(row *store.Storage, node *store.Node, page proto.StorageScanResult, tenantID uint) dto.StorageScanResult {
 	out := dto.StorageScanResult{NodeUUID: node.UUID, NextCursor: page.NextCursor, Complete: page.Complete,
 		Candidates: []dto.StorageScanCandidate{}, Skipped: []dto.StorageScanSkipped{}}
 	imported := map[string]uint{}
 	holders := map[uint]*store.Model{}
-	if files, err := a.d.Store.ModelFilesInStorage(row.ID); err == nil {
+	var files []store.ModelFile
+	var filesErr error
+	if tenantID != 0 {
+		files, filesErr = a.d.Store.ModelFilesInStorageForTenant(row.ID, tenantID)
+	} else {
+		files, filesErr = a.d.Store.ModelFilesInStorage(row.ID)
+	}
+	if filesErr == nil {
 		for _, file := range files {
 			if file.NodeID == 0 {
 				imported[file.Path] = file.ModelID
@@ -139,12 +150,16 @@ func (a *apiHandlers) annotateScan(row *store.Storage, node *store.Node, page pr
 		if holderID, ok := imported[c.RelPath]; ok {
 			item.Imported = true
 			if model, ok = holders[holderID]; !ok {
-				model, _ = a.d.Store.GetModel(holderID)
+				if tenantID != 0 {
+					model, _ = a.d.Store.GetModelForTenant(holderID, tenantID)
+				} else {
+					model, _ = a.d.Store.GetModel(holderID)
+				}
 				holders[holderID] = model
 			}
 		}
 		if model == nil {
-			model = a.bindingModel(c.Source, c.SourceID, c.Revision, c.Subfolder)
+			model = a.bindingModelForTenant(c.Source, c.SourceID, c.Revision, c.Subfolder, tenantID)
 		}
 		if model != nil {
 			item.BindModelID, item.BindModelName = model.ID, model.Name
@@ -161,28 +176,51 @@ func (a *apiHandlers) annotateScan(row *store.Storage, node *store.Node, page pr
 // identity when known, otherwise the oldest model registered under the same
 // repository id, which is how inference templates match weights.
 func (a *apiHandlers) bindingModel(source, sourceID, revision, subfolder string) *store.Model {
+	return a.bindingModelForTenant(source, sourceID, revision, subfolder, 0)
+}
+
+func (a *apiHandlers) bindingModelForTenant(source, sourceID, revision, subfolder string, tenantID uint) *store.Model {
 	if strings.TrimSpace(sourceID) == "" {
 		return nil
 	}
 	if source != "" {
-		if model, err := a.d.Store.FindModelArtifact(sourceID, source, revision, subfolder); err == nil {
+		var model *store.Model
+		var err error
+		if tenantID != 0 {
+			model, err = a.d.Store.FindModelArtifactForTenant(tenantID, sourceID, source, revision, subfolder)
+		} else {
+			model, err = a.d.Store.FindModelArtifact(sourceID, source, revision, subfolder)
+		}
+		if err == nil {
 			return model
 		}
 		if revision == "" {
-			if model, err := a.d.Store.FindModelArtifactAnyRevision(sourceID, source, subfolder, 0); err == nil {
+			if tenantID != 0 {
+				model, err = a.d.Store.FindModelArtifactAnyRevisionForTenant(tenantID, sourceID, source, subfolder, 0)
+			} else {
+				model, err = a.d.Store.FindModelArtifactAnyRevision(sourceID, source, subfolder, 0)
+			}
+			if err == nil {
 				return model
 			}
 		}
 		return nil
 	}
-	if model, err := a.d.Store.FindModelBySourceID(sourceID, source); err == nil && model.ArtifactSubfolder == subfolder {
+	var model *store.Model
+	var err error
+	if tenantID != 0 {
+		model, err = a.d.Store.FindModelBySourceIDForTenant(tenantID, sourceID, source)
+	} else {
+		model, err = a.d.Store.FindModelBySourceID(sourceID, source)
+	}
+	if err == nil && model.ArtifactSubfolder == subfolder {
 		return model
 	}
 	return nil
 }
 
 func (a *apiHandlers) importStorageModels(w http.ResponseWriter, r *http.Request) {
-	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	row, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -200,7 +238,7 @@ func (a *apiHandlers) importStorageModels(w http.ResponseWriter, r *http.Request
 		writeProductError(w, http.StatusBadRequest, ErrorStorageImportCountInvalid, "import 1-2000 directories at a time", map[string]any{"max": 2000})
 		return
 	}
-	node, err := a.storageReadNode(row)
+	node, err := a.storageReadNode(r.Context(), row)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
@@ -261,10 +299,16 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 	item.SizeBytes = reg.SizeBytes
 	// The model already recorded at this path owns it, whatever its source id
 	// says now: a local model's source id can be renamed after import.
-	holder := a.modelRecordedAt(row.ID, item.RelPath)
+	holder := a.modelRecordedAtForTenant(row.ID, item.RelPath, requestTenantID(ctx))
 	var model *store.Model
 	if item.ModelID != 0 {
-		m, err := a.d.Store.GetModel(item.ModelID)
+		var m *store.Model
+		var err error
+		if tenantID := requestTenantID(ctx); tenantID != 0 {
+			m, err = a.d.Store.GetModelForTenant(item.ModelID, tenantID)
+		} else {
+			m, err = a.d.Store.GetModel(item.ModelID)
+		}
 		if err != nil {
 			return result, err
 		}
@@ -274,17 +318,24 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 		model = m
 	} else if holder != nil {
 		model = holder
-	} else if m := a.bindingModel(item.Source, item.SourceID, item.Revision, item.Subfolder); m != nil {
+	} else if m := a.bindingModelForTenant(item.Source, item.SourceID, item.Revision, item.Subfolder, requestTenantID(ctx)); m != nil {
 		model = m
 	} else {
-		created, err := a.modelFromParsedDir(dir, item)
+		created, err := a.modelFromParsedDir(dir, item, requestTenantID(ctx))
 		if err != nil {
 			return result, err
 		}
 		model, result.Created = created, true
 	}
 	ref := store.FileRef{ModelID: model.ID, StorageID: row.ID}
-	if current, err := a.d.Store.ModelFileAt(ref); err == nil && current.State == proto.MFPresent && current.Path != item.RelPath {
+	var current *store.ModelFile
+	var currentErr error
+	if tenantID := requestTenantID(ctx); tenantID != 0 {
+		current, currentErr = a.d.Store.ModelFileAtForTenant(ref, tenantID)
+	} else {
+		current, currentErr = a.d.Store.ModelFileAt(ref)
+	}
+	if currentErr == nil && current.State == proto.MFPresent && current.Path != item.RelPath {
 		return result, errors.New("this model is already imported from " + current.Path)
 	}
 	size := max(item.SizeBytes, 0)
@@ -304,18 +355,33 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 // modelRecordedAt is the model whose shared-storage row sits at relPath, or
 // nil when the path is not recorded.
 func (a *apiHandlers) modelRecordedAt(storageID uint, relPath string) *store.Model {
-	file, err := a.d.Store.SharedModelFileAt(storageID, relPath)
+	return a.modelRecordedAtForTenant(storageID, relPath, 0)
+}
+
+func (a *apiHandlers) modelRecordedAtForTenant(storageID uint, relPath string, tenantID uint) *store.Model {
+	var file *store.ModelFile
+	var err error
+	if tenantID != 0 {
+		file, err = a.d.Store.SharedModelFileAtForTenant(storageID, relPath, tenantID)
+	} else {
+		file, err = a.d.Store.SharedModelFileAt(storageID, relPath)
+	}
 	if err != nil {
 		return nil
 	}
-	model, err := a.d.Store.GetModel(file.ModelID)
+	var model *store.Model
+	if tenantID != 0 {
+		model, err = a.d.Store.GetModelForTenant(file.ModelID, tenantID)
+	} else {
+		model, err = a.d.Store.GetModel(file.ModelID)
+	}
 	if err != nil {
 		return nil
 	}
 	return model
 }
 
-func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportItem) (*store.Model, error) {
+func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportItem, tenantID uint) (*store.Model, error) {
 	source := strings.ToLower(strings.TrimSpace(item.Source))
 	if source == "" {
 		source = "local"
@@ -333,6 +399,7 @@ func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportIte
 		name = sourceID
 	}
 	model := dir.model(source, sourceID, revision, name, max(item.SizeBytes, 0))
+	model.TenantID = tenantID
 	model.ArtifactSubfolder = item.Subfolder
 	return a.d.Store.UpsertModel(model)
 }

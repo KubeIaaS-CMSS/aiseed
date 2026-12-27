@@ -40,7 +40,7 @@ func TestEvaluatePreviewGatesPerRequestMetricsOnTheImageVersion(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(c.body)))
+			h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(c.body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 			}

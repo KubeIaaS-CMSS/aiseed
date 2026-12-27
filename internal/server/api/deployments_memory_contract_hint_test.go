@@ -27,9 +27,11 @@ func TestMemoryRefusalNamesThePlacementContractOnlyWhenTheEstimateIsWhatRefused(
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.RegisterNode("a40", store.HashToken("token"), "a40"); err != nil {
+	grantedNode1032, err := st.RegisterNode("a40", store.HashToken("token"), "a40")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode1032)
 	if err := st.UpdateNodeStatus("a40", proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "a40", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda", FrameworkVersion: "13.0"},
 		GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA A40", Vendor: "nvidia", ArchID: "sm_86", ComputeCapability: "8.6", MemoryTotalBytes: 48 << 30, Healthy: true}},
@@ -83,7 +85,7 @@ func TestMemoryRefusalNamesThePlacementContractOnlyWhenTheEstimateIsWhatRefused(
 	create := func(specName, extra string) refusal {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body(specName, extra))))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body(specName, extra))))
 		var got refusal
 		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Code != ErrorDeploymentNeverFits {
 			t.Fatalf("create %s = %d %s, want %s", specName, rec.Code, rec.Body.String(), ErrorDeploymentNeverFits)
@@ -94,7 +96,7 @@ func TestMemoryRefusalNamesThePlacementContractOnlyWhenTheEstimateIsWhatRefused(
 	evaluatedReason := func(specName, extra string) refusal {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body(specName, extra))))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body(specName, extra))))
 		var answer struct {
 			EligibleNodes []struct {
 				UUID    string    `json:"uuid"`

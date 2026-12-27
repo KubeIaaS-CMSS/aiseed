@@ -111,6 +111,10 @@
     "openHost": "在浏览器中打开该节点的宿主机终端",
     "offline": "节点离线，无法打开终端"
   },
+  "terminalPage": {
+    "accessReason": "打开宿主机终端的原因",
+    "openHost": "打开宿主机终端"
+  },
   "labelFilter": {
     "label": "标签",
     "aria": "按标签筛选",
@@ -948,7 +952,6 @@
     "unconfirmedHelp": "未确认的旧操作仍可能替换 Agent。请先检查节点及日志，再核实释放占用；新建其他批次不能绕过。",
     "stop": "停止后续升级",
     "stopConfirm": "停止尚未开始的节点升级？",
-    "stopHelp": "正在传输、替换或等待重连的 Agent 仍会继续观察；此操作不会将其回滚。",
     "continue": "预览重试／剩余节点",
     "filter": "筛选升级结果",
     "allResults": "全部结果",

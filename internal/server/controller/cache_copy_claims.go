@@ -20,14 +20,26 @@ type cacheCopyClaims struct {
 	mu           sync.Mutex
 	byDeployment map[uint]map[store.FileRef]struct{}
 	byFile       map[store.FileRef]map[uint]struct{}
+	// tenantByDeployment is the authorization context for the derived claim.
+	// Workers must not resolve a model file globally just to discover its
+	// tenant; a claim without this context is refused.
+	tenantByDeployment map[uint]uint
 }
 
 func (c *cacheCopyClaims) claim(deployment uint, ref store.FileRef) {
+	c.claimForTenant(deployment, ref, 0)
+}
+
+func (c *cacheCopyClaims) claimForTenant(deployment uint, ref store.FileRef, tenantID uint) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.byDeployment == nil {
 		c.byDeployment = map[uint]map[store.FileRef]struct{}{}
 		c.byFile = map[store.FileRef]map[uint]struct{}{}
+		c.tenantByDeployment = map[uint]uint{}
+	}
+	if tenantID != 0 {
+		c.tenantByDeployment[deployment] = tenantID
 	}
 	if c.byDeployment[deployment] == nil {
 		c.byDeployment[deployment] = map[store.FileRef]struct{}{}
@@ -97,7 +109,7 @@ func (c *Controller) seedCacheCopyClaims(deployments []store.Deployment) error {
 		for _, id := range ids {
 			for _, row := range byModel[id] {
 				if len(nodes) == 0 || slices.Contains(nodes, row.NodeID) {
-					c.cacheCopies.claim(dep.ID, store.FileRef{ModelID: row.ModelID, NodeID: row.NodeID, StorageID: row.StorageID})
+					c.cacheCopies.claimForTenant(dep.ID, store.FileRef{ModelID: row.ModelID, NodeID: row.NodeID, StorageID: row.StorageID}, dep.TenantID)
 				}
 			}
 		}
@@ -118,23 +130,28 @@ func (c *Controller) retainCacheCopyNodes(ctx context.Context, deployment uint, 
 }
 
 func (c *Controller) withdrawUnclaimedCopies(ctx context.Context, deployment uint, refs []store.FileRef) error {
+	tenantID := c.cacheCopies.tenant(deployment)
 	for i, ref := range refs {
-		if err := c.withdrawCacheCopy(ctx, ref); err != nil {
+		if err := c.withdrawCacheCopy(ctx, ref, tenantID); err != nil {
 			// Preserve every unprocessed claim for the next reconciliation.
 			for _, pending := range refs[i:] {
-				c.cacheCopies.claim(deployment, pending)
+				c.cacheCopies.claimForTenant(deployment, pending, tenantID)
 			}
 			return err
 		}
 	}
+	c.cacheCopies.forgetTenantIfUnclaimed(deployment)
 	return nil
 }
 
-func (c *Controller) withdrawCacheCopy(ctx context.Context, ref store.FileRef) error {
+func (c *Controller) withdrawCacheCopy(ctx context.Context, ref store.FileRef, tenantID uint) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	file, err := c.store.ModelFileAt(ref)
+	if tenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
+	file, err := c.modelFileAtForCopy(ref, tenantID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
@@ -154,19 +171,33 @@ func (c *Controller) withdrawCacheCopy(ctx context.Context, ref store.FileRef) e
 	if err := c.store.SuspendCacheCopy(file.ID, file.TransferID); err != nil {
 		return err
 	}
-	file, err = c.store.ModelFileByID(file.ID)
+	file, err = c.modelFileByIDForCopy(file.ID, tenantID)
 	if err != nil {
 		return err
 	}
-	node, err := c.store.NodeByID(file.NodeID)
+	node, err := c.nodeByIDForTransfer(file.NodeID, tenantID)
 	if err != nil {
 		return err
 	}
-	model, err := c.store.GetModel(file.ModelID)
+	model, err := c.modelForCopy(file.ModelID, tenantID)
 	if err != nil {
 		return err
 	}
 	return c.pushModelFile(node, file, model)
+}
+
+func (c *cacheCopyClaims) tenant(deployment uint) uint {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.tenantByDeployment[deployment]
+}
+
+func (c *cacheCopyClaims) forgetTenantIfUnclaimed(deployment uint) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.byDeployment[deployment]) == 0 {
+		delete(c.tenantByDeployment, deployment)
+	}
 }
 
 // primeCacheCopyClaims retries transient startup reads before admitting work.

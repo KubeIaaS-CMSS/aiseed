@@ -67,7 +67,7 @@ type ownerKey struct{}
 func (h *v1) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		owner, ok := h.auth(r)
-		if !ok {
+		if !ok || owner.TenantID == 0 {
 			writeV1Error(w, &Error{Status: 401, Type: "invalid_request_error", Code: "invalid_api_key", Message: "invalid or missing API key"})
 			return
 		}

@@ -48,7 +48,7 @@ func TestDraftOfADeploymentOnALocalCopyStatesNoUndeclaredProvider(t *testing.T) 
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(body))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(body))))
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), ErrorAcquisitionCandidateStale) {
 		t.Fatalf("evaluate the draft = %d %s", rec.Code, rec.Body.String())
 	}

@@ -241,9 +241,11 @@ func TestImageDTOIncludesAbsentOnlineNodeAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	image, _ := st.UpsertImage(&store.Image{ImageRef: "example/vllm:2", Engine: "vllm", Enabled: true})
-	if _, err := st.RegisterNode("node-1", store.HashToken("t"), "one"); err != nil {
+	grantedNode11148, err := st.RegisterNode("node-1", store.HashToken("t"), "one")
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, grantedNode11148)
 	got := (&apiHandlers{d: Deps{Store: st}}).imageDTO(image, true)
 	if len(got.Nodes) != 1 || got.Nodes[0].NodeUUID != "node-1" || got.Nodes[0].State != store.ImageStateAbsent {
 		t.Fatalf("image nodes = %+v", got.Nodes)

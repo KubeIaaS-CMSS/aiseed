@@ -35,7 +35,7 @@ func imageSourcesRouter(t *testing.T) (http.Handler, *store.Store, *store.Deploy
 		t.Fatal(err)
 	}
 	id := strconv.FormatUint(uint64(template.ID), 10)
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1,
 		Name: "chat", ServedName: "chat", Engine: "vllm", Image: "vllm/vllm-openai:v0.10.1", State: store.DeployStopped,
 		TemplateID: template.ID, TemplateSpecSource: "user", TemplateSpecName: "general",
 		CatalogSelectionSnapshot: `{"image":"vllm/vllm-openai:v0.10.1","image_sources":["quay.io/old/vllm-openai:v0.10.1"],"spec_name":"general","spec_source":"user","template_id":` + id + `}`,
@@ -43,8 +43,8 @@ func imageSourcesRouter(t *testing.T) (http.Handler, *store.Store, *store.Deploy
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, member := roleTestToken(t, st, "member")
-	return Router(Deps{Store: st, AuthSigner: signer}), st, dep, map[string]string{"member": member}
+	signer, operator := roleTestToken(t, st, "operator")
+	return Router(Deps{Store: st, AuthSigner: signer}), st, dep, map[string]string{"member": operator}
 }
 
 // The detail and the list row carry image_sources_outdated while the
@@ -131,7 +131,7 @@ func TestRefreshDeploymentImageSourcesRoute(t *testing.T) {
 		t.Fatalf("events = %+v, %v", events, err)
 	}
 	if events[0].Kind != store.EventKindLifecycle ||
-		events[0].Data != `{"actor":"member","after":"quay.io/new/vllm-openai:v0.10.1","before":"quay.io/old/vllm-openai:v0.10.1"}` {
+		events[0].Data != `{"actor":"operator","after":"quay.io/new/vllm-openai:v0.10.1","before":"quay.io/old/vllm-openai:v0.10.1"}` {
 		t.Fatalf("event kind %q data %s", events[0].Kind, events[0].Data)
 	}
 	if _, found, err := st.LatestScheduleEvent(dep.ID); err != nil || found {

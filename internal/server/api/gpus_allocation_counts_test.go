@@ -24,6 +24,7 @@ func TestGPUAllocationCountsPartitionFleet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, rig.st, node)
 	cards := make([]proto.GPUInfo, 71)
 	for i := range cards {
 		cards[i] = proto.GPUInfo{Index: i, UUID: fmt.Sprintf("GPU-count-%d", i), Name: "H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true, HealthStatus: "OK"}
@@ -34,7 +35,7 @@ func TestGPUAllocationCountsPartitionFleet(t *testing.T) {
 	if err := rig.st.UpdateNodeStatus(node.UUID, proto.NodeStatus{GPUs: cards}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := rig.st.CreateDeployment(&store.Deployment{Name: "allocation-counts", NodeID: node.ID, State: "active"})
+	dep, err := rig.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "allocation-counts", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

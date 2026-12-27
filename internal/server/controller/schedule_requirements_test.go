@@ -62,7 +62,7 @@ func TestReconcileDeploymentRechecksNodeRequirements(t *testing.T) {
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/requirements"}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+			dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1,
 				Name: "requirements", ModelID: model.ID, NodeID: node.ID, ServedName: "requirements", Engine: "vllm",
 				Placement: `{"tp":1,"gpus":[0]}`, QuickParams: `{"max_model_len":512}`,
 			}, tc.reqs)

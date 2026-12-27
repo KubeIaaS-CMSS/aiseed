@@ -21,7 +21,7 @@ import (
 func TestEvaluateWeightSourcesWire(t *testing.T) {
 	h, templateID := eligibleNodeFixture(t)
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"template_id":%d,"template_spec_name":"fp8-balanced","node_uuid":"eligible-node"}`, templateID))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"template_id":%d,"template_spec_name":"fp8-balanced","node_uuid":"eligible-node"}`, templateID))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -86,7 +86,7 @@ func TestEvaluateInlinePreflightWire(t *testing.T) {
 	evaluate := func(body string) (bool, *dto.PreflightSummary) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 		}

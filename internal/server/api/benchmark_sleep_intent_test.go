@@ -3,7 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
+
 	"strings"
 	"testing"
 
@@ -32,8 +32,9 @@ func TestBenchmarkTargetSkipsAReplicaOrderedAsleepBeforeTheEngineReports(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	model := benchmarkChatModel(t, st, "intent-model")
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "intent", ModelID: model.ID, ServedName: "intent-served", State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "intent", ModelID: model.ID, ServedName: "intent-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +118,7 @@ func TestBenchmarkSnapshotLeavesOutAReplicaOrderedAsleep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	for _, gpu := range []store.GPU{
 		{NodeID: node.ID, Index: 0, UUID: "GPU-intent-0", Name: "A100", ArchID: "sm80", Vendor: "nvidia"},
 		{NodeID: node.ID, Index: 1, UUID: "GPU-intent-1", Name: "A100", ArchID: "sm80", Vendor: "nvidia"},
@@ -126,7 +128,7 @@ func TestBenchmarkSnapshotLeavesOutAReplicaOrderedAsleep(t *testing.T) {
 		}
 	}
 	model := benchmarkChatModel(t, st, "snap-intent-model")
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "snap-intent", ModelID: model.ID, ServedName: "snap-intent-served", Engine: "vllm", State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "snap-intent", ModelID: model.ID, ServedName: "snap-intent-served", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +186,7 @@ func TestBenchmarkSnapshotLeavesOutAReplicaOrderedAsleep(t *testing.T) {
 // resolution reads the caller's claims, so it needs one.
 func (a *benchmarkAdmission) request(t *testing.T) *http.Request {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader("{}"))
+	req := tenantHTTPRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader("{}"))
 	req.Header.Set("Authorization", "Bearer "+a.token)
 	return req
 }

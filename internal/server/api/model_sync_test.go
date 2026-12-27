@@ -29,7 +29,7 @@ func TestModelSyncAndCancelEndpoints(t *testing.T) {
 		},
 	}}}
 
-	syncReq := httptest.NewRequest(http.MethodPost, "/api/v1/models/7/nodes/node-1/sync", nil)
+	syncReq := tenantHTTPRequest(http.MethodPost, "/api/v1/models/7/nodes/node-1/sync", nil)
 	syncReq = syncReq.WithContext(chiRouteContext(syncReq.Context(), map[string]string{"id": "7", "uuid": "node-1"}))
 	syncRec := httptest.NewRecorder()
 	h.syncModelToNode(syncRec, syncReq)
@@ -38,7 +38,7 @@ func TestModelSyncAndCancelEndpoints(t *testing.T) {
 		t.Fatalf("sync response/call = %d %s id=%d node=%q source=%q rate=%d", syncRec.Code, syncRec.Body.String(), syncModelID, syncNode, syncSource, syncRate)
 	}
 
-	cancelReq := httptest.NewRequest(http.MethodPost, "/api/v1/models/7/nodes/node-1/sync/cancel", nil)
+	cancelReq := tenantHTTPRequest(http.MethodPost, "/api/v1/models/7/nodes/node-1/sync/cancel", nil)
 	cancelReq = cancelReq.WithContext(chiRouteContext(cancelReq.Context(), map[string]string{"id": "7", "uuid": "node-1"}))
 	cancelRec := httptest.NewRecorder()
 	h.cancelModelSync(cancelRec, cancelReq)
@@ -87,7 +87,7 @@ func TestListModelsIncludesNodePresence(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models", nil))
+	(&apiHandlers{d: Deps{Store: st}}).listModels(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/models", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -123,7 +123,7 @@ func TestModelSyncOptionalRateLimit(t *testing.T) {
 				}
 				return &store.ModelFile{State: proto.MFSyncing}, nil
 			}}}}
-			rec := postJSON(t, h.syncModelToNode, "/api/v1/models/7/nodes/dst/sync", tc.body, map[string]string{"id": "7", "uuid": "dst"})
+			rec := postJSON(t, tenantTransferHandler(h.syncModelToNode), "/api/v1/models/7/nodes/dst/sync", tc.body, map[string]string{"id": "7", "uuid": "dst"})
 			if rec.Code != tc.status || called != (tc.status == 202) {
 				t.Fatalf("status=%d called=%v body=%s", rec.Code, called, rec.Body)
 			}
@@ -138,13 +138,13 @@ func TestModelProbeNamesTargetAndSource(t *testing.T) {
 		got = [3]any{modelID, target, source}
 		return nil
 	}}}}
-	rec := postJSON(t, h.probeModelToNode, "/api/v1/models/7/nodes/dst/probe", `{"source_node":"src"}`, map[string]string{"id": "7", "uuid": "dst"})
+	rec := postJSON(t, tenantTransferHandler(h.probeModelToNode), "/api/v1/models/7/nodes/dst/probe", `{"source_node":"src"}`, map[string]string{"id": "7", "uuid": "dst"})
 	if rec.Code != http.StatusOK || got != [3]any{uint(7), "dst", "src"} {
 		t.Fatalf("probe = %d %s, called with %v", rec.Code, rec.Body, got)
 	}
 	// A failed probe is the caller's conflict, with the reason.
 	h.d.ModelTransfers = &fakeTransfers{probe: func(uint, string, string) error { return errors.New("target refused the path") }}
-	rec = postJSON(t, h.probeModelToNode, "/api/v1/models/7/nodes/dst/probe", `{"source_node":"src"}`, map[string]string{"id": "7", "uuid": "dst"})
+	rec = postJSON(t, tenantTransferHandler(h.probeModelToNode), "/api/v1/models/7/nodes/dst/probe", `{"source_node":"src"}`, map[string]string{"id": "7", "uuid": "dst"})
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "target refused the path") {
 		t.Fatalf("failed probe = %d %s", rec.Code, rec.Body)
 	}
@@ -175,30 +175,48 @@ type fakeTransfers struct {
 
 var errUnexpectedTransfer = errors.New("unexpected model transfer")
 
-func (f *fakeTransfers) Sync(_ context.Context, modelID uint, nodeUUID, sourceUUID string, rate int) (*store.ModelFile, error) {
+func (f *fakeTransfers) SyncForTenant(_ context.Context, tenantID, modelID uint, nodeUUID, sourceUUID string, rate int) (*store.ModelFile, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
 	if f.sync == nil {
 		return nil, errUnexpectedTransfer
 	}
 	return f.sync(modelID, nodeUUID, sourceUUID, rate)
 }
 
-func (f *fakeTransfers) Probe(_ context.Context, modelID uint, targetUUID, sourceUUID string) error {
+func (f *fakeTransfers) ProbeForTenant(_ context.Context, tenantID, modelID uint, targetUUID, sourceUUID string) error {
+	if tenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
 	if f.probe == nil {
 		return errUnexpectedTransfer
 	}
 	return f.probe(modelID, targetUUID, sourceUUID)
 }
 
-func (f *fakeTransfers) Cancel(_ context.Context, modelID uint, nodeUUID string) (*store.ModelFile, error) {
+func (f *fakeTransfers) CancelForTenant(_ context.Context, tenantID, modelID uint, nodeUUID string) (*store.ModelFile, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
 	if f.cancel == nil {
 		return nil, errUnexpectedTransfer
 	}
 	return f.cancel(modelID, nodeUUID)
 }
 
-func (f *fakeTransfers) Copy(_ context.Context, modelID uint, src, dst store.FileRef, rate int) (*store.ModelFile, error) {
+func (f *fakeTransfers) CopyForTenant(_ context.Context, tenantID, modelID uint, src, dst store.FileRef, rate int) (*store.ModelFile, error) {
+	if tenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
 	if f.copy == nil {
 		return nil, errUnexpectedTransfer
 	}
 	return f.copy(modelID, src, dst, rate)
+}
+
+func tenantTransferHandler(handler func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r.WithContext(tenantTestContext(r.Context())))
+	}
 }

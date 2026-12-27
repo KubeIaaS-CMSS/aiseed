@@ -23,9 +23,6 @@ type aiService struct {
 	log                       *slog.Logger
 	online                    func(string) bool
 	proxy                     *proxy.Proxy
-	// loopback is the server URL used when the assistant answers with a model
-	// served by this platform itself.
-	loopback func() string
 }
 
 func newAIService(st *store.Store, obs *observability, box *auth.Secretbox, online func(string) bool) *aiService {
@@ -34,8 +31,10 @@ func newAIService(st *store.Store, obs *observability, box *auth.Secretbox, onli
 
 func (a *aiService) setProxy(p *proxy.Proxy) { a.proxy = p }
 
-// Available reports whether an LLM endpoint is configured.
-func (a *aiService) Available() bool { return a.store.HasAIConfig() }
+func (a *aiService) AvailableForTenant(tenantID uint) bool {
+	_, err := a.store.DefaultAIConfigForTenant(tenantID)
+	return err == nil
+}
 
 // Ask answers one request: the task's seed, the thread so far, the model's
 // tools available throughout (aitasks.go).
@@ -52,6 +51,7 @@ func (a *aiService) Ask(ctx context.Context, req aihelper.AskRequest) (aihelper.
 		return aihelper.Result{}, err
 	}
 	res, err := q.runner.RunMessagesStream(ctx, q.messages, aihelper.DefaultMaxSteps, aihelper.Observer{})
+	err = q.publicError(err)
 	a.logAnswer(req.Task, res, err)
 	return res, err
 }
@@ -83,6 +83,7 @@ func (a *aiService) AskStream(ctx context.Context, req aihelper.AskRequest) (<-c
 			Text:      func(d string) { send(aihelper.Event{Kind: aihelper.EventText, Delta: d}) },
 			Reasoning: func(d string) { send(aihelper.Event{Kind: aihelper.EventReasoning, Delta: d}) },
 		})
+		err = q.publicError(err)
 		a.logAnswer(req.Task, res, err)
 		if err != nil {
 			send(aihelper.Event{Kind: aihelper.EventError, Result: res, Err: err})
@@ -91,6 +92,19 @@ func (a *aiService) AskStream(ctx context.Context, req aihelper.AskRequest) (<-c
 		send(aihelper.Event{Kind: aihelper.EventDone, Result: res})
 	}()
 	return events, nil
+}
+
+// Gateway failures may include node addresses or upstream response bodies.
+func (q preparedAsk) publicError(err error) error {
+	if !q.internal || err == nil {
+		return err
+	}
+	for _, safe := range []error{context.Canceled, context.DeadlineExceeded, aihelper.ErrStreamStalled} {
+		if errors.Is(err, safe) {
+			return safe
+		}
+	}
+	return errAIDeploymentUnavailable
 }
 
 // logAnswer records what one answer cost, in the searchable server log: the
@@ -120,8 +134,8 @@ func (a *aiService) logAnswer(task string, res aihelper.Result, err error) {
 // its agent reported with the failure, or, for an agent that predates them,
 // what the known-failure table finds in its logs. It needs no LLM, so it is
 // what the UI shows first - and all it shows when no endpoint is configured.
-func (a *aiService) InstanceFindings(instanceUUID string) ([]aihelper.Finding, error) {
-	in, err := a.store.InstanceByUUID(instanceUUID)
+func (a *aiService) InstanceFindings(tenantID uint, instanceUUID string) ([]aihelper.Finding, error) {
+	in, err := a.store.InstanceByUUIDForTenant(instanceUUID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -136,16 +150,16 @@ func (a *aiService) InstanceFindings(instanceUUID string) ([]aihelper.Finding, e
 }
 
 // ModelFit is the estimator's fit of a model on the online fleet.
-func (a *aiService) ModelFit(modelID uint) (aihelper.Fit, error) {
-	m, err := a.store.GetModel(modelID)
+func (a *aiService) ModelFit(tenantID, modelID uint) (aihelper.Fit, error) {
+	m, err := a.store.GetModelForTenant(modelID, tenantID)
 	if err != nil {
 		return aihelper.Fit{}, err
 	}
-	groups, err := a.store.OnlineGPUGroups()
+	groups, err := a.store.OnlineGPUGroupsForTenant(tenantID)
 	if err != nil {
 		return aihelper.Fit{}, err
 	}
-	layouts, err := a.store.NodeCardLayouts(fitSample(groups))
+	layouts, err := a.store.NodeCardLayoutsForTenant(fitSample(groups), tenantID)
 	if err != nil {
 		return aihelper.Fit{}, err
 	}

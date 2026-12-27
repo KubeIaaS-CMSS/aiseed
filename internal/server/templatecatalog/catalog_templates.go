@@ -26,8 +26,8 @@ type Exporter struct {
 	Probe templateexport.Prober
 }
 
-func (c Exporter) Export(ctx context.Context, deploymentID uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
-	source, err := LoadSource(c.Store, deploymentID, includeEnv)
+func (c Exporter) Export(ctx context.Context, tenantID, deploymentID uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
+	source, err := LoadSource(c.Store, tenantID, deploymentID, includeEnv)
 	if err != nil {
 		return dto.CatalogTemplateExport{}, err
 	}
@@ -47,7 +47,7 @@ func (c Exporter) Export(ctx context.Context, deploymentID uint, includeEnv []st
 		return dto.CatalogTemplateExport{}, err
 	}
 	checks := templateexport.Checks(ctx, probe, deploymentID, source.Instance.UUID, source.Contract)
-	after, err := LoadSource(c.Store, deploymentID, includeEnv)
+	after, err := LoadSource(c.Store, tenantID, deploymentID, includeEnv)
 	if err != nil {
 		return dto.CatalogTemplateExport{}, err
 	}
@@ -92,11 +92,11 @@ type Source struct {
 	Instance store.Instance
 }
 
-// LoadSource reads deployment id from st. It reads one deployment,
+// LoadSource reads a deployment owned by tenantID. It reads one deployment,
 // one running instance, its node and what that instance reads - never a list
 // of deployments or nodes - because an export is a per-deployment action.
-func LoadSource(st *store.Store, id uint, includeEnv []string) (Source, error) {
-	dep, err := st.GetDeployment(id)
+func LoadSource(st *store.Store, tenantID, id uint, includeEnv []string) (Source, error) {
+	dep, err := st.GetDeploymentForTenant(id, tenantID)
 	if err != nil {
 		return Source{}, err
 	}
@@ -120,7 +120,7 @@ func LoadSource(st *store.Store, id uint, includeEnv []string) (Source, error) {
 	if overrides.EntrypointDisplay != "" || overrides.CmdDisplay != "" || overrides.CommandMode != "" {
 		return Source{}, templateexport.Unavailable(templateexport.ReasonCommandOverridden, nil)
 	}
-	instance, err := runningInstance(st, dep.ID)
+	instance, err := runningInstance(st, tenantID, dep.ID)
 	if err != nil {
 		return Source{}, err
 	}
@@ -145,7 +145,7 @@ func LoadSource(st *store.Store, id uint, includeEnv []string) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	model, err := st.GetModel(dep.ModelID)
+	model, err := st.GetModelForTenant(dep.ModelID, tenantID)
 	if err != nil {
 		return Source{}, templateexport.Unavailable(templateexport.ReasonModelMissing, nil)
 	}
@@ -186,8 +186,8 @@ func LoadSource(st *store.Store, id uint, includeEnv []string) (Source, error) {
 
 // runningInstance is the deployment's first running instance. One is enough:
 // every instance of a single-node deployment runs the same launch.
-func runningInstance(st *store.Store, deploymentID uint) (store.Instance, error) {
-	instances, err := st.InstancesForDeployment(deploymentID)
+func runningInstance(st *store.Store, tenantID, deploymentID uint) (store.Instance, error) {
+	instances, err := st.InstancesForDeploymentForTenant(deploymentID, tenantID)
 	if err != nil {
 		return store.Instance{}, err
 	}
@@ -290,9 +290,12 @@ func loadModel(st *store.Store, model *store.Model, instance store.Instance, in 
 		if read.ModelID != model.ID {
 			continue
 		}
-		file, err := st.ModelFileByID(read.ModelFileID)
+		file, err := st.ModelFileByIDForTenant(read.ModelFileID, model.TenantID)
 		if err != nil {
 			return err
+		}
+		if file.ModelID != model.ID {
+			return store.ErrNotFound
 		}
 		facts.ResolvedRevisions = append(facts.ResolvedRevisions, file.Revision)
 		if facts.WeightBytes == 0 {

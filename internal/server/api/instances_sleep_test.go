@@ -24,7 +24,7 @@ func replicaSleepFixture(t *testing.T) (sleepFixture, *store.Deployment) {
 	if err := f.st.DB().Create(&gpu).Error; err != nil {
 		t.Fatal(err)
 	}
-	dep := f.deployment(t, &store.Deployment{Name: "replicas", ServedName: "replicas", Engine: "vllm", Sleepable: true, Replicas: 2})
+	dep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "replicas", ServedName: "replicas", Engine: "vllm", Sleepable: true, Replicas: 2})
 	for i, uuid := range []string{"plain-0", "plain-1"} {
 		inst := f.instance(t, dep, uuid, 0)
 		if err := f.st.DB().Model(&store.Instance{}).Where("id = ?", inst.ID).Update("GPUIndexes", []string{"[0]", "[1]"}[i]).Error; err != nil {
@@ -57,7 +57,7 @@ func reportAsleep(t *testing.T, st *store.Store, uuid string, level int) {
 // occupy puts an awake whole-card instance of another deployment on a card.
 func (f sleepFixture) occupy(t *testing.T, gpuIndexes string) {
 	t.Helper()
-	other := f.deployment(t, &store.Deployment{Name: "newcomer", ServedName: "newcomer-" + gpuIndexes, Engine: "vllm"})
+	other := f.deployment(t, &store.Deployment{TenantID: 1, Name: "newcomer", ServedName: "newcomer-" + gpuIndexes, Engine: "vllm"})
 	if _, err := f.st.CreateInstance(&store.Instance{UUID: "newcomer-" + gpuIndexes, DeploymentID: other.ID, NodeID: f.node.ID, State: proto.InstRunning, GPUIndexes: gpuIndexes}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestWakeInstanceAdmitsOnlyItsOwnCard(t *testing.T) {
 
 func TestSleepInstanceRefusals(t *testing.T) {
 	f, dep := replicaSleepFixture(t)
-	plainDep := f.deployment(t, &store.Deployment{Name: "plain", ServedName: "plain", Engine: "vllm", Replicas: 1})
+	plainDep := f.deployment(t, &store.Deployment{TenantID: 1, Name: "plain", ServedName: "plain", Engine: "vllm", Replicas: 1})
 	f.instance(t, plainDep, "not-sleepable", 0)
 	if _, err := f.st.CreateInstance(&store.Instance{UUID: "plain-failed", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstFailed, DesiredStateJSON: `{"uuid":"plain-failed"}`}); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestSleepInstanceRefusals(t *testing.T) {
 // written on both; the deployment's state names both as asleep.
 func TestSleepingAMultiNodeReplicaOrdersEveryRank(t *testing.T) {
 	h, st, _, multi := replicaFixture(t)
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", multi.ID).Updates(map[string]any{"sleepable": true, "engine": "vllm"}).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", multi.ID).Updates(map[string]any{"sleepable": true, "engine": "vllm"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, uuid := range []string{"multi-leader", "multi-follower"} {
@@ -194,7 +194,7 @@ func TestSleepingAMultiNodeReplicaOrdersEveryRank(t *testing.T) {
 func pdSleepFixture(t *testing.T) (*apiHandlers, *store.Store, uint) {
 	t.Helper()
 	h, st, created := createPDForOps(t)
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", created.ID).Update("sleepable", true).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", created.ID).Update("sleepable", true).Error; err != nil {
 		t.Fatal(err)
 	}
 	nodeA, _ := st.NodeByUUID("pd-a")
@@ -219,7 +219,7 @@ func pdSleepFixture(t *testing.T) (*apiHandlers, *store.Store, uint) {
 func TestSleepByRole(t *testing.T) {
 	h, st, id := pdSleepFixture(t)
 	req := func(query string, handler http.HandlerFunc) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/"+query, nil)
+		r := tenantHTTPRequest(http.MethodPost, "/"+query, nil)
 		r = r.WithContext(chiRouteContext(r.Context(), map[string]string{"id": strconv.FormatUint(uint64(id), 10)}))
 		rec := httptest.NewRecorder()
 		handler(rec, r)
@@ -387,7 +387,7 @@ func TestInstanceDTOCarriesTheServersReplicaAndSleepVerdicts(t *testing.T) {
 // a row from before rank roles were recorded reads as the gateway reads it.
 func TestInstanceDTONamesAFollowersReplicaAndItsRole(t *testing.T) {
 	h, st, _, multi := replicaFixture(t)
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", multi.ID).Updates(map[string]any{"sleepable": true, "engine": "vllm"}).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", multi.ID).Updates(map[string]any{"sleepable": true, "engine": "vllm"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "multi-follower").Update("dist_role", "").Error; err != nil {
@@ -405,7 +405,7 @@ func TestInstanceDTONamesAFollowersReplicaAndItsRole(t *testing.T) {
 }
 
 func sleepCallByID(handler http.HandlerFunc, id uint) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r := tenantHTTPRequest(http.MethodGet, "/", nil)
 	r = r.WithContext(chiRouteContext(r.Context(), map[string]string{"id": strconv.FormatUint(uint64(id), 10)}))
 	rec := httptest.NewRecorder()
 	handler(rec, r)

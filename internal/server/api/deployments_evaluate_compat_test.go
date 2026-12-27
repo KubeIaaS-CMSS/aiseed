@@ -49,9 +49,11 @@ func TestEvaluateRankCompatibilityPreflight(t *testing.T) {
 				t.Fatal(err)
 			}
 			for rank, uuid := range []string{"node-1", "node-2"} {
-				if _, err := st.RegisterNode(uuid, store.HashToken("t"), uuid); err != nil {
+				node, err := st.RegisterNode(uuid, store.HashToken("t"), uuid)
+				if err != nil {
 					t.Fatal(err)
 				}
+				grantTestNode(t, st, node)
 				if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
 					Sys: proto.SysInfo{Hostname: uuid, GPUVendor: "nvidia", RuntimeDriver: test.runtime}, Network: testManagement(fmt.Sprintf("10.0.0.%d", rank+1)),
 					GPUs: []proto.GPUInfo{{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", MemoryTotalBytes: 80 << 30, Healthy: true}},
@@ -61,7 +63,7 @@ func TestEvaluateRankCompatibilityPreflight(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":"node-1","node_uuids":["node-1","node-2"],"engine":"vllm","image":"quay.io/ascend/vllm-ascend:v0.30.0rc2-a3","nnodes":2,"placement":{"tp":2}%s}`, model.ID, test.overrides)
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			(&apiHandlers{d: Deps{Store: st}}).evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 			}

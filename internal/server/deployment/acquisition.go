@@ -64,7 +64,7 @@ func (s *Service) resolveSaveToStorage(source *dto.ModelSource, model *store.Mod
 		if errors.Is(err, store.ErrStorageNotWritable) {
 			code = messages.ErrorStorageNotWritable
 		}
-		report, _ := s.inspectDeploymentModel(context.Background(), model, store.SourceRules{SaveTo: storage.ID}, nodes, false)
+		report, _ := s.inspectDeploymentModel(context.Background(), model, store.SourceRules{TenantID: model.TenantID, SaveTo: storage.ID}, nodes, false)
 		reason := store.LocationStorageDisabled
 		if code == messages.ErrorStorageNotWritable {
 			reason = "storage_not_writable"

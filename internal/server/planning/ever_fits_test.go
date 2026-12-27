@@ -54,7 +54,7 @@ func TestEverFitsPlansOneNodePerHardwareShape(t *testing.T) {
 		built++
 		return LaunchRequest{
 			Engine: "vllm", Model: model, Node: node, Topology: DistTopology{NNodes: 1, Role: "standalone"},
-			Source: LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/vllm:v1"}), ServedName: "ever-fits",
+			Source: LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/vllm:v1"}), ServedName: "ever-fits",
 		}, deploy.CatalogSelection{}, nil
 	}
 	_, never, err := EverFits(context.Background(), st, storeNetworks(st), nodes, NodeFacts{}, reqs, build)
@@ -99,7 +99,7 @@ func TestEverFitsSkipsUnsupportedAMDRuntimeAndTriesDocker(t *testing.T) {
 	builds := 0
 	build := func(node *store.Node) (LaunchRequest, deploy.CatalogSelection, error) {
 		builds++
-		return LaunchRequest{Engine: "vllm", Model: model, Node: node, Placement: Placement{GPUIndexes: []int{1}, TP: 1}, Topology: DistTopology{NNodes: 1}, Source: LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/amd:v1"}), ServedName: "amd"}, deploy.CatalogSelection{}, nil
+		return LaunchRequest{Engine: "vllm", Model: model, Node: node, Placement: Placement{GPUIndexes: []int{1}, TP: 1}, Topology: DistTopology{NNodes: 1}, Source: LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/amd:v1"}), ServedName: "amd"}, deploy.CatalogSelection{}, nil
 	}
 	_, never, err := EverFits(context.Background(), st, storeNetworks(st), nodes, NodeFacts{}, nil, build)
 	if err != nil || never != nil || builds != 2 {
@@ -135,7 +135,7 @@ func TestEverFitsRequiresEveryDataParallelReplicaCard(t *testing.T) {
 	node.GPUVendor, node.Arch = "nvidia", "amd64"
 	node.GPUs = []store.GPU{{Index: 0, Name: "NVIDIA GPU", MemoryTotal: 16 << 30, Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0"}}
 	build := func(node *store.Node) (LaunchRequest, deploy.CatalogSelection, error) {
-		return LaunchRequest{Engine: "vllm", Model: model, Node: node, Placement: Placement{TP: 1}, Quick: deploy.LaunchConfig{DP: 2}, Topology: DistTopology{NNodes: 1, Role: "standalone"}, Source: LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/vllm:v1"}), ServedName: "ever-fits-dp"}, deploy.CatalogSelection{}, nil
+		return LaunchRequest{Engine: "vllm", Model: model, Node: node, Placement: Placement{TP: 1}, Quick: deploy.LaunchConfig{DP: 2}, Topology: DistTopology{NNodes: 1, Role: "standalone"}, Source: LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/vllm:v1"}), ServedName: "ever-fits-dp"}, deploy.CatalogSelection{}, nil
 	}
 	nodes := []*store.Node{node}
 	_, never, err := EverFits(context.Background(), st, storeNetworks(st), nodes, NodeFacts{}, nil, build)
@@ -180,7 +180,7 @@ func TestEverFitsUnresolvableShapeDoesNotVetoThePool(t *testing.T) {
 		return LaunchRequest{Engine: "vllm", Model: model, Node: node, Placement: Placement{PP: 2},
 			Selection:  deploy.CatalogSelection{ExtraArgs: []string{"--data-parallel-size", "2"}},
 			Topology:   DistTopology{NNodes: 1, Role: "standalone"},
-			Source:     LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/vllm:v1"}),
+			Source:     LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/vllm:v1"}),
 			ServedName: "ever-fits-unresolvable"}, deploy.CatalogSelection{}, nil
 	}
 	for _, order := range [][]*store.Node{{small, large}, {large, small}} {
@@ -235,7 +235,7 @@ func TestEverFitsTellsDGPUReadyNodesApart(t *testing.T) {
 	build := func(node *store.Node) (LaunchRequest, deploy.CatalogSelection, error) {
 		return LaunchRequest{Engine: "vllm", Model: model, Node: node, VRAMLimitBytes: 20 << 30, PartitionBackend: accelerator.BackendNVIDIALogical,
 			Topology:   DistTopology{NNodes: 1, Role: "standalone"},
-			Source:     LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/vllm:v1"}),
+			Source:     LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/vllm:v1"}),
 			ServedName: "ever-fits-dgpu"}, deploy.CatalogSelection{}, nil
 	}
 	for _, order := range [][]*store.Node{{plain, ready}, {ready, plain}} {
@@ -280,7 +280,7 @@ func TestNeverFittingAnswersEachNodeOncePerShape(t *testing.T) {
 		built++
 		return LaunchRequest{
 			Engine: "vllm", Model: model, Node: node, Topology: DistTopology{NNodes: 1, Role: "standalone"},
-			Source: LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/vllm:v1"}), ServedName: "never-fitting",
+			Source: LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/vllm:v1"}), ServedName: "never-fitting",
 		}, deploy.CatalogSelection{}, nil
 	}
 	unloaded := func(build func(*store.Node) (LaunchRequest, deploy.CatalogSelection, error)) func(*store.Node) (*scheduler.Reason, error) {
@@ -313,7 +313,7 @@ func TestNeverFittingAnswersEachNodeOncePerShape(t *testing.T) {
 		return LaunchRequest{Engine: "vllm", Model: model, Node: node, Placement: Placement{PP: 2},
 			Selection:  deploy.CatalogSelection{ExtraArgs: []string{"--data-parallel-size", "2"}},
 			Topology:   DistTopology{NNodes: 1, Role: "standalone"},
-			Source:     LaunchSourceFromDeployment(&store.Deployment{Image: "registry.example/vllm:v1"}),
+			Source:     LaunchSourceFromDeployment(&store.Deployment{TenantID: 1, Image: "registry.example/vllm:v1"}),
 			ServedName: "never-fitting"}, deploy.CatalogSelection{}, nil
 	}
 	for _, pool := range [][]*store.Node{{twoCards, fourCards}, {twoCards}} {

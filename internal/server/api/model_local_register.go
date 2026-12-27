@@ -80,6 +80,10 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if _, err := a.nodeForRequest(r, req.NodeUUID, store.GrantActionUse); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
 	preview, err := a.buildLocalModelPreviewWithForce(r.Context(), req.NodeUUID, req.Path, req.Force)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -97,7 +101,7 @@ func (a *apiHandlers) buildLocalModelPreviewWithForce(ctx context.Context, nodeU
 	if nodeUUID == "" || path == "" {
 		return localModelPreview{}, productError(ErrorLocalModelFieldsRequired, "node_uuid and path are required", nil)
 	}
-	if _, err := a.d.Store.NodeByUUID(nodeUUID); err != nil {
+	if _, err := a.nodeForContext(ctx, nodeUUID, store.GrantActionUse); err != nil {
 		return localModelPreview{}, err
 	}
 	reg, err := callNodeParseModelMetadata(ctx, a.d.CallNode, nodeUUID, path, 0)
@@ -210,6 +214,10 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	if !validateName(w, req.Name) {
 		return
 	}
+	if _, err := a.nodeForRequest(r, req.NodeUUID, store.GrantActionUse); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
 	preview, err := a.buildLocalModelPreviewWithForce(r.Context(), req.NodeUUID, req.Path, req.Force)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -229,12 +237,12 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	// The preview is what the person confirmed, so the row is built from it
 	// rather than read again.
 	entity := &store.Model{Source: "local", SourceID: preview.SourceID, Revision: "local", Name: preview.Name, Arch: preview.Arch, WeightBytes: preview.WeightBytes, Dtype: preview.Precision, Meta: preview.ConfigRaw, Operations: string(operationsJSON), InputModalities: string(modalitiesJSON), README: preview.README, ContextLength: preview.ContextLength, Precision: preview.Precision}
-	node, err := a.d.Store.NodeByUUID(req.NodeUUID)
+	node, err := a.nodeForRequest(r, req.NodeUUID, store.GrantActionUse)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	storage, err := a.localStorageForNode(0, node, req.StorageID)
+	storage, err := a.localStorageForNode(requestTenantID(r.Context()), 0, node, req.StorageID)
 	if err != nil || storage.Type != proto.StorageLocal {
 		writeProductError(w, http.StatusBadRequest, ErrorStorageTypeInvalid, "a node's directory is registered into a local storage", nil)
 		return
@@ -270,12 +278,12 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeProductError(w, http.StatusBadRequest, ErrorModelPathRequired, "path is required", nil)
 		return
 	}
-	m, err := a.d.Store.GetModel(id)
+	m, err := a.modelForRequest(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	node, err := a.d.Store.NodeByUUID(req.NodeUUID)
+	node, err := a.nodeForRequest(r, req.NodeUUID, store.GrantActionUse)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -294,7 +302,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	storage, err := a.localStorageForNode(m.ID, node, req.StorageID)
+	storage, err := a.localStorageForNode(requestTenantID(r.Context()), m.ID, node, req.StorageID)
 	if err != nil || storage.Type != proto.StorageLocal {
 		writeProductError(w, http.StatusBadRequest, ErrorStorageTypeInvalid, "a node's directory is registered into a local storage", nil)
 		return

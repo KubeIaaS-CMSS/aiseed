@@ -7,6 +7,7 @@ import (
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/rollup"
 	"aiseed.ai/aiseed/internal/server/statsdb"
+	"aiseed.ai/aiseed/internal/server/store"
 )
 
 // KeyQuality is each API key's request count, errors and TTFT p95 over the
@@ -18,6 +19,13 @@ import (
 // today. A key with no rows in the range is absent, which the client shows
 // as a dash rather than a zero.
 func (s *Service) KeyQuality(ctx context.Context) (dto.KeyQualityList, error) {
+	return dto.KeyQualityList{}, store.ErrTenantContextRequired
+}
+
+func (s *Service) KeyQualityForTenant(ctx context.Context, tenantID uint) (dto.KeyQualityList, error) {
+	if tenantID == 0 {
+		return dto.KeyQualityList{}, store.ErrTenantContextRequired
+	}
 	loc, err := s.Retention().Location()
 	if err != nil {
 		loc = time.UTC
@@ -72,7 +80,7 @@ func (s *Service) KeyQuality(ctx context.Context) (dto.KeyQualityList, error) {
 		add(rows)
 	}
 
-	keys, err := s.Store.ListAPIKeys()
+	keys, err := s.Store.ListAPIKeysForTenant(tenantID)
 	if err != nil {
 		return dto.KeyQualityList{}, err
 	}

@@ -54,6 +54,18 @@ func (s *Store) PendingCacheDeletions(storageID, nodeID uint) ([]ModelFile, erro
 	return rows, err
 }
 
+// PendingCacheDeletionsForTenant limits the management view through the
+// owning model. The cache deletion worker itself uses the unscoped method so
+// it can finish durable work for every tenant after a restart.
+func (s *Store) PendingCacheDeletionsForTenant(storageID, nodeID, tenantID uint) ([]ModelFile, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var rows []ModelFile
+	err := s.db.Where("storage_id = ? AND node_id = ? AND state = ? AND model_id IN (SELECT id FROM models WHERE tenant_id = ?)", storageID, nodeID, proto.MFDeleting, tenantID).Order("id asc").Find(&rows).Error
+	return rows, err
+}
+
 // CompleteCacheDeletion only consumes the exact durable intent acknowledged
 // by the agent. Ordinary model registration cannot supersede an unresolved one.
 func (s *Store) CompleteCacheDeletion(row *ModelFile) error {

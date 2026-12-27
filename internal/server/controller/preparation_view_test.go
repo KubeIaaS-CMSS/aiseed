@@ -10,7 +10,7 @@ import (
 
 func TestPreparationNodesFollowTheDeploymentVersion(t *testing.T) {
 	c := New(nil, nil, nil)
-	dep := &store.Deployment{ID: 7}
+	dep := &store.Deployment{TenantID: 1, ID: 7}
 	dep.UpdatedAt = time.Unix(100, 0)
 	c.placements.set(dep, []uint{3, 4})
 	got := c.Placements().Nodes(dep)
@@ -46,7 +46,7 @@ func TestPreparationNodesFollowTheDeploymentVersion(t *testing.T) {
 // rebuilt for a reconcile that chose the same nodes.
 func TestPreparationGenerationCountsOnlyChangedChoices(t *testing.T) {
 	c := New(nil, nil, nil)
-	dep := &store.Deployment{ID: 7}
+	dep := &store.Deployment{TenantID: 1, ID: 7}
 	dep.UpdatedAt = time.Unix(100, 0)
 	step := func(what string, change func(), moves bool) {
 		t.Helper()

@@ -219,7 +219,7 @@ func newProxyE2E(t *testing.T, upstream http.Handler) (*Proxy, string, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,9 +413,9 @@ func TestPlaygroundExternalEndpointRewritesModelAndStreams(t *testing.T) {
 	req.Header.Set("Referer", "https://console.example:8443/playground/chat")
 	// A class left chosen from a deployed model is the gateway's own.
 	req.Header.Set(priorityClassHeader, "critical")
-	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: "admin"}))
+	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: "admin", TenantID: proxyTestTenant(t, st), TenantRole: auth.TenantRoleAdmin}))
 	rec := &flushingRecorder{ResponseRecorder: httptest.NewRecorder()}
-	p.PlaygroundHandler(box)(rec, req)
+	p.PlaygroundHandler(box)(rec, playgroundTestRequest(t, st, req))
 
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hello") || rec.flushes == 0 {
 		t.Fatalf("external response = %d flushes=%d body=%q", rec.Code, rec.flushes, rec.Body.String())
@@ -446,9 +446,57 @@ func TestPlaygroundExternalEndpointRejectsOtherPaths(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/audio/transcriptions", strings.NewReader(`{"model":"external:1:GPT-5"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	p.PlaygroundHandler(nil)(rec, req)
+	p.PlaygroundHandler(nil)(rec, playgroundTestRequest(t, st, req))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPlaygroundExternalModelCannotCrossTenant(t *testing.T) {
+	var hits int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer upstream.Close()
+
+	st, err := store.Open("file:playground_external_tenant_test?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	box, err := auth.NewSecretbox("playground-tenant-test-master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := store.EncryptAIKey(box, "tenant-b-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// CreateAIConfig establishes the installation's default tenant (tenant A).
+	if _, err := st.CreateAIConfig(&store.AIConfig{Name: "tenant-a", BaseURL: upstream.URL, APIKey: key, Model: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.CreateTenant("tenant-b", "Tenant B", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := st.CreateAIConfigForTenant(other.ID, &store.AIConfig{Name: "tenant-b", BaseURL: upstream.URL, APIKey: key, Model: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := New(storeplane.New(st), storeNetworks(st), readinessTestHub{}, nil, 0)
+	defer p.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(fmt.Sprintf(`{"model":"external:%d:b","messages":[]}`, foreign.ID)))
+	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "tenant-a", TenantID: 1, TenantRole: auth.TenantRoleAdmin}))
+	rec := httptest.NewRecorder()
+	p.PlaygroundHandler(box)(rec, playgroundTestRequest(t, st, req))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant external model status=%d body=%s, want 404", rec.Code, rec.Body.String())
+	}
+	if hits != 0 {
+		t.Fatalf("cross-tenant external request reached upstream %d times", hits)
 	}
 }
 
@@ -477,7 +525,7 @@ func TestPlaygroundProxyAuthorizesVideoLifecycleFromDeploymentContract(t *testin
 	})
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "acme/video", Revision: "main", Name: "video", Operations: `[{"type":"openai.video.generate","endpoint":"/v1/videos","mode":"async"}]`})
 	node, _ := st.RegisterNode("video-node", store.HashToken("node"), "video-node")
-	dep, _ := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "video-model", Engine: "sglang", State: "active"})
+	dep, _ := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "video-model", Engine: "sglang", State: "active"}))
 	contract, _ := json.Marshal(inferenceapi.Contract{HealthEndpoint: "/health", Operations: []inferenceapi.Operation{{Type: inferenceapi.OperationVideoGenerate, Endpoint: "/v1/videos", Mode: "async"}}})
 	desired, _ := json.Marshal(proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{APIContract: contract}})
 	if _, err := st.CreateInstance(&store.Instance{UUID: "video-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, DesiredStateJSON: string(desired)}); err != nil {
@@ -485,7 +533,7 @@ func TestPlaygroundProxyAuthorizesVideoLifecycleFromDeploymentContract(t *testin
 	}
 	p := New(storeplane.New(st), storeNetworks(st), dialTestHub{addr: strings.TrimPrefix(upstream.URL, "http://")}, nil, 0)
 	t.Cleanup(p.Close)
-	handler := p.PlaygroundHandler(nil)
+	handler := playgroundTestHandler(t, st, p.PlaygroundHandler(nil))
 
 	tests := []struct {
 		method string
@@ -619,10 +667,10 @@ func TestDistributedSelectionRequiresEveryRankAndRoutesOnlyLeader(t *testing.T) 
 	nodeA, _ := st.RegisterNode("node-a", store.HashToken("a"), "node-a")
 	nodeB, _ := st.RegisterNode("node-b", store.HashToken("b"), "node-b")
 	nodeIDs, _ := json.Marshal([]uint{nodeA.ID, nodeB.ID})
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1,
 		ModelID: model.ID, NodeID: nodeA.ID, NodeIDs: string(nodeIDs), ServedName: "qwen-72b",
 		Engine: "vllm", State: "active", NNodes: 2, DistGroup: "group-a",
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -703,7 +751,7 @@ func TestSelectInstanceReturns503ForAsleepOrNonRoutableSingleInstance(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active"})
+			dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active"}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -741,14 +789,14 @@ func TestSelectDeploymentInstanceSkipsNewerPendingRollout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "stable-name", Engine: "vllm", State: "active"})
+	serving, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "stable-name", Engine: "vllm", State: "active"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "serving-instance", DeploymentID: serving.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30001}); err != nil {
 		t.Fatal(err)
 	}
-	pending := legacySharedNameDeployment(t, st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "stable-name", Engine: "vllm", State: "active"})
+	pending := legacySharedNameDeployment(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "stable-name", Engine: "vllm", State: "active"})
 	if pending.ID <= serving.ID {
 		t.Fatalf("pending deployment id=%d, want newer than serving id=%d", pending.ID, serving.ID)
 	}
@@ -782,7 +830,7 @@ func TestSelectInstanceReturns503OnceSleepIsOrdered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active", Sleepable: true})
+	dep, err := st.CreateDeployment(proxyTenantize(t, st, &store.Deployment{TenantID: 1, ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: "active", Sleepable: true}))
 	if err != nil {
 		t.Fatal(err)
 	}

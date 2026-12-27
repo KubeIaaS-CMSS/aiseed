@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/netplan"
-	"aiseed.ai/aiseed/internal/server/store"
 )
 
 // searchNetworkTargets uses the same effective nodes and attachment fields as
@@ -33,7 +31,7 @@ func (a *apiHandlers) searchNetworkTargets(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	detail, err := a.searchableNetwork(id)
-	if errors.Is(err, store.ErrNotFound) {
+	if isStoreNotFound(err) {
 		writeProductError(w, http.StatusNotFound, ErrorNetworkNotFound, "network not found", nil)
 		return
 	}

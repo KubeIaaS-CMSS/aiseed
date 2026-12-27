@@ -1,0 +1,25 @@
+{
+  "contract_id": "aiseed/deployment/replicas-assistant-sources",
+  "name": "Assistant switches between an external model and a current-tenant inference service",
+  "priority": "P0",
+  "page_id": "assistant",
+  "control_id": "assistant.model-source",
+  "test_file": "test/e2e/assistant_model_sources_browser.py",
+  "test_function": "test_assistant_sources",
+  "driver_file": "test/e2e/deployment_replicas.py",
+  "command": "python3 test/e2e/deployment_replicas.py --case assistant-sources --locale en",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "tenant administrators in two independently authenticated tenant sessions",
+  "fixture": "Fresh server and SQLite, real agent, dedicated Docker, fake-engine with synthetic GPU discovery, and an authenticated OpenAI-compatible fixture for the restored external model.",
+  "scope": "Switch to a ready inference service, verify peer tenant isolation, ask before and after capability, stop and deletion transitions, then explicitly switch back and ask the external model.",
+  "controls": ["model-source", "inference-service", "save", "question", "send"],
+  "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "authorization", "cleanup"],
+  "missing": ["failed or sleeping deployments", "served-name takeover in the browser", "deployment display-name editing (locked by the deployment API)", "runtime membership revocation", "real GPU inference", "third-party live endpoint"],
+  "status": "NOT_RUN",
+  "execution_report": "Per-run secrets/e2e/*/report.json; registration is not a pass.",
+  "mainlines": [{
+    "case": "switch-ask-isolate-stop",
+    "mainline": "An integration retains no outbound credential when switched to a tenant deployment. The saved source survives reload and the browser receives an engine response. A second tenant cannot list or bind the deployment. Withdrawing chat capability keeps the original container running but prevents an assistant request, and restoring that capability recovers availability. Stopping removes the container, and deletion leaves the assistant configured but unavailable. The browser receives the stable unavailable error for each rejection. After an explicit switch back, the same integration streams a fresh answer via the newly configured external credentials.",
+    "binding": "test_assistant_sources()"
+  }]
+}

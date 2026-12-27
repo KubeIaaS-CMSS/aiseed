@@ -41,9 +41,11 @@ func newAcceleratorAPI(t *testing.T) *acceleratorAPI {
 		return json.RawMessage(a.reply), a.err
 	}})
 	for _, uuid := range []string{"mixed", "plain"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode1215, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode1215)
 	}
 	ok := true
 	if err := st.UpdateNodeStatus("mixed", proto.NodeStatus{GPUProbeOK: &ok,
@@ -165,7 +167,7 @@ func TestASwitchIsRefusedWhileInstancesRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := a.st.CreateDeployment(&store.Deployment{Name: "acc", ServedName: "acc", ModelID: model.ID, NodeID: nodeID, State: "active", Engine: "vllm"})
+	dep, err := a.st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "acc", ServedName: "acc", ModelID: model.ID, NodeID: nodeID, State: "active", Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}

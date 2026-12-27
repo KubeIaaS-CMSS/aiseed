@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "../ui/badge";
 import ServerBuildSummary from "../ServerBuildSummary";
 import type { AgentUpgradeCandidate, AgentUpgradePreview } from "../../agentUpgradesTypes";
+import { PlatformReasonField } from "../PlatformReasonField";
 
 export default function UpgradePreviewModal({ open, preview, loading, busy, error, onClose, onRefresh, onStart }: {
   open: boolean;
@@ -13,17 +14,18 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
   error: string;
   onClose: () => void;
   onRefresh: () => void;
-  onStart: () => void;
+  onStart: (reason: string) => void;
 }) {
   const { t } = useTranslation("nodes");
   const [acknowledged, setAcknowledged] = useState(false);
-  useEffect(() => setAcknowledged(false), [open, preview]);
+  const [reason, setReason] = useState("");
+  useEffect(() => { setAcknowledged(false); setReason(""); }, [open, preview]);
   const eligible = preview?.counts.eligible ?? 0;
   return <Modal open={open} title={t("batchUpgrade.previewTitle")} onCancel={() => !busy && onClose()} destroyOnHidden
     afterClose={() => setAcknowledged(false)} footer={<Space>
       <Button disabled={busy} onClick={onClose}>{t("batchUpgrade.close")}</Button>
       <Button disabled={loading || busy} onClick={() => { setAcknowledged(false); onRefresh(); }}>{t("batchUpgrade.refreshPreview")}</Button>
-      <Button type="primary" aria-label={t("batchUpgrade.start")} loading={busy} disabled={loading || !preview || !acknowledged || eligible === 0 || !!preview.blocked_by_item} onClick={onStart}>
+      <Button type="primary" aria-label={t("batchUpgrade.start")} loading={busy} disabled={loading || !preview || !acknowledged || eligible === 0 || !!preview.blocked_by_item || !reason.trim()} onClick={() => onStart(reason.trim())}>
         {t("batchUpgrade.start")}
       </Button>
     </Space>} width={850}>
@@ -51,6 +53,7 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
       </>}
       <Alert type="warning" showIcon message={t("batchUpgrade.disruption")} description={t("batchUpgrade.versionWarning")} />
       <Checkbox checked={acknowledged} disabled={busy || loading} onChange={(event) => setAcknowledged(event.target.checked)}>{t("batchUpgrade.acknowledge")}</Checkbox>
+      {preview && eligible > 0 && !preview.blocked_by_item && <PlatformReasonField value={reason} onChange={setReason} disabled={busy} />}
     </Space>
   </Modal>;
 }

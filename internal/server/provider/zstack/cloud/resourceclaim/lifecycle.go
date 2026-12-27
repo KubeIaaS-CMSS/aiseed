@@ -16,14 +16,14 @@ func (s *Service) BeforeCreate(ctx context.Context, req provider.InferenceNodeCr
 	if len(mutations) == 0 {
 		return nil
 	}
-	_, err = s.ReserveCloudResources(ctx, req.NodeUUID, req.InstanceUUID, req.InstanceUUID, mutations)
+	_, err = s.reserveCloudResources(ctx, req, mutations)
 	return err
 }
 
 // OnCreateFailed compensates a successful reservation when the controller
 // cannot persist the new instances.
 func (s *Service) OnCreateFailed(ctx context.Context, req provider.InferenceNodeCreateRequest) error {
-	return s.releaseInstanceLeases(ctx, req.InstanceUUID)
+	return s.releaseInstanceLeases(ctx, req.DeploymentID, req.NodeUUID, req.InstanceUUID)
 }
 
 // RequiresStopConfirmation tells the controller to wait for a terminal agent
@@ -35,5 +35,5 @@ func (s *Service) RequiresStopConfirmation(_ context.Context, nodeUUID string) (
 // AfterInstanceTerminal releases the instance leases during controller
 // finalization, before its instance record can be deleted.
 func (s *Service) AfterInstanceTerminal(ctx context.Context, req provider.InferenceNodeStopRequest) error {
-	return s.releaseInstanceLeases(ctx, req.InstanceUUID)
+	return s.releaseInstanceLeases(ctx, req.DeploymentID, req.NodeUUID, req.InstanceUUID)
 }

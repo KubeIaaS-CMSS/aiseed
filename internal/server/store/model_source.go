@@ -34,6 +34,9 @@ type ModelSource struct {
 
 // SourceRules are what a deployment says about where its model comes from.
 type SourceRules struct {
+	// TenantID scopes storage and model-file facts for a deployment. Zero is
+	// retained for platform previews and legacy internal callers.
+	TenantID uint
 	// Pinned limits the node to these storages (the deployment's storage node
 	// requirement); empty allows every storage that applies to the node.
 	Pinned []uint
@@ -66,7 +69,7 @@ func (s *Store) SourceRulesFor(dep *Deployment) (SourceRules, error) {
 	if err != nil {
 		return SourceRules{}, err
 	}
-	return SourceRules{Pinned: StoragePins(reqs), SaveTo: dep.SaveToStorageID, Deployment: dep.ID}, nil
+	return SourceRules{TenantID: dep.TenantID, Pinned: StoragePins(reqs), SaveTo: dep.SaveToStorageID, Deployment: dep.ID}, nil
 }
 
 // ModelSourceOn decides where a node reads a model from. It is the single
@@ -87,13 +90,17 @@ func (s *Store) SourceRulesFor(dep *Deployment) (SourceRules, error) {
 // Within each step SaveTo comes first, then the default storage, then storage
 // id order.
 func (s *Store) ModelSourceOn(modelID uint, node *Node, rules SourceRules) (ModelSource, error) {
-	facts, err := s.loadNodeModelFacts(modelID, node)
+	facts, err := s.loadNodeModelFactsForTenant(modelID, node, rules.TenantID)
 	if err != nil {
 		return ModelSource{}, err
 	}
 	result := facts.source(rules)
 	if result.Location.Storage.ID != 0 && result.Location.Storage.Name == "" {
-		if storage, err := s.StorageByID(result.Location.Storage.ID); err == nil {
+		storage, err := s.StorageByID(result.Location.Storage.ID)
+		if rules.TenantID != 0 {
+			storage, err = s.StorageByIDForTenant(result.Location.Storage.ID, rules.TenantID)
+		}
+		if err == nil {
 			result.Location.Storage = *storage
 		} else {
 			result.Location.Storage = Storage{}

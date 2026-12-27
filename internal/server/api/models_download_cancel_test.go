@@ -32,7 +32,7 @@ func TestCancelDownloadAPIStorageLocations(t *testing.T) {
 			var pushed string
 			r.h.d.NodeSync = nodeSyncCallbacks{full: func(uuid string) error { pushed = uuid; return nil }}
 			body := fmt.Sprintf(`{"storage_id":%d,"node_uuid":%q}`, ref.StorageID, r.node.UUID)
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+			req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(body))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID)}))
 			rec := httptest.NewRecorder()
 			r.h.cancelModelDownload(rec, req)
@@ -67,7 +67,7 @@ func TestCancelDownloadAPIErrors(t *testing.T) {
 		{"missing task", fmt.Sprint(r.model.ID), fmt.Sprintf(`{"storage_id":%d}`, r.nfs.ID), 404},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+			req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(tc.body))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": tc.id}))
 			rec := httptest.NewRecorder()
 			r.h.cancelModelDownload(rec, req)
@@ -123,7 +123,7 @@ func TestExplicitDownloadAdoptsRunningServiceTransfer(t *testing.T) {
 				t.Fatal(err)
 			}
 			body := fmt.Sprintf(`{"storage_id":%d,"node_uuids":[%q]}`, ref.StorageID, r.node.UUID)
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+			req := tenantHTTPRequest(http.MethodPost, "/", strings.NewReader(body))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID)}))
 			rec := httptest.NewRecorder()
 			r.h.downloadModel(rec, req)

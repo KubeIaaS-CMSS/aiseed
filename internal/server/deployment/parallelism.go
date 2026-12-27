@@ -25,12 +25,12 @@ func requestPlacementDP(req *dto.DeployRequest, templateArgs []string) (int, err
 // capacity. A named spec resolves without a node; an automatic spec is read
 // against the proposed leader. The draft owns any materialized fields, so a
 // rejected candidate cannot change the caller's request.
-func (s *Service) automaticReplicaDP(req *dto.DeployRequest, node *store.Node) (int, error) {
+func (s *Service) automaticReplicaDP(tenantID uint, req *dto.DeployRequest, node *store.Node) (int, error) {
 	if req.TemplateID == 0 {
 		return requestPlacementDP(req, nil)
 	}
 	draft := *req
-	selection, err := s.applyTemplateDefaults(&draft, nodeTemplateHardware(node))
+	selection, err := s.applyTemplateDefaultsForTenant(tenantID, &draft, nodeTemplateHardware(node))
 	if err != nil {
 		return 0, err
 	}

@@ -195,7 +195,7 @@ func (r *evaluateState) resolveAcquisition() bool {
 	r.resp.WeightSources = r.s.evaluateWeightSourceOptions(r.selection)
 
 	var err, nerr error
-	r.node, nerr = r.s.d.Store.NodeWithGPUs(r.req.NodeUUID)
+	r.node, nerr = r.s.nodeWithGPUsForTenant(r.ctx, r.req.NodeUUID)
 	r.nodeFound = nerr == nil
 	if r.req.NNodes == 1 && nerr == nil {
 		r.rankNodes = []*store.Node{r.node}
@@ -217,10 +217,10 @@ func (r *evaluateState) resolveAcquisition() bool {
 			if r.profileNode != nil {
 				known[r.profileNode.UUID] = r.resp.Acquisition.Image.Cached
 			}
-			r.resp.Acquisition.Nodes = r.s.evaluateNodeAcquisition(r.ctx, pinned, r.resp.Image, templateImageSources(r.selection, r.resp.Image), r.model, store.SourceRules{Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}, known)
+			r.resp.Acquisition.Nodes = r.s.evaluateNodeAcquisition(r.ctx, pinned, r.resp.Image, templateImageSources(r.selection, r.resp.Image), r.model, store.SourceRules{TenantID: r.model.TenantID, Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}, known)
 		}
 	}
-	r.resp.Diagnostics, err = r.s.inspectWeights(r.ctx, r.selection, r.model, store.SourceRules{Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}, r.rankNodes)
+	r.resp.Diagnostics, err = r.s.inspectWeights(r.ctx, r.selection, r.model, store.SourceRules{TenantID: r.model.TenantID, Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}, r.rankNodes)
 	if r.errs.add("model_id", err) {
 		r.writeFieldErrors()
 		return false

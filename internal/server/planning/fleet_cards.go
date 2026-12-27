@@ -102,6 +102,13 @@ func FleetCards(st *store.Store, nodes []store.Node) (*FleetLedger, error) {
 	if err != nil {
 		return nil, err
 	}
+	return FleetCardsFromRows(st, nodes, instances, deployments)
+}
+
+// FleetCardsFromRows derives the same ledger from caller-scoped rows. API
+// tenant views use this form so a shared platform ledger cannot leak another
+// tenant's occupants into an otherwise grant-filtered node snapshot.
+func FleetCardsFromRows(st *store.Store, nodes []store.Node, instances []store.Instance, deployments []store.Deployment) (*FleetLedger, error) {
 	charge, err := newFleetCharge(st, instances, deployments)
 	if err != nil {
 		return nil, err

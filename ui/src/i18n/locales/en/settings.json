@@ -689,6 +689,7 @@
     "sourceInferenceService": "AISeed inference service",
     "deployment": "Inference service",
     "deploymentRequired": "Choose an inference service",
+    "deploymentsLoading": "Loading inference services…",
     "deploymentsEmpty": "No eligible inference service",
     "deploymentsFailed": "Could not load inference services: {{detail}}",
     "notice": "The platform is fully usable without AI configuration. Configure a service to enable deployment advice, error diagnosis, and model Q&A.",

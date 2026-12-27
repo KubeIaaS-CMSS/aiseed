@@ -20,7 +20,7 @@ func healthCheckableEvaluate(t *testing.T, h *apiHandlers, body map[string]any) 
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(raw))))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(raw))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("evaluate=%d: %s", rec.Code, rec.Body.String())
 	}
@@ -90,7 +90,7 @@ func TestEvaluateHealthCheckableFollowsTheTemplateContract(t *testing.T) {
 			draft["health_check"] = true
 			raw, _ := json.Marshal(draft)
 			rec := httptest.NewRecorder()
-			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
+			h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "health_check") {
 				t.Fatalf("evaluation said uncheckable but the create did not refuse: %d %s", rec.Code, rec.Body.String())
 			}
@@ -137,7 +137,7 @@ func TestEvaluateHealthCheckableSurvivesAFieldError(t *testing.T) {
 func TestEvaluateHealthCheckableAbsentWithoutAModel(t *testing.T) {
 	_, h, _ := templateOperationsFixture(t, "health_checkable_unknown")
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(`{"model_id":999999,"engine":"vllm","node_uuid":"health_checkable_unknown-node"}`)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(`{"model_id":999999,"engine":"vllm","node_uuid":"health_checkable_unknown-node"}`)))
 	var out map[string]json.RawMessage
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("body is not JSON: %s", rec.Body)
@@ -160,7 +160,7 @@ func TestDeploymentWireCarriesHealthCheckable(t *testing.T) {
 	} {
 		setModelOperations(t, st, modelID, tc.operations)
 		name := fmt.Sprintf("wire-%d", i)
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, ServedName: name, ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", Replicas: 1})
+		dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, ServedName: name, ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", Replicas: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -59,6 +59,7 @@ export default function AnalyticsPage({ now = Date.now }: { now?: () => number }
   const [anchor, setAnchor] = useState(() => now());
   const [reload, setReload] = useState(0);
   const [exportModel, setExportModel] = useState<CsvModel | null>(null);
+  const tabNavigationRef = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -112,6 +113,10 @@ export default function AnalyticsPage({ now = Date.now }: { now?: () => number }
     if (tabParam !== undefined && !isTabKey(tabParam)) navigate(`/analytics/usage${location.search}`, { replace: true });
   }, [tabParam, navigate, location.search]);
 
+  useEffect(() => {
+    tabNavigationRef.current = `${location.pathname}${location.search}`;
+  }, [location.pathname, location.search]);
+
   const deployment = positiveInt(search.get("deployment"));
 
   const exportRegistration = useCallback((model: CsvModel | null) => setExportModel(model), []);
@@ -126,7 +131,12 @@ export default function AnalyticsPage({ now = Date.now }: { now?: () => number }
       if (value) shared.set(name, value);
     }
     const query = shared.toString();
-    navigate(`/analytics/${key}${query ? `?${query}` : ""}`);
+    const target = `/analytics/${key}${query ? `?${query}` : ""}`;
+    // Base UI can report one pointer activation twice while the controlled
+    // value is settling. Keep a single history entry for one user action.
+    if (tabNavigationRef.current === target) return;
+    tabNavigationRef.current = target;
+    navigate(target);
   };
 
   if (tabParam === undefined) return <Navigate to={{ pathname: "/analytics/usage", search: location.search }} replace />;

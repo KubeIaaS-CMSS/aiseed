@@ -53,14 +53,14 @@ func TestMatchUnitsFollowsGenerations(t *testing.T) {
 }
 
 func TestDeploymentUnitsStatesEveryShape(t *testing.T) {
-	replicas := DeploymentUnits(&store.Deployment{Replicas: 3}, nil, []string{"a", "b"})
+	replicas := DeploymentUnits(&store.Deployment{TenantID: 1, Replicas: 3}, nil, []string{"a", "b"})
 	if len(replicas) != 3 || replicas[0].MultiNode() || !replicas[2].Pool() || len(replicas[2].Ranks[0].Nodes) != 0 || replicas[0].Key() != replicas[2].Key() {
 		t.Fatalf("replica units = %+v", replicas)
 	}
-	if units := DeploymentUnits(&store.Deployment{}, nil, []string{"a"}); len(units) != 1 {
+	if units := DeploymentUnits(&store.Deployment{TenantID: 1}, nil, []string{"a"}); len(units) != 1 {
 		t.Fatalf("an unstated replica count is one unit: %+v", units)
 	}
-	group := DeploymentUnits(&store.Deployment{NNodes: 2, Replicas: 1}, nil, []string{"a", "b"})
+	group := DeploymentUnits(&store.Deployment{TenantID: 1, NNodes: 2, Replicas: 1}, nil, []string{"a", "b"})
 	if len(group) != 1 || len(group[0].Ranks) != 2 || group[0].Pool() || group[0].Ranks[1].Nodes[0] != "b" || group[0].FollowersKey() != "b[]" {
 		t.Fatalf("multi-node unit = %+v", group)
 	}
@@ -70,7 +70,7 @@ func TestDeploymentUnitsStatesEveryShape(t *testing.T) {
 // multi-node leader of the same rank count still fills its unit, and an
 // ordinary instance its replica, so an upgrade rebuilds nothing.
 func TestMatchUnitsKeepsInstancesFromBeforeUnitRecords(t *testing.T) {
-	group := DeploymentUnits(&store.Deployment{NNodes: 2, ID: 7}, nil, []string{"a", "b"})
+	group := DeploymentUnits(&store.Deployment{TenantID: 1, NNodes: 2, ID: 7}, nil, []string{"a", "b"})
 	nodes := map[uint]string{1: "a", 2: "b"}
 	insts := []store.Instance{
 		{UUID: "leader", NodeID: 1, State: proto.InstRunning, NNodes: 2, DistGroup: "deployment-7", DistAttempt: 3},
@@ -80,7 +80,7 @@ func TestMatchUnitsKeepsInstancesFromBeforeUnitRecords(t *testing.T) {
 	if match.Slots[0].Inst == nil || match.Slots[0].Followers[0] == nil || len(match.Excess)+len(match.Orphans) != 0 {
 		t.Fatalf("legacy group = %+v", match)
 	}
-	replica := MatchUnits(DeploymentUnits(&store.Deployment{Replicas: 1}, nil, []string{"a"}), []store.Instance{{UUID: "r", NodeID: 1, State: proto.InstRunning}}, nodes, "")
+	replica := MatchUnits(DeploymentUnits(&store.Deployment{TenantID: 1, Replicas: 1}, nil, []string{"a"}), []store.Instance{{UUID: "r", NodeID: 1, State: proto.InstRunning}}, nodes, "")
 	if replica.Slots[0].Inst == nil {
 		t.Fatalf("legacy replica = %+v", replica)
 	}
@@ -174,7 +174,7 @@ func TestDrainingLeadersFreeTheirUnitAndKeepTheirFollowers(t *testing.T) {
 		t.Fatalf("draining counted as an attempt: failed=%+v stale=%+v", match.Failed, match.Stale)
 	}
 
-	replicas := DeploymentUnits(&store.Deployment{Replicas: 2}, nil, []string{"a"})
+	replicas := DeploymentUnits(&store.Deployment{TenantID: 1, Replicas: 2}, nil, []string{"a"})
 	single := []store.Instance{
 		{UUID: "stays", NodeID: 1, State: proto.InstRunning},
 		{UUID: "leaves", NodeID: 1, State: proto.InstDraining},

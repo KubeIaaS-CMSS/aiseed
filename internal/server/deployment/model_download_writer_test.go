@@ -16,7 +16,7 @@ import (
 func TestSharedDownloadConcurrentRetryClaimsWriterOnce(t *testing.T) {
 	r := newSaveToRig(t)
 	r.nfsState(t, proto.StorageStateReady, true)
-	other, err := r.st.RegisterNode("other-writer", store.HashToken("other"), "other")
+	other, err := registerNodeForTest(t, r.st, "other-writer", store.HashToken("other"), "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestSharedDownloadConcurrentRetryClaimsWriterOnce(t *testing.T) {
 func TestSharedDownloadRetryKeepsThePreviousWriterWhileItCanWrite(t *testing.T) {
 	r := newSaveToRig(t)
 	r.nfsState(t, proto.StorageStateReady, true)
-	chosen, err := r.st.RegisterNode("chosen-writer", store.HashToken("chosen"), "chosen")
+	chosen, err := registerNodeForTest(t, r.st, "chosen-writer", store.HashToken("chosen"), "chosen")
 	if err != nil {
 		t.Fatal(err)
 	}

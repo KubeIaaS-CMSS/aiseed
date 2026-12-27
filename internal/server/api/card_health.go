@@ -45,7 +45,7 @@ func (a *apiHandlers) nodeHealthChecks(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, ErrCardHealthUnavailable)
 		return
 	}
-	node, err := a.d.Store.NodeWithGPUs(chi.URLParam(r, "uuid"))
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionRead)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -105,7 +105,7 @@ func (a *apiHandlers) nodeHealthRecords(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, ErrCardHealthUnavailable)
 		return
 	}
-	node, err := a.d.Store.NodeWithGPUs(chi.URLParam(r, "uuid"))
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionRead)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -194,7 +194,7 @@ func (a *apiHandlers) nodeHealthCheckDetail(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusNotFound, ErrCardHealthUnavailable)
 		return
 	}
-	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
+	node, err := a.nodeForRequest(r, chi.URLParam(r, "uuid"), store.GrantActionRead)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return

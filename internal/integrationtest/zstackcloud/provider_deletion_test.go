@@ -32,6 +32,11 @@ func TestZStackCloudDeletionRequiresRemovingManagedNode(t *testing.T) {
 	if err := json.Unmarshal(requestJSON(t, env, "POST", path+"/install", body, http.StatusOK), &installed); err != nil || installed.NodeUUID == "" {
 		t.Fatalf("install = %+v, err=%v", installed, err)
 	}
+	node, err := env.Store().NodeByUUID(installed.NodeUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantDefaultTenantNode(t, env, node)
 	requestJSON(t, env, "DELETE", path, "", http.StatusConflict)
 	assertCloudProviderPaths(t, env, path)
 	assertDiscoveredCloudHosts(t, env, path, "host-a", "host-b")

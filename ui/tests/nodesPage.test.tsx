@@ -65,6 +65,7 @@ await i18n.use(initReactI18next).init({
   resources: {
     en: {
       nodes: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/nodes.json", import.meta.url), "utf8")),
+      tenant: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/tenant.json", import.meta.url), "utf8")),
       common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
     },
   },
@@ -286,7 +287,7 @@ test("the fleet notice states the mismatch, offers the batch upgrade to an admin
   const previews: unknown[] = [];
   api.agentUpgradePreview = async (body) => {
     previews.push(body);
-    return { target_version: "56cb84fa", manifest_fingerprint: "sha256:sealed", node_uuids: [onlineNode.uuid!], counts: { eligible: 1 },
+    return { target_version: "56cb84fa", manifest_fingerprint: "sha256:sealed", capability_snapshot: "preview-snapshot", node_uuids: [onlineNode.uuid!], counts: { eligible: 1 },
       nodes: [{ node_uuid: onlineNode.uuid!, name: onlineNode.name!, from_version: "old", os: "linux", arch: "amd64", transport: "push", eligibility: "eligible" }] } as never;
   };
   const { container } = renderPage(101);
@@ -347,7 +348,7 @@ const batchRun = { id: 32, target_version: "56cb84fa", state: "running", counts:
 function startsBatch() {
   let batch: { run_id: number; groups: string[] } | undefined;
   fleetServer(() => batch);
-  api.agentUpgradePreview = async () => ({ target_version: "56cb84fa", manifest_fingerprint: "sha256:sealed", node_uuids: [onlineNode.uuid!], counts: { eligible: 1 },
+  api.agentUpgradePreview = async () => ({ target_version: "56cb84fa", manifest_fingerprint: "sha256:sealed", capability_snapshot: "preview-snapshot", node_uuids: [onlineNode.uuid!], counts: { eligible: 1 },
     nodes: [{ node_uuid: onlineNode.uuid!, name: onlineNode.name!, from_version: "old", os: "linux", arch: "amd64", transport: "push", eligibility: "eligible" }] }) as never;
   api.createAgentUpgrade = async () => { batch = { run_id: batchRun.id, groups: ["align", "upgrade"] }; return batchRun as never; };
   api.agentUpgradeRuns = async () => ({ items: batch ? [batchRun] : [], total: batch ? 1 : 0, page: 1, page_size: 20 }) as never;
@@ -358,6 +359,7 @@ function startsBatch() {
 async function confirmBatch(user: ReturnType<typeof userEvent.setup>) {
   const modal = await screen.findByRole("dialog");
   await user.click(await within(modal).findByRole("checkbox", { name: /maintenance window/ }));
+  await user.type(within(modal).getByRole("textbox", { name: /access reason/i }), "Fleet maintenance");
   await user.click(within(modal).getByRole("button", { name: "Update to this version" }));
   return screen.findByRole("dialog", { name: "Agent upgrade batch 32" });
 }

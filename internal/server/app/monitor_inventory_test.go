@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -26,6 +25,7 @@ func inventoryNode(t *testing.T, st *store.Store, name string, gpus int) *store.
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantMonitorNode(t, st, node)
 	for g := 0; g < gpus; g++ {
 		gpu := store.GPU{NodeID: node.ID, Index: g, UUID: fmt.Sprintf("%s-gpu%d", name, g), MemoryTotal: inventoryGPUMemory}
 		if err := st.DB().Create(&gpu).Error; err != nil {
@@ -52,7 +52,7 @@ func inventoryInstance(t *testing.T, st *store.Store, dep *store.Deployment, nod
 
 func inventoryDeployment(t *testing.T, st *store.Store, name string) *store.Deployment {
 	t.Helper()
-	dep, err := st.CreateDeployment(&store.Deployment{Name: name, Engine: "vllm", Replicas: 1, State: store.DeployActive})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: appDefaultTenantID(t, st), Name: name, Engine: "vllm", Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestMonitorInventoryChargesCardsLikeThePerNodeLedger(t *testing.T) {
 	inventoryInstance(t, st, dep, failed, "broken", proto.InstFailed, "[0]", 0)
 
 	a := &monitorInventoryAdapter{Store: st}
-	inv, err := a.Inventory(context.Background())
+	inv, err := a.Inventory(monitorTenantContext(t.Context()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestMonitorInventoryReadsDoNotGrowWithTheNodes(t *testing.T) {
 		}
 		defer db.Callback().Query().Remove(name)
 		a := &monitorInventoryAdapter{Store: st}
-		inv, err := a.Inventory(context.Background())
+		inv, err := a.Inventory(monitorTenantContext(t.Context()))
 		if err != nil {
 			t.Fatal(err)
 		}

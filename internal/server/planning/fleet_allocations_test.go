@@ -77,7 +77,7 @@ func TestFleetAllocationsChargeSlicesAsThePerNodeLedger(t *testing.T) {
 	c := newYieldCards(t, 3)
 	for i, quick := range []string{`{"gpu_memory_utilization":0.55}`, ``, `not json`} {
 		dep := c.deployment(t, "slice-"+string(rune('a'+i)), "never")
-		if err := c.st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("quick_params", quick).Error; err != nil {
+		if err := c.st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("quick_params", quick).Error; err != nil {
 			t.Fatal(err)
 		}
 		uuid := "slice-inst-" + string(rune('a'+i))

@@ -135,11 +135,14 @@ func templateWeightModel(source weightSource, original *store.InferenceModel, en
 	}
 }
 
-func (s *Service) resolveWeightRevision(source weightSource, nodeID uint) (weightSource, error) {
+func (s *Service) resolveWeightRevisionForTenant(tenantID uint, source weightSource, nodeID uint) (weightSource, error) {
+	if tenantID == 0 {
+		return source, store.ErrTenantContextRequired
+	}
 	if strings.TrimSpace(source.Revision) != "" {
 		return source, nil
 	}
-	model, err := s.d.Store.FindModelArtifactAnyRevision(source.RepoID, source.Provider, lookupSource(source).Subfolder, nodeID)
+	model, err := s.d.Store.FindModelArtifactAnyRevisionForTenant(tenantID, source.RepoID, source.Provider, lookupSource(source).Subfolder, nodeID)
 	if err == store.ErrNotFound {
 		return source, nil
 	}
@@ -172,7 +175,7 @@ func (s *Service) selectExplicitWeight(selection *templateSelection, choice *dto
 		if !strings.EqualFold(strings.TrimSpace(choice.Provider), source.Provider) {
 			continue
 		}
-		resolved, err := s.resolveWeightRevision(source, selection.NodeID)
+		resolved, err := s.resolveWeightRevisionForTenant(selection.TenantID, source, selection.NodeID)
 		if err != nil {
 			return err
 		}
@@ -224,7 +227,7 @@ func (s *Service) selectExplicitComponentWeights(selection *templateSelection, p
 			if !strings.EqualFold(strings.TrimSpace(provider), source.Provider) {
 				continue
 			}
-			resolved, err := s.resolveWeightRevision(source, selection.NodeID)
+			resolved, err := s.resolveWeightRevisionForTenant(selection.TenantID, source, selection.NodeID)
 			if err != nil {
 				return err
 			}

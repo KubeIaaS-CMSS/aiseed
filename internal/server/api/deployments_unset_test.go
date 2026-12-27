@@ -92,7 +92,7 @@ func TestEvaluateCreateAndStoredTemplateSnapshotHonorKVTierUnset(t *testing.T) {
 	}
 
 	evaluation := httptest.NewRecorder()
-	handler.evaluate(evaluation, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(body))))
+	handler.evaluate(evaluation, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(string(body))))
 	if evaluation.Code != http.StatusOK {
 		t.Fatalf("evaluate = %d: %s", evaluation.Code, evaluation.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestEvaluateCreateAndStoredTemplateSnapshotHonorKVTierUnset(t *testing.T) {
 	}
 
 	created := httptest.NewRecorder()
-	handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
+	handler.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", created.Code, created.Body.String())
 	}

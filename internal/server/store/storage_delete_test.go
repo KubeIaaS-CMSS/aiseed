@@ -26,7 +26,7 @@ func TestDeleteStorageSelectedModelsPreserveGuards(t *testing.T) {
 			var users []uint
 			switch reason {
 			case "referenced_model":
-				dep, err := f.st.CreateDeployment(&Deployment{Name: "reader", ServedName: "reader",
+				dep, err := f.st.CreateDeployment(&Deployment{TenantID: testTenantID(t, f.st), Name: "reader", ServedName: "reader",
 					ModelID: f.model.ID, State: "stopped"})
 				if err != nil {
 					t.Fatal(err)

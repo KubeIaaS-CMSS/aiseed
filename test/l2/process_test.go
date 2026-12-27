@@ -22,6 +22,7 @@ import (
 )
 
 type processNode struct {
+	ID                    uint                `json:"id"`
 	UUID                  string              `json:"uuid"`
 	State                 string              `json:"state"`
 	GPUCount              int                 `json:"gpu_count"`
@@ -404,7 +405,9 @@ func TestAgentUpgradeEndpointAtomicallyReplacesBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+adminToken)
+	if err := apiwire.AuthorizeNodeOperation(processHTTPClient, base, adminToken, "node.upgrade", node.UUID, "verify agent self-upgrade", req); err != nil {
+		t.Fatal(err)
+	}
 	resp, err := processHTTPClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -463,6 +466,7 @@ func TestServerDialAgentUpgradesWithoutReachingTheServer(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated || created.Token == "" {
 		t.Fatalf("create server_dial node status=%d body=%+v", resp.StatusCode, created)
 	}
+	grantPlatformResource(t, base, adminToken, created.Node.UUID, "node", []string{"read", "use", "manage", "terminal"})
 
 	state := filepath.Join(t.TempDir(), "agent-state")
 	agentLog, err := os.Create(filepath.Join(t.TempDir(), "agent.log"))
@@ -491,7 +495,9 @@ func TestServerDialAgentUpgradesWithoutReachingTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+adminToken)
+	if err := apiwire.AuthorizeNodeOperation(processHTTPClient, base, adminToken, "node.upgrade", created.Node.UUID, "verify server dial agent upgrade", req); err != nil {
+		t.Fatal(err)
+	}
 	resp, err = processHTTPClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -612,7 +618,97 @@ func createNode(t *testing.T, base, adminToken, name string) (processNode, strin
 	if resp.StatusCode != http.StatusCreated || body.Node.UUID == "" || body.Token == "" {
 		t.Fatalf("create node status=%d body=%+v", resp.StatusCode, body)
 	}
+	grantPlatformResource(t, base, adminToken, body.Node.UUID, "node", []string{"read", "use", "manage", "terminal"})
 	return body.Node, body.Token
+}
+
+// grantPlatformResource makes the test's resource allocation explicit. Node
+// and storage creation deliberately do not auto-grant the active tenant in
+// production; the L2 fixture must exercise the same platform grant workflow a
+// real operator uses.
+func grantPlatformResource(t *testing.T, base, token, resourceID string, resourceType string, actions []string) {
+	t.Helper()
+	var tenants struct {
+		ActiveTenantID uint `json:"active_tenant_id"`
+	}
+	resp, raw := authedDo(t, http.MethodGet, base, token, "/api/v1/auth/tenants", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list active tenant: status=%v body=%s", responseStatus(resp), raw)
+	}
+	if err := json.Unmarshal(raw, &tenants); err != nil {
+		t.Fatal(err)
+	}
+	if tenants.ActiveTenantID == 0 {
+		t.Fatal("platform grant fixture has no active tenant")
+	}
+	capBody := mustJSON(t, map[string]any{
+		"action":           "tenant.grants.write",
+		"target_tenant_id": tenants.ActiveTenantID,
+		"reason":           "L2 resource fixture allocation",
+	})
+	capResp, capRaw := authedDo(t, http.MethodPost, base, token, "/api/v1/platform/capabilities", capBody)
+	if capResp.StatusCode != http.StatusCreated {
+		t.Fatalf("issue platform grant capability: %d %s", capResp.StatusCode, capRaw)
+	}
+	var capability struct {
+		Capability string `json:"capability"`
+	}
+	if err := json.Unmarshal(capRaw, &capability); err != nil || capability.Capability == "" {
+		t.Fatalf("platform capability response: %s %v", capRaw, err)
+	}
+	grant := func(resourceIDNum uint64) (int, []byte) {
+		path := fmt.Sprintf("/api/v1/platform/tenants/%d/grants", tenants.ActiveTenantID)
+		body := mustJSON(t, map[string]any{"resource_type": resourceType, "resource_id": resourceIDNum, "actions": actions})
+		req, requestErr := http.NewRequest(http.MethodPut, base+path, bytes.NewReader(body))
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Aiseed-Access-Reason", "L2 resource fixture allocation")
+		req.Header.Set("X-Aiseed-Platform-Capability", capability.Capability)
+		grantResp, _ := processHTTPClient.Do(req)
+		if grantResp == nil {
+			t.Fatalf("explicit platform grant returned no response: %v", requestErr)
+		}
+		defer grantResp.Body.Close()
+		data, _ := io.ReadAll(grantResp.Body)
+		return grantResp.StatusCode, data
+	}
+	if resourceType != "node" {
+		resourceIDNum, parseErr := strconv.ParseUint(resourceID, 10, 32)
+		if parseErr != nil || resourceIDNum == 0 {
+			t.Fatalf("resource %s id %q is not numeric", resourceType, resourceID)
+		}
+		status, raw := grant(resourceIDNum)
+		if status != http.StatusOK {
+			t.Fatalf("explicit platform grant: status=%d body=%s", status, raw)
+		}
+		return
+	}
+	// Node DTOs intentionally expose UUIDs rather than database IDs. Probe the
+	// small fresh-test database through the real platform grant route and verify
+	// the resulting tenant-scoped list after every successful candidate.
+	for candidate := uint64(1); candidate <= 256; candidate++ {
+		status, _ := grant(candidate)
+		if status != http.StatusOK {
+			continue
+		}
+		listResp, listRaw := authedDo(t, http.MethodGet, base, token, "/api/v1/nodes", nil)
+		if listResp.StatusCode != http.StatusOK {
+			continue
+		}
+		decoded, decodeErr := apiwire.DecodeList[processNode](listRaw)
+		if decodeErr != nil {
+			t.Fatalf("decode nodes after explicit grant: %v", decodeErr)
+		}
+		for _, node := range decoded {
+			if node.UUID == resourceID {
+				return
+			}
+		}
+	}
+	t.Fatalf("could not grant node %q through platform API", resourceID)
 }
 
 func min(a, b int) int {
@@ -805,7 +901,50 @@ func loginWithPassword(t *testing.T, base, password string) string {
 			_ = json.NewDecoder(resp.Body).Decode(&body)
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK && body.Token != "" {
-				return body.Token
+				// A tenant-aware login may intentionally return a selection
+				// session with no active tenant.  L2 process tests exercise
+				// tenant-scoped node routes, so select the first membership
+				// before using the management token for business resources.
+				tenantsReq, _ := http.NewRequest(http.MethodGet, base+"/api/v1/auth/tenants", nil)
+				tenantsReq.Header.Set("Authorization", "Bearer "+body.Token)
+				tenantsResp, tenantsErr := processHTTPClient.Do(tenantsReq)
+				if tenantsErr != nil {
+					t.Fatalf("list login tenants: %v", tenantsErr)
+				}
+				var tenants struct {
+					ActiveTenantID uint `json:"active_tenant_id"`
+					Memberships    []struct {
+						TenantID uint `json:"tenant_id"`
+					} `json:"memberships"`
+				}
+				_ = json.NewDecoder(tenantsResp.Body).Decode(&tenants)
+				tenantsResp.Body.Close()
+				if tenantsResp.StatusCode != http.StatusOK {
+					t.Fatalf("list login tenants status=%d", tenantsResp.StatusCode)
+				}
+				if tenants.ActiveTenantID != 0 {
+					return body.Token
+				}
+				if len(tenants.Memberships) == 0 || tenants.Memberships[0].TenantID == 0 {
+					t.Fatal("login returned no selectable tenant membership")
+				}
+				switchBody := fmt.Sprintf(`{"tenant_id":%d}`, tenants.Memberships[0].TenantID)
+				switchReq, _ := http.NewRequest(http.MethodPost, base+"/api/v1/auth/tenant/switch", strings.NewReader(switchBody))
+				switchReq.Header.Set("Authorization", "Bearer "+body.Token)
+				switchReq.Header.Set("Content-Type", "application/json")
+				switchResp, switchErr := processHTTPClient.Do(switchReq)
+				if switchErr != nil {
+					t.Fatalf("switch login tenant: %v", switchErr)
+				}
+				var switched struct {
+					Token string `json:"token"`
+				}
+				_ = json.NewDecoder(switchResp.Body).Decode(&switched)
+				switchResp.Body.Close()
+				if switchResp.StatusCode != http.StatusOK || switched.Token == "" {
+					t.Fatalf("switch login tenant status=%d", switchResp.StatusCode)
+				}
+				return switched.Token
 			}
 		}
 		time.Sleep(50 * time.Millisecond)

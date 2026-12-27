@@ -14,7 +14,7 @@ func TestBatchDeleteReportsCommittedDeletionWhenControllerReaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "reaped", State: store.DeployStopped})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "reaped", State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestBatchDeleteReportsCommittedDeletionWhenControllerReaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	results, err := New(Deps{Store: st}).BatchLifecycle(context.Background(), []uint{dep.ID}, ActionDelete, "", nil)
+	results, err := New(Deps{Store: st, TenantID: testTenantIDContext(st)}).BatchLifecycle(context.Background(), []uint{dep.ID}, ActionDelete, "", nil)
 	if !reaped {
 		t.Fatal("controller fixture did not reap committed deleting deployment")
 	}

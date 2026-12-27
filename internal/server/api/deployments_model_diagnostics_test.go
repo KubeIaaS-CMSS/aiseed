@@ -53,7 +53,7 @@ func TestEvaluateSharedSaveTargetsRequirePublicModelSource(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"model_id":%d,"node_uuid":%q,"engine":"vllm","image":"vllm/vllm-openai:latest","model_source":{"provider":%q}}`, model.ID, node.UUID, source)
 			out := httptest.NewRecorder()
-			h.evaluate(out, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(out, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			var response dto.EvaluateResponse
 			if err := json.Unmarshal(out.Body.Bytes(), &response); err != nil || out.Code != http.StatusOK || !response.OK || response.Acquisition == nil {
 				t.Fatalf("evaluate=%d %s err=%v", out.Code, out.Body.String(), err)

@@ -88,9 +88,13 @@ func TestDeploymentServiceLevelMigration(t *testing.T) {
 
 func TestSharingDeploymentsSkipNeverAndStopped(t *testing.T) {
 	s := newTestStore(t)
+	tenant, err := ensureDefaultTenant(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
 	mk := func(name, yield string, state DeploymentState) uint {
 		t.Helper()
-		dep := withPolicy(&Deployment{Name: name, Engine: "vllm", Sleepable: true, State: state}, yield)
+		dep := withPolicy(&Deployment{TenantID: tenant.ID, Name: name, Engine: "vllm", Sleepable: true, State: state}, yield)
 		if _, err := s.CreateDeployment(dep); err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +118,11 @@ func TestSharingDeploymentsSkipNeverAndStopped(t *testing.T) {
 
 func TestDeploymentPolicyRoundTripsNormalized(t *testing.T) {
 	s := newTestStore(t)
-	dep := &Deployment{Name: "p", Engine: "vllm", Sleepable: true, State: DeployActive}
+	tenant, err := ensureDefaultTenant(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := &Deployment{TenantID: tenant.ID, Name: "p", Engine: "vllm", Sleepable: true, State: DeployActive}
 	if _, err := s.CreateDeployment(dep); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +441,11 @@ func TestFreshDatabaseHasOnlyTheYieldPolicyColumns(t *testing.T) {
 // once, a row edited behind the bus's back only after sharingTTL.
 func TestSharingDeploymentsAreKeptUntilADeploymentChanges(t *testing.T) {
 	s := newTestStore(t)
-	dep, err := s.CreateDeployment(&Deployment{Name: "a", ServedName: "a", Engine: "vllm", Sleepable: true, State: DeployActive})
+	tenant, err := ensureDefaultTenant(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := s.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "a", ServedName: "a", Engine: "vllm", Sleepable: true, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

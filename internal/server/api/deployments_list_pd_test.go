@@ -17,7 +17,7 @@ func TestDeploymentPagePDReplicaCountsAndSort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordinary, err := st.CreateDeployment(&store.Deployment{Name: "ordinary", ModelID: created.ModelID, NodeID: nodeA.ID, Replicas: 2, State: store.DeployActive, Engine: "vllm"})
+	ordinary, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "ordinary", ModelID: created.ModelID, NodeID: nodeA.ID, Replicas: 2, State: store.DeployActive, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestDeploymentPagePDReplicaCountsAndSort(t *testing.T) {
 		t.Helper()
 		for _, query := range []string{"sort=replicas", "sort=-replicas"} {
 			rec := httptest.NewRecorder()
-			h.listDeployments(rec, httptest.NewRequest(http.MethodGet, "/api/v1/deployments?page=1&page_size=10&"+query, nil))
+			h.listDeployments(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/deployments?page=1&page_size=10&"+query, nil))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
 			}

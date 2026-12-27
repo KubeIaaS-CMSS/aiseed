@@ -62,11 +62,17 @@ func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request)
 	if !validateName(w, req.Name) {
 		return
 	}
-	if existing, err := a.d.Store.FindModelArtifact(req.SourceID, req.Source, req.Revision, req.ArtifactSubfolder); err == nil {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "tenant context required", nil)
+		return
+	}
+	existing, findErr := a.d.Store.FindModelArtifactForTenant(tenantID, req.SourceID, req.Source, req.Revision, req.ArtifactSubfolder)
+	if findErr == nil {
 		writeJSON(w, http.StatusOK, a.modelDTO(existing, true))
 		return
-	} else if err != store.ErrNotFound {
-		writeErr(w, http.StatusInternalServerError, err)
+	} else if findErr != store.ErrNotFound {
+		writeErr(w, http.StatusInternalServerError, findErr)
 		return
 	}
 	weightBytes := int64(0)
@@ -74,7 +80,8 @@ func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request)
 		weightBytes = *req.WeightBytes
 	}
 	entity := &store.Model{
-		Source: req.Source, SourceID: req.SourceID, Revision: req.Revision,
+		TenantID: tenantID,
+		Source:   req.Source, SourceID: req.SourceID, Revision: req.Revision,
 		ArtifactSubfolder: req.ArtifactSubfolder, Name: req.Name,
 		WeightBytes: weightBytes, QuantLabel: strings.TrimSpace(req.Quantization),
 		Arch: strings.TrimSpace(req.Architecture), ContextLength: int64(req.ContextLength),
@@ -86,13 +93,13 @@ func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request)
 	}
 	// The request context is cancelled as soon as the client receives the
 	// response. Use a detached context so metadata refresh can finish safely.
-	go a.refreshQuickRegisteredMetadata(created.ID)
+	go a.refreshQuickRegisteredMetadata(created.ID, tenantID)
 	writeJSON(w, http.StatusCreated, a.modelDTO(created, true))
 }
 
-func (a *apiHandlers) refreshQuickRegisteredMetadata(modelID uint) {
+func (a *apiHandlers) refreshQuickRegisteredMetadata(modelID, tenantID uint) {
 	ctx := context.Background()
-	entity, err := a.d.Store.GetModel(modelID)
+	entity, err := a.d.Store.GetModelForTenant(modelID, tenantID)
 	if err != nil {
 		a.quickRegisterLog("get model", modelID, err)
 		return
@@ -106,7 +113,7 @@ func (a *apiHandlers) refreshQuickRegisteredMetadata(modelID uint) {
 		return
 	}
 	a.applyFetchedMetadata(ctx, entity, meta)
-	if _, err := a.d.Store.UpsertModel(entity); err != nil {
+	if _, err := a.d.Store.UpdateModelMetadataForTenant(entity); err != nil {
 		a.quickRegisterLog("save metadata", modelID, err)
 	}
 }

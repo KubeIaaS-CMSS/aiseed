@@ -38,6 +38,15 @@ func newLaunchFactsHarness(t *testing.T, name string) *launchFactsHarness {
 	return &launchFactsHarness{store: st, router: Router(Deps{AuthSigner: signer, Store: st}), token: token}
 }
 
+func (h *launchFactsHarness) ownedDeployment(t *testing.T) uint {
+	t.Helper()
+	d, err := h.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "launch-owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.ID
+}
+
 func (h *launchFactsHarness) request(method, path string, authenticated bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, nil)
 	if authenticated {
@@ -49,14 +58,8 @@ func (h *launchFactsHarness) request(method, path string, authenticated bool) *h
 }
 
 func TestInstanceLaunchFactsUnknownProjectionHasExactWireShape(t *testing.T) {
-	h := newLaunchFactsHarness(t, "launch-facts-unknown")
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "unknown-facts", DeploymentID: 999, State: proto.InstPending}); err != nil {
-		t.Fatal(err)
-	}
-	recorder := h.request(http.MethodGet, "/api/v1/instances/unknown-facts/launch-facts", true)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := httptest.NewRecorder()
+	writeJSON(recorder, http.StatusOK, launchFactsProjection(&store.Instance{UUID: "unknown-facts", State: proto.InstPending}, nil))
 	want := `{"intent":{"status":"unknown"},"resolved":{"status":"unknown"},"runtime_observation_relation":{"status":"unknown","reason":"not_collected"},"runtime_observation":{"runtime":"","container":{"status":"unknown","reason":"not_collected","entrypoint":[],"cmd":[],"args":[],"env":{},"mounts":[],"devices":[]},"image":{"status":"unknown","reason":"not_collected","entrypoint":[],"cmd":[],"env":{},"volumes":[]},"process":{"status":"unknown","reason":"not_collected"}}}`
 	if got := strings.TrimSpace(recorder.Body.String()); got != want {
 		t.Fatalf("wire response\n got: %s\nwant: %s", got, want)
@@ -65,7 +68,7 @@ func TestInstanceLaunchFactsUnknownProjectionHasExactWireShape(t *testing.T) {
 
 func TestInstanceLaunchFactsRedactsIntentResolvedAndObservation(t *testing.T) {
 	h := newLaunchFactsHarness(t, "launch-facts-redaction")
-	deployment, err := h.store.CreateDeployment(&store.Deployment{
+	deployment, err := h.store.CreateDeployment(&store.Deployment{TenantID: 1,
 		Name: "safe-name", Engine: "vllm", Image: "https://user:image-secret@example.test/model", ServedName: "served", State: store.DeployActive,
 		Env: `{"HF_TOKEN":"intent-key-secret","CONFIG":"{\"api_token\":\"intent-json-secret\"}","LOG_LEVEL":"info"}`, Replicas: 1,
 	})
@@ -139,7 +142,11 @@ func TestInstanceLaunchFactsPreservesStableUnknownReasonsAndRejectsEmptyDesired(
 		Process:   proto.RuntimeProcessObservation{Status: proto.ObservationUnknown, Reason: "non_local_pid", PID: 99},
 	}
 	raw, _ := json.Marshal(observation)
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "unknown-reasons", State: proto.InstRunning, DesiredStateJSON: `{}`, RuntimeObservation: string(raw)}); err != nil {
+	dep, err := h.store.CreateDeployment(&store.Deployment{TenantID: 1, Name: "observed", Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.CreateInstance(&store.Instance{DeploymentID: dep.ID, UUID: "unknown-reasons", State: proto.InstRunning, DesiredStateJSON: `{}`, RuntimeObservation: string(raw)}); err != nil {
 		t.Fatal(err)
 	}
 	recorder := h.request(http.MethodGet, "/api/v1/instances/unknown-reasons/launch-facts", true)

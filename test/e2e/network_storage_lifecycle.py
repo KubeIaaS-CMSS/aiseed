@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import traceback
@@ -214,6 +215,33 @@ def mutations_on(page, prefix):
     return events
 
 
+def grant_platform_resource(page, server, report, resource_type, resource_id, actions, reason):
+    """Grant a platform fact explicitly before using tenant-scoped APIs."""
+    active = page.request.get(server.base + "/api/v1/auth/tenants")
+    check(active.status == 200, f"active tenant lookup HTTP {active.status}")
+    tenant_id = active.json().get("active_tenant_id", 0)
+    check(type(tenant_id) is int and tenant_id > 0,
+          f"login has no active tenant: {active.json()}")
+    capability_response = page.request.post(
+        server.base + "/api/v1/platform/capabilities",
+        data={"action": "tenant.grants.write", "target_tenant_id": tenant_id,
+              "reason": reason})
+    check(capability_response.status == 201,
+          f"tenant grant capability HTTP {capability_response.status}: {capability_response.text()[:400]}")
+    capability = capability_response.json().get("capability", "")
+    check(bool(capability), "tenant grant capability response was empty")
+    granted = page.request.put(
+        server.base + f"/api/v1/platform/tenants/{tenant_id}/grants",
+        data={"resource_type": resource_type, "resource_id": resource_id,
+              "actions": actions},
+        headers={"X-Aiseed-Platform-Capability": capability,
+                 "X-Aiseed-Access-Reason": reason,
+                 "X-Correlation-ID": report["run_id"]})
+    check(granted.status == 200,
+          f"audited {resource_type} grant HTTP {granted.status}: {granted.text()[:400]}")
+    return tenant_id
+
+
 # Mainline: aiseed/network/ethernet-resource-lifecycle; 空库 → UI拒绝空名称/角色并取消 → 创建Ethernet serving定义
 # → 刷新+独立GET → 编辑名称/CIDR并清空描述/接口 → 刷新回填 → 取消删除不修改 → UI删除、GET404和列表消失。
 # 无绑定节点，执行和流量效果N/A；本case不声称网络连通性或agent配置生效。
@@ -393,7 +421,10 @@ def test_network_lifecycle(page, server, report, locale, bad_http, console_error
     page.reload()
     expect(page.get_by_text(draft['description'], exact=True)).to_be_visible()
     expect(page.get_by_text(draft['cidr'], exact=True)).to_be_visible()
-    expect(page.get_by_text(t['detail']['noAttachments'], exact=True)).to_be_visible()
+    # The detail table reports the resolved-node state.  "noAttachments" was
+    # the old copy for an empty attachment list; the current UI deliberately
+    # distinguishes an attachment from a node that resolves the selector.
+    expect(page.get_by_text(t['detail']['noNodes'], exact=True)).to_be_visible()
     # The list row and the detail drawer each offer Edit; take the drawer's.
     header = page.get_by_role('dialog').filter(has=page.get_by_role('heading', name=name, exact=True)).first
     expect(header).to_be_visible()
@@ -488,12 +519,12 @@ def test_network_lifecycle(page, server, report, locale, bad_http, console_error
     # 12.7's last two halves. This runs after the mutation list above so the strict list keeps
     # describing only the UI-driven writes; this helper drives the API directly, which is what
     # an attachment fixture has to be, and cleans up everything it makes.
-    exercise_delete_impact(page, server, t, prefix, name, evidence)
+    exercise_delete_impact(page, server, t, prefix, name, evidence, report)
     evidence.extend([{'layer': 'ui', 'checks': ['empty/whitespace/roles validation', 'dialog viewport', 'keyboard focus border=theme.primary', 'Tab focus trap', 'cancel/create/edit/delete', 'refresh fields', 'clear optional fields']},
                      {'layer': 'cleanup', 'detail_status': 404, 'list_restored': True, 'mutations': events}])
 
 
-def exercise_delete_impact(page, server, t, prefix, base_name, evidence):
+def exercise_delete_impact(page, server, t, prefix, base_name, evidence, report):
     """12.7 items 3 and 4: what deleting a network does to a node that has it attached.
 
     Item 3 (a reference blocks deletion) has no object on this resource. Nothing on the delete
@@ -523,8 +554,19 @@ def exercise_delete_impact(page, server, t, prefix, base_name, evidence):
         check(created_node.status in (200, 201),
               f"attach fixture node HTTP {created_node.status}")
         node_body = created_node.json()
-        node_uuid = (node_body.get('node') or node_body).get('uuid')
+        node = node_body.get('node') or node_body
+        node_uuid = node.get('uuid')
         check(bool(node_uuid), 'attach fixture node has no uuid')
+        # Node registration creates a platform fact and deliberately does not
+        # grant the active tenant access. Resolve its numeric ID from the
+        # isolated database and grant read/manage through the audited API before
+        # checking the tenant-scoped node list below.
+        database = server.work / "server-data" / "aiseed.db"
+        with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=5) as db:
+            node_id_row = db.execute("SELECT id FROM nodes WHERE uuid = ?", (node_uuid,)).fetchone()
+        check(node_id_row is not None, 'attach fixture node is missing from the isolated database')
+        grant_platform_resource(page, server, report, "node", node_id_row[0],
+                                ["read", "manage"], "prepare isolated network browser fixture")
 
         def make_network(suffix, cidr):
             response = page.request.post(server.base + prefix,
@@ -732,6 +774,15 @@ def test_storage_lifecycle(page, server, report, locale, bad_http, console_error
     dialog.get_by_label(t['form']['path'], exact=True).fill(typed_path)
     exercise_storage_inflight(page, dialog, t, typed_name, typed_path, draft, bad_http, console_errors, evidence)
     created = mutate(page, save.click, 'POST', prefix, draft, 201, evidence)
+    # Storage is a platform fact and creation never implies tenant access.
+    # Grant this isolated fixture explicitly through the audited platform
+    # capability flow before exercising tenant-scoped detail/edit/delete APIs.
+    access_reason = "prepare isolated storage browser fixture"
+    grant_platform_resource(page, server, report, "storage", created["id"],
+                            ["read", "use", "manage"], access_reason)
+    evidence.append({'layer': 'authorization', 'resource_type': 'storage',
+                     'resource_id': created['id'], 'actions': ['read', 'use', 'manage'],
+                     'platform_capability': True, 'reason_recorded': True})
     path = f"{prefix}/{created['id']}"
     expect(page).to_have_url(server.base + f"/storage?storage={created['id']}")
     persisted(page, server.base, path, {**draft, 'enabled': True}, evidence)

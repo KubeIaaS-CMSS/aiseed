@@ -46,6 +46,16 @@ func (s *Store) ListStorages() ([]Storage, error) {
 	return rows, err
 }
 
+func (s *Store) ListStoragesForTenant(tenantID uint) ([]Storage, error) {
+	ids, err := s.resourceIDsForTenantAction(tenantID, ResourceTypeStorage, GrantActionRead)
+	if err != nil {
+		return nil, err
+	}
+	var rows []Storage
+	err = s.reader().Where("id IN ?", ids).Order("is_default desc, name asc").Find(&rows).Error
+	return rows, err
+}
+
 // StorageByID loads one storage.
 func (s *Store) StorageByID(id uint) (*Storage, error) {
 	var row Storage
@@ -55,6 +65,22 @@ func (s *Store) StorageByID(id uint) (*Storage, error) {
 		return nil, err
 	}
 	return &row, nil
+}
+
+func (s *Store) StorageByIDForTenant(id, tenantID uint) (*Storage, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	ids, err := s.resourceIDsForTenantAction(tenantID, ResourceTypeStorage, GrantActionRead, id)
+	if err != nil {
+		return nil, err
+	}
+	var row Storage
+	err = s.reader().Where("id = ? AND id IN ?", id, ids).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &row, err
 }
 
 // DefaultStorage is the storage every "save to" choice preselects.

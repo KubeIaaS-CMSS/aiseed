@@ -26,9 +26,11 @@ func fitParityFleet(t *testing.T, name string) (*apiHandlers, *store.Store) {
 	t.Cleanup(func() { _ = st.Close() })
 	register := func(uuid, card, archID, cc string, cards int, gib int64) {
 		t.Helper()
-		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+		node, err := st.RegisterNode(uuid, store.HashToken("token"), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, node)
 		gpus := make([]proto.GPUInfo, 0, cards)
 		for index := 0; index < cards; index++ {
 			gpus = append(gpus, proto.GPUInfo{Index: index, Name: card, Vendor: "nvidia", ArchID: archID, ComputeCapability: cc, MemoryTotalBytes: gib << 30, Healthy: true})
@@ -78,7 +80,7 @@ func fitParityTemplate(t *testing.T, st *store.Store, slug string, weightGiB int
 func fitParityAnswers(t *testing.T, h *apiHandlers, body string) (evaluate map[string]json.RawMessage, createStatus int, createBody string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+	h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("evaluate = %d %s", rec.Code, rec.Body.String())
 	}
@@ -86,7 +88,7 @@ func fitParityAnswers(t *testing.T, h *apiHandlers, body string) (evaluate map[s
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 	return evaluate, rec.Code, rec.Body.String()
 }
 
@@ -158,7 +160,7 @@ func TestEvaluateAndCreateAgreeOnWhetherADeploymentFits(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant-" + uuid, ModelID: modelID, NodeID: node.ID, Engine: "vllm"})
+					occupant, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "occupant-" + uuid, ModelID: modelID, NodeID: node.ID, Engine: "vllm"})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -169,7 +171,7 @@ func TestEvaluateAndCreateAgreeOnWhetherADeploymentFits(t *testing.T) {
 			}
 			create := func(name, mode, extra string) (int, string) {
 				rec := httptest.NewRecorder()
-				h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, name, modelID, templateID, mode, tc.extra+extra+`,"served_name":"`+name+`"`))))
+				h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(body, name, modelID, templateID, mode, tc.extra+extra+`,"served_name":"`+name+`"`))))
 				return rec.Code, rec.Body.String()
 			}
 			evaluate, status, created := fitParityAnswers(t, h, fmt.Sprintf(body, tc.name, modelID, templateID, "auto", tc.extra))

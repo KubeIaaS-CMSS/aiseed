@@ -1,14 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -24,13 +25,13 @@ import (
 // answered by an agent through storage.probe.
 
 func (a *apiHandlers) getStorage(w http.ResponseWriter, r *http.Request) {
-	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
+	row, err := a.storageForRequest(r, parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
 	nodes, _ := a.d.Store.NodesForStorageStatus()
-	out := a.storageDTO(row, nodes, r.URL.Query().Get("all_nodes") == "1")
+	out := a.storageDTOForTenant(row, nodes, r.URL.Query().Get("all_nodes") == "1", requestTenantID(r.Context()))
 	a.fillRemount(&out, nodes)
 	writeJSON(w, http.StatusOK, out)
 }
@@ -40,6 +41,10 @@ func (a *apiHandlers) getStorage(w http.ResponseWriter, r *http.Request) {
 // 1000-node fleet does not render 1000 rows by default. nodes are every node,
 // read once by the caller for all the storages it renders.
 func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all bool) dto.Storage {
+	return a.storageDTOForTenant(row, nodes, all, 0)
+}
+
+func (a *apiHandlers) storageDTOForTenant(row *store.Storage, nodes []store.Node, all bool, tenantID uint) dto.Storage {
 	targets, _ := a.d.Store.StorageNodes(row.ID)
 	states := map[uint]store.StorageNodeState{}
 	if rows, err := a.d.Store.StorageNodeStates(row.ID); err == nil {
@@ -47,7 +52,7 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 			states[state.NodeID] = state
 		}
 	}
-	return a.storageDTOWithFacts(row, nodes, targets, states, all)
+	return a.storageDTOWithFactsForTenant(row, nodes, targets, states, all, tenantID)
 }
 
 // fillStorageNodeStatuses is shared by storage details and dashboard
@@ -98,6 +103,10 @@ func (a *apiHandlers) fillStorageNodeStatuses(out *dto.Storage, row *store.Stora
 }
 
 func (a *apiHandlers) storageDTOWithFacts(row *store.Storage, nodes []store.Node, targets []store.StorageNode, states map[uint]store.StorageNodeState, all bool) dto.Storage {
+	return a.storageDTOWithFactsForTenant(row, nodes, targets, states, all, 0)
+}
+
+func (a *apiHandlers) storageDTOWithFactsForTenant(row *store.Storage, nodes []store.Node, targets []store.StorageNode, states map[uint]store.StorageNodeState, all bool, tenantID uint) dto.Storage {
 	out := dto.Storage{
 		UpdatedAt: &row.UpdatedAt,
 		ID:        row.ID, Name: row.Name, Type: row.Type, Enabled: row.Enabled, IsDefault: row.IsDefault,
@@ -120,11 +129,22 @@ func (a *apiHandlers) storageDTOWithFacts(row *store.Storage, nodes []store.Node
 		out.Targets = append(out.Targets, item)
 	}
 	a.fillStorageNodeStatuses(&out, row, nodes, targets, states, all)
-	out.ModelCount, _ = a.d.Store.CountModelsInStorage(row.ID)
-	if inUse, err := a.d.Store.StorageUsers(row.ID, storageRemovalExcludedStates); err == nil {
+	if tenantID != 0 {
+		out.ModelCount, _ = a.d.Store.CountModelsInStorageForTenant(row.ID, tenantID)
+	} else {
+		out.ModelCount, _ = a.d.Store.CountModelsInStorage(row.ID)
+	}
+	var inUse store.StorageInUseError
+	var usageErr error
+	if tenantID != 0 {
+		inUse, usageErr = a.d.Store.StorageUsersForTenant(row.ID, tenantID, storageRemovalExcludedStates)
+	} else {
+		inUse, usageErr = a.d.Store.StorageUsers(row.ID, storageRemovalExcludedStates)
+	}
+	if usageErr == nil {
 		out.DeploymentIDs = append(out.DeploymentIDs, inUse.DeploymentIDs...)
 	}
-	a.fillStorageCaches(&out, row, nodes)
+	a.fillStorageCachesForTenant(&out, row, nodes, tenantID)
 	return out
 }
 
@@ -323,10 +343,43 @@ func (a *apiHandlers) storageTargets(in []dto.StorageTarget) ([]store.StorageNod
 	return out, nil
 }
 
+// authorizeStorageTargets prevents a tenant from attaching a storage to an
+// explicitly named node it cannot manage. Label selectors remain declarative;
+// the controller applies the tenant's node grants when selecting a serving
+// node, while explicit node rows are checked at the request boundary.
+func (a *apiHandlers) authorizeStorageTargets(ctx context.Context, targets []store.StorageNode) error {
+	tenantID := requestTenantID(ctx)
+	if tenantID == 0 {
+		return store.ErrTenantContextRequired
+	}
+	for _, target := range targets {
+		if target.NodeID == 0 {
+			continue
+		}
+		node, err := a.d.Store.NodeByID(target.NodeID)
+		if err != nil {
+			return productError(ErrorStorageTargetsRequired, "unknown node", map[string]any{"node_id": target.NodeID})
+		}
+		allowed, err := a.d.Store.TenantHasResourceAction(tenantID, store.ResourceTypeNode, node.ID, store.GrantActionManage, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return productError(ErrorStorageTargetsRequired, "the tenant cannot manage this node", map[string]any{"node": node.UUID})
+		}
+	}
+	return nil
+}
+
 // createStorage adds a storage. A shared storage is probed on one of its
 // nodes first, so a storage that cannot mount is never saved, and one no node
 // can write to is saved disabled (read-only), as the plan requires.
 func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
+	tenantID := requestTenantID(r.Context())
+	if tenantID == 0 {
+		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before creating storage", nil)
+		return
+	}
 	var req dto.StorageRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -337,12 +390,16 @@ func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := a.authorizeStorageTargets(r.Context(), targets); err != nil {
+		writeErr(w, http.StatusForbidden, err)
+		return
+	}
 	if err := a.validateStoragePaths(row, targets); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	if row.Type != proto.StorageLocal {
-		probe, err := a.probeOnNode(r.Context(), req.ProbeNode, row, targets)
+		probe, err := a.probeOnNode(r.Context(), requestTenantID(r.Context()), req.ProbeNode, row, targets)
 		if err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
@@ -364,7 +421,7 @@ func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
 	}
 	a.syncStorageNodes(created)
 	nodes, _ := a.d.Store.NodesForStorageStatus()
-	writeJSON(w, http.StatusCreated, a.storageDTO(created, nodes, false))
+	writeJSON(w, http.StatusCreated, a.storageDTOForTenant(created, nodes, false, requestTenantID(r.Context())))
 }
 
 func (a *apiHandlers) patchStorage(w http.ResponseWriter, r *http.Request) {
@@ -374,7 +431,7 @@ func (a *apiHandlers) patchStorage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	current, err := a.d.Store.StorageByID(id)
+	current, err := a.storageForRequest(r, id)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -466,6 +523,12 @@ func (a *apiHandlers) patchStorage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if patch.Targets != nil {
+			if err := a.authorizeStorageTargets(r.Context(), *patch.Targets); err != nil {
+				writeErr(w, http.StatusForbidden, err)
+				return
+			}
+		}
 	}
 	nodesBefore, _ := a.d.Store.NodesForStorage(current)
 	updated, err := a.d.Store.UpdateStorage(id, patch)
@@ -476,17 +539,17 @@ func (a *apiHandlers) patchStorage(w http.ResponseWriter, r *http.Request) {
 	a.syncNodes(nodesBefore)
 	a.syncStorageNodes(updated)
 	nodes, _ := a.d.Store.NodesForStorageStatus()
-	writeJSON(w, http.StatusOK, a.storageDTO(updated, nodes, false))
+	writeJSON(w, http.StatusOK, a.storageDTOForTenant(updated, nodes, false, requestTenantID(r.Context())))
 }
 
 func (a *apiHandlers) deleteStorage(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
-	row, err := a.d.Store.StorageByID(id)
+	row, err := a.storageForRequest(r, id)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
-	models, inUse, err := a.storageRemovalScope(id)
+	models, inUse, err := a.storageRemovalScopeForTenant(id, requestTenantID(r.Context()))
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -539,50 +602,4 @@ func (a *apiHandlers) deleteStorage(w http.ResponseWriter, r *http.Request) {
 		a.d.Log.Warn("storage node cleanup failed", "storage_id", id, "error", cleanupErr)
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// These states provide neither a readable copy nor an unfinished operation to
-// preserve. Display and deletion pass the same source policy to their queries.
-var storageRemovalExcludedStates = []string{
-	proto.MFMissing, proto.MFAbsent, proto.MFFailed,
-	proto.MFDownloadRequired, proto.MFInsufficientDisk,
-}
-
-func (a *apiHandlers) storageRemovalScope(id uint) ([]uint, *store.StorageInUseError, error) {
-	refs, err := a.d.Store.StorageModelReferences(id, storageRemovalExcludedStates)
-	if err != nil {
-		return nil, nil, err
-	}
-	keep := make(map[uint]bool)
-	for _, modelID := range refs.OtherModelIDs {
-		keep[modelID] = true
-	}
-	models := slices.DeleteFunc(refs.ModelIDs, func(id uint) bool { return keep[id] })
-	inUse := refs.DirectUsers
-	for _, user := range refs.ModelUsers {
-		if !keep[user.ModelID] {
-			inUse.DeploymentIDs = append(inUse.DeploymentIDs, user.ID)
-		}
-	}
-	slices.Sort(inUse.DeploymentIDs)
-	inUse.DeploymentIDs = slices.Compact(inUse.DeploymentIDs)
-	return models, &inUse, nil
-}
-
-// syncStorageNodes resends the desired state to every node a storage applies
-// to; storage changes are rare, so a full state sync is the whole protocol.
-func (a *apiHandlers) syncStorageNodes(row *store.Storage) {
-	nodes, err := a.d.Store.NodesForStorage(row)
-	if err != nil {
-		return
-	}
-	a.syncNodes(nodes)
-}
-
-func (a *apiHandlers) syncNodes(nodes []store.Node) {
-	uuids := make([]string, 0, len(nodes))
-	for _, node := range nodes {
-		uuids = append(uuids, node.UUID)
-	}
-	a.requestSyncNodes(uuids)
 }

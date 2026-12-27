@@ -38,14 +38,14 @@ func TestPoolPlacementHintWinsOverTheCleanCardPreference(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	other, err := createTestDeployment(t, st, &store.Deployment{Name: "whole-card", ModelID: model.ID, NodeID: shared.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
+	other, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1, Name: "whole-card", ModelID: model.ID, NodeID: shared.ID, ServedName: "whole-card", Engine: "vllm", State: "active", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "hint-whole-card-1", DeploymentID: other.ID, NodeID: shared.ID, State: proto.InstRunning, GPUIndexes: "[1]"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{
+	dep, err := createTestDeploymentWithRequirements(t, st, &store.Deployment{TenantID: 1,
 		Name: "pool-hint", ModelID: model.ID, NodeID: shared.ID, ServedName: "pool-hint", Engine: "vllm", State: "active",
 		// Spread ranks the node with the most room first: the clean one.
 		Placement: `{"tp":1}`, QuickParams: `{"max_model_len":512}`, Replicas: 1, PlacementStrategy: store.PlacementSpread,

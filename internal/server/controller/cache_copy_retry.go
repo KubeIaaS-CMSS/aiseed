@@ -20,19 +20,19 @@ const cacheCopyStopWait = 5 * time.Second
 // worker exited, so a late result of the old copy can neither install nor be
 // mistaken for the new one; a concurrent replacement or completion wins the
 // transfer-ID compare-and-swap. Refusals are *planning.CacheRetryBlocked.
-func (c *Controller) RetryCacheCopy(ctx context.Context, ref store.FileRef) error {
-	file, err := c.store.ModelFileAt(ref)
+func (c *Controller) RetryCacheCopy(ctx context.Context, tenantID uint, ref store.FileRef) error {
+	file, err := c.store.ModelFileAtForTenant(ref, tenantID)
 	if err != nil {
 		return err
 	}
-	storage, err := c.store.StorageByID(file.StorageID)
+	storage, err := c.storageForCopy(file.StorageID, tenantID)
 	if err != nil {
 		return err
 	}
 	if !planning.CacheCopyRetryable(storage, file) {
 		return &planning.CacheRetryBlocked{Detail: "only a failed cache copy can be retried"}
 	}
-	node, err := c.store.NodeByID(file.NodeID)
+	node, err := c.nodeByIDForTransfer(file.NodeID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func (c *Controller) RetryCacheCopy(ctx context.Context, ref store.FileRef) erro
 	}
 	// Existing cache entries already reserve their full size. The agent checks
 	// actual remaining bytes against statfs again before opening the source.
-	plan, err := planning.CachePlan(c.store, storage, eff, node, 0)
+	plan, err := planning.CachePlanForTenant(c.store, storage, eff, node, 0, tenantID)
 	if err != nil {
 		return err
 	}
@@ -60,13 +60,20 @@ func (c *Controller) RetryCacheCopy(ctx context.Context, ref store.FileRef) erro
 	if err != nil || json.Unmarshal(raw, &stopped) != nil || !stopped.Stopped {
 		return &planning.CacheRetryBlocked{Detail: "the previous copy has not confirmed exit"}
 	}
+	// Stopping the previous worker may have blocked while grants changed.
+	if _, err := c.storageForCopy(file.StorageID, tenantID); err != nil {
+		return err
+	}
+	if _, err := c.nodeByIDForTransfer(file.NodeID, tenantID); err != nil {
+		return err
+	}
 	if err := c.store.RetryModelCopy(file.ID, file.TransferID); err != nil {
 		return err
 	}
 	// The intent is committed; a failed push is repaired by the node's next
 	// full sync, so it does not fail the retry.
-	if file, err = c.store.ModelFileByID(file.ID); err == nil {
-		if model, err := c.store.GetModel(file.ModelID); err == nil {
+	if file, err = c.modelFileByIDForCopy(file.ID, tenantID); err == nil {
+		if model, err := c.modelForCopy(file.ModelID, tenantID); err == nil {
 			if err := c.pushModelFile(node, file, model); err != nil {
 				c.log.Warn("push retried cache copy", "node", node.UUID, "model_file", file.ID, "err", err)
 			}

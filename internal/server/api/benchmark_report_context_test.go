@@ -17,7 +17,7 @@ import (
 
 func TestCanceledBenchmarkCSVRetainsReportContext(t *testing.T) {
 	started := make(chan struct{}, 1)
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"test-model"}]}`))

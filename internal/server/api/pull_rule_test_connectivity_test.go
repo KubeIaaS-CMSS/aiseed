@@ -22,9 +22,11 @@ func TestSourceRuleTestAsksEachNodeAboutTheDraftsAddresses(t *testing.T) {
 	}
 	defer st.Close()
 	for _, uuid := range []string{"idc", "abroad", "offline", "old"} {
-		if _, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+		grantedNode533, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
 			t.Fatal(err)
 		}
+		grantTestNode(t, st, grantedNode533)
 	}
 	var asked []proto.SourceProbeParams
 	h := &apiHandlers{d: Deps{Store: st,

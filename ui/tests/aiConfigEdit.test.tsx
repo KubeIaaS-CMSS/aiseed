@@ -51,6 +51,7 @@ function stubAPI(rows: ReturnType<typeof stored>[]) {
     deleteAIConfig: api.deleteAIConfig,
     testAIConfig: api.testAIConfig,
     aiPresets: api.aiPresets,
+    aiDeployments: api.aiDeployments,
   };
   const calls: {
     updated: { id: number; body: Record<string, unknown> }[];
@@ -61,6 +62,7 @@ function stubAPI(rows: ReturnType<typeof stored>[]) {
   let current = rows;
   api.aiConfigs = async () => list(current);
   api.aiPresets = async () => DICTIONARY;
+  api.aiDeployments = async () => list([]);
   api.updateAIConfig = async (id, body) => {
     calls.updated.push({ id, body: body as Record<string, unknown> });
     current = current.map((row) => (row.id === id ? ({ ...row, ...body } as ReturnType<typeof stored>) : row));
@@ -164,6 +166,112 @@ test("a new key typed on an edit is sent, and the row follows it", async () => {
   assert.equal(fake.calls.updated[0].body.api_key, "sk-replaced");
 });
 
+const inferenceService = {
+  deployment_id: 17,
+  name: "Private inference",
+  served_name: "tenant-chat",
+  state: "running",
+  sleeping: false,
+  wakes_on_request: false,
+  operations: ["openai.chat"],
+};
+
+test("switching an edit to internal inference submits only the deployment reference", async () => {
+  const fake = stubAPI([stored()]);
+  fakes.push(fake);
+  api.aiDeployments = async () => list([inferenceService]);
+  renderCard();
+  const user = userEvent.setup({ document: dom.window.document });
+  await screen.findByText("primary");
+  await user.click(screen.getByRole("button", { name: common.edit }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.type(dialog.getByLabelText(ai.upstreamKey), "sk-discarded");
+  await user.selectOptions(dialog.getByLabelText(ai.source), "inference_service");
+  const save = dialog.getByRole<HTMLButtonElement>("button", { name: common.save });
+  assert.equal(save.disabled, true);
+  await dialog.findByRole("option", { name: "Private inference · tenant-chat" });
+  await user.selectOptions(dialog.getByLabelText(ai.deployment), "17");
+  await user.click(save);
+  await waitFor(() => assert.equal(fake.calls.updated.length, 1));
+  assert.deepEqual(fake.calls.updated[0], {
+    id: 1,
+    body: { name: "primary", source: "inference_service", deployment_id: 17, is_default: true },
+  });
+});
+
+test("the internal candidate list can be retried after a failed request", async () => {
+  const fake = stubAPI([]);
+  let attempts = 0;
+  api.aiDeployments = async () => {
+    if (++attempts === 1) throw new Error("candidate request failed");
+    return list([inferenceService]);
+  };
+  const { user, dialog } = await openAdd(fake);
+  const fields = within(dialog);
+  await user.selectOptions(fields.getByLabelText(ai.source), "inference_service");
+  await fields.findByRole("option", { name: ai.deploymentsFailed.replace("{{detail}}", "candidate request failed") });
+  const add = fields.getByRole<HTMLButtonElement>("button", { name: common.add });
+  assert.equal(add.disabled, true);
+  await user.click(fields.getByRole("button", { name: ai.retry }));
+  await fields.findByRole("option", { name: "Private inference · tenant-chat" });
+  await user.type(fields.getByLabelText(ai.name), "inside");
+  await user.selectOptions(fields.getByLabelText(ai.deployment), "17");
+  await user.click(add);
+  await waitFor(() => assert.equal(fake.calls.created.length, 1));
+  assert.deepEqual(fake.calls.created[0], {
+    name: "inside", source: "inference_service", deployment_id: 17, is_default: true,
+  });
+});
+
+test("a missing external preset dictionary does not block selecting an internal service", async () => {
+  const fake = stubAPI([]);
+  fakes.push(fake);
+  api.aiPresets = async () => { throw new Error("preset request failed"); };
+  api.aiDeployments = async () => list([inferenceService]);
+  renderCard();
+  const user = userEvent.setup({ document: dom.window.document });
+  await screen.findByText(ai.empty);
+  await user.click(screen.getByRole("button", { name: common.add }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const presetError = ai.presetsFailed.replace("{{detail}}", "preset request failed");
+  await dialog.findByText(presetError);
+  await user.selectOptions(dialog.getByLabelText(ai.source), "inference_service");
+  await dialog.findByRole("option", { name: "Private inference · tenant-chat" });
+  assert.equal(Boolean(dialog.queryByText(presetError)), false);
+  await user.type(dialog.getByLabelText(ai.name), "inside");
+  await user.selectOptions(dialog.getByLabelText(ai.deployment), "17");
+  await user.click(dialog.getByRole("button", { name: common.add }));
+  await waitFor(() => assert.deepEqual(fake.calls.created, [{
+    name: "inside", source: "inference_service", deployment_id: 17, is_default: true,
+  }]));
+});
+
+test("reopening the internal configuration clears a candidate that is no longer eligible", async () => {
+  const fake = stubAPI([stored({ source: "inference_service", deployment_id: 17, base_url: undefined })]);
+  fakes.push(fake);
+  const signals: (AbortSignal | undefined)[] = [];
+  api.aiDeployments = async (signal) => {
+    signals.push(signal);
+    return list(signals.length === 1 ? [inferenceService] : []);
+  };
+  renderCard();
+  const user = userEvent.setup({ document: dom.window.document });
+  await screen.findByText("primary");
+  await user.click(screen.getByRole("button", { name: common.edit }));
+  let dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByRole("option", { name: "Private inference · tenant-chat" });
+  assert.equal(dialog.getByRole<HTMLButtonElement>("button", { name: common.save }).disabled, false);
+  await user.click(dialog.getByRole("button", { name: common.cancel }));
+  await waitFor(() => assert.equal(signals[0]?.aborted, true));
+  await user.click(screen.getByRole("button", { name: common.edit }));
+  dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByRole("option", { name: ai.deploymentsEmpty });
+  assert.equal(Boolean(dialog.queryByRole("option", { name: "Private inference · tenant-chat" })), false);
+  assert.equal(dialog.getByRole<HTMLButtonElement>("button", { name: common.save }).disabled, true);
+  assert.equal(signals.length, 2);
+  assert.equal(fake.calls.updated.length, 0);
+});
+
 test("a new service still requires a key", async () => {
   const fake = stubAPI([]);
   fakes.push(fake);
@@ -183,6 +291,7 @@ test("a new service still requires a key", async () => {
   // included, and from the management node's proxy.
   assert.deepEqual(fake.calls.created[0], {
     name: "fresh",
+    source: "external",
     preset: "deepseek",
     base_url: "https://api.deepseek.com",
     api_key: "sk-fresh",
@@ -565,9 +674,7 @@ test("models loaded from the endpoint can be picked", async () => {
   assert.ok((await within(dialog).findAllByText(ai.modelLoaded.replace("{{count}}", "2"))).length > 0);
   assert.equal(loaded.length, 1);
   assert.equal((loaded[0] as { base_url: string }).base_url, base.value);
-  await user.click(within(dialog).getByRole("combobox", { name: ai.modelPick }));
-  const modelOptions = await screen.findAllByText("served-32b");
-  await user.click(modelOptions[modelOptions.length - 1]);
+  await user.selectOptions(within(dialog).getByRole("combobox", { name: ai.modelPick }), "served-32b");
   const model = within(dialog).getByLabelText(ai.model) as HTMLInputElement;
   assert.equal(model.value, "served-32b");
 });

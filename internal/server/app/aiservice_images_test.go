@@ -77,7 +77,7 @@ const askImage = "data:image/png;base64,iVBORw0KGgo="
 func TestAskSendsImagesWithTheQuestion(t *testing.T) {
 	f := newAIFixture(t, "app_ai_images_first")
 	llm := configureImageLLM(t, f, true)
-	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskAsk, Images: []string{askImage}, Locale: "en"}); err != nil {
+	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Images: []string{askImage}, Locale: "en"}); err != nil {
 		t.Fatal(err)
 	}
 	msgs := messagesOf(t, llm.bodies[0])
@@ -99,7 +99,7 @@ func TestAskFollowUpKeepsEachTurnsImages(t *testing.T) {
 	f := newAIFixture(t, "app_ai_images_follow")
 	llm := configureImageLLM(t, f, true)
 	earlier := "data:image/png;base64,AAAA"
-	_, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "and now?", Images: []string{askImage}, Locale: "en",
+	_, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "and now?", Images: []string{askImage}, Locale: "en",
 		History: []aihelper.Message{{Role: "user", Content: "what is this?", Images: []string{earlier}}, {Role: "assistant", Content: "a red square"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -127,8 +127,8 @@ func TestAskRefusesImagesTheServiceDoesNotTake(t *testing.T) {
 	f := newAIFixture(t, "app_ai_images_off")
 	llm := configureImageLLM(t, f, false)
 	for _, req := range []aihelper.AskRequest{
-		{Task: aihelper.TaskAsk, Question: "q", Images: []string{askImage}},
-		{Task: aihelper.TaskAsk, Question: "q", History: []aihelper.Message{{Role: "user", Content: "x", Images: []string{askImage}}}},
+		{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "q", Images: []string{askImage}},
+		{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "q", History: []aihelper.Message{{Role: "user", Content: "x", Images: []string{askImage}}}},
 	} {
 		if _, err := f.ai.Ask(context.Background(), req); !errors.Is(err, aihelper.ErrImageInputOff) {
 			t.Fatalf("err = %v", err)
@@ -140,7 +140,7 @@ func TestAskRefusesImagesTheServiceDoesNotTake(t *testing.T) {
 	if len(llm.bodies) != 0 {
 		t.Fatalf("the service was called %d times", len(llm.bodies))
 	}
-	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskAsk, Question: "q"}); err != nil || len(llm.bodies) != 1 {
+	if _, err := f.ai.Ask(context.Background(), aihelper.AskRequest{TenantID: f.dep.TenantID, Task: aihelper.TaskAsk, Question: "q"}); err != nil || len(llm.bodies) != 1 {
 		t.Fatalf("text-only ask = %v calls=%d", err, len(llm.bodies))
 	}
 }

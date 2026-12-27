@@ -1,8 +1,35 @@
 export type SessionChange = "expired" | "authenticated";
 
 const storageKey = "aiseed.session";
+// Tenant changes replace the management session on the server. Keep a
+// browser-local generation so long-lived transports (notably SharedWorker SSE)
+// cannot be reused across tenant scopes during a page reload.
+const tenantStorageKey = "aiseed.tenant";
+const tenantListeners = new Set<(remote: boolean) => void>();
+
+function onTenantStorage(event: StorageEvent) {
+  if (event.key === tenantStorageKey && event.newValue) {
+    for (const listener of [...tenantListeners]) listener(true);
+  }
+}
+
+export function subscribeTenantChanges(listener: (remote: boolean) => void): () => void {
+  if (!tenantListeners.size) window.addEventListener("storage", onTenantStorage);
+  tenantListeners.add(listener);
+  return () => {
+    tenantListeners.delete(listener);
+    if (!tenantListeners.size) window.removeEventListener("storage", onTenantStorage);
+  };
+}
+
 const listeners = new Set<(change: SessionChange) => void>();
 let expired = false;
+
+// This is a storage notification identifier, not a session credential.
+// getRandomValues is available on HTTP origins where randomUUID is not.
+function notificationNonce(): string {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16).padStart(8, "0")).join("");
+}
 
 function receive(change: SessionChange) {
   if (change === "expired" && expired) return;
@@ -16,7 +43,7 @@ function receive(change: SessionChange) {
 function publish(change: SessionChange) {
   if (change === "expired" && expired) return;
   try {
-    window.localStorage.setItem(storageKey, JSON.stringify({ type: change, nonce: crypto.randomUUID() }));
+    window.localStorage.setItem(storageKey, JSON.stringify({ type: change, nonce: notificationNonce() }));
   } catch {
     // Cookie authentication remains available when browser storage is disabled.
   }
@@ -44,6 +71,20 @@ export function subscribeSessionChanges(listener: (change: SessionChange) => voi
 
 export function lastSessionChange(): string | null {
   try { return window.localStorage.getItem(storageKey); } catch { return null; }
+}
+
+/** Publish a new tenant generation before the shell reloads after a switch. */
+export function notifyTenantChanged(tenantID: number) {
+  try {
+    window.localStorage.setItem(tenantStorageKey, JSON.stringify({ tenantID, nonce: notificationNonce() }));
+  } catch {
+    // Cookie authentication remains available when browser storage is disabled.
+  }
+  for (const listener of [...tenantListeners]) listener(false);
+}
+
+export function lastTenantChange(): string | null {
+  try { return window.localStorage.getItem(tenantStorageKey); } catch { return null; }
 }
 
 export function notifySessionExpired() { publish("expired"); }

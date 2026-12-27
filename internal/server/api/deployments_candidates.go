@@ -31,7 +31,7 @@ var modelLocalityNames = map[planning.ModelLocality]string{
 // nothing: whether a candidate that looks like it has room really has is the
 // controller's trial, and its latest answer is in the deployment's status.
 func (a *apiHandlers) deploymentCandidates(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.deploymentForRequest(r.Context(), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrNotFound) {
@@ -45,7 +45,7 @@ func (a *apiHandlers) deploymentCandidates(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	pool, nodes, err := a.deploymentPool(dep)
+	pool, nodes, err := a.deploymentPool(dep, requestTenantID(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -81,8 +81,8 @@ func (a *apiHandlers) deploymentCandidates(w http.ResponseWriter, r *http.Reques
 // deploymentPool builds a deployment's pool from the reads the controller
 // makes: nodes, held GPUs, the model's files, its own instances, and the
 // networks when a requirement names one.
-func (a *apiHandlers) deploymentPool(dep *store.Deployment) (*planning.Pool, int, error) {
-	nodes, err := a.d.Store.FleetNodes()
+func (a *apiHandlers) deploymentPool(dep *store.Deployment, tenantID uint) (*planning.Pool, int, error) {
+	nodes, err := a.d.Store.FreshFleetNodesForTenant(tenantID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -90,11 +90,11 @@ func (a *apiHandlers) deploymentPool(dep *store.Deployment) (*planning.Pool, int
 	if err != nil {
 		return nil, 0, err
 	}
-	files, err := a.d.Store.ModelFilesForModel(dep.ModelID)
+	files, err := a.d.Store.ModelFilesForModelForTenant(dep.ModelID, tenantID)
 	if err != nil {
 		return nil, 0, err
 	}
-	instances, err := a.d.Store.InstancesForDeployment(dep.ID)
+	instances, err := a.d.Store.InstancesForDeploymentForTenant(dep.ID, tenantID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -118,7 +118,9 @@ func (a *apiHandlers) deploymentPool(dep *store.Deployment) (*planning.Pool, int
 	if err != nil {
 		return nil, 0, err
 	}
-	admission := planning.TargetRefusalFor(dep, reqs, func() (*store.Model, error) { return a.d.Store.GetModel(dep.ModelID) }, online)
+	admission := planning.TargetRefusalFor(dep, reqs, func() (*store.Model, error) {
+		return a.d.Store.GetModelForTenant(dep.ModelID, tenantID)
+	}, online)
 	pool := planning.BuildPool(planning.PoolFacts{
 		Nodes: nodes, Held: held, Files: files, Facts: facts, Instances: instances,
 		Online: online, Requirements: reqs, Strategy: dep.PlacementStrategy, Need: planning.ReplicaGPUNeed(dep), Placement: placement,

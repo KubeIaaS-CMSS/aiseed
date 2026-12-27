@@ -170,7 +170,7 @@ func TestLoadUnitSuggestFactsCarriesTheUCXNetlinkRule(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dep := &store.Deployment{Placement: tc.placement}
+			dep := &store.Deployment{TenantID: 1, Placement: tc.placement}
 			facts, err := LoadUnitSuggestFacts(st, resolve, dep, nodelabel.Requirements{}, nil, func(string) bool { return true }, tc.hang, 1, 1)
 			if err != nil {
 				t.Fatal(err)

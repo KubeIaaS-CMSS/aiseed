@@ -88,6 +88,15 @@ func (s *Store) ListModelFiles() ([]ModelFile, error) {
 	return mfs, err
 }
 
+func (s *Store) ListModelFilesForTenant(tenantID uint) ([]ModelFile, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	var mfs []ModelFile
+	err := s.reader().Where("model_id IN (SELECT id FROM models WHERE tenant_id = ?)", tenantID).Order("id asc").Find(&mfs).Error
+	return mfs, err
+}
+
 // FirstScheduleEvents returns each deployment's earliest scheduling event, the
 // same row FirstScheduleEvent returns for one deployment.
 func (s *Store) FirstScheduleEvents() (map[uint]InstanceEvent, error) {
@@ -132,6 +141,32 @@ func (s *Store) RecentLatestScheduleEvents(since time.Time) (map[uint]InstanceEv
 	}
 	var events []InstanceEvent
 	if err := recentScheduleEventsQuery(s.db, first).Find(&events).Error; err != nil {
+		return nil, err
+	}
+	for _, ev := range events {
+		out[ev.DeploymentID] = ev
+	}
+	return out, nil
+}
+
+// RecentLatestScheduleEventsForTenant is the tenant-scoped form used by
+// scheduling dashboards. The join keeps the event scan bounded to deployments
+// visible to the caller instead of reading every tenant's recent history.
+func (s *Store) RecentLatestScheduleEventsForTenant(since time.Time, tenantID uint) (map[uint]InstanceEvent, error) {
+	out := map[uint]InstanceEvent{}
+	if tenantID == 0 {
+		return out, ErrTenantContextRequired
+	}
+	first, ok, err := s.ResidencyWindowStart(since)
+	if err != nil || !ok {
+		return out, err
+	}
+	var events []InstanceEvent
+	latest := s.reader().Model(&InstanceEvent{}).Select("MAX(instance_events.id)").
+		Joins("JOIN deployments ON deployments.id = instance_events.deployment_id").
+		Where("instance_events.kind = ? AND instance_events.deployment_id <> 0 AND instance_events.id >= ? AND deployments.tenant_id = ?", EventKindSchedule, first, tenantID).
+		Group("instance_events.deployment_id")
+	if err := s.reader().Where("id IN (?)", latest).Find(&events).Error; err != nil {
 		return nil, err
 	}
 	for _, ev := range events {

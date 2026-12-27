@@ -63,7 +63,7 @@ func TestClearedAliasLaunchNamesTheModelUnlessTheHostAgentWouldTranslateIt(t *te
 			if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/cleared-alias"}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: "cleared-alias", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active",
 				Placement: `{"tp":1,"gpus":[6]}`, QuickParams: `{"served_model_name":"","max_model_len":512}`,
 			})
@@ -149,7 +149,7 @@ func TestManualCommandNameIsNotExpectedFromAnOlderHostAgent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := createTestDeployment(t, st, &store.Deployment{
+			dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 				Name: "manual-name", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active",
 				Placement: `{"tp":1,"gpus":[6]}`, QuickParams: `{"served_model_name":"","max_model_len":512}`,
 				ContainerOverrides: string(overrides),

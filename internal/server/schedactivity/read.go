@@ -42,6 +42,25 @@ func (t *Tracker) AddReasons(fromMS, toMS, alignMS, stepMS int64, out [][]int64)
 	})
 }
 
+// AddReasonsForTenant is the tenant-scoped counterpart of AddReasons. Rows
+// with tenant zero remain intentionally unavailable to tenant views.
+func (t *Tracker) AddReasonsForTenant(tenantID uint, fromMS, toMS, alignMS, stepMS int64, out [][]int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if tenantID == 0 {
+		return
+	}
+	t.minutesOf(fromMS, toMS, func(start int64, b *bucket) {
+		i := (start - alignMS) / stepMS
+		if i < 0 || int(i) >= len(out) {
+			return
+		}
+		for r, n := range b.tenantReasons[tenantID] {
+			out[i][r] += n
+		}
+	})
+}
+
 // AddCards adds each card's switches over [fromMS, toMS) into out.
 func (t *Tracker) AddCards(fromMS, toMS int64, out map[store.EventCard]int64) {
 	t.mu.Lock()
@@ -49,6 +68,22 @@ func (t *Tracker) AddCards(fromMS, toMS int64, out map[store.EventCard]int64) {
 	t.minutesOf(fromMS, toMS, func(_ int64, b *bucket) {
 		for _, c := range b.cards {
 			out[store.EventCard{NodeUUID: t.nodeNames[c.node], GPU: int(c.gpu)}]++
+		}
+	})
+}
+
+// AddCardsForTenant adds only card switches attributed to tenantID.
+func (t *Tracker) AddCardsForTenant(tenantID uint, fromMS, toMS int64, out map[store.EventCard]int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if tenantID == 0 {
+		return
+	}
+	t.minutesOf(fromMS, toMS, func(_ int64, b *bucket) {
+		for _, c := range b.cards {
+			if uint(c.tenant) == tenantID {
+				out[store.EventCard{NodeUUID: t.nodeNames[c.node], GPU: int(c.gpu)}]++
+			}
 		}
 	})
 }
@@ -76,6 +111,48 @@ func (t *Tracker) Deployments(from, to time.Time, want map[uint]bool) map[uint]s
 	})
 	for id, dep := range t.deps {
 		if want != nil && !want[id] {
+			continue
+		}
+		awake, _, _ := dep.awake.within(fromMS, toMS)
+		_, first, last := dep.held.within(fromMS, toMS)
+		if awake == 0 && first == 0 {
+			continue
+		}
+		d := out[id]
+		d.AwakeMS = awake
+		if first != 0 {
+			d.HeldFrom, d.HeldTo = time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
+		}
+		out[id] = d
+	}
+	return out
+}
+
+// DeploymentsForTenant limits deployment activity to a tenant-owned set.
+func (t *Tracker) DeploymentsForTenant(tenantID uint, from, to time.Time, want map[uint]bool) map[uint]store.DeploymentActivity {
+	if tenantID == 0 {
+		return map[uint]store.DeploymentActivity{}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	fromMS, toMS := from.UnixMilli(), to.UnixMilli()
+	out := map[uint]store.DeploymentActivity{}
+	t.minutesOf(fromMS-fromMS%minuteMS, toMS, func(_ int64, b *bucket) {
+		for _, h := range b.deps {
+			if uint(h.tenant) != tenantID {
+				continue
+			}
+			id := uint(h.dep)
+			if want != nil && !want[id] {
+				continue
+			}
+			d := out[id]
+			d.ResidencySwitches = h.add(d.ResidencySwitches)
+			out[id] = d
+		}
+	})
+	for id, dep := range t.deps {
+		if t.depTenant[id] != tenantID || (want != nil && !want[id]) {
 			continue
 		}
 		awake, _, _ := dep.awake.within(fromMS, toMS)

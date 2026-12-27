@@ -18,6 +18,18 @@ func TestModelSyncRelayPermissionAndTransportEvidence(t *testing.T) {
 		t.Run(map[bool]string{false: "allowed", true: "direct only"}[disabled], func(t *testing.T) {
 			st, model, source, target, _ := setupModelSyncController(t)
 			if disabled {
+				lan, err := st.CreateNetwork(&store.Network{Name: "direct-storage", Type: netplan.TypeHostEthernet, CIDR: "10.0.0.0/24", Roles: store.EncodeStringList([]string{netplan.RoleStorageSync})})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, node := range []*store.Node{source, target} {
+					if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: lan.ID, NodeID: node.ID}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := st.SetNodeManagementRolesOff(target.UUID, []string{netplan.RoleStorageSync}); err != nil {
+					t.Fatal(err)
+				}
 				target.ManagementRolesOff = `["storage_sync"]`
 			}
 			const transfer = "relay-evidence"
@@ -30,10 +42,10 @@ func TestModelSyncRelayPermissionAndTransportEvidence(t *testing.T) {
 			if disabled {
 				transport = "direct"
 			}
-			hub := &modelSyncHub{copyResult: &proto.ModelSyncCopyResult{TransferID: transfer, Transport: transport}}
+			hub := &modelSyncHub{online: map[string]bool{source.UUID: true, target.UUID: true}, copyResult: &proto.ModelSyncCopyResult{TransferID: transfer, Transport: transport}}
 			c := New(st, hub, slog.New(slog.NewJSONHandler(&logs, nil)))
 			key := store.ModelFileKey(mf.ID)
-			run := &modelSyncRun{transferID: transfer, cancel: func() {}}
+			run := &modelSyncRun{tenantID: model.TenantID, transferID: transfer, cancel: func() {}}
 			c.syncs.register(key, run)
 			c.runModelSync(context.Background(), key, run, peerSource{node: source, path: "/models/Qwen3", sizeBytes: 12}, target, mf, netplan.StoragePath{})
 			c.clearModelSync(key, run)

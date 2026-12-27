@@ -82,11 +82,24 @@ func (s *Store) ResolveImageRef(ref string) (*Image, error) {
 // FindModelArtifactAnyRevision resolves an unspecified revision once, preferring
 // a complete target-node artifact, then the oldest identity deterministically.
 func (s *Store) FindModelArtifactAnyRevision(sourceID, source, subfolder string, nodeID uint) (*Model, error) {
+	tenant, err := ensureDefaultTenant(s.db)
+	if err != nil {
+		return nil, err
+	}
+	return s.FindModelArtifactAnyRevisionForTenant(tenant.ID, sourceID, source, subfolder, nodeID)
+}
+
+// FindModelArtifactAnyRevisionForTenant resolves an artifact only within one
+// tenant, preferring a complete target-node copy.
+func (s *Store) FindModelArtifactAnyRevisionForTenant(tenantID uint, sourceID, source, subfolder string, nodeID uint) (*Model, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
 	subfolder, err := modelrepo.NormalizeSubfolder(subfolder)
 	if err != nil {
 		return nil, err
 	}
-	query := s.db.Where("lower(source) = ? AND lower(source_id) = ? AND artifact_subfolder = ?", strings.ToLower(strings.TrimSpace(source)), strings.ToLower(strings.TrimSpace(sourceID)), subfolder)
+	query := s.db.Where("tenant_id = ? AND lower(source) = ? AND lower(source_id) = ? AND artifact_subfolder = ?", tenantID, strings.ToLower(strings.TrimSpace(source)), strings.ToLower(strings.TrimSpace(sourceID)), subfolder)
 	if nodeID != 0 {
 		query = query.Clauses(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN EXISTS (SELECT 1 FROM model_files WHERE model_files.model_id = models.id AND model_files.node_id = ? AND model_files.state IN ('present', 'registered')) THEN 0 ELSE 1 END, models.id ASC", Vars: []any{nodeID}}})
 	} else {

@@ -102,7 +102,7 @@ func limitsDeployment(t *testing.T, suffix string, udocker bool) (*store.Store, 
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/limits"}); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "limits", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active",
 		Placement: `{"tp":1,"gpus":[6]}`, QuickParams: `{"max_model_len":512}`,
 	})
@@ -148,7 +148,7 @@ func TestUpgradeReplacesNoInstanceLaunchedWithADockerArgLimit(t *testing.T) {
 	if err := st.DB().Model(&store.Instance{}).Where("id = ?", instances[0].ID).Updates(map[string]any{"spec": string(raw), "state": proto.InstRunning}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("memory_limit_bytes", int64(64<<30)).Error; err != nil {
+	if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Update("memory_limit_bytes", int64(64<<30)).Error; err != nil {
 		t.Fatal(err)
 	}
 	hub.updates[node.UUID] = nil

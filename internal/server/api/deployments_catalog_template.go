@@ -23,7 +23,7 @@ type CatalogTemplates interface {
 	// Export answers store.ErrNotFound for an unknown deployment and a
 	// messages.ErrorTemplateExportUnavailable or deploy.ErrorLaunchNotExportable
 	// product error for one a spec cannot describe.
-	Export(ctx context.Context, deploymentID uint, includeEnv []string) (dto.CatalogTemplateExport, error)
+	Export(ctx context.Context, tenantID, deploymentID uint, includeEnv []string) (dto.CatalogTemplateExport, error)
 }
 
 // exportCatalogTemplate answers POST /deployments/{id}/catalog-template. Anyone
@@ -39,7 +39,7 @@ func (a *apiHandlers) exportCatalogTemplate(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	out, err := a.d.CatalogTemplates.Export(r.Context(), parseUint(chi.URLParam(r, "id")), body.IncludeEnv)
+	out, err := a.d.CatalogTemplates.Export(r.Context(), requestTenantID(r.Context()), parseUint(chi.URLParam(r, "id")), body.IncludeEnv)
 	if err != nil {
 		writeCatalogTemplateError(w, err)
 		return

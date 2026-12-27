@@ -14,7 +14,7 @@ import (
 func TestStoredLaunchKeepsTemplateContractWithEditableModelOperations(t *testing.T) {
 	model := &store.Model{Name: "fixture", Operations: `[{"type":"openai.chat"}]`}
 	node := &store.Node{UUID: "node", GPUs: []store.GPU{{Index: 0, Vendor: "nvidia", MemoryTotal: 80 << 30}}}
-	dep := &store.Deployment{ID: 7, Engine: "callable", ServedName: "fixture", Image: "fixture:local",
+	dep := &store.Deployment{TenantID: 1, ID: 7, Engine: "callable", ServedName: "fixture", Image: "fixture:local",
 		CatalogSelectionSnapshot: `{"engine":"callable","entrypoint":["python"],"extra_args":["serve.py","--port","${API_PORT}"],"api":{"health_endpoint":"/ready","health_probe":"responds","operations":[],"routes":[{"name":"score","path":"/score"}],"tokenizer_ref":"org/tokenizer"}}`}
 	req, _, _, err := DeploymentLaunch(dep, nil, node, model, nil)
 	if err != nil {

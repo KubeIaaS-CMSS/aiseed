@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -23,10 +25,19 @@ func TestStorageUsageObservedAtFollowsDiskReports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	requestContext := auth.WithPrincipal(context.Background(), auth.Principal{TenantID: tenant.ID})
 	read := func() map[string]any {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil))
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/storages/usage", nil).WithContext(requestContext)
+		(&apiHandlers{d: Deps{Store: st}}).storageUsage(rec, req)
 		var rows []map[string]any
 		if err := unmarshalList(rec.Body.Bytes(), &rows); err != nil || rec.Code != http.StatusOK || len(rows) != 1 {
 			t.Fatalf("usage = %s, status=%d, err=%v", rec.Body.String(), rec.Code, err)

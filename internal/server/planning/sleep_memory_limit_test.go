@@ -95,7 +95,7 @@ func TestResolveSleepLevelHonoursTheMemoryLimit(t *testing.T) {
 	roomy := func(string) (int64, int64, bool) { return 500 * gibibyte, 1024 * gibibyte, true }
 	resolve := func(t *testing.T, quick, overrides string, pref string) (int, *SleepRefusal) {
 		t.Helper()
-		if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Updates(map[string]any{"quick_params": quick, "container_overrides": overrides}).Error; err != nil {
+		if err := st.DB().Model(&store.Deployment{TenantID: 1}).Where("id = ?", dep.ID).Updates(map[string]any{"quick_params": quick, "container_overrides": overrides}).Error; err != nil {
 			t.Fatal(err)
 		}
 		fresh, err := st.GetDeployment(dep.ID)
@@ -187,7 +187,7 @@ func TestL1MemoryLimitUsesCapturedLaunchAfterPendingEdits(t *testing.T) {
 			}
 			raw, _ := json.Marshal(actual)
 			in := store.Instance{UUID: actual.UUID, State: proto.InstRunning, NNodes: actual.NNodes, DesiredStateJSON: string(raw), ScheduleExpl: tc.captured}
-			pending := &store.Deployment{Engine: "vllm", QuickParams: tc.pending, ContainerOverrides: `{"command_mode":"manual","cmd_display":"exec vllm serve /model"}`}
+			pending := &store.Deployment{TenantID: 1, Engine: "vllm", QuickParams: tc.pending, ContainerOverrides: `{"command_mode":"manual","cmd_display":"exec vllm serve /model"}`}
 			got := l1MemoryLimitRefusal(snapshotSleepReads{weights: 8 << 30}, pending, []store.Instance{in})
 			if (got != nil) != tc.refuse {
 				t.Fatalf("refusal=%+v expected=%v", got, tc.refuse)
@@ -199,7 +199,7 @@ func TestL1MemoryLimitUsesCapturedLaunchAfterPendingEdits(t *testing.T) {
 func TestL1LegacyRawMemoryLimitStillBoundsTheRunningInstance(t *testing.T) {
 	const raw = `{"engine":"vllm","launch":{"entrypoint":["vllm","serve","/model"],"docker_args":["--memory=8g"]}}`
 	in := store.Instance{UUID: "legacy", State: proto.InstRunning, DesiredStateJSON: raw}
-	dep := &store.Deployment{Engine: "vllm"}
+	dep := &store.Deployment{TenantID: 1, Engine: "vllm"}
 	if got := l1MemoryLimitRefusal(snapshotSleepReads{weights: 16 << 30}, dep, []store.Instance{in}); got == nil {
 		t.Fatal("legacy raw cap omitted from L1 check")
 	}

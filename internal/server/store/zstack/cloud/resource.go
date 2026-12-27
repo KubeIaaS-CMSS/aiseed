@@ -39,7 +39,10 @@ const (
 //
 //nolint:revive // GORM derives the persisted cloud_resource_leases table name from this type.
 type CloudResourceLease struct {
-	ID           uint   `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
+	// The instance may not exist yet when its provider reservation is made.
+	DeploymentID uint   `gorm:"index"`
+	TenantID     uint   `gorm:"index"`
 	OperationID  string `gorm:"uniqueIndex"`
 	ProviderID   uint   `gorm:"index"`
 	CloudHostID  uint   `gorm:"index"`
@@ -131,7 +134,7 @@ func (s *Store) CreateCloudResourceLease(lease *CloudResourceLease) (*CloudResou
 		var existing CloudResourceLease
 		err := tx.Where("operation_id = ?", lease.OperationID).First(&existing).Error
 		if err == nil {
-			if existing.ProviderID != lease.ProviderID || existing.CloudHostID != lease.CloudHostID || existing.InstanceUUID != lease.InstanceUUID || existing.ResourceType != lease.ResourceType || existing.ResourceID != lease.ResourceID || existing.Amount != lease.Amount || existing.Unit != lease.Unit {
+			if existing.DeploymentID != lease.DeploymentID || existing.NodeUUID != lease.NodeUUID || existing.TenantID != lease.TenantID || existing.ProviderID != lease.ProviderID || existing.CloudHostID != lease.CloudHostID || existing.InstanceUUID != lease.InstanceUUID || existing.ResourceType != lease.ResourceType || existing.ResourceID != lease.ResourceID || existing.Amount != lease.Amount || existing.Unit != lease.Unit {
 				return ErrCloudConflict
 			}
 			out = existing
@@ -140,8 +143,12 @@ func (s *Store) CreateCloudResourceLease(lease *CloudResourceLease) (*CloudResou
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if err := tx.First(&CloudHost{}, lease.CloudHostID).Error; err != nil {
+		var host CloudHost
+		if err := tx.First(&host, lease.CloudHostID).Error; err != nil {
 			return err
+		}
+		if host.ProviderID != lease.ProviderID {
+			return ErrCloudConflict
 		}
 		if lease.State == "" || lease.IsReservationPending() {
 			lease.State = CloudLeaseReservePending
@@ -176,12 +183,28 @@ func (s *Store) SetCloudResourceLeaseState(id uint, state, errorCode string) err
 	if id == 0 || state == "" {
 		return errors.New("invalid Cloud resource lease state")
 	}
-	result := s.db.Model(&CloudResourceLease{}).Where("id = ?", id).Updates(map[string]any{"state": state, "error_code": errorCode})
+	// Late reservation acknowledgements must never reopen released
+	// devices or reverse a release already in progress.
+	q := s.db.Model(&CloudResourceLease{}).Where("id = ?", id)
+	if state != CloudLeaseReleased {
+		q = q.Where("state <> ?", CloudLeaseReleased)
+		if state != CloudLeaseReleasePending {
+			q = q.Where("state <> ?", CloudLeaseReleasePending)
+		}
+	}
+	result := q.Updates(map[string]any{"state": state, "error_code": errorCode})
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return ErrNotFound
+		row, err := s.CloudResourceLeaseByID(id)
+		if err != nil {
+			return err
+		}
+		if row.State == state && row.ErrorCode == errorCode {
+			return nil
+		}
+		return ErrCloudConflict
 	}
 	return nil
 }

@@ -10,6 +10,17 @@ type ModelSourceSnapshot struct {
 }
 
 func (s *Store) ModelSourcesFor(modelIDs []uint, nodes []*Node) (*ModelSourceSnapshot, error) {
+	return s.modelSourcesForTenant(modelIDs, nodes, 0)
+}
+
+func (s *Store) ModelSourcesForTenant(modelIDs []uint, nodes []*Node, tenantID uint) (*ModelSourceSnapshot, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return s.modelSourcesForTenant(modelIDs, nodes, tenantID)
+}
+
+func (s *Store) modelSourcesForTenant(modelIDs []uint, nodes []*Node, tenantID uint) (*ModelSourceSnapshot, error) {
 	out := &ModelSourceSnapshot{scopes: map[uint][]EffectiveStorage{}, states: map[uint]map[uint]*StorageNodeState{}, files: map[uint]map[uint]map[uint]*ModelFile{}, storages: map[uint]Storage{}}
 	if len(modelIDs) == 0 || len(nodes) == 0 {
 		return out, nil
@@ -18,12 +29,22 @@ func (s *Store) ModelSourcesFor(modelIDs []uint, nodes []*Node) (*ModelSourceSna
 	for _, node := range nodes {
 		nodeIDs = append(nodeIDs, node.ID)
 	}
-	storages, err := s.ListStorages()
+	var storages []Storage
+	var err error
+	if tenantID != 0 {
+		storages, err = s.ListStoragesForTenant(tenantID)
+	} else {
+		storages, err = s.ListStorages()
+	}
 	if err != nil {
 		return nil, err
 	}
 	var files []ModelFile
-	if err := s.reader().Where("model_id IN ? AND node_id IN ?", modelIDs, nodeIDs).Find(&files).Error; err != nil {
+	query := s.reader().Where("model_id IN ? AND node_id IN ?", modelIDs, nodeIDs)
+	if tenantID != 0 {
+		query = query.Where("model_id IN (SELECT id FROM models WHERE tenant_id = ?)", tenantID)
+	}
+	if err := query.Find(&files).Error; err != nil {
 		return nil, err
 	}
 	return s.ModelSourcesFrom(nodes, files, storages)

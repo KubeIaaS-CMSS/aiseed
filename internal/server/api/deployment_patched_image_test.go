@@ -44,7 +44,7 @@ func TestEvaluateWarnsAnotherImageForAPatchedSpec(t *testing.T) {
 		t.Helper()
 		body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"patched","node_uuid":"evaluate_patched_spec-node","image":%q,"quick_params":{},"placement":{}}`, template.ID, image)
 		rec := httptest.NewRecorder()
-		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+		h.evaluate(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("evaluate on %s = %d %s", image, rec.Code, rec.Body.String())
 		}

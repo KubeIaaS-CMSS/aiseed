@@ -7,13 +7,24 @@ import (
 	"testing"
 
 	"aiseed.ai/aiseed/internal/server/nodelabel"
+	"gorm.io/gorm"
 )
+
+func requirementTestTenant(t *testing.T, st *Store) uint {
+	t.Helper()
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tenant.ID
+}
 
 // A deployment and its requirements are one write: the requirements come
 // back normalized, and the deployment defaults to the spread strategy.
 func TestCreateDeploymentWithRequirements(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "a"}, nodelabel.Requirements{
+	tenantID := requirementTestTenant(t, st)
+	dep, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "a"}, nodelabel.Requirements{
 		nodelabel.KeyVendor: {"nvidia"},
 		nodelabel.KeyNode:   {"n-2", "n-1", "n-2"},
 		"pool":              {"inference"},
@@ -41,7 +52,7 @@ func TestCreateDeploymentWithRequirements(t *testing.T) {
 		t.Fatalf("requirements = %v, want %v", got, want)
 	}
 
-	binpack, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "b", PlacementStrategy: PlacementBinpack}, nil)
+	binpack, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "b", PlacementStrategy: PlacementBinpack}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +64,43 @@ func TestCreateDeploymentWithRequirements(t *testing.T) {
 	}
 }
 
+func TestCreateDeploymentWithRequirementsRequiresTenantContext(t *testing.T) {
+	st := newTestStore(t)
+	if dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "tenant-missing"}, nil); !errors.Is(err, ErrTenantContextRequired) || dep != nil {
+		t.Fatalf("zero-tenant deployment = %+v err=%v", dep, err)
+	}
+	var count int64
+	if err := st.DB().Model(&Deployment{}).Where("name = ?", "tenant-missing").Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("refused deployment persisted: count=%d err=%v", count, err)
+	}
+}
+
+func TestCreateDeploymentRollsBackWhenAuditAppendFails(t *testing.T) {
+	st := newTestStore(t)
+	tenantID := requirementTestTenant(t, st)
+	const callback = "test:deployment_audit_failure"
+	if err := st.DB().Callback().Create().Before("gorm:create").Register(callback, func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "AuditEvent" {
+			tx.AddError(errors.New("injected audit failure"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer st.DB().Callback().Create().Remove(callback)
+	if dep, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "audit-rollback", ServedName: "audit-rollback"}, nil); err == nil || dep != nil {
+		t.Fatalf("audit failure create = dep=%+v err=%v", dep, err)
+	}
+	var count int64
+	if err := st.DB().Model(&Deployment{}).Where("name = ?", "audit-rollback").Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("deployment survived audit failure: count=%d err=%v", count, err)
+	}
+}
+
 // Invalid requirements are refused before anything is written: there is no
 // deployment left behind without the requirements it was created with.
 func TestCreateDeploymentWithInvalidRequirementsWritesNothing(t *testing.T) {
 	st := newTestStore(t)
-	_, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "a"}, nodelabel.Requirements{
+	_, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: requirementTestTenant(t, st), Name: "a"}, nodelabel.Requirements{
 		nodelabel.Prefix + "gpu_model": {"A100"},
 	})
 	if err == nil || !strings.Contains(err.Error(), "not a system label") {
@@ -73,9 +116,10 @@ func TestCreateDeploymentWithInvalidRequirementsWritesNothing(t *testing.T) {
 // deleting a deployment removes its rows with it.
 func TestDeploymentsRequiringAndDelete(t *testing.T) {
 	st := newTestStore(t)
+	tenantID := requirementTestTenant(t, st)
 	create := func(name string, reqs nodelabel.Requirements) uint {
 		t.Helper()
-		dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: name}, reqs)
+		dep, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: name}, reqs)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,13 +161,14 @@ func TestDeploymentsRequiringAndDelete(t *testing.T) {
 // nothing.
 func TestSetDeploymentRequirements(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "a"}, nodelabel.Requirements{
+	tenantID := requirementTestTenant(t, st)
+	dep, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "a"}, nodelabel.Requirements{
 		nodelabel.KeyVendor: {"nvidia"}, nodelabel.KeyNode: {"n-1"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "b"}, nodelabel.Requirements{"pool": {"x"}})
+	other, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "b"}, nodelabel.Requirements{"pool": {"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,14 +213,15 @@ func TestSetDeploymentRequirements(t *testing.T) {
 // requirements included; rows that already share a name stay as they are.
 func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 	st := newTestStore(t)
-	active, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "active", ServedName: "qwen3-0.6b"}, nil)
+	tenantID := requirementTestTenant(t, st)
+	active, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "active", ServedName: "qwen3-0.6b"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "stopped", ServedName: "stopped-name", State: DeployStopped}, nil); err != nil {
+	if _, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "stopped", ServedName: "stopped-name", State: DeployStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "deleting", ServedName: "deleting-name", State: DeployDeleting}, nil); err != nil {
+	if _, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "deleting", ServedName: "deleting-name", State: DeployDeleting}, nil); err != nil {
 		t.Fatal(err)
 	}
 	before, err := st.ListDeployments()
@@ -184,7 +230,7 @@ func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ served, holder string }{{"qwen3-0.6b", "active"}, {"stopped-name", "stopped"}} {
-		_, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "again", ServedName: tc.served}, nodelabel.Requirements{"pool": {"inference"}})
+		_, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "again", ServedName: tc.served}, nodelabel.Requirements{"pool": {"inference"}})
 		var inUse *ServedNameInUseError
 		if !errors.As(err, &inUse) || inUse.ServedName != tc.served || inUse.HolderName != tc.holder || inUse.HolderID == 0 {
 			t.Fatalf("create under %q: err = %v, want held by %s", tc.served, err, tc.holder)
@@ -205,21 +251,21 @@ func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 	// A deployment being deleted gives its name up, and a name nobody holds
 	// is free; an empty served name is not a name to hold.
 	for _, served := range []string{"deleting-name", "fresh-name", "", ""} {
-		if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "new", ServedName: served}, nil); err != nil {
+		if _, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "new", ServedName: served}, nil); err != nil {
 			t.Fatalf("create under %q: %v", served, err)
 		}
 	}
 
 	// Rows written before the rule may share a name; they are left alone and
 	// still hold it.
-	if err := st.DB().Create(&Deployment{Name: "legacy", ServedName: active.ServedName, State: DeployActive}).Error; err != nil {
+	if err := st.DB().Create(&Deployment{TenantID: tenantID, Name: "legacy", ServedName: active.ServedName, State: DeployActive}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if shared, err := st.DeploymentsByServedName(active.ServedName); err != nil || len(shared) != 2 {
 		t.Fatalf("legacy shared rows = %d, %v", len(shared), err)
 	}
 	var inUse *ServedNameInUseError
-	if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "third", ServedName: active.ServedName}, nil); !errors.As(err, &inUse) || inUse.HolderID != active.ID {
+	if _, err := st.CreateDeploymentWithRequirements(&Deployment{TenantID: tenantID, Name: "third", ServedName: active.ServedName}, nil); !errors.As(err, &inUse) || inUse.HolderID != active.ID {
 		t.Fatalf("create beside legacy sharers: err = %v, want held by the oldest (%d)", err, active.ID)
 	}
 }

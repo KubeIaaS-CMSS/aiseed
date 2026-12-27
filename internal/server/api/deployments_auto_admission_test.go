@@ -37,7 +37,7 @@ func TestAutomaticPlacementPermanentRefusalAgreesWithCreate(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"name":%q,"model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_requirements":%s,"placement":%s,"quick_params":{}}`, tc.name, modelID, tc.pool, tc.placement)
 			evaluated := httptest.NewRecorder()
-			h.evaluate(evaluated, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(evaluated, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			var preview dto.EvaluateResponse
 			if err := json.Unmarshal(evaluated.Body.Bytes(), &preview); err != nil {
 				t.Fatal(err)
@@ -46,7 +46,7 @@ func TestAutomaticPlacementPermanentRefusalAgreesWithCreate(t *testing.T) {
 				t.Fatalf("evaluate = %d %s, want a blocking permanent-capacity error", evaluated.Code, evaluated.Body.String())
 			}
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			var refusal struct {
 				Code   string         `json:"code"`
 				Params map[string]any `json:"params"`
@@ -80,7 +80,7 @@ func TestAutomaticPlacementTemporaryUnavailabilityRemainsRetryable(t *testing.T)
 				if err != nil {
 					t.Fatal(err)
 				}
-				dep, err := st.CreateDeployment(&store.Deployment{Name: "occupant", ModelID: modelID, NodeID: node.ID, Engine: "vllm"})
+				dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "occupant", ModelID: modelID, NodeID: node.ID, Engine: "vllm"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -90,7 +90,7 @@ func TestAutomaticPlacementTemporaryUnavailabilityRemainsRetryable(t *testing.T)
 			}
 			body := fmt.Sprintf(`{"name":"wait","model_id":%d,"engine":"vllm","image":"example/vllm:test","placement_mode":"auto","node_requirements":{"aiseed.ai/node":["auto-small","auto-big"]},"quick_params":{}}`, modelID)
 			evaluated := httptest.NewRecorder()
-			h.evaluate(evaluated, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
+			h.evaluate(evaluated, tenantHTTPRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))
 			var preview dto.EvaluateResponse
 			if err := json.Unmarshal(evaluated.Body.Bytes(), &preview); err != nil {
 				t.Fatal(err)
@@ -99,7 +99,7 @@ func TestAutomaticPlacementTemporaryUnavailabilityRemainsRetryable(t *testing.T)
 				t.Fatalf("temporary unavailability blocked the draft: %d %s", evaluated.Code, evaluated.Body.String())
 			}
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 			if created.Code != http.StatusConflict || !strings.Contains(created.Body.String(), ErrorAutomaticPlacementUnavailable) {
 				t.Fatalf("temporary create = %d %s, want retryable conflict", created.Code, created.Body.String())
 			}

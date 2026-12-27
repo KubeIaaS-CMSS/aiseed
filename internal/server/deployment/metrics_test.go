@@ -52,7 +52,7 @@ func TestCatalogMetricsCanBeKeptEnabledOrDisabled(t *testing.T) {
 				t.Fatal(err)
 			}
 			req.TemplateID, req.TemplateSpecName = model.ID, fixture.Specs[0].Name
-			selection, err := (New(Deps{Store: st})).applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
+			selection, err := (New(Deps{Store: st, TenantID: testTenantIDContext(st)})).applyTemplateDefaults(&req, templateHardware{GPU: chipmatch.GPU{Name: "H100", Vendor: "nvidia", CC: 9.0}})
 			if err != nil {
 				t.Fatal(err)
 			}

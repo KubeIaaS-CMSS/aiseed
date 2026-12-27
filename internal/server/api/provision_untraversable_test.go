@@ -45,7 +45,7 @@ func TestInstallBlockedByAnUntraversableInstallDirectoryReturnsTheReason(t *test
 	h := apiHandlers{d: Deps{NodeInstaller: fake, Store: st}}
 	body := `{"target":"root@example.com","password":"secret","server_url":"http://aiseed.example","connect_mode":"agent_dial","install_dir":"/root/aiseed","runtime_driver":"udocker"}`
 	rec := httptest.NewRecorder()
-	h.installNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes/install", strings.NewReader(body)))
+	h.installNode(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/nodes/install", strings.NewReader(body)))
 	if rec.Code != http.StatusBadRequest || rec.Body.String() != untraversableWire {
 		t.Fatalf("status = %d body =\n%s\nwant\n%s", rec.Code, rec.Body.String(), untraversableWire)
 	}
@@ -97,7 +97,7 @@ func TestPrecheckPassesTheRuntimeDriverAndReportsThePathAccessRow(t *testing.T) 
 	fake := &runtimePrechecker{}
 	h := apiHandlers{d: Deps{NodePrecheck: fake}}
 	rec := httptest.NewRecorder()
-	h.precheckNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes/precheck",
+	h.precheckNode(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/nodes/precheck",
 		strings.NewReader(`{"target":"root@203.0.113.7","password":"pw","install_dir":"/root/aiseed","runtime_driver":"udocker"}`)))
 	if rec.Code != http.StatusOK || fake.req.RuntimeDriver != "udocker" || fake.req.InstallDir != "/root/aiseed" {
 		t.Fatalf("status %d, request %+v, body %s", rec.Code, fake.req, rec.Body.String())

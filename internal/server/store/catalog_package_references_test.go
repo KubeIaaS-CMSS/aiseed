@@ -17,6 +17,10 @@ func TestReferencedCatalogPackageDigestsIncludesCatalogDeploymentAndInstance(t *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	tenant, err := ensureDefaultTenant(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
 	modelDigest := strings.Repeat("a", 64)
 	deploymentDigest := strings.Repeat("b", 64)
 	instanceDigest := strings.Repeat("c", 64)
@@ -29,7 +33,7 @@ func TestReferencedCatalogPackageDigestsIncludesCatalogDeploymentAndInstance(t *
 		t.Fatal(err)
 	}
 	snapshot, _ := json.Marshal(map[string]any{"runtime_assets": []proto.RuntimeAsset{{File: "assets/deployment.py", PackageDigest: deploymentDigest}}})
-	deployment, err := st.CreateDeployment(&Deployment{Name: "package-ref", CatalogSelectionSnapshot: string(snapshot)})
+	deployment, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "package-ref", CatalogSelectionSnapshot: string(snapshot)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +43,7 @@ func TestReferencedCatalogPackageDigestsIncludesCatalogDeploymentAndInstance(t *
 	}
 	// Malformed historical JSON and invalid digests are ignored without
 	// weakening the valid references that keep executable snapshots alive.
-	if _, err := st.CreateDeployment(&Deployment{Name: "malformed-package-ref", CatalogSelectionSnapshot: "{"}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "malformed-package-ref", CatalogSelectionSnapshot: "{"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Create(&InferenceModel{ModelID: "aiseed/invalid-ref", Source: "user", PackageDigest: "not-a-digest"}).Error; err != nil {

@@ -30,10 +30,22 @@ func (s *Service) buildSeries(ctx context.Context, metric, by, fn string, rng, s
 		return nil, err
 	}
 	now := s.deps.now()
+	tenantID := s.deps.tenantID(ctx)
+	var scoped tsdb.Store = s.deps.TSDB
+	if tenantID != 0 {
+		if s.deps.Inventory == nil {
+			return nil, s.deps.NotFound
+		}
+		inv, err := s.deps.Inventory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		scoped = scopedTSDB(s.deps.TSDB, inv, tenantID)
+	}
 	startMS := now.Add(-rng).UnixMilli()
 	endMS := now.UnixMilli()
 	stepMS := step.Milliseconds()
-	series, err := s.deps.TSDB.QueryRange(metric, nil, startMS, endMS, stepMS)
+	series, err := scoped.QueryRange(metric, nil, startMS, endMS, stepMS)
 	if err != nil {
 		return nil, err
 	}

@@ -212,6 +212,13 @@ func (s *Store) CreateKubeCluster(c KubeCluster, pools ...KubeClusterPool) (*Kub
 	c.ClusterUID = ""
 	c.RevokedAt = nil
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var names int64
+		if err := tx.Model(&KubeCluster{}).Where("name = ?", c.Name).Count(&names).Error; err != nil {
+			return err
+		}
+		if names > 0 {
+			return ErrKubeClusterNameTaken
+		}
 		if c.ProviderID != nil {
 			var n int64
 			if err := tx.Model(&KubeCluster{}).Where("provider_id = ? AND provider_cluster_id = ?", *c.ProviderID, c.ProviderClusterID).Count(&n).Error; err != nil {
@@ -323,6 +330,10 @@ var ErrKubeClusterHasNodes = errors.New("the cluster still has nodes")
 
 // DeleteKubeCluster removes a cluster none of whose nodes remain.
 func (s *Store) DeleteKubeCluster(uuid string) error {
+	return s.deleteKubeCluster(uuid, nil)
+}
+
+func (s *Store) deleteKubeCluster(uuid string, tenantID *uint) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var c KubeCluster
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
@@ -330,6 +341,11 @@ func (s *Store) DeleteKubeCluster(uuid string) error {
 				return ErrNotFound
 			}
 			return err
+		}
+		if tenantID != nil {
+			if err := requireClusterManageTx(tx, *tenantID, ResourceTypeKubeCluster, c.ID); err != nil {
+				return err
+			}
 		}
 		var n int64
 		if err := tx.Model(&Node{}).Where("kube_cluster_id = ?", c.ID).Count(&n).Error; err != nil {

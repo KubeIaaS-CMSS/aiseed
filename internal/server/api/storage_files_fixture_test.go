@@ -181,6 +181,21 @@ func newStorageFilesRig(t *testing.T, logs ...*slog.Logger) *storageFilesRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	allActions := []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}
+	for _, n := range []*store.Node{rig.n1, rig.n2} {
+		if _, err := st.GrantTenantResource(tenant.ID, n.ID, 0, store.ResourceTypeNode, allActions, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, storage := range []*store.Storage{rig.shared, rig.local} {
+		if _, err := st.GrantTenantResource(tenant.ID, storage.ID, 0, store.ResourceTypeStorage, allActions, time.Time{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, n := range []*store.Node{rig.n1, rig.n2} {
 		rig.online[n.UUID] = true
 		rig.caps[n.UUID] = []string{proto.CapStorageFiles}

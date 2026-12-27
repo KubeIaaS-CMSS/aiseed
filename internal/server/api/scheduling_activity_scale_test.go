@@ -107,7 +107,7 @@ func TestSchedulingActivityAtFleetScale(t *testing.T) {
 	// the fleet's 700: 1000 switching deployments.
 	extra := make([]store.Deployment, activityDeployments-scaleDeploys)
 	for i := range extra {
-		extra[i] = store.Deployment{Name: fmt.Sprintf("sw-%03d", i), ServedName: fmt.Sprintf("sw-%03d", i), ModelID: 1, Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1}
+		extra[i] = store.Deployment{TenantID: 1, Name: fmt.Sprintf("sw-%03d", i), ServedName: fmt.Sprintf("sw-%03d", i), ModelID: 1, Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1}
 		presetDeployment(&extra[i], yieldpolicy.Anytime)
 	}
 	if err := db.CreateInBatches(&extra, 200).Error; err != nil {

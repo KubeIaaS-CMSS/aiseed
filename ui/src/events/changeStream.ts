@@ -1,4 +1,4 @@
-import { lastSessionChange, subscribeSessionChanges } from "../session";
+import { lastSessionChange, lastTenantChange, subscribeSessionChanges } from "../session";
 
 type ChangeStream = {
   addEventListener(topic: string, listener: EventListener): void;
@@ -45,7 +45,10 @@ export function openChangeStream(onError: (response?: Response) => void): Change
     if (closed || port || fallback) return;
     try {
       const worker = new SharedWorker(new URL("./sharedWorker.ts", import.meta.url), {
-        name: "aiseed-changes:" + (lastSessionChange() ?? ""),
+        // Tenant switches replace the session and reload the page. Include the
+        // tenant generation so a surviving SharedWorker cannot keep its old
+        // tenant's EventSource alive for the new shell.
+        name: `aiseed-changes:${lastSessionChange() ?? ""}:${lastTenantChange() ?? ""}`,
       });
       port = worker.port;
       worker.onerror = () => { if (port === worker.port) useNative(); };

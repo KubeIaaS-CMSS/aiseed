@@ -67,6 +67,26 @@ func TestObservedEventsWaitForTheReplay(t *testing.T) {
 	}
 }
 
+func TestTrackerTenantViewsDoNotCrossCount(t *testing.T) {
+	tr := NewTracker()
+	when := at(time.Minute)
+	tr.Replayed([]store.ObservedEvent{
+		{ID: 1, At: when, DeploymentID: 10, TenantID: 1, Reason: store.ActivityQueued, Counted: true, Wake: true, Cards: []store.EventCard{{NodeUUID: "a", GPU: 0}}},
+		{ID: 2, At: when, DeploymentID: 20, TenantID: 2, Reason: store.ActivityQueued, Counted: true, Wake: true, Cards: []store.EventCard{{NodeUUID: "b", GPU: 0}}},
+	})
+	tr.Ready(base.UnixMilli(), 2)
+	counts := [][]int64{make([]int64, len(store.ActivityReasons()))}
+	tr.AddReasonsForTenant(1, at(time.Minute).UnixMilli(), at(2*time.Minute).UnixMilli(), at(time.Minute).UnixMilli(), minuteMS, counts)
+	if counts[0][store.ActivityReasonIndex(store.ActivityQueued)] != 1 {
+		t.Fatalf("tenant A reasons=%v", counts)
+	}
+	cards := map[store.EventCard]int64{}
+	tr.AddCardsForTenant(2, at(time.Minute).UnixMilli(), at(2*time.Minute).UnixMilli(), cards)
+	if cards[store.EventCard{NodeUUID: "b", GPU: 0}] != 1 || cards[store.EventCard{NodeUUID: "a", GPU: 0}] != 0 {
+		t.Fatalf("tenant B cards=%v", cards)
+	}
+}
+
 // A deployment is awake while any of its instances is, and holds cards
 // while any holds them in any state; its figures over a window are clipped
 // to it, an open stretch running to the window's end.

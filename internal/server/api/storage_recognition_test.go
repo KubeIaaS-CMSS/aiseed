@@ -165,6 +165,7 @@ func TestMetadataReportSeedsSingleModelPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	report := modelmetadata.Report{
 		Entries:   []modelmetadata.Entry{{Path: ".", Format: "transformers", Files: []string{"model.safetensors"}}},
 		ConfigRaw: `{"architectures":["BertModel"]}`, Tasks: []string{"feature-extraction"},
@@ -175,12 +176,12 @@ func TestMetadataReportSeedsSingleModelPreview(t *testing.T) {
 		}
 		return json.Marshal(registerPathResponse{Path: "/model", SizeBytes: 123, Metadata: &report})
 	}}}
-	preview, err := h.buildLocalModelPreview(context.Background(), node.UUID, "/model")
+	preview, err := h.buildLocalModelPreview(tenantTestContext(t.Context()), node.UUID, "/model")
 	if err != nil || len(preview.Operations) != 1 || preview.Operations[0].Type != "openai.embeddings" {
 		t.Fatalf("preview=%+v err=%v", preview, err)
 	}
 	report.Tasks = nil
-	preview, err = h.buildLocalModelPreview(context.Background(), node.UUID, "/model")
+	preview, err = h.buildLocalModelPreview(tenantTestContext(t.Context()), node.UUID, "/model")
 	if err != nil || len(preview.Operations) != 0 {
 		t.Fatalf("unknown defaulted to chat: %+v %v", preview, err)
 	}

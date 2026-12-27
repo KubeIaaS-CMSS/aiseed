@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,12 +15,76 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
+func TestTenantSwitchClosesSourceSSEBeforeNextEvent(t *testing.T) {
+	old := streamAuthRecheck
+	streamAuthRecheck = time.Hour
+	defer func() { streamAuthRecheck = old }()
+	st, _, router := newSessionRouter(t)
+	cookie, bearer := sessionLogin(t, router, "aiseed-test-password-2026")
+	user, _, err := st.ManagementSessionByHash(store.HashToken(cookie.Value))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := store.Tenant{Slug: "stream-target", Name: "Stream target", Status: store.TenantStatusActive}
+	if err := st.DB().Create(&target).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Create(&store.TenantMembership{TenantID: target.ID, UserID: user.ID, Role: store.TenantRoleViewer, Status: store.MembershipStatusActive, Version: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	server := newIPv4TestServer(t, router)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/v1/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(cookie)
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("source SSE status=%d", response.StatusCode)
+	}
+	reader := bufio.NewReader(response.Body)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line == "\n" {
+			break
+		}
+	}
+	switchRequest := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tenant/switch", strings.NewReader(fmt.Sprintf(`{"tenant_id":%d}`, target.ID)))
+	switchRequest.Header.Set("Authorization", "Bearer "+bearer)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, switchRequest)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("switch status=%d body=%s", rec.Code, rec.Body)
+	}
+	st.Bus.PublishChange("node", "after-tenant-switch", "registered")
+	rest, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("source SSE stayed open after switch: %v", err)
+	}
+	if strings.Contains(string(rest), "after-tenant-switch") {
+		t.Errorf("source SSE forwarded a later event: %q", rest)
+	}
+	if rec := sessionRequest(router, http.MethodGet, "/api/v1/events", cookie, ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("source SSE reconnected: status=%d", rec.Code)
+	}
+}
+
 func TestManagementSessionRevocationClosesSSE(t *testing.T) {
 	for _, external := range []bool{false, true} {
 		t.Run(map[bool]string{false: "shared-bus", true: "independent-process-store"}[external], func(t *testing.T) {
 			st, _, router := newSessionRouter(t)
 			cookie, _ := sessionLogin(t, router, "aiseed-test-password-2026")
-			server := httptest.NewServer(router)
+			server := newIPv4TestServer(t, router)
 			defer server.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			defer cancel()
@@ -85,7 +150,7 @@ func TestPlatformTokenRevocationClosesSSEBeforeNextEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(router)
+	server := newIPv4TestServer(t, router)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()

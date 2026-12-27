@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/accelerator"
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -24,6 +26,7 @@ func TestGPUInventoryDerivesPhysicalAndVGPUAllocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: "gpu3", GPUVendor: "nvidia", GPUDriver: "550.90"},
 		GPUs: []proto.GPUInfo{{
@@ -34,7 +37,7 @@ func TestGPUInventoryDerivesPhysicalAndVGPUAllocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ = st.NodeWithGPUs(node.UUID)
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "qwen", NodeID: node.ID, State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "qwen", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +70,7 @@ func TestGPUInventoryDerivesPhysicalAndVGPUAllocation(t *testing.T) {
 			}
 		},
 	}}
-	inventory, err := h.buildGPUInventory()
+	inventory, err := h.buildGPUInventoryForContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +104,7 @@ func TestGPUInventoryDerivesPhysicalAndVGPUAllocation(t *testing.T) {
 	if err := st.SetNodeState(node.UUID, store.NodeStateOffline); err != nil {
 		t.Fatal(err)
 	}
-	inventory, err = h.buildGPUInventory()
+	inventory, err = h.buildGPUInventoryForContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +166,7 @@ func TestCardsThatTakeNoWorkAreNotShownAvailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	ok := true
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: "h", GPUVendor: "nvidia"}, GPUProbeOK: &ok,
@@ -178,7 +182,7 @@ func TestCardsThatTakeNoWorkAreNotShownAvailable(t *testing.T) {
 	}
 
 	h := apiHandlers{d: Deps{Store: st}}
-	inventory, err := h.buildGPUInventory()
+	inventory, err := h.buildGPUInventoryForContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,6 +228,7 @@ func TestDGPUListsSlicesFromTheMomentTheyHoldTheirQuota(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys:  proto.SysInfo{Hostname: "slices", GPUVendor: "nvidia"},
 		GPUs: []proto.GPUInfo{{Index: 0, UUID: "GPU-s", Name: "RTX 2080 Ti", Vendor: "nvidia", MemoryTotalBytes: 22 << 30, Healthy: true, HealthStatus: "OK"}},
@@ -231,7 +236,7 @@ func TestDGPUListsSlicesFromTheMomentTheyHoldTheirQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ = st.NodeWithGPUs(node.UUID)
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "slices", NodeID: node.ID, State: "active"})
+	dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: "slices", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +256,7 @@ func TestDGPUListsSlicesFromTheMomentTheyHoldTheirQuota(t *testing.T) {
 		}
 	}
 	h := apiHandlers{d: Deps{Store: st}}
-	inventory, err := h.buildGPUInventory()
+	inventory, err := h.buildGPUInventoryForContext(auth.WithPrincipal(context.Background(), auth.Principal{TenantID: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,6 +353,7 @@ func TestGPUInventoryMatchesUIFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantTestNode(t, st, node)
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
 		Sys: proto.SysInfo{Hostname: "gpu3", GPUVendor: "nvidia", GPUDriver: "580.126.09", Arch: "amd64", Framework: "cuda", FrameworkVersion: "13.0", RuntimeDriver: "docker",
 			PartitionAssets: []proto.AssetReport{{Backend: accelerator.BackendNVIDIALogical, Root: "/assets", Files: []string{"libvgpu.so"}}}, PartitionSafetyProtocol: 1},
@@ -362,7 +368,7 @@ func TestGPUInventoryMatchesUIFixtures(t *testing.T) {
 	node, _ = st.NodeWithGPUs(node.UUID)
 	instance := func(name, uuid, state string, gpu int, limit, deploymentLimit int64) {
 		t.Helper()
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, NodeID: node.ID, State: "active", VRAMLimitBytes: deploymentLimit})
+		dep, err := st.CreateDeployment(&store.Deployment{TenantID: 1, Name: name, NodeID: node.ID, State: "active", VRAMLimitBytes: deploymentLimit})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -399,18 +405,29 @@ func TestGPUInventoryMatchesUIFixtures(t *testing.T) {
 	}}}
 	update := os.Getenv(evaluateFixturesEnv) != ""
 	rec := httptest.NewRecorder()
-	h.listGPUs(rec, httptest.NewRequest(http.MethodGet, "/api/v1/gpus?page=1&page_size=20", nil))
+	h.listGPUs(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/gpus?page=1&page_size=20", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("gpus status = %d body = %s", rec.Code, rec.Body.String())
 	}
 	checkUIFixture(t, dir, "gpus-page", rec.Body.Bytes(), update)
 	rec = httptest.NewRecorder()
-	h.listDGPUs(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dgpus", nil))
+	h.listDGPUs(rec, tenantHTTPRequest(http.MethodGet, "/api/v1/dgpus", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("dgpus status = %d body = %s", rec.Code, rec.Body.String())
 	}
 	checkUIFixture(t, dir, "dgpus", rec.Body.Bytes(), update)
 	if update {
 		t.Fatalf("regenerated fixtures under %s; rerun without %s", dir, evaluateFixturesEnv)
+	}
+}
+
+func grantTestNode(t *testing.T, st *store.Store, node *store.Node) {
+	t.Helper()
+	tenant, err := st.DefaultTenant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenant.ID, node.ID, 0, store.ResourceTypeNode, []string{store.GrantActionRead, store.GrantActionUse, store.GrantActionManage, store.GrantActionTerminal}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
 	}
 }

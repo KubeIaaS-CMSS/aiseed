@@ -16,6 +16,7 @@ const (
 type PlatformToken struct {
 	ID         uint       `gorm:"primaryKey"`
 	UserID     uint       `gorm:"index"`
+	TenantID   uint       `gorm:"index"`
 	Name       string     `gorm:"size:128"`
 	Prefix     string     `gorm:"size:16"`
 	Hash       string     `gorm:"uniqueIndex;size:64"`

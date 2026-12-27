@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,11 +18,11 @@ func (p *Proxy) validateChatInput(r *http.Request, deploymentID uint) error {
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || !isJSONRequest(r) {
 		return nil
 	}
-	modelID, err := p.deploymentModel(deploymentID)
+	modelID, tenantID, err := p.deploymentModel(r.Context(), deploymentID)
 	if err != nil {
 		return err
 	}
-	supported, err := p.modalities.forModel(modelID)
+	supported, err := p.modalities.forModel(modelID, tenantID)
 	if err != nil || len(supported) == 0 {
 		return err
 	}
@@ -43,15 +44,15 @@ func (p *Proxy) validateChatInput(r *http.Request, deploymentID uint) error {
 
 // deploymentModel is the model a deployment serves: from the route table
 // (a deployment's model never changes), else read.
-func (p *Proxy) deploymentModel(deploymentID uint) (uint, error) {
+func (p *Proxy) deploymentModel(ctx context.Context, deploymentID uint) (uint, uint, error) {
 	if rd := p.routes.deployment(deploymentID); rd != nil && rd.dep != nil {
-		return rd.dep.ModelID, nil
+		return rd.dep.ModelID, rd.dep.TenantID, nil
 	}
-	dep, err := p.store.GetDeployment(deploymentID)
+	dep, err := p.deploymentForScope(keyScopeFrom(ctx), deploymentID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return dep.ModelID, nil
+	return dep.ModelID, dep.TenantID, nil
 }
 
 // Walk the JSON structure without retaining media strings. Only the bounded

@@ -4,7 +4,7 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 
-const { i18n, locale } = await createI18n(["nodes", "common"], "en");
+const { i18n, locale } = await createI18n(["nodes", "common", "tenant"], "en");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
@@ -65,7 +65,8 @@ function stubAPI(initial: Network | Error, role = "admin"): Stub {
     if (stub.current.network instanceof Error) throw stub.current.network;
     return stub.current.network;
   };
-  apiModule.api.restartNodeRuntime = async (uuid: string) => {
+  apiModule.api.restartNodeRuntime = async (uuid: string, reason: string) => {
+    assert.equal(reason, "apply the proxy");
     stub.restarts.push(uuid);
     return stub.restartImpl();
   };
@@ -260,7 +261,10 @@ test("restart confirmation for a node without live-restore warns that containers
     assert.ok(!within(dialog).queryByText(rt.confirmLive));
     assert.equal(stub.restarts.length, 0, "opening the dialog does not restart anything");
 
-    await user.click(within(dialog).getByRole("button", { name: rt.confirmOk }));
+    const confirm = within(dialog).getByRole("button", { name: rt.confirmOk }) as HTMLButtonElement;
+    assert.ok(confirm.disabled);
+    await user.type(within(dialog).getByRole("textbox", { name: locale.tenant.management.accessReason }), "apply the proxy");
+    await user.click(confirm);
     await waitFor(() => assert.equal(stub.restarts.length, 1));
     assert.deepEqual(stub.restarts, ["node-1"]);
     // Pending: the confirm button shows a spinner and the dialog cannot be dismissed.
@@ -309,7 +313,10 @@ test("a failed restart shows the product error as readable text and leaves the s
     await waitFor(() => assert.ok(restartButton()));
     await user.click(restartButton()!);
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: rt.confirmOk }));
+    const confirm = within(dialog).getByRole("button", { name: rt.confirmOk }) as HTMLButtonElement;
+    assert.ok(confirm.disabled);
+    await user.type(within(dialog).getByRole("textbox", { name: locale.tenant.management.accessReason }), "apply the proxy");
+    await user.click(confirm);
     const alert = await screen.findByRole("alert");
     assert.ok((alert.textContent || "").includes(rt.restartFailed));
     assert.ok((alert.textContent || "").includes(fill(locale.common.apiError.RUNTIME_RESTART_FAILED, { detail: "docker.service failed to start" })));

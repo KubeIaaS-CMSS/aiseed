@@ -38,7 +38,7 @@ func TestKubeDefaultsDictionaryOnTheWire(t *testing.T) {
 // What the dictionary says is what a request that leaves a field empty gets.
 func TestKubeDefaultsAreWhatAnEmptyRequestTakes(t *testing.T) {
 	rig := newTokenRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bare","server_url":"https://gw.example"}`)
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bare","server_url":"https://gw.example"}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -63,8 +63,8 @@ func TestKubeDefaultsAreWhatAnEmptyRequestTakes(t *testing.T) {
 	}
 	// An entry names no vendor: a RuntimeClass is kept for whichever of its
 	// nodes are NVIDIA's, and a vendor in the request is ignored.
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		`{"name":"rc","server_url":"https://gw.example","vendor":"ascend","runtime_class":"special"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		`{"name":"rc","server_url":"https://gw.example","vendor":"ascend","runtime_class":"special"}`)))
 	if created["runtime_class"] != "special" {
 		t.Errorf("runtime_class = %v, want it kept", created["runtime_class"])
 	}
@@ -87,7 +87,7 @@ func TestNewKubeImagePreferencePreservesExplicitAndHistoricalChoices(t *testing.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := fmt.Sprintf(`{"name":%q,"server_url":"https://gw.example","agent_image_source":%q,"agent_image":%q}`, tc.name, tc.source, tc.image)
-			rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", body)
+			rec := withPlatformResourceGrant(t, rig.st, store.ResourceTypeKubeCluster, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", body))
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("create=%d %s", rec.Code, rec.Body)
 			}
@@ -112,7 +112,7 @@ func TestNewKubeImagePreferencePreservesExplicitAndHistoricalChoices(t *testing.
 	}
 	// Existing entries written before registry selection stored the empty
 	// source. Preserve its original Docker Hub meaning on read and edit.
-	legacy := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"legacy","server_url":"https://gw.example","agent_image_source":"dockerhub"}`))
+	legacy := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, store.ResourceTypeKubeCluster, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"legacy","server_url":"https://gw.example","agent_image_source":"dockerhub"}`)))
 	uuid := legacy["uuid"].(string)
 	if err := rig.st.DB().Model(&store.KubeCluster{}).Where("uuid = ?", uuid).Update("agent_image_source", "").Error; err != nil {
 		t.Fatal(err)
@@ -136,6 +136,7 @@ func TestKubeClusterStalledIsComputedByTheServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		grantStorageTestResource(t, rig.st, store.ResourceTypeKubeCluster, c.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 		return *c
 	}
 	age := func(c store.KubeCluster, by time.Duration) {
@@ -150,8 +151,10 @@ func TestKubeClusterStalledIsComputedByTheServer(t *testing.T) {
 	age(almost, kubeStalledAfter-time.Minute)
 	enrolled := make("enrolled")
 	age(enrolled, time.Hour)
-	if _, _, err := rig.st.EnrollKubeNode(enrolled.Token, "uid-1", "gpu-1"); err != nil {
+	if node, _, err := rig.st.EnrollKubeNode(enrolled.Token, "uid-1", "gpu-1"); err != nil {
 		t.Fatal(err)
+	} else {
+		grantTestNode(t, rig.st, node)
 	}
 	revoked := make("revoked")
 	age(revoked, time.Hour)
@@ -202,7 +205,7 @@ func TestKubeClusterOperationsAreDecidedByTheServer(t *testing.T) {
 	rig := newKubeSourceRig(t)
 	create := func(name, body string) map[string]any {
 		t.Helper()
-		rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"`+name+`","server_url":"https://gw.example"`+body+`}`)
+		rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"`+name+`","server_url":"https://gw.example"`+body+`}`))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("create %s = %d %s", name, rec.Code, rec.Body)
 		}
@@ -264,10 +267,12 @@ func TestKubeClusterOperationsWhenTheCloudCannotBeAsked(t *testing.T) {
 	rig := newKubeSourceRig(t)
 	// An entry made while the cloud answered, read while it does not.
 	provider := rig.provider
-	if _, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "unsure", Namespace: "aiseed-system", ProviderID: &provider, ProviderClusterID: "c-private"},
-		store.KubeClusterPool{PoolID: "np-p", LabelKey: "alibabacloud.com/nodepool-id"}); err != nil {
+	created, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "unsure", Namespace: "aiseed-system", ProviderID: &provider, ProviderClusterID: "c-private"},
+		store.KubeClusterPool{PoolID: "np-p", LabelKey: "alibabacloud.com/nodepool-id"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	grantStorageTestResource(t, rig.st, store.ResourceTypeKubeCluster, created.ID, store.GrantActionRead, store.GrantActionUse, store.GrantActionManage)
 	rig.drv.listErr = errors.New("aliyun: Forbidden.RAM")
 	list := rig.do(rig.session, http.MethodGet, "/api/v1/kube/clusters", "")
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"can_apply":true,"can_remove":true`) || strings.Contains(list.Body.String(), "operation_blocked") {
@@ -289,9 +294,9 @@ func TestABareEntryRunsTheRuntimeRevisionAcrossServerVersions(t *testing.T) {
 	old := version.Version
 	t.Cleanup(func() { version.Version = old })
 	version.Version = "v26.11.1"
-	created := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"follow","server_url":"https://gw.example"}`))
-	pinned := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
-		`{"name":"pinned","server_url":"https://gw.example","agent_image":"registry.example/aiseed-agent:mine"}`))
+	created := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, store.ResourceTypeKubeCluster, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"follow","server_url":"https://gw.example"}`)))
+	pinned := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, store.ResourceTypeKubeCluster, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters",
+		`{"name":"pinned","server_url":"https://gw.example","agent_image":"registry.example/aiseed-agent:mine"}`)))
 	version.Version = "v26.11.2"
 	for _, tc := range []struct {
 		uuid, want string
@@ -311,7 +316,7 @@ func TestABareEntryRunsTheRuntimeRevisionAcrossServerVersions(t *testing.T) {
 // published to is refused.
 func TestKubeAgentImageSourceChoosesTheRegistry(t *testing.T) {
 	rig := newTokenRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"cn","server_url":"https://gw.example","agent_image_source":"swr"}`)
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"cn","server_url":"https://gw.example","agent_image_source":"swr"}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -325,11 +330,11 @@ func TestKubeAgentImageSourceChoosesTheRegistry(t *testing.T) {
 		t.Fatalf("manifest does not run %s:\n%s", swr, manifest.Body)
 	}
 	// An image of its own wins over the registry.
-	rec = rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"own","server_url":"https://gw.example","agent_image_source":"swr","agent_image":"registry.example/agent:r1"}`)
+	rec = withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"own","server_url":"https://gw.example","agent_image_source":"swr","agent_image":"registry.example/agent:r1"}`))
 	if got := decodeKube[map[string]any](t, rec); got["effective_agent_image"] != "registry.example/agent:r1" {
 		t.Fatalf("own image entry = %v", got)
 	}
-	rec = rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bad","server_url":"https://gw.example","agent_image_source":"ghcr"}`)
+	rec = withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bad","server_url":"https://gw.example","agent_image_source":"ghcr"}`))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"agent_image_source"`) {
 		t.Fatalf("unknown registry = %d %s", rec.Code, rec.Body)
 	}
@@ -354,7 +359,7 @@ func TestKubeAgentImageSourceForACloudClusterFollowsItsRegion(t *testing.T) {
 // priority out of range is refused at its field.
 func TestKubePriorityAndPreemptionReachTheManifest(t *testing.T) {
 	rig := newTokenRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"pri","server_url":"https://gw.example","priority":0,"allow_preemption":true}`)
+	rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"pri","server_url":"https://gw.example","priority":0,"allow_preemption":true}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -366,13 +371,13 @@ func TestKubePriorityAndPreemptionReachTheManifest(t *testing.T) {
 	if !strings.Contains(m, `name: "aiseed-inference-aiseed-system"`+"\nvalue: 0\nglobalDefault") {
 		t.Fatalf("manifest PriorityClass:\n%s", m)
 	}
-	bare := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bare-pri","server_url":"https://gw.example","namespace":"gw-b"}`))
+	bare := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bare-pri","server_url":"https://gw.example","namespace":"gw-b"}`)))
 	m = rig.do(rig.session, http.MethodGet, "/api/v1/kube/clusters/"+bare["uuid"].(string)+"/manifest", "").Body.String()
 	if !strings.Contains(m, "value: 10000\npreemptionPolicy: Never") {
 		t.Fatalf("a bare entry's PriorityClass:\n%s", m)
 	}
 	for _, bad := range []string{"-1", "1000000001"} {
-		rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bad-`+bad+`","server_url":"https://gw.example","priority":`+bad+`}`)
+		rec := withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"bad-`+bad+`","server_url":"https://gw.example","priority":`+bad+`}`))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"priority"`) {
 			t.Fatalf("priority %s = %d %s", bad, rec.Code, rec.Body)
 		}
@@ -384,7 +389,7 @@ func TestKubePriorityAndPreemptionReachTheManifest(t *testing.T) {
 // the node, and what the node mounts on it reaches the agent.
 func TestKubeManifestSharesTheDefaultStorageMountRoot(t *testing.T) {
 	rig := newTokenRig(t)
-	entry := decodeKube[map[string]any](t, rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"nfs","server_url":"https://gw.example"}`))
+	entry := decodeKube[map[string]any](t, withPlatformResourceGrant(t, rig.st, "kube_cluster", rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", `{"name":"nfs","server_url":"https://gw.example"}`)))
 	m := rig.do(rig.session, http.MethodGet, "/api/v1/kube/clusters/"+entry["uuid"].(string)+"/manifest", "").Body.String()
 	root := store.DefaultStorageDirs().MountRoot
 	if !strings.HasPrefix(store.DefaultMountPoint("models-nfs"), root+"/") {

@@ -112,7 +112,11 @@ func TestContainerResourceColumnsMigration(t *testing.T) {
 func TestContainerResourceColumnsRoundTrip(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	dep, err := s.CreateDeployment(&Deployment{Name: "limited", ServedName: "limited-served", State: "active", CPULimitMillis: 2500, MemoryLimitBytes: -1})
+	tenant, err := ensureDefaultTenant(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := s.CreateDeployment(&Deployment{TenantID: tenant.ID, Name: "limited", ServedName: "limited-served", State: "active", CPULimitMillis: 2500, MemoryLimitBytes: -1})
 	if err != nil {
 		t.Fatal(err)
 	}

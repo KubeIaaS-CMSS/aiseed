@@ -66,7 +66,7 @@ func TestTemplateLayersReachFinalInstanceDesiredStateWithoutTokenLoss(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := createTestDeployment(t, st, &store.Deployment{
+	dep, err := createTestDeployment(t, st, &store.Deployment{TenantID: 1,
 		Name: "template-layers", ModelID: model.ID, NodeID: node.ID, ServedName: "template-layers",
 		Engine: "vllm", Image: image.ImageRef, Placement: `{"tp":1,"gpus":[0]}`,
 		QuickParams:              `{"max_model_len":8192}`,

@@ -89,17 +89,7 @@ func (s *Service) OpenBatchFile(owner Owner, batchID, kind string) (File, *os.Fi
 		return File{}, nil, notFound(CodeFileNotFound, "The batch has no "+kind+" file")
 	}
 	// The files of a batch are its owner's by definition, whoever asks.
-	return s.OpenFile(Owner{All: true}, id)
-}
-
-// FileOf reads a file's metadata without checking who asks; for a caller
-// that has checked access through the batch that names it.
-func (s *Service) FileOf(id string) (File, error) {
-	f, err := s.repo.GetFile(id)
-	if errors.Is(err, ErrNotFound) {
-		return File{}, notFound(CodeFileNotFound, "No such File object: "+id)
-	}
-	return f, err
+	return s.OpenFile(Owner{TenantID: b.TenantID, All: true}, id)
 }
 
 // OutputExpiresAt is when the output and error files of a batch are removed:
