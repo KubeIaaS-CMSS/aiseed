@@ -89,18 +89,33 @@ func (a *apiHandlers) streamConnectionTest(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusInternalServerError, errStreamingUnsupported)
 		return
 	}
+	// A connection test may run for minutes. Bind it to the caller's session:
+	// a revocation or tenant switch cancels the run instead of streaming its
+	// result to a login that is no longer allowed to ask. Direct handler tests
+	// without a management session keep the plain request context.
+	ctx, stop := r.Context(), func() {}
+	if a.managementStreamAllowed(r, false) {
+		ctx, stop, _ = a.watchManagementCall(ctx, r, nil)
+	}
+	defer stop()
+	if ctx.Err() != nil {
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	firstFailedCode := ""
 	report := func(c provider.Check) {
+		if ctx.Err() != nil {
+			return // revoked or disconnected mid-run: no more frames
+		}
 		if c.Status == provider.StatusFailed && firstFailedCode == "" {
 			firstFailedCode = c.Code
 		}
 		writeSSE(w, "check", c)
 		fl.Flush()
 	}
-	summary, err := run(r.Context(), report)
-	if r.Context().Err() != nil {
+	summary, err := run(ctx, report)
+	if ctx.Err() != nil || r.Context().Err() != nil {
 		// The client closed the dialog: nobody reads a done frame, and the
 		// interrupted run is not a finding about the provider.
 		return
