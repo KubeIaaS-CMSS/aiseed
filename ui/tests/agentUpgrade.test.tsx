@@ -15,7 +15,7 @@ Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () 
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
 	lng: "zh", defaultNS: "nodes", interpolation: { escapeValue: false },
-	resources: { zh: { nodes: { upgrade: { action: "升级 Agent", waitingReconnect: "等待重连" } } } },
+	resources: { zh: { nodes: { upgrade: { action: "升级 Agent", waitingReconnect: "等待重连" } }, tenant: { management: { accessReason: "访问原因" } } } },
 });
 
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
@@ -144,20 +144,24 @@ function renderButton(props: Partial<React.ComponentProps<typeof AgentUpgradeBut
 }
 
 test("upgrade button is a focusable native button that only fires when idle", async () => {
-	let clicks = 0;
-	const onUpgrade = () => { clicks += 1; };
+	const reasons: string[] = [];
+	const onUpgrade = (reason: string) => { reasons.push(reason); };
 	const { rerender } = renderButton({ onUpgrade });
 	const button = screen.getByRole("button", { name: /升级 Agent/ });
 	// A native <button> gets Enter/Space activation from the browser.
 	assert.equal(button.tagName, "BUTTON");
+	// A platform change needs its access reason first.
+	assert.equal((button as HTMLButtonElement).disabled, true);
+	fireEvent.change(screen.getByLabelText("访问原因"), { target: { value: "capacity review" } });
 	button.focus();
 	assert.equal(document.activeElement, button);
 	fireEvent.click(button);
-	await waitFor(() => assert.equal(clicks, 1));
+	await waitFor(() => assert.equal(reasons.length, 1));
+	assert.equal(reasons[0], "capacity review");
 
 	rerender(<I18nextProvider i18n={i18n}><AgentUpgradeButton nodeUUID="a" online phase="requesting" onUpgrade={onUpgrade} /></I18nextProvider>);
 	fireEvent.click(screen.getByRole("button", { name: /升级 Agent/ }));
-	assert.equal(clicks, 1);
+	assert.equal(reasons.length, 1);
 });
 
 test("upgrade button shows the waiting state and is disabled while waiting or offline", () => {
