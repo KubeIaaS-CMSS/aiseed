@@ -2,14 +2,14 @@
 title: "租户、账号与资源治理的独立实施边界"
 status: "实施中（首期尚未完成验收）"
 created: 2026-12-12
-updated: 2026-12-27
+updated: 2026-12-28
 decision: "第 9 项按本 ADR 分阶段实施；首期采用空数据目录全新安装，不支持旧单租户版本原地升级、历史资源归属回填或旧凭证兼容；节点重新纳管，推理服务及租户资源重新创建。后续仍以租户作为数据归属、账号管理与隔离边界；账号模型支持多租户 membership，但首期默认单租户；首期只做本地账号、租户切换、角色权限、资源隔离、租户级硬配额与审计，OIDC、项目层级、计费和审批超额另行设计。普通凭证单租户绑定，平台管理员跨租户访问使用独立平台能力、专用接口、访问原因和审计；平台能力由有效管理员登录会话显式申请，最长五分钟，绑定会话、操作者、active tenant、membership version、目标租户、动作和原因，不能作为登录凭证，普通平台 token 不可申请或使用。"
 rejected: "只加 tenant_id 而不改全部读写会形成假隔离；提前将组织体系混入 1–8 会扩大迁移与授权风险；照搬尚未实现的上游设计不能构成功能承诺；拒绝为旧部署、节点和凭证保留隐式默认租户、自动授权或读写兜底。"
 ---
 
 # ADR 0103: 租户、账号与资源治理的独立实施边界
 
-日期：2026-12-12（2026-12-27 更新） · 状态：实施中（首期尚未完成验收）
+日期：2026-12-12（2026-12-28 更新） · 状态：实施中（首期尚未完成验收）
 
 ## 授权与状态
 
@@ -721,6 +721,16 @@ retention_class, created_at
 ## 确认门禁
 
 ## 实施进度与后续计划
+
+### 2026-12-28 夜间推进（S1–S8）与阶段 8 验收证据
+
+2026-12-27 夜间至 12-28 凌晨在分支 `adr-0103-tenant-governance`（基线 `0e3054c`）完成首期 S1–S8 的提交、门禁与 Linux 云主机验收执行；**状态仍为实施中**（阶段 8 矩阵未覆盖格见本节末尾）。
+
+- 提交（按序）：`10d5f68c`（S1 租户身份/角色/平台能力/路由门禁/黄金清单与 apidocs 重生成）、`7f63c2d5`（S2 管理路由授权收口与负例）、`ab913b06`（S3 旧迁移守卫）、`c8932cb7`（S4 配额 reservation 故障注入与并发）、`1ae7bf3d`（S5 provider 连接测试流绑定会话撤销即取消）、`8327965c`（S6 租户审计导出/保留清理/链锚点与完整性）、`613045e1`（S7 前端租户角色只读态、切换防抖与只读 UI 门控）、`9fb97528`（antd 站点预算）、`f3b7426d`/`2bb9da21`（升级按钮与重连按钮测试、`NODE_INSTALL_COMMAND_UNAVAILABLE` 命令弹窗说明）。
+- 本地静态门禁（`2bb9da21` 工作树）：`check_architecture.sh` EXIT=0（1 waived / 11 slack warnings）；`check_source_hygiene.sh`、`apiconv`、`changerecord`、`make i18n-check`、`make check-tagged-build`、`make test-extapi`、`make test-pluginsdk` 均 EXIT=0；`ui_copy_audit` inlinehelp 95 / commonkeys 590；`ui_antd_inventory --check` 无文件增长；`tsc --noEmit` 通过。
+- 云主机（4 vCPU / 3.7 GiB，Linux amd64，Chrome 159.0.8154.112）：UI 四片全绿（shard1 1303/0、shard2 复跑 1325/0、shard3 1181/0、shard4 1166/0；shard2 首跑 1320/1 的 `deepmergeSecurity` bundler 临时目录 ENOENT 为高负载 flaky，单文件复跑 6/6）；`-race`：auth PASS 1.35s、store PASS 3120.5s（首轮 40m 包级超时且无 DATA RACE，改 90m 完整通过）、api 定向 `-run 'Tenant|Audit|Route|PlatformLimit|Settings|RouteImpact|AIReader|Grant|Quota|ProviderTest|Metric|Session|Role'` PASS 844.9s（全包 40m 超时后改 90m 复跑，见验收报告）；`make test-l2` 三片 EXIT=0（21/21/32 PASS，412.8/504.1/420.8s）；`AISEED_TEST_STRICT=1 make test-l3` 中 `internal/agent/engine`（161.7s）与 `test/l3`（232.9s）PASS，`internal/agent/runtime/docker` 唯一失败为要求专属 `aiseed-e2e` daemon 的门槛用例，改用独立 `dockerd`（`unix:///tmp/aiseed-e2e.sock`，独立 data-root/exec-root，验证后已停止清理）复跑该用例 PASS 2.12s。
+- 阶段 8 浏览器证据（`source_sha 2bb9da21`，二进制 `a93b10d0…`，`make ui && make server`）：`test/e2e/tenant_switch_boundary.py`（`run_id 20261227t202622z-ab2ad8c1`）PASS，覆盖三 tab 切换、旧 cookie 拒绝、模型/配置/API key 隔离、配额与 grant 管理、身份邀请与本地账号、viewer 只读断言、清理；`--case assistant --locale en`（`20261227t202708z-355a9cb7`）PASS，覆盖草稿清空、他租户会话隐藏、请求无历史、旧 cookie 401、上游凭据隔离与切换中止。归档：`reviews/acceptance-2026-12-28/README.md`、两份 `report.json` 与 `logs/`。
+- 未覆盖与阻塞：阶段 8 矩阵中 deployment/benchmark/storage 同名隔离、跨租户 terminal/proxy、SSE/WS 浏览器级撤权、硬配额并发 HTTP 压测（`TestSchedulingActivityAtFleetScale` 性能预算未在空闲 Linux 复核）、真实重启中任务矩阵、浏览器级审计导出下载与观测查询均未逐格留证；完整 `go test ./...` 未在 Linux 全量重跑；L3 整条 make 因默认 daemon 上门槛用例返回 2（用例级已通过）。因此本 ADR 状态保持「实施中」。
 
 ### 2026-12-26 接续快照
 
