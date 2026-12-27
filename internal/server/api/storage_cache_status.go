@@ -19,12 +19,9 @@ import (
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
-// fillStorageCaches loads shared/reference facts once for all rendered nodes.
-// On read failure leave cache absent; unknown must never masquerade as zero.
-func (a *apiHandlers) fillStorageCaches(out *dto.Storage, storage *store.Storage, nodes []store.Node) {
-	a.fillStorageCachesForTenant(out, storage, nodes, 0)
-}
-
+// fillStorageCachesForTenant loads shared/reference facts once for all
+// rendered nodes. On read failure leave cache absent; unknown must never
+// masquerade as zero.
 func (a *apiHandlers) fillStorageCachesForTenant(out *dto.Storage, storage *store.Storage, nodes []store.Node, tenantID uint) {
 	if storage.Type != proto.StorageNFSCache {
 		return

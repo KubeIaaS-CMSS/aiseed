@@ -144,7 +144,7 @@ func TestCacheUsageFleetProjectionUsesFixedQueries(t *testing.T) {
 	for _, count := range []int{1, 1000} {
 		queries.Store(0)
 		out := dto.Storage{Nodes: dto.StorageNodes{All: append([]dto.StorageNodeStatus(nil), statuses[:count]...)}}
-		a.fillStorageCaches(&out, cache, nodes[:count])
+		a.fillStorageCachesForTenant(&out, cache, nodes[:count], 0)
 		if count == 1 {
 			singleQueries = queries.Load()
 		} else if queries.Load() != singleQueries {

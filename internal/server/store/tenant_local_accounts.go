@@ -19,6 +19,12 @@ var ErrLocalAccountNameInvalid = errors.New("invalid local account username")
 
 func migrateTenantLocalAccounts(db *gorm.DB) error {
 	m := db.Migrator()
+	// Historical replay fixtures start before the users table exists; the
+	// baseline schema creates the column and index from the entity later, as
+	// with addUserLocalAdmin.
+	if !m.HasTable(&User{}) {
+		return nil
+	}
 	if !m.HasColumn(&User{}, "LoginTenantID") {
 		if err := m.AddColumn(&User{}, "LoginTenantID"); err != nil {
 			return err

@@ -47,6 +47,9 @@ func (s *Store) TenantLocalAccountsPage(tenantID, after uint) ([]TenantLocalAcco
 }
 
 func migrateLocalAccountLoginStatus(db *gorm.DB) error {
+	if !db.Migrator().HasTable(&User{}) {
+		return nil
+	}
 	if db.Migrator().HasColumn(&User{}, "LoginStatus") {
 		return nil
 	}
