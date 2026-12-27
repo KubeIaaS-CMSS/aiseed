@@ -431,6 +431,7 @@ def verify_storage_grant_management(page, other_admin, base, tenant_a, tenant_b,
 
 
 def verify_local_account_membership(browser, base, admins, tenant_a, tenant_b, storage_root, marker, artifacts, report):
+    models_labels = json.loads((ROOT / "ui/src/i18n/locales/en/models.json").read_text())
     stage("open local account administration")
     admin_a, admin_b = admins
     username = marker + "-member"
@@ -490,6 +491,16 @@ def verify_local_account_membership(browser, base, admins, tenant_a, tenant_b, s
                 check(get_json(context.request, base, ME)["id"] == row["user_id"], "signed-in identity does not match created user")
                 check(get_json(context.request, base, TENANTS)["active_tenant_id"] == tenant["tenant_id"],
                       "local account entered the wrong tenant")
+                # The shell reflects the membership role: a viewer reads models
+                # but is not offered the register action, an operator is.
+                member_page.goto(base + "/models", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+                register = member_page.get_by_role("button", name=models_labels["action"]["register"], exact=True)
+                if context is viewer:
+                    expect(register).to_have_count(0)
+                else:
+                    expect(register).to_be_visible()
+                member_page.goto(base + "/tenant", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+                expect(member_page.get_by_role("heading", name="Audit events", exact=True)).to_be_visible()
                 refused = context.request.get(base + MEMBERS, timeout=TIMEOUT_MS)
                 check(refused.status == 403 and refused.json()["code"] == "TENANT_ROLE_REQUIRED", "member could read admin-only membership list")
                 refused = context.request.put(base + QUOTAS, data={"dimension": "deployments", "limit": 1}, timeout=TIMEOUT_MS)
@@ -513,8 +524,10 @@ def verify_local_account_membership(browser, base, admins, tenant_a, tenant_b, s
                 if value == "locked":
                     denied = viewer.request.post(base + LOGIN, timeout=TIMEOUT_MS, data={"username": username, "password": password_a, "tenant": tenant_a["slug"]})
                     check(denied.status == 403 and denied.json()["code"] == "TENANT_MEMBERSHIP_REQUIRED", "locked member could sign in")
-            login(viewer.new_page(), base, viewer, artifacts, username=username, password=password_a, tenant=tenant_a["slug"])
+            restored_viewer_page = viewer.new_page()
+            login(restored_viewer_page, base, viewer, artifacts, username=username, password=password_a, tenant=tenant_a["slug"])
             check(get_json(viewer.request, base, ME)["id"] == created_a["user_id"], "restored member could not establish a new session")
+            expect(restored_viewer_page.get_by_role("button", name=models_labels["action"]["register"], exact=True)).to_have_count(0)
             verify_identity_invitation(page, operator_page, viewer, base, tenant_a, tenant_b, created_b["user_id"], artifacts, report)
         report["evidence"].append({"layer": "local-accounts", "same_username_distinct_user_ids": [created_a["user_id"], created_b["user_id"]],
                                    "browser_member_roles": ["tenant_viewer", "tenant_operator"], "membership_versions": [1, 2, 3],

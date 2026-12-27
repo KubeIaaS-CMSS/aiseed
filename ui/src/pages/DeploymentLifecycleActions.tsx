@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, type Deployment } from "../api";
 import { ConfirmOrderModal, UnitRetryAlert } from "./OrderDialogs";
 import { useOrder } from "./useOrder";
+import { useTenantCanWrite } from "../components/tenantContext";
 
 interface DeploymentAction {
   key: string;
@@ -28,10 +29,12 @@ export default function DeploymentDetailActions({ dep, actions, onChanged, delet
   dep: Deployment; actions: DeploymentActions; onChanged: () => void; deleteButton: ReactNode;
 }) {
   const { t } = useTranslation("deployments");
+  const canWrite = useTenantCanWrite();
   const chevron = useIcon("chevron-down");
   const { busy, run } = useOrder();
   const [confirm, setConfirm] = useState<"restart" | "stop" | null>(null);
   const deleting = dep.desired_state === "deleting";
+  if (!canWrite) return null;
 
   const order = async (action: "start" | "stop") => {
     const refused = await run(() => (action === "start" ? api.startDeployment(dep.id) : api.stopDeployment(dep.id)));

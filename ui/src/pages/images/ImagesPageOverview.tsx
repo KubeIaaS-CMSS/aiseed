@@ -11,6 +11,7 @@ import { PlusOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons"
 import { useTranslation } from "react-i18next";
 import type { ImageSeries } from "../../api";
 import PageHeader from "../../components/PageHeader";
+import { useTenantCanWrite } from "../../components/tenantContext";
 import { Tabs, TabsList, TabItem } from "../../components/ui/tabs";
 import { Button as ZButton } from "../../components/ui/button";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
@@ -92,6 +93,7 @@ export default function ImagesPageOverview({
 }: Props) {
   const { t } = useTranslation("images");
   const { t: tc } = useTranslation("common");
+  const canWrite = useTenantCanWrite();
   const [seriesSettingsOpen, setSeriesSettingsOpen] = useState(false);
   return (
     <>
@@ -114,29 +116,31 @@ export default function ImagesPageOverview({
       {sourceTab === "official" && (
         <Card size="small" style={{ marginBottom: 16 }}>
           <Space wrap>
-            <Button type="primary" loading={syncingCatalog} disabled={uploadingManifest} onClick={onSyncCatalog}>
-              {t("page.catalog.update")}
-            </Button>
-            <Upload
-              accept=".json,application/json"
-              showUploadList={false}
-              disabled={syncingCatalog || uploadingManifest}
-              beforeUpload={(file) => {
-                onUploadManifest(file);
-                return false;
-              }}
-            >
-              <Button icon={<UploadOutlined />} loading={uploadingManifest} disabled={syncingCatalog}>
-                {t("page.catalog.upload")}
+            {canWrite && <>
+              <Button type="primary" loading={syncingCatalog} disabled={uploadingManifest} onClick={onSyncCatalog}>
+                {t("page.catalog.update")}
               </Button>
-            </Upload>
+              <Upload
+                accept=".json,application/json"
+                showUploadList={false}
+                disabled={syncingCatalog || uploadingManifest}
+                beforeUpload={(file) => {
+                  onUploadManifest(file);
+                  return false;
+                }}
+              >
+                <Button icon={<UploadOutlined />} loading={uploadingManifest} disabled={syncingCatalog}>
+                  {t("page.catalog.upload")}
+                </Button>
+              </Upload>
+            </>}
             <Text type="secondary">
               {catalogVersion ? t("page.catalog.version", { version: catalogVersion }) : t("page.catalog.hint")}
             </Text>
           </Space>
         </Card>
       )}
-      {sourceTab !== "official" && (
+      {canWrite && sourceTab !== "official" && (
         <Space style={{ marginBottom: 12 }}>
           <Button icon={<PlusOutlined />} type="primary" onClick={onOpenImport}>
             {t(sourceTab === "community" ? "page.addCommunity" : "page.addCustom")}

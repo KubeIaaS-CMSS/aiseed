@@ -10,6 +10,7 @@ import { api, useEventPayload, useEvents, usePolling } from "../../api";
 import type { Network, NetworkList } from "../../networkTypes";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import PageHeader from "../../components/PageHeader";
+import { useTenantCanWrite } from "../../components/tenantContext";
 import NetworkFormModal from "./NetworkFormModal";
 import { Button as GuideButton } from "../../components/ui/button";
 import { useIcon } from "../../lib/icon-context";
@@ -46,6 +47,7 @@ const NODE_STATUS_REPORT = "status";
 
 export default function NetworksPage() {
   const { t } = useTranslation("networks");
+  const canWrite = useTenantCanWrite();
   const GuideIcon = useIcon("doc-introduction");
   const detail = useDetailParam("network");
   // The list changes when a network or a node it resolves against does, so
@@ -135,7 +137,7 @@ export default function NetworksPage() {
             <GuideButton asChild variant="secondary" leadingIcon={GuideIcon}>
               <Link to="/networks/guide">{t("topology.guide")}</Link>
             </GuideButton>
-            <Button type="primary" onClick={() => { setEditing(null); setFormOpen(true); }}>{t("actions.create")}</Button>
+            {canWrite && <Button type="primary" onClick={() => { setEditing(null); setFormOpen(true); }}>{t("actions.create")}</Button>}
           </>
         }
       />

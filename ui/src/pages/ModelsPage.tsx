@@ -30,6 +30,7 @@ import { PAGE_SIZE_OPTIONS, saveStoredPageSize } from "../components/resourceTab
 import CellTags from "../components/resourceTable/CellTags";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
+import { useTenantCanWrite } from "../components/tenantContext";
 import {
   DownloadModal,
   Modalities,
@@ -62,6 +63,7 @@ const MODEL_TABLE_ID = "models";
 export default function ModelsPage() {
   const { t } = useTranslation("models");
   const { t: tCommon } = useTranslation("common");
+  const canWrite = useTenantCanWrite();
   const [searchParams, setSearchParams] = useSearchParams();
   const presence = searchParams.get("presence") ?? "";
   const clearPresence = () => { const next = new URLSearchParams(searchParams); next.delete("presence"); setSearchParams(next); };
@@ -272,14 +274,14 @@ export default function ModelsPage() {
       width: 150,
       render: (_: unknown, m: ModelListItem) => (
         <Space size={2} className="model-row-actions">
-          {m.source !== "local" && (
+          {canWrite && m.source !== "local" && (
             <Tooltip title={t("action.downloadFromSource")}>
               <Button type="text" size="small" icon={<CloudDownloadOutlined />} onClick={() => withModel(m, setDownloadFor)} aria-label={t("action.downloadToNode")} />
             </Tooltip>
           )}
-          <Tooltip title={t("action.copyTo")}>
+          {canWrite && <Tooltip title={t("action.copyTo")}>
             <Button type="text" size="small" icon={<CopyOutlined />} onClick={() => withModel(m, setCopyFor)} aria-label={t("action.copyTo")} />
-          </Tooltip>
+          </Tooltip>}
           <AIAssistant
             task="model.fit"
             subject={{ kind: "model", id: m.id, label: m.name || m.source_id }}
@@ -287,7 +289,7 @@ export default function ModelsPage() {
             buttonType="link"
             buttonSize="small"
           />
-          <Dropdown
+          {canWrite && <Dropdown
             trigger={["click"]}
             menu={{
               items: [
@@ -304,7 +306,7 @@ export default function ModelsPage() {
             <Tooltip title={t("action.more")}>
               <Button type="text" size="small" icon={<MoreOutlined />} aria-label={t("action.more")} />
             </Tooltip>
-          </Dropdown>
+          </Dropdown>}
         </Space>
       ),
     },
@@ -364,7 +366,7 @@ export default function ModelsPage() {
       <PageHeader
         title={t("page.title")}
         description={t("page.description")}
-        extra={<ZeronButton variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual(browsing ? hub : "", browsing ? onlineModelId : "", offline)}>{t("action.register")}</ZeronButton>}
+        extra={canWrite ? <ZeronButton variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual(browsing ? hub : "", browsing ? onlineModelId : "", offline)}>{t("action.register")}</ZeronButton> : undefined}
       />
       <div className="repository-tab-row">
         <Tabs variant="underline" value={browsing ? "online" : "registered"} onValueChange={v => setOnlineTab(v === "online")}>
@@ -375,7 +377,7 @@ export default function ModelsPage() {
       </div>
       {!offline && <section className="repository-discovery" hidden={!browsing}>
         <OnlineCatalog active={browsing && !registerOpen} provider={hub} onProvider={setHub}
-          onManual={openManual} onQuery={setOnlineModelId} />
+          onManual={canWrite ? openManual : undefined} onQuery={setOnlineModelId} />
       </section>}
       <section hidden={browsing}>
       <Card className="model-resource-card mt-3">

@@ -19,6 +19,7 @@ import { Button } from "../components/ui/button";
 import { Container } from "../components/ui/container";
 import { Tooltip } from "../components/ui/tooltip";
 import { useIsAdmin } from "../components/useIsAdmin";
+import { useTenantCanWrite } from "../components/tenantContext";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { confirm, message } from "../ui-kit/feedback";
 import { Notice } from "../ui-kit/Notice";
@@ -60,6 +61,7 @@ const PROVIDER_STATES: Record<string, "success" | "danger"> = { valid: "success"
 export default function CloudProvidersPage() {
   const { t, i18n } = useTranslation("providers");
   const isAdmin = useIsAdmin();
+  const canWrite = useTenantCanWrite();
   const [searchParams, setSearchParams] = useSearchParams();
   // A type the console has no name for is not a type: the list opens unfiltered.
   const named = (param: string, prefix: string) => {
@@ -283,6 +285,7 @@ export default function CloudProvidersPage() {
       // Three icon buttons at most: a row with more folds the rest into a menu.
       width: 120,
       render: (_: unknown, row: PlatformRow) => {
+        if (!canWrite) return null;
         if (row.type === "cluster") return isAdmin ? <KubeEntryActions cluster={row.cluster} onChanged={() => void clusters.refetch()} /> : null;
         if (row.type === "slurm") return isAdmin ? <SlurmEntryActions cluster={row.slurm} onChanged={() => void slurm.refetch()} /> : null;
         const p = row.provider;
@@ -307,10 +310,17 @@ export default function CloudProvidersPage() {
     return (
       <div key={kind} className="provider-kind-card">
         <div className="provider-kind-name">
-          <button type="button" onClick={onAdd} className="provider-kind-add" aria-label={t("page.addKind", { kind: label })}>
-            <ProviderKindLogo kind={kind} />
-            <strong className="truncate text-body font-semibold text-fg-default">{label}</strong>
-          </button>
+          {canWrite ? (
+            <button type="button" onClick={onAdd} className="provider-kind-add" aria-label={t("page.addKind", { kind: label })}>
+              <ProviderKindLogo kind={kind} />
+              <strong className="truncate text-body font-semibold text-fg-default">{label}</strong>
+            </button>
+          ) : (
+            <span className="provider-kind-add">
+              <ProviderKindLogo kind={kind} />
+              <strong className="truncate text-body font-semibold text-fg-default">{label}</strong>
+            </span>
+          )}
           {homepage && (
             <Tooltip content={t("page.homepageOf", { site })}>
               <a href={homepage} target="_blank" rel="noopener noreferrer" className="provider-kind-homepage" aria-label={t("page.homepageOf", { site })}>
@@ -333,7 +343,7 @@ export default function CloudProvidersPage() {
         extra={
           <>
             <span className="text-body text-fg-muted">{t("page.count", { count: rows.length })}</span>
-            <Button variant="primary" onClick={() => openAdd()}>{t("page.add")}</Button>
+            {canWrite && <Button variant="primary" onClick={() => openAdd()}>{t("page.add")}</Button>}
           </>
         }
       />
@@ -398,12 +408,12 @@ export default function CloudProvidersPage() {
             emptyDescription={t("platforms.empty")}
             emptyGuideTitle={t("platforms.emptyGuideTitle")}
             emptyGuideHint={t("platforms.emptyGuideHint")}
-            emptyAction={<Button variant="primary" aria-label={t("platforms.emptyGuideAction")} onClick={() => openAdd()}>{t("page.add")}</Button>}
+            emptyAction={canWrite ? <Button variant="primary" aria-label={t("platforms.emptyGuideAction")} onClick={() => openAdd()}>{t("page.add")}</Button> : undefined}
             filteredEmptyDescription={t("platforms.filteredEmpty")}
             emptyKind="data"
             toolbar={
               <div className="flex flex-wrap items-center gap-2 text-body text-fg-muted">
-                <Button variant="secondary" leadingIcon={ConsoleIcon.refresh} onClick={() => void doSyncAll()} loading={syncingAll} disabled={syncableCount === 0}>{t("page.syncAll")}</Button>
+                {canWrite && <Button variant="secondary" leadingIcon={ConsoleIcon.refresh} onClick={() => void doSyncAll()} loading={syncingAll} disabled={syncableCount === 0}>{t("page.syncAll")}</Button>}
                 {lastSynced && <span>{t("page.lastSynced", { time: formatTime(lastSynced) })}</span>}
               </div>
             }

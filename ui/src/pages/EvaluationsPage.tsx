@@ -10,6 +10,7 @@ import type { TFunction } from "i18next";
 import { api, useEvents, usePolling, type BenchmarkRun, type List } from "../api";
 import { Tooltip as HintTooltip } from "../components/ui/tooltip";
 import PageHeader from "../components/PageHeader";
+import { useTenantCanWrite } from "../components/tenantContext";
 import BenchmarkWizard, { type WizardPreset } from "./evaluations/BenchmarkWizard";
 import { bestPoint, deletedTargetLabelKeys, format, queueBlockersText, targetLabel } from "./evaluations/evaluationUtils";
 import { createRefreshCoalescer } from "./evaluations/evaluationRefresh";
@@ -20,6 +21,7 @@ import { useWizardTargets } from "./evaluations/useWizardTargets";
 export default function EvaluationsPage() {
 	const { t, i18n } = useTranslation("evaluations");
 	const { t: tc } = useTranslation("common");
+	const canWrite = useTenantCanWrite();
 	const language = i18n.resolvedLanguage || i18n.language;
 	const navigate = useNavigate();
 	const [params, setParams] = useSearchParams();
@@ -93,7 +95,7 @@ export default function EvaluationsPage() {
 		<span className="text-label text-fg-muted">{localizedText(mode.description, language)}</span>
 	</button>)}</div> : undefined;
 	return <div>
-		<PageHeader title={t("list.title")} description={t("list.description")} extra={<Space><Button icon={<DiffOutlined />} disabled={selected.length < 2 || selected.length > 5} onClick={compare}>{t("list.compare", { count: selected.length })}</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setLocalPreset({})}>{t("list.new")}</Button></Space>} />
+		<PageHeader title={t("list.title")} description={t("list.description")} extra={<Space><Button icon={<DiffOutlined />} disabled={selected.length < 2 || selected.length > 5} onClick={compare}>{t("list.compare", { count: selected.length })}</Button>{canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setLocalPreset({})}>{t("list.new")}</Button>}</Space>} />
 		<div className="rounded-xl border border-border-subtle bg-surface-floating p-4">
 			<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
 				<h2 className="text-body font-semibold text-fg-default">{t("list.listTitle")}</h2>

@@ -51,7 +51,7 @@ interface CatalogProps {
   active: boolean;
   provider: Provider;
   onProvider: (source: Provider) => void;
-  onManual: (source: string, id: string, offline: boolean, revision?: string) => void;
+  onManual?: (source: string, id: string, offline: boolean, revision?: string) => void;
   onQuery: (id: string) => void;
 }
 
@@ -83,7 +83,7 @@ export default function OnlineCatalog({active, provider: source, onProvider, onM
     explicit.current = true;
   }
   const manual = () =>
-    onManual(
+    onManual?.(
       source,
       /^[^/\s]+\/[^/\s]+$/.test(query.trim()) ? query.trim() : "",
       false,
@@ -172,10 +172,10 @@ export default function OnlineCatalog({active, provider: source, onProvider, onM
     });
     return () => controller.abort();
   }, [active, revisionID, source, t]);
-  const registration = (m: HubModel) => (
+  const registration = (m: HubModel) => !onManual ? null : (
     <RegisterIconButton
       registered={known.some(item => item.source === source && item.source_id === m.id && !item.artifact_subfolder && (item.revision || "") === refFor(m))}
-      onClick={() => onManual(source, m.id, false, refFor(m))}
+      onClick={() => onManual?.(source, m.id, false, refFor(m))}
     />
   );
   const details =
@@ -273,7 +273,7 @@ export default function OnlineCatalog({active, provider: source, onProvider, onM
                 setCapability("all");
                 onQuery("");
               }}>{t("catalog.clear")}</Button>}
-            <Button size="sm" variant="link" onClick={manual}>{t("catalog.byID")}</Button>
+            {onManual && <Button size="sm" variant="link" onClick={manual}>{t("catalog.byID")}</Button>}
           </>} />
         </div>
       ) : <div className={cards ? "live-grid live-tiles-view" : "live-grid"}>

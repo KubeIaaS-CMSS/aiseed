@@ -2,6 +2,7 @@ import { Button, Typography, message } from "antd";
 import type { InferenceTemplate } from "../../api";
 import { api } from "../../api";
 import { useTranslation } from "react-i18next";
+import { useTenantCanWrite } from "../../components/tenantContext";
 
 // The page's action bar: the selected template's clone affordance and the
 // deploy button, gated on a settled evaluation. Editing a deployment swaps the
@@ -20,6 +21,8 @@ export default function DeploySubmitBar({
   edit?: { changes: number };
 }) {
   const { t } = useTranslation("deploy");
+  const { t: tt } = useTranslation("tenant");
+  const canWrite = useTenantCanWrite();
   const clone = async () => {
     if (!selectedTemplate) return;
     try {
@@ -31,6 +34,13 @@ export default function DeploySubmitBar({
       );
     }
   };
+  if (!canWrite) {
+    return (
+      <div className="deploy-submit-bar">
+        <Typography.Text type="secondary" role="status">{tt("readOnly")}</Typography.Text>
+      </div>
+    );
+  }
   return (
     <div className="deploy-submit-bar">
       {edit && (

@@ -15,6 +15,8 @@
   "TENANT_RESOURCE_NOT_FOUND": "The tenant resource was not found.",
   "LOGS_TENANT_SCOPE_REQUIRED": "Tenant log queries are limited to instance logs that belong to the active tenant.",
   "switch": "Switch tenant",
+  "switchFailed": "Could not switch tenant. Try again.",
+  "readOnly": "Your tenant role is read-only: you can view this page but not change its resources.",
   "management": {
     "title": "Tenant management",
     "description": "Manage members, hard quotas and resource grants for the active tenant.",

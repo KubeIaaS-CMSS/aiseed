@@ -37,6 +37,7 @@ import SecretModal from "./apikeys/SecretModal";
 import TokenExpiryInput, { defaultTokenExpiry, expiryTimestamp, tokenExpiryRange, tokenExpiryRule, type TokenExpiry } from "./apikeys/TokenExpiryInput";
 import { KeyPriorityCell, usePriorityClasses } from "./apikeys/KeyPriority";
 import { HelpTip } from "../ui-kit/HelpTip";
+import { useTenantCanWrite } from "../components/tenantContext";
 
 const { Paragraph, Text } = Typography;
 const RefreshIcon = ConsoleIcon.refresh;
@@ -47,6 +48,7 @@ const keyStatus = (key: ApiKey) => key.status ?? (key.revoked_at ? "revoked" : k
 export default function APIKeysPage() {
   const { t, i18n } = useTranslation("apikeys");
   const { t: tc } = useTranslation("common");
+  const canWrite = useTenantCanWrite();
   const language = i18n.resolvedLanguage ?? "en";
   const [searchParams, setSearchParams] = useSearchParams();
   const expiry = searchParams.get("expiry") ?? "";
@@ -226,11 +228,11 @@ export default function APIKeysPage() {
       width: 200,
       align: "center",
       render: (_: unknown, k: ApiKey) => {
-        const canEditScope = expiryPolicy ? k.actions?.edit_scope : !k.revoked_at;
-        const canRevoke = expiryPolicy ? k.actions?.revoke : !k.revoked_at;
-        const canSuspend = k.actions?.suspend === true;
-        const canResume = k.actions?.resume === true;
-        const renewal = k.actions?.renew_expiry;
+        const canEditScope = canWrite && (expiryPolicy ? k.actions?.edit_scope : !k.revoked_at);
+        const canRevoke = canWrite && (expiryPolicy ? k.actions?.revoke : !k.revoked_at);
+        const canSuspend = canWrite && k.actions?.suspend === true;
+        const canResume = canWrite && k.actions?.resume === true;
+        const renewal = canWrite ? k.actions?.renew_expiry : undefined;
         const renewalLabel = t(renewal?.requires_confirmation ? "renew.restore" : "renew.extend");
         const suspensionBusyForRow = suspensionBusy === k.prefix;
         return (
@@ -242,7 +244,7 @@ export default function APIKeysPage() {
                 </Link>
               </ZButton>
             </ZTooltip>
-            {(canEditScope || k.actions?.edit_admission) && <ZTooltip content={t("config.edit")}>
+            {canWrite && (canEditScope || k.actions?.edit_admission) && <ZTooltip content={t("config.edit")}>
               <ZButton variant="ghost" size="sm" iconOnly aria-label={t("config.editAria", { name: k.name })} onClick={() => setEditing(k)}><ConsoleIcon.edit /></ZButton>
             </ZTooltip>}
             {renewal && <ZTooltip content={renewalLabel}>
@@ -304,7 +306,7 @@ export default function APIKeysPage() {
               <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("dataTable.refresh")} onClick={refetch}><RefreshIcon /></ZButton>
               <ZButton iconOnly variant="tertiary" className="[&_svg]:size-4!" aria-label={tc("resourceTable.settings")} onClick={() => setSettingsOpen(true)}><ColumnsIcon /></ZButton>
             </div>
-            <Button type="primary" disabled={!data} onClick={() => setCreateOpen(true)}>{t("create.button")}</Button>
+            {canWrite && <Button type="primary" disabled={!data} onClick={() => setCreateOpen(true)}>{t("create.button")}</Button>}
           </div>
         }
       >
