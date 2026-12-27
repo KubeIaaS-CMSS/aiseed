@@ -25,14 +25,24 @@ const node = (over: Partial<NodeT>): NodeT => ({
 const show = (n: NodeT) =>
   render(<I18nextProvider i18n={i18n}><NodeReconnectButton node={n} onUpdated={() => {}} /></I18nextProvider>);
 
-async function confirmRecovery(user: ReturnType<typeof userEvent.setup>, reason: string) {
+// Fills the access reason and submits it. The caller decides what "done"
+// looks like: an SSH result closes every dialog, while the install path
+// swaps the reason dialog for the install-command one.
+async function submitReason(user: ReturnType<typeof userEvent.setup>, reason: string) {
   await user.click(screen.getByRole("button", { name: /重\s*连/ }));
   const dialog = within(await screen.findByRole("dialog"));
   const confirm = dialog.getByRole("button", { name: /确\s*认/ }) as HTMLButtonElement;
   assert.ok(confirm.disabled, "recovery needs an access reason");
   await user.type(dialog.getByRole("textbox", { name: "访问原因" }), reason);
   await user.click(confirm);
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+}
+
+// Count the dialogs rather than assert one is null: a failed
+// `assert.equal(element, null)` makes Node inspect the element, and the
+// React fiber tree hanging off a jsdom node makes that inspect eat gigabytes
+// of heap.
+async function waitForNoDialog() {
+  await waitFor(() => assert.equal(screen.queryAllByRole("dialog").length, 0, "the reason dialog closes"));
 }
 
 test("a connected node offers nothing to reconnect", () => {
@@ -65,7 +75,7 @@ test("a node whose instance was destroyed cannot be reconnected, and says why", 
       await screen.findByText(/实例已销毁，没有可以重连的节点/);
       await user.click(button);
       assert.equal(probed, false, "a destroyed instance is never probed");
-      assert.equal(screen.queryByRole("dialog"), null, "no install command is offered for a destroyed instance");
+      assert.equal(screen.queryAllByRole("dialog").length, 0, "no install command is offered for a destroyed instance");
     } finally {
       api.probeNodeRecovery = origProbe;
       cleanup();
@@ -83,7 +93,8 @@ test("reconnect over SSH runs the recovery probe", async () => {
   api.node = (async () => node({ has_ssh_credential: true })) as never;
   try {
     show(node({ has_ssh_credential: true }));
-    await confirmRecovery(user, "  investigate agent status  ");
+    await submitReason(user, "  investigate agent status  ");
+    await waitForNoDialog();
     assert.deepEqual(calls, [["n1", "investigate agent status"]]);
   } finally {
     api.probeNodeRecovery = origProbe;
@@ -103,7 +114,8 @@ test("a failed recovery probe leaves the reconnect action available", async (t) 
   try {
     // The outcome is reported as a toast, which the app's feedback host shows.
     const view = render(<I18nextProvider i18n={i18n}><NodeReconnectButton node={failed} onUpdated={(n) => { updated = n; }} /><FeedbackHost /></I18nextProvider>);
-    await confirmRecovery(user, "retry connection");
+    await submitReason(user, "retry connection");
+    await waitForNoDialog();
     await waitFor(() => assert.equal(updated?.state, "offline"));
     view.rerender(<I18nextProvider i18n={i18n}><NodeReconnectButton node={updated!} onUpdated={() => {}} /><FeedbackHost /></I18nextProvider>);
     assert.ok(screen.getByRole("button", { name: /重\s*连/ }));
@@ -130,8 +142,9 @@ test("reconnect without an SSH credential hands over the install command", async
   }) as never;
   try {
     show(node({}));
-    await confirmRecovery(user, "manually restore the offline node");
+    await submitReason(user, "manually restore the offline node");
     await screen.findByText(/curl -fsSL 'https:\/\/gw\/install.sh'/);
+    await waitFor(() => assert.equal(screen.queryAllByRole("dialog").length, 1, "only the install command dialog stays open"));
     assert.equal(probed, false, "a node with no credential is never probed over SSH");
     assert.deepEqual(commands, [["n1", "manually restore the offline node"]]);
   } finally {
@@ -142,13 +155,15 @@ test("reconnect without an SSH credential hands over the install command", async
 
 test("a node with no recorded install command says so instead of showing an empty box", async () => {
   const user = userEvent.setup();
-  const origNode = api.node;
-  api.node = (async () => node({})) as never;
+  const origCommand = api.nodeInstallCommand;
+  api.nodeInstallCommand = (async () => {
+    throw Object.assign(new Error("该节点没有可用的安装命令。"), { code: "NODE_INSTALL_COMMAND_UNAVAILABLE" });
+  }) as never;
   try {
     show(node({}));
-    await user.click(screen.getByRole("button", { name: /重\s*连/ }));
+    await submitReason(user, "manually restore the offline node");
     await screen.findByText(/该节点没有安装命令/);
   } finally {
-    api.node = origNode;
+    api.nodeInstallCommand = origCommand;
   }
 });

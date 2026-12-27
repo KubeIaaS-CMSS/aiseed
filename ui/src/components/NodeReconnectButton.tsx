@@ -78,7 +78,14 @@ export function NodeReconnectButton({ node, onUpdated, size = "small" }: {
                 setCommand(result.install_command);
                 setRecoveryReason(null);
               } catch (error) {
-                message.error(t("recovery.message.probeFailed", { detail: (error as Error).message }));
+                if ((error as { code?: string }).code === "NODE_INSTALL_COMMAND_UNAVAILABLE") {
+                  // The server has no command to hand over: say so in the
+                  // command dialog instead of reporting a failed probe.
+                  setCommand("");
+                  setRecoveryReason(null);
+                } else {
+                  message.error(t("recovery.message.probeFailed", { detail: (error as Error).message }));
+                }
               } finally {
                 setInstallLoading(false);
               }
