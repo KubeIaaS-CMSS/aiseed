@@ -38,6 +38,10 @@ func TestTenantRoleWriteRoutesRefuseReadScopePlatformTokens(t *testing.T) {
 		{"grants", http.MethodPut, "/api/v1/tenant/grants", `{"resource_type":"node","resource_id":1,"actions":["read"]}`},
 		{"member role", http.MethodPatch, fmt.Sprintf("/api/v1/tenant/members/%d", admin.ID), `{"role":"tenant_viewer"}`},
 		{"grant delete", http.MethodDelete, "/api/v1/tenant/grants/1", ""},
+		{"image sync", http.MethodPost, "/api/v1/images/1/nodes/node-1/sync", "{}"},
+		{"image cancel", http.MethodPost, "/api/v1/images/1/nodes/node-1/cancel", "{}"},
+		{"image remove", http.MethodDelete, "/api/v1/images/1/nodes/node-1", ""},
+		{"catalog template", http.MethodPost, "/api/v1/deployments/1/catalog-template", "{}"},
 	} {
 		rec := rig.do(read, tc.method, tc.path, tc.body)
 		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"PLATFORM_TOKEN_READ_ONLY"`) {

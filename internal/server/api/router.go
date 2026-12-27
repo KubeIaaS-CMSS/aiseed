@@ -214,15 +214,17 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.With(a.managementAdmin).Post("/images/nodes/{uuid}/preview-archive-path", a.previewImageArchivePath)
 			r.With(a.managementAdmin).Get("/images/nodes/{uuid}/runtime-images", a.listRuntimeImages)
 			r.With(a.managementAdmin).Post("/images/nodes/{uuid}/runtime-images/inspect", a.inspectRuntimeImage)
-			// Pulls from declared registry URLs and peer nodes are tenant-safe
-			// operational actions. Local archive imports still enforce
-			// platform-admin access inside fetchImageForNode.
-			r.With(a.tenantRole(auth.TenantRoleOperator)).Post("/images/{id}/nodes/{uuid}/sync", a.syncImageToNode)
-			r.With(a.managementAdmin).Post("/images/{id}/nodes/{uuid}/sync/probe", a.probeImageToNode)
-			r.With(a.tenantRole(auth.TenantRoleOperator)).Post("/images/{id}/nodes/{uuid}/sync/retry", a.retryImageToNode)
-			r.With(a.managementAdmin).Post("/images/{id}/nodes/{uuid}/cancel", a.cancelImageToNode)
-			r.With(a.managementAdmin).Delete("/images/{id}/nodes/{uuid}", a.removeImageFromNode)
-			r.With(a.managementAdmin).Post("/images/{id}/nodes/{uuid}/inspect", a.inspectImageOnNode)
+			// Per-node image actions are tenant operations on one node: an
+			// operator who holds a use grant on that node may start, probe,
+			// retry, cancel, inspect or remove a copy there. Local archive
+			// imports still enforce platform-admin access inside
+			// fetchImageForNode.
+			r.With(a.tenantRole(auth.TenantRoleOperator), a.nodeGrant("use")).Post("/images/{id}/nodes/{uuid}/sync", a.syncImageToNode)
+			r.With(a.tenantRole(auth.TenantRoleOperator), a.nodeGrant("use")).Post("/images/{id}/nodes/{uuid}/sync/probe", a.probeImageToNode)
+			r.With(a.tenantRole(auth.TenantRoleOperator), a.nodeGrant("use")).Post("/images/{id}/nodes/{uuid}/sync/retry", a.retryImageToNode)
+			r.With(a.tenantRole(auth.TenantRoleOperator), a.nodeGrant("use")).Post("/images/{id}/nodes/{uuid}/cancel", a.cancelImageToNode)
+			r.With(a.tenantRole(auth.TenantRoleOperator), a.nodeGrant("use")).Delete("/images/{id}/nodes/{uuid}", a.removeImageFromNode)
+			r.With(a.tenantRole(auth.TenantRoleOperator), a.nodeGrant("use")).Post("/images/{id}/nodes/{uuid}/inspect", a.inspectImageOnNode)
 			r.Get("/storages", a.listStorages)
 			r.Get("/storages/usage", a.storageUsage)
 			r.Get("/storages/settings", a.getStorageSettings)
@@ -290,7 +292,9 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 			r.With(a.tenantRole(auth.TenantRoleOperator)).Put("/deployments/{id}/tokenize", a.setTokenize)
 			r.With(a.tenantRole(auth.TenantRoleOperator)).Put("/deployments/{id}/dgpu", a.setDeploymentDGPUQuota)
 			r.With(a.tenantRole(auth.TenantRoleOperator)).Post("/deployments/{id}/clone", a.cloneDeployment)
-			r.Post("/deployments/{id}/catalog-template", a.exportCatalogTemplate)
+			// Exporting a deployment can include its environment variables, so
+			// it is a tenant operator action, not a viewer read.
+			r.With(a.tenantRole(auth.TenantRoleOperator)).Post("/deployments/{id}/catalog-template", a.exportCatalogTemplate)
 			r.With(a.tenantRole(auth.TenantRoleOperator)).Post("/deployments/{id}/stop", a.stopDeployment)
 			r.With(a.tenantRole(auth.TenantRoleOperator)).Post("/deployments/{id}/start", a.startDeployment)
 			r.With(a.tenantRole(auth.TenantRoleOperator)).Put("/deployments/{id}/pd", a.updatePD)

@@ -115,6 +115,7 @@ func TestImageImportsRequireAdministrator(t *testing.T) {
 	})}
 	channel := &distribution.Client{Sources: []string{"https://dl.example"}, HTTP: unavailable}
 	st := routerAuthStore(t)
+	grantImageTestNode(t, st, "node-1")
 	r := Router(Deps{AuthSigner: signer, Store: st, Outside: OutsideSources{Channel: channel}})
 	for _, roleStatus := range []struct {
 		role string

@@ -32,7 +32,7 @@ func (f *fakeCatalogTemplates) Export(_ context.Context, _ uint, id uint, includ
 	return f.out, f.err
 }
 
-func catalogTemplateRouter(t *testing.T, exporter CatalogTemplates) (http.Handler, string, string) {
+func catalogTemplateRouter(t *testing.T, exporter CatalogTemplates) (http.Handler, string, string, string) {
 	t.Helper()
 	st, err := store.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
 	if err != nil {
@@ -40,8 +40,9 @@ func catalogTemplateRouter(t *testing.T, exporter CatalogTemplates) (http.Handle
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	signer, member := roleTestToken(t, st, "member")
+	_, operator := roleTestToken(t, st, "operator")
 	_, admin := roleTestToken(t, st, "admin")
-	return Router(Deps{Store: st, AuthSigner: signer, CatalogTemplates: exporter}), member, admin
+	return Router(Deps{Store: st, AuthSigner: signer, CatalogTemplates: exporter}), member, operator, admin
 }
 
 func callRouter(t *testing.T, router http.Handler, token, method, path, body string) (int, string) {
@@ -64,14 +65,21 @@ func TestCatalogTemplateExportWire(t *testing.T) {
 		Notes:       []messages.Warning{messages.NewWarning("verified_on", map[string]any{"gpu": "NVIDIA H20", "count": 1})},
 		ExcludedEnv: []string{"HF_TOKEN"}, Evidence: "record",
 	}}
-	router, member, _ := catalogTemplateRouter(t, exporter)
+	router, viewer, operator, _ := catalogTemplateRouter(t, exporter)
 	if code, _ := callRouter(t, router, "", http.MethodPost, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusUnauthorized {
 		t.Fatalf("anonymous = %d, want 401", code)
 	}
-	// Any signed-in user may export: saving is the import, which is not.
-	code, body := callRouter(t, router, member, http.MethodPost, "/api/v1/deployments/7/catalog-template", `{"include_env":["LOG"]}`)
+	// An export can carry the deployment's environment, so a viewer may not
+	// call it: exporting is a tenant operator action.
+	if code, body := callRouter(t, router, viewer, http.MethodPost, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusForbidden || !strings.Contains(body, ErrorTenantRoleRequired) {
+		t.Fatalf("viewer export = %d %s, want 403 %s", code, body, ErrorTenantRoleRequired)
+	}
+	if len(exporter.calls) != 0 {
+		t.Fatalf("a forbidden export reached the exporter: %q", exporter.calls)
+	}
+	code, body := callRouter(t, router, operator, http.MethodPost, "/api/v1/deployments/7/catalog-template", `{"include_env":["LOG"]}`)
 	if code != http.StatusOK {
-		t.Fatalf("member export = %d %s", code, body)
+		t.Fatalf("operator export = %d %s", code, body)
 	}
 	want := `{"model_id":"allenai/olmo-2-0425-1b-instruct","spec_name":"vllm-1xnvidia-h20-d7","yaml":"models: []\n","verified":true,"saveable":true,` +
 		`"checks":[{"id":"operation_reply","operation":"openai.chat","status":"pass","code":"TEMPLATE_OPERATION_ANSWERED",` +
@@ -84,7 +92,7 @@ func TestCatalogTemplateExportWire(t *testing.T) {
 		t.Fatalf("calls = %q", exporter.calls)
 	}
 	// No body is the same as no env to keep.
-	if code, _ := callRouter(t, router, member, http.MethodPost, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusOK || exporter.calls[1] != "7 []" {
+	if code, _ := callRouter(t, router, operator, http.MethodPost, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusOK || exporter.calls[1] != "7 []" {
 		t.Fatalf("empty body = %d calls %q", code, exporter.calls)
 	}
 }
@@ -150,8 +158,8 @@ func TestCatalogTemplateExportErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			router, member, _ := catalogTemplateRouter(t, &fakeCatalogTemplates{err: tc.err})
-			code, body := callRouter(t, router, member, http.MethodPost, "/api/v1/deployments/7/catalog-template", "")
+			router, _, operator, _ := catalogTemplateRouter(t, &fakeCatalogTemplates{err: tc.err})
+			code, body := callRouter(t, router, operator, http.MethodPost, "/api/v1/deployments/7/catalog-template", "")
 			if code != tc.status {
 				t.Fatalf("status = %d %s, want %d", code, body, tc.status)
 			}
@@ -165,18 +173,18 @@ func TestCatalogTemplateExportErrors(t *testing.T) {
 		})
 	}
 	exporter := &fakeCatalogTemplates{}
-	router, member, _ := catalogTemplateRouter(t, exporter)
-	if code, _ := callRouter(t, router, member, http.MethodGet, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusMethodNotAllowed {
+	router, _, operator, _ := catalogTemplateRouter(t, exporter)
+	if code, _ := callRouter(t, router, operator, http.MethodGet, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET = %d, want 405", code)
 	}
-	if code, _ := callRouter(t, router, member, http.MethodPost, "/api/v1/deployments/7/catalog-template", `{"include_env":`); code != http.StatusBadRequest {
+	if code, _ := callRouter(t, router, operator, http.MethodPost, "/api/v1/deployments/7/catalog-template", `{"include_env":`); code != http.StatusBadRequest {
 		t.Fatalf("malformed body = %d, want 400", code)
 	}
 	if len(exporter.calls) != 0 {
 		t.Fatalf("a malformed request reached the exporter: %q", exporter.calls)
 	}
-	unwired, member, _ := catalogTemplateRouter(t, nil)
-	if code, _ := callRouter(t, unwired, member, http.MethodPost, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusNotFound {
+	unwired, _, operator, _ := catalogTemplateRouter(t, nil)
+	if code, _ := callRouter(t, unwired, operator, http.MethodPost, "/api/v1/deployments/7/catalog-template", ""); code != http.StatusNotFound {
 		t.Fatalf("no exporter = %d, want 404", code)
 	}
 }
@@ -184,7 +192,7 @@ func TestCatalogTemplateExportErrors(t *testing.T) {
 // Cloning a template writes a user spec into the shared catalog, as import
 // does, so it is an administrator's action too.
 func TestInferenceTemplateCloneRequiresAdministrator(t *testing.T) {
-	router, member, admin := catalogTemplateRouter(t, nil)
+	router, member, _, admin := catalogTemplateRouter(t, nil)
 	body := `{"source_model_id":"no/such-model"}`
 	if code, resp := callRouter(t, router, member, http.MethodPost, "/api/v1/inference-templates/clone", body); code != http.StatusForbidden || !strings.Contains(resp, ErrorAdministratorRequired) {
 		t.Fatalf("member clone = %d %s, want 403 %s", code, resp, ErrorAdministratorRequired)
@@ -195,7 +203,7 @@ func TestInferenceTemplateCloneRequiresAdministrator(t *testing.T) {
 }
 
 func TestInferenceTemplateDeleteRequiresAdministrator(t *testing.T) {
-	router, member, admin := catalogTemplateRouter(t, nil)
+	router, member, _, admin := catalogTemplateRouter(t, nil)
 	const path = "/api/v1/inference-templates?model_id=no%2Fsuch-model"
 	for _, tc := range []struct {
 		role, token string
