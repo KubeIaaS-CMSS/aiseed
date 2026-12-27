@@ -34,33 +34,35 @@ export default function DeploySubmitBar({
       );
     }
   };
-  if (!canWrite) {
-    return (
-      <div className="deploy-submit-bar">
-        <Typography.Text type="secondary" role="status">{tt("readOnly")}</Typography.Text>
-      </div>
-    );
-  }
+  const status = !canWrite
+    ? tt("readOnly")
+    : edit
+      ? t("edit.changeCount", { count: edit.changes })
+      : null;
   return (
     <div className="deploy-submit-bar">
-      {edit && (
+      {status && (
         <Typography.Text type="secondary" role="status">
-          {t("edit.changeCount", { count: edit.changes })}
+          {status}
         </Typography.Text>
       )}
-      {selectedTemplate && !edit && (
-        <Button onClick={clone}>{t("template.clone")}</Button>
+      {canWrite && (
+        <>
+          {selectedTemplate && !edit && (
+            <Button onClick={clone}>{t("template.clone")}</Button>
+          )}
+          <Button
+            type="primary"
+            aria-label={edit ? t("edit.review") : t("page.deploy")}
+            aria-busy={submitting}
+            onClick={submit}
+            loading={submitting}
+            disabled={disabled || (edit !== undefined && edit.changes === 0)}
+          >
+            {edit ? t("edit.review") : t("page.deploy")}
+          </Button>
+        </>
       )}
-      <Button
-        type="primary"
-        aria-label={edit ? t("edit.review") : t("page.deploy")}
-        aria-busy={submitting}
-        onClick={submit}
-        loading={submitting}
-        disabled={disabled || (edit !== undefined && edit.changes === 0)}
-      >
-        {edit ? t("edit.review") : t("page.deploy")}
-      </Button>
     </div>
   );
 }
