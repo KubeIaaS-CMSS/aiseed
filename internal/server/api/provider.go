@@ -430,6 +430,10 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "data_retention is set through PUT /api/v1/data-retention", map[string]any{"setting": key, "route": "/api/v1/data-retention"})
 		return
 	}
+	if key == store.SettingAuditRetention.String() {
+		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "audit_retention is set through PUT /api/v1/audit/retention", map[string]any{"setting": key, "route": "/api/v1/audit/retention"})
+		return
+	}
 	if writeOwnRouteSettingRefusal(w, key) {
 		return
 	}

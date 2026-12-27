@@ -27,6 +27,15 @@ func (a *App) eventRetentionLoop(ctx context.Context) {
 		} else if n > 0 {
 			a.log.Info("event retention sweep", "removed", n)
 		}
+		// Audit retention is opt-in (0 keeps events forever). The sweep prunes
+		// only the expired prefix of the chain and writes its own audit event.
+		if pruned, err := a.store.SweepAuditRetention(time.Now()); err != nil {
+			if ctx.Err() == nil {
+				a.log.Warn("audit retention sweep failed", "removed", pruned.Deleted, "err", err)
+			}
+		} else if pruned.Deleted > 0 {
+			a.log.Info("audit retention sweep", "removed", pruned.Deleted, "up_to_id", pruned.UpToID)
+		}
 		// A failed sweep still leaves the tables changed by everything else
 		// since the last one.
 		if err := a.store.OptimizeQueryPlanner(); err != nil {

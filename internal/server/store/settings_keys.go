@@ -111,6 +111,12 @@ const (
 	// generic settings routes neither list nor accept it.
 	SettingDataRetention SettingKey = "data_retention"
 
+	// SettingAuditRetention holds the audit ledger retention policy as JSON:
+	// {"retention_days": N}; 0 keeps events forever. Only its own route reads
+	// and writes it. Only the controlled cleanup task prunes audit events,
+	// and it records the prune as a new audit event.
+	SettingAuditRetention SettingKey = "audit_retention"
+
 	// SettingNodeEnrollment holds the shared token that lets agents create
 	// their own node records, as one JSON value (store.nodeEnrollmentValue:
 	// token hash, prefix and creation time). Only its own route reads and

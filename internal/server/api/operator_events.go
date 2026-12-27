@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -108,6 +110,94 @@ func (a *apiHandlers) listTenantAudit(w http.ResponseWriter, r *http.Request) {
 		out = append(out, auditEventDTOFromStore(row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": len(out)})
+}
+
+// auditTimeLayout matches the timestamp shape the audit DTO already uses.
+const auditTimeLayout = "2006-01-02T15:04:05.999999999Z07:00"
+
+type auditIntegrityDTO struct {
+	EventsChecked   int    `json:"events_checked"`
+	Verified        bool   `json:"verified"`
+	FirstMismatchID uint   `json:"first_mismatch_id,omitempty"`
+	CheckedAt       string `json:"checked_at"`
+}
+
+func auditIntegrityDTOFromStore(report store.AuditIntegrityReport) auditIntegrityDTO {
+	return auditIntegrityDTO{EventsChecked: report.EventsChecked, Verified: report.Verified,
+		FirstMismatchID: report.FirstMismatchID, CheckedAt: report.CheckedAt.UTC().Format(auditTimeLayout)}
+}
+
+// tenantAuditIntegrity recomputes the hashes of the active tenant's own
+// visible events; a mismatch names the first altered event.
+func (a *apiHandlers) tenantAuditIntegrity(w http.ResponseWriter, r *http.Request) {
+	report, err := a.d.Store.VerifyTenantAuditIntegrity(requestTenantID(r.Context()))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, auditIntegrityDTOFromStore(report))
+}
+
+// exportTenantAudit pages through the active tenant's audit ledger oldest
+// first, with the hash evidence of every exported event and a digest over
+// the page. Cross-tenant platform events are never part of a tenant export.
+func (a *apiHandlers) exportTenantAudit(w http.ResponseWriter, r *http.Request) {
+	afterID, _ := strconv.ParseUint(r.URL.Query().Get("after_id"), 10, 32)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	exp, err := a.d.Store.ExportAuditEventsForTenant(requestTenantID(r.Context()), uint(afterID), limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	items := make([]auditEventDTO, 0, len(exp.Events))
+	for _, row := range exp.Events {
+		items = append(items, auditEventDTOFromStore(row))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tenant_id": exp.TenantID, "exported_at": exp.ExportedAt.UTC().Format(auditTimeLayout),
+		"after_id": exp.AfterID, "next_after_id": exp.NextAfterID,
+		"algorithm": "aiseed.audit.v1", "digest": exp.Digest,
+		"integrity": auditIntegrityDTOFromStore(exp.Integrity),
+		"items":     items, "total": len(items),
+	})
+}
+
+// getAuditRetention reports the platform audit retention policy.
+func (a *apiHandlers) getAuditRetention(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"retention_days": a.d.Store.AuditRetention().RetentionDays})
+}
+
+// putAuditRetention changes the platform audit retention policy (0 keeps all
+// events forever) and records the change as a tenant audit event.
+func (a *apiHandlers) putAuditRetention(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RetentionDays *int `json:"retention_days"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.RetentionDays == nil {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "retention_days is required", map[string]any{"field": "retention_days"})
+		return
+	}
+	days := *req.RetentionDays
+	previous := a.d.Store.AuditRetention().RetentionDays
+	if err := a.d.Store.SetAuditRetention(days); err != nil {
+		if errors.Is(err, store.ErrAuditRetentionInvalid) {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, err.Error(), map[string]any{"field": "retention_days", "max": store.MaxAuditRetentionDays})
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	details, _ := json.Marshal(map[string]any{"previous_days": previous, "retention_days": days})
+	tenantID := requestTenantID(r.Context())
+	claims, _ := a.claimsFromRequest(r)
+	event := &store.AuditEvent{TenantID: tenantID, ActorTenantID: tenantID, ActorUserID: claims.UserID,
+		PrincipalKind: "management_session", CorrelationID: r.Header.Get("X-Correlation-ID"),
+		Action: "audit.retention.update", ResourceType: "audit_retention", ResourceID: "retention_days", ResultCode: "OK", Details: string(details)}
+	if err := a.d.Store.AppendAuditEvent(event); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"retention_days": days})
 }
 
 // listPlatformAudit is reserved for the explicit platform-admin surface.

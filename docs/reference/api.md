@@ -143,6 +143,10 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 |---|---|---|---|
 | GET | `/api/v1/platform/audit` | 按目标租户查询独立平台审计，必须指定 `target_tenant_id` | 管理员会话 + `tenant.audit.read` 平台能力 |
 | GET | `/api/v1/tenant/audit` | 查询当前 active tenant 的审计事件；结果按租户隔离，调用方只能看到自身租户的事件 | JWT |
+| GET | `/api/v1/tenant/audit/export` | 按 `after_id`/`limit` 分页导出当前租户的审计事件（升序，不含跨租户平台事件）；每条带 `previous_hash`/`integrity_hash`，`integrity` 给出逐条哈希复核结果与 `digest`（`aiseed.audit.export.v1` 域分隔 + 每行 `<id>:<integrity_hash>` 的 SHA-256） | 当前租户 viewer 及以上 |
+| GET | `/api/v1/tenant/audit/integrity` | 重算当前租户可见审计事件的 `integrity_hash`，返回 `events_checked`/`verified`/`first_mismatch_id`/`checked_at`；不读取也不暴露其他租户事件 | 当前租户 viewer 及以上 |
+| GET | `/api/v1/audit/retention` | 查询审计保留策略：`{retention_days}`，0 表示永久保留 | JWT |
+| PUT | `/api/v1/audit/retention` | 设置审计保留策略（`{retention_days}`，0 永久保留，最大 3650 天）；受控清理任务只删除过期链前缀并写入新的 `audit.retention.prune` 审计事件，链锚点保留校验能力；变更写 `audit.retention.update` 审计。`PUT /settings/audit_retention` 回 400 `SETTING_HAS_OWN_ROUTE` | admin |
 | GET | `/api/v1/tenant/management` | 返回当前租户可展示的管理控件与角色、状态字典；不缓存 | 当前租户 viewer 及以上 |
 | POST | `/api/v1/tenant/local-accounts` | 在当前租户创建本地账号与首个 membership，原子写入审计 | 当前租户 tenant_admin 管理会话 |
 | GET | `/api/v1/tenant/members` | 列出当前租户成员 | 当前租户 tenant_admin |

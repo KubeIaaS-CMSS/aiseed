@@ -40,6 +40,7 @@ read GET /api/v1/analytics/key-usage
 read GET /api/v1/analytics/quality
 read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
+read GET /api/v1/audit/retention
 read GET /api/v1/auth/tenants
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary
@@ -180,6 +181,8 @@ read GET /api/v1/storages/{id}/files/download
 read GET /api/v1/storages/{id}/model-files
 read GET /api/v1/telemetry/export
 read GET /api/v1/tenant/audit
+read GET /api/v1/tenant/audit/export
+read GET /api/v1/tenant/audit/integrity
 read GET /api/v1/tenant/grants
 read GET /api/v1/tenant/invitations
 read GET /api/v1/tenant/management

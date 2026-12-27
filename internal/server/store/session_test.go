@@ -26,7 +26,7 @@ func sessionTestStore(t *testing.T) (*Store, *User) {
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	s := &Store{db: db, Bus: bus.New()}
-	if err := db.AutoMigrate(&User{}, &Tenant{}, &TenantMembership{}, &ManagementSession{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Tenant{}, &TenantMembership{}, &ManagementSession{}, &Setting{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := s.EnsureAdmin("admin", "aiseed-test-password-2026"); err != nil {

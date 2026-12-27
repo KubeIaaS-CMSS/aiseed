@@ -138,6 +138,7 @@ GET /api/v1/analytics/key-usage
 GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
 GET /api/v1/apikeys
+GET /api/v1/audit/retention
 GET /api/v1/auth/me
 GET /api/v1/auth/tenants
 GET /api/v1/batches
@@ -299,6 +300,8 @@ GET /api/v1/storages/{id}/files/download
 GET /api/v1/storages/{id}/model-files
 GET /api/v1/telemetry/export
 GET /api/v1/tenant/audit
+GET /api/v1/tenant/audit/export
+GET /api/v1/tenant/audit/integrity
 GET /api/v1/tenant/grants
 GET /api/v1/tenant/invitations
 GET /api/v1/tenant/management
@@ -506,6 +509,7 @@ PUT /api/v1/apikeys/{prefix}/expiry
 PUT /api/v1/apikeys/{prefix}/priority
 PUT /api/v1/apikeys/{prefix}/scope
 PUT /api/v1/apikeys/{prefix}/suspension
+PUT /api/v1/audit/retention
 PUT /api/v1/data-retention
 PUT /api/v1/deployments/{id}
 PUT /api/v1/deployments/{id}/dgpu

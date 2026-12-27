@@ -45,6 +45,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/apikeys": "API key 列表（管理员可见全部，普通用户仅自己拥有的 key），列表的 `expiry_policy` 给出创建时的 UTC RFC3339 边界 `min_exclusive`（不含）和 `max_inclusive`（含），`create_admission` 表示当前调用者是否有权在创建时声明准入上限（管理员且可写）。仍有效且有到期时间的令牌带 `remaining_seconds`（服务端计算的剩余整秒，最后不足一秒时为 0）。每项含 UTC `expires_at`（无期限为 `null`）、服务端计算的 `status`（`active`、`suspended`、`expired`、`revoked`，吊销优先于暂停和到期）和可用 `actions`（`edit_scope`、`edit_priority`、`edit_admission`、`revoke`、`suspend`、`resume`）；`max_concurrent` 与 `max_rpm` 是管理员设置的准入保护上限（并发在途数与每分钟新请求数，0 表示不限制），以及只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），暂停中的带 `suspended_at`（UTC 时间），恢复后不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
 
+	"/api/v1/audit/retention": "查询审计保留策略：`{retention_days}`，0 表示永久保留",
+
 	"/api/v1/auth/me": "返回当前用户与实时权限；不延长空闲期限",
 
 	"/api/v1/auth/tenants": "返回当前用户可用的租户 membership 与 active tenant",
@@ -364,6 +366,10 @@ var routeDocs = map[string]string{
 	"/api/v1/telemetry/export": "网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态)",
 
 	"/api/v1/tenant/audit": "查询当前 active tenant 的审计事件；结果按租户隔离，调用方只能看到自身租户的事件",
+
+	"/api/v1/tenant/audit/export": "按 `after_id`/`limit` 分页导出当前租户的审计事件（升序，不含跨租户平台事件）；每条带 `previous_hash`/`integrity_hash`，`integrity` 给出逐条哈希复核结果与 `digest`（`aiseed.audit.export.v1` 域分隔 + 每行 `<id>:<integrity_hash>` 的 SHA-256）",
+
+	"/api/v1/tenant/audit/integrity": "重算当前租户可见审计事件的 `integrity_hash`，返回 `events_checked`/`verified`/`first_mismatch_id`/`checked_at`；不读取也不暴露其他租户事件",
 
 	"/api/v1/tenant/grants": "列出当前租户的资源授权",
 

@@ -55,10 +55,13 @@ GET /api/v1/analytics/key-quality
 GET /api/v1/analytics/key-usage
 GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
+GET /api/v1/audit/retention
 GET /api/v1/auth/me
 GET /api/v1/auth/tenants
 GET /api/v1/platform/audit
 GET /api/v1/tenant/audit
+GET /api/v1/tenant/audit/export
+GET /api/v1/tenant/audit/integrity
 GET /api/v1/tenant/management
 GET /api/v1/batches
 GET /api/v1/batches/dictionary
@@ -308,6 +311,7 @@ PUT /api/v1/updates/channel
 POST /api/v1/models/batch/delete
 POST /api/v1/deployments/batch/delete
 PUT /api/v1/data-retention
+PUT /api/v1/audit/retention
 PUT /api/v1/storages/{id}/files/upload
 POST /api/v1/agent-upgrades/{id}/items/{uuid}/release
 POST /api/v1/agent-upgrades/{id}/continue-preview

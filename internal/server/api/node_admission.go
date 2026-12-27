@@ -29,6 +29,7 @@ func hideOwnRouteSettings(out map[string]json.RawMessage) {
 		store.SettingTelemetryExport,
 		store.SettingBranding,
 		store.SettingDataRetention,
+		store.SettingAuditRetention,
 		store.SettingNodeEnrollment,
 	} {
 		delete(out, key.String())
