@@ -56,7 +56,7 @@ func TestEditChatTemplateSnapshotAfterEntrypointChange(t *testing.T) {
 		return string(body)
 	}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(asJSON(req))))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(asJSON(req))))
 	var created dto.Deployment
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
@@ -214,7 +214,7 @@ func TestHiddenChatTemplatePreservesCloneAndEditArgs(t *testing.T) {
 		return string(raw)
 	}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(encode(input))))
+	h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(encode(input))))
 	var created dto.Deployment
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.QuickParams[key] != val {
 		t.Fatalf("create with handwritten option: %d %s (%v)", rec.Code, rec.Body, err)
@@ -226,7 +226,7 @@ func TestHiddenChatTemplatePreservesCloneAndEditArgs(t *testing.T) {
 
 	t.Run("clone draft preserves the saved option", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/deployments/draft?mode=clone", nil)
+		req := tenantHTTPRequest(http.MethodGet, "/api/v1/deployments/draft?mode=clone", nil)
 		h.getDeploymentDraft(rec, withID(req, created.ID))
 		var clone dto.DeploymentDraft
 		if err := json.Unmarshal(rec.Body.Bytes(), &clone); err != nil || rec.Code != http.StatusOK {
@@ -244,7 +244,7 @@ func TestHiddenChatTemplatePreservesCloneAndEditArgs(t *testing.T) {
 			t.Fatalf("copy did not retain the saved option in its preview: %+v", p)
 		}
 		rec = httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(encode(input))))
+		h.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(encode(input))))
 		var copy dto.Deployment
 		if err := json.Unmarshal(rec.Body.Bytes(), &copy); err != nil || rec.Code != http.StatusCreated || copy.QuickParams[key] != val {
 			t.Fatalf("copy did not store its argument: %d %s (%v)", rec.Code, rec.Body, err)

@@ -574,7 +574,7 @@ func TestEditChatTemplatePreviewKeepsClearedValueOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
+	handler.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
 	var created dto.Deployment
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.QuickParams[key] != initialValue {
 		t.Fatalf("create template deployment = %d %s, err=%v", rec.Code, rec.Body.String(), err)
@@ -666,7 +666,7 @@ func TestDeployChatTemplateKwargsBackfillsOnlyWithChatCapability(t *testing.T) {
 			request.QuickParams = dto.DeployQuickParams{key: preview.FormValues[key]}
 			request.ExtraArgs = ""
 			rec := httptest.NewRecorder()
-			handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(encode(request))))
+			handler.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(encode(request))))
 			var created dto.Deployment
 			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.QuickParams[key] != value {
 				t.Fatalf("backfilled value not stored: %d %s, err=%v", rec.Code, rec.Body, err)
@@ -750,7 +750,7 @@ func TestDeployChatTemplateKwargsWireAndPersistence(t *testing.T) {
 			checkCreate := func(body string, status int) *httptest.ResponseRecorder {
 				t.Helper()
 				rec := httptest.NewRecorder()
-				handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+				handler.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 				if rec.Code != status {
 					t.Fatalf("create = %d, want %d: %s", rec.Code, status, rec.Body.String())
 				}
@@ -886,7 +886,7 @@ func TestEvaluateChatTemplateDraftFollowsModelCapability(t *testing.T) {
 		body := fmt.Sprintf(`{"name":%q,"served_name":%q,"model_id":%d,"node_uuid":"unknown-image-node","engine":"vllm","image":%q,"extra_args":%q}`,
 			name, name, model.ID, image, args)
 		rec := httptest.NewRecorder()
-		handler.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+		handler.createDeployment(rec, tenantHTTPRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
 		var created dto.Deployment
 		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
 			t.Fatalf("create = %d %s, err=%v", rec.Code, rec.Body.String(), err)

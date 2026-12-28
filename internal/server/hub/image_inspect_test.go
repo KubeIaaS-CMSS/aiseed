@@ -55,6 +55,10 @@ func TestImageInspectionHTTPRedactsEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.GrantTenantResource(1, node.ID, 0, store.ResourceTypeNode,
+		[]string{store.GrantActionRead, store.GrantActionUse}, time.Time{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	image, err := st.UpsertImage(&store.Image{ImageRef: "repo/image:tag", Engine: "vllm", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
