@@ -89,9 +89,6 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
 const { default: userEvent } = await import("@testing-library/user-event");
 const { Form } = await import("antd");
 type FormInstance = import("antd").FormInstance;
-const DeployMovedFlagsNotice = (
-  await import("../src/pages/deploy/DeployMovedFlagsNotice.tsx")
-).default;
 const DeployParamField = (
   await import("../src/pages/deploy/DeployParamField.tsx")
 ).default;
@@ -1173,21 +1170,13 @@ test("an advanced engine-decided boolean renders three positions and writes the 
 
 test("a dictionary flag the server moved out of extra_args shows up in its field and leaves the box", async () => {
   let form: FormInstance | undefined;
-  const moved = [
-    {
-      key: "max_model_len",
-      flag: "--max-model-len",
-      value: 8192,
-      source: "extra_args",
-    },
-  ] as never;
   quickForm(
     {
       engine: "vllm",
       command_mode: "engine",
-      extra_args: "--max-model-len 8192 --foo",
+      extra_args: "--max-model-len 8192 --custom-residual-mode fast",
     },
-    <DeployMovedFlagsNotice moved={moved} />,
+    null,
     (instance) => {
       form = instance;
     },
@@ -1197,7 +1186,7 @@ test("a dictionary flag the server moved out of extra_args shows up in its field
   act(() => {
     applyEvaluateFormValues(
       form!,
-      { form_values: { max_model_len: 8192, extra_args: "--foo" } } as never,
+      { form_values: { max_model_len: 8192, extra_args: "--custom-residual-mode fast" } } as never,
       [],
     );
   });
@@ -1211,17 +1200,13 @@ test("a dictionary flag the server moved out of extra_args shows up in its field
       "the moved value is shown in the field that owns it",
     ),
   );
-  assert.ok(
-    screen.getByText("Moved into parameter fields: max_model_len"),
-    "the rewrite is announced, not silent",
-  );
   const user = await openAdvanced();
-  const argumentBox = (await screen.findByRole("textbox", {
-    name: deployLocale.advanced.customArgs,
-  })) as HTMLTextAreaElement;
+  const argumentFlag = (await screen.findByRole("textbox", {
+    name: "Parameter 1",
+  })) as HTMLInputElement;
   assert.equal(
-    argumentBox.value,
-    "--foo",
+    argumentFlag.value,
+    "--custom-residual-mode",
     "the tokens that expressed the moved flag are gone, the rest is untouched",
   );
   // The field, not the text, is what the deployment request carries.
@@ -1230,21 +1215,10 @@ test("a dictionary flag the server moved out of extra_args shows up in its field
     { max_model_len: 8192 },
   );
 
-  const dismiss = screen.getByRole("button", {
-    name: deployLocale.launchConfig.movedDismiss,
-  });
-  dismiss.focus();
-  await user.keyboard("[Enter]");
-  await waitFor(() =>
-    assert.equal(
-      screen.queryByText("Moved into parameter fields: max_model_len"),
-      null,
-    ),
-  );
   assert.equal(
     form!.getFieldValue("max_model_len"),
     8192,
-    "dismissing the line keeps the value the server moved",
+    "the moved value remains in its owning field",
   );
 });
 
@@ -1254,15 +1228,7 @@ test("the same moved report from a later evaluation is applied again", async () 
   // while its field already holds the value — two representations of one
   // setting, which is the thing ADR 0020 removes.
   let form: FormInstance | undefined;
-  const moved = [
-    {
-      key: "max_model_len",
-      flag: "--max-model-len",
-      value: 8192,
-      source: "extra_args",
-    },
-  ] as never;
-  function Host({ seq }: { seq: number }) {
+  function Host() {
     const [instance] = Form.useForm();
     form = instance;
     return (
@@ -1271,7 +1237,7 @@ test("the same moved report from a later evaluation is applied again", async () 
         initialValues={{
           engine: "vllm",
           command_mode: "engine",
-          extra_args: "--max-model-len 8192 --foo",
+          extra_args: "--max-model-len 8192 --custom-residual-mode fast",
         }}
       >
         <DeployQuickForm
@@ -1286,35 +1252,36 @@ test("the same moved report from a later evaluation is applied again", async () 
           preflighting={false}
           runPreflight={() => {}}
         />
-        <DeployMovedFlagsNotice moved={moved} responseSeq={seq} />
       </Form>
     );
   }
-  const view = (seq: number) => (
+  const view = (
     <I18nextProvider i18n={i18n}>
-      <Host seq={seq} />
+      <Host />
     </I18nextProvider>
   );
-  render(view(1));
+  render(view);
   const user = await openAdvanced();
-  const argumentBox = (await screen.findByRole("textbox", {
-    name: deployLocale.advanced.customArgs,
-  })) as HTMLTextAreaElement;
+  const argumentFlag = (await screen.findByRole("textbox", {
+    name: "Parameter 1",
+  })) as HTMLInputElement;
   // The first response's display instruction already reflects the move.
   act(() => {
     applyEvaluateFormValues(
       form!,
-      { form_values: { max_model_len: 8192, extra_args: "--foo" } } as never,
+      { form_values: { max_model_len: 8192, extra_args: "--custom-residual-mode fast" } } as never,
       [],
     );
   });
-  await waitFor(() => assert.equal(argumentBox.value, "--foo"));
+  await waitFor(() => assert.equal(argumentFlag.value, "--custom-residual-mode"));
 
-  await user.type(argumentBox, " --max-model-len 4096");
+  await user.click(screen.getByRole("button", { name: "Add argument" }));
+  await user.type(screen.getByRole("textbox", { name: "Parameter 2" }), "--max-model-len");
+  await user.type(screen.getByRole("textbox", { name: "Value 2" }), "4096");
   await waitFor(() =>
     assert.equal(
       form!.getFieldValue("extra_args"),
-      "--foo --max-model-len 4096",
+      "--custom-residual-mode fast\n--max-model-len 4096",
     ),
   );
   // The next evaluation reports the same move again; its display instruction
@@ -1323,18 +1290,12 @@ test("the same moved report from a later evaluation is applied again", async () 
     act(() => {
       applyEvaluateFormValues(
         form!,
-        { form_values: { max_model_len: 8192, extra_args: "--foo" } } as never,
+        { form_values: { max_model_len: 8192, extra_args: "--custom-residual-mode fast" } } as never,
         ["max_model_len", "extra_args"],
       );
     });
   }
-  await waitFor(() =>
-    assert.equal(
-      argumentBox.value,
-      "--foo",
-      "the second report is acted on, not skipped as a repeat",
-    ),
-  );
+  await waitFor(() => assert.equal(argumentFlag.value, "--custom-residual-mode", "the second report is acted on, not skipped as a repeat"));
   assert.equal(form!.getFieldValue("max_model_len"), 8192);
 });
 
@@ -1375,13 +1336,10 @@ test("a selected template's parameters are applied once, its residual arguments 
   // The template's tokens outside the dictionary are shown, but they are the
   // template's: they stay out of the user's argument box, which the server
   // reads as user residual and would otherwise report as a deviation.
-  const argumentBox = screen.getByRole("textbox", {
-    name: deployLocale.advanced.customArgs,
-  }) as HTMLTextAreaElement;
   assert.equal(
-    argumentBox.value,
+    form!.getFieldValue("extra_args") || "",
     "",
-    "the argument box holds only the user's own tokens",
+    "the parameter rows hold only the user's own tokens",
   );
   const templateArgs = screen
     .getByText(deployLocale.launchConfig.templateArgs)
