@@ -43,6 +43,8 @@
   "1",
   "--reasoning-parser",
   "example",
+  "--default-chat-template-kwargs",
+  "{\"kind\":\"example\"}",
   "--tool-call-parser",
   "example",
   "--enable-auto-tool-choice",

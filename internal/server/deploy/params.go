@@ -103,12 +103,18 @@ type LaunchConfig struct {
 	TrustRemote             bool    `json:"trust_remote_code,omitempty"`
 	EnforceEager            *bool   `json:"enforce_eager,omitempty"`
 	ReasoningParser         string  `json:"reasoning_parser,omitempty"`
-	ToolCallParser          string  `json:"tool_call_parser,omitempty"`
-	EnableAutoToolChoice    bool    `json:"enable_auto_tool_choice,omitempty"`
-	LimitMMPerPrompt        string  `json:"limit_mm_per_prompt,omitempty"`
-	MMProcessorKwargs       string  `json:"mm_processor_kwargs,omitempty"`
-	MediaIOKwargs           string  `json:"media_io_kwargs,omitempty"`
-	AllowedLocalMediaPath   string  `json:"allowed_local_media_path,omitempty"`
+	// DefaultChatTemplateKwargs is the entire JSON object carried by
+	// --default-chat-template-kwargs (vLLM and SGLang). The thinking switch, the
+	// effort and any model-specific keys live in one value so the chat template
+	// kwargs never split across form fields. Empty means the flag is not emitted
+	// and the engine keeps its own defaults.
+	DefaultChatTemplateKwargs string `json:"default_chat_template_kwargs,omitempty"`
+	ToolCallParser            string `json:"tool_call_parser,omitempty"`
+	EnableAutoToolChoice      bool   `json:"enable_auto_tool_choice,omitempty"`
+	LimitMMPerPrompt          string `json:"limit_mm_per_prompt,omitempty"`
+	MMProcessorKwargs         string `json:"mm_processor_kwargs,omitempty"`
+	MediaIOKwargs             string `json:"media_io_kwargs,omitempty"`
+	AllowedLocalMediaPath     string `json:"allowed_local_media_path,omitempty"`
 }
 
 // Launch-config validation error codes produced in this package. They are
@@ -118,6 +124,8 @@ const (
 	// ErrorQuickParamJSON reports a json-typed parameter whose value is not
 	// valid JSON. The key param names the form field the error belongs to.
 	ErrorQuickParamJSON = "QUICK_PARAM_JSON_INVALID"
+	// ErrorQuickParamJSONObject reports chat-template kwargs that cannot be read as an object.
+	ErrorQuickParamJSONObject = "QUICK_PARAM_JSON_OBJECT_REQUIRED"
 	// ErrorQuickParamPath reports a path parameter that is not an absolute
 	// non-root container path.
 	ErrorQuickParamPath = "QUICK_PARAM_PATH_INVALID"
@@ -183,6 +191,11 @@ func ValidateLaunchConfigForEngine(engine string, q LaunchConfig) error {
 			return messages.NewProductError(ErrorQuickParamJSON,
 				fmt.Sprintf("%s must be valid JSON", name),
 				map[string]any{"key": name})
+		}
+	}
+	if q.DefaultChatTemplateKwargs != "" {
+		if _, ok := chatTemplateObject(q.DefaultChatTemplateKwargs); !ok {
+			return chatTemplateObjectError()
 		}
 	}
 	if q.AllowedLocalMediaPath != "" {

@@ -469,16 +469,16 @@ type DeployRequest struct {
 	// may carry. Values of a key are alternatives; every key must hold.
 	NodeRequirements map[string][]string `json:"node_requirements,omitempty"`
 	// PlacementStrategy is "spread" (the default) or "binpack".
-	PlacementStrategy  string         `json:"placement_strategy,omitempty"`
-	TargetVendor       string         `json:"target_vendor,omitempty"`
-	NodeUUID           string         `json:"node_uuid"`
-	NodeUUIDs          []string       `json:"node_uuids,omitempty"`
-	Name               string         `json:"name"`
-	ServedName         string         `json:"served_name"`
-	Engine             string         `json:"engine"`
-	Image              string         `json:"image,omitempty"`
-	ContainerOverrides map[string]any `json:"container_overrides,omitempty"`
-	QuickParams        map[string]any `json:"quick_params"`
+	PlacementStrategy  string            `json:"placement_strategy,omitempty"`
+	TargetVendor       string            `json:"target_vendor,omitempty"`
+	NodeUUID           string            `json:"node_uuid"`
+	NodeUUIDs          []string          `json:"node_uuids,omitempty"`
+	Name               string            `json:"name"`
+	ServedName         string            `json:"served_name"`
+	Engine             string            `json:"engine"`
+	Image              string            `json:"image,omitempty"`
+	ContainerOverrides map[string]any    `json:"container_overrides,omitempty"`
+	QuickParams        DeployQuickParams `json:"quick_params"`
 	// QuickParamsUnset is a request-only tombstone. It removes named engine
 	// dictionary keys from template/user launch layers without persisting a
 	// second launch configuration.

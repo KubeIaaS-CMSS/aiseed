@@ -5,14 +5,14 @@ export type DeploymentDraftState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "error"; error: unknown }
-  | { status: "ready"; id: number; draft: DeploymentDraft; deployment?: Deployment };
+  | { status: "ready"; id: number; clone: boolean; draft: DeploymentDraft; deployment?: Deployment };
 
 // useDeploymentDraft reads the draft of the deployment a deploy link opens
 // (edit=<id> or from=<id>) once, and again on reload() - which answers the
 // fresh draft so a caller can lay its own edits over it. The deployment read
 // beside it only labels the page (name, state); the draft alone decides
 // whether the page can open.
-export default function useDeploymentDraft(id: number | undefined) {
+export default function useDeploymentDraft(id: number | undefined, clone = false) {
   const [state, setState] = useState<DeploymentDraftState>(
     id ? { status: "loading" } : { status: "idle" },
   );
@@ -20,11 +20,11 @@ export default function useDeploymentDraft(id: number | undefined) {
 
   const read = useCallback(async (target: number) => {
     const [draft, deployment] = await Promise.all([
-      api.deploymentDraft(target),
+      api.deploymentDraft(target, clone),
       api.deployment(target).catch(() => undefined),
     ]);
-    return { id: target, draft, deployment };
-  }, []);
+    return { id: target, clone, draft, deployment };
+  }, [clone]);
 
   useEffect(() => {
     const mine = ++seq.current;

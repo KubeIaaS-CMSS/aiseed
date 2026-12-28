@@ -204,6 +204,12 @@ var parameterDefinitions = []paramDefinition{
 	{ParamDefinition: ParamDefinition{Key: "rope_scaling", Type: "json", Control: "json", Group: "model"}, Flags: map[string]flagPair{EngineVLLM: {On: "--rope-scaling"}}},
 	{ParamDefinition: ParamDefinition{Key: "trust_remote_code", Type: "boolean", Control: "switch", Group: "model", Default: false}, Flags: map[string]flagPair{EngineVLLM: {On: "--trust-remote-code"}, EngineSGLang: {On: "--trust-remote-code"}}},
 	{ParamDefinition: ParamDefinition{Key: "reasoning_parser", Type: "string", Control: "combobox", Group: "model", Options: technicalOptions(vllmReasoningParsers...), Layout: "quick", Order: 31}, Flags: map[string]flagPair{EngineVLLM: {On: "--reasoning-parser"}, EngineSGLang: {On: "--reasoning-parser"}}, Options: map[string][]ParamOption{EngineSGLang: technicalOptions(sglangReasoningParsers...)}},
+	// vLLM and SGLang both carry the whole chat-template configuration in one
+	// JSON-valued flag. A single dictionary row owns that object - the thinking
+	// switch, the effort and any model-specific keys stay together in one form
+	// field, and the adapter emits the value verbatim (Composed) instead of
+	// rebuilding it.
+	{ParamDefinition: ParamDefinition{Key: paramChatTemplateKwargs, Type: "json", Control: "json", Group: "model", Layout: "quick", Order: 32}, Flags: map[string]flagPair{EngineVLLM: {On: chatTemplateKwargsFlag, Composed: true}, EngineSGLang: {On: chatTemplateKwargsFlag, Composed: true}}},
 	{ParamDefinition: ParamDefinition{Key: "tool_call_parser", Type: "string", Control: "combobox", Group: "model", Options: technicalOptions(vllmToolCallParsers...), Layout: "quick", Order: 30}, Flags: map[string]flagPair{EngineVLLM: {On: "--tool-call-parser"}, EngineSGLang: {On: "--tool-call-parser"}}, Options: map[string][]ParamOption{EngineSGLang: technicalOptions(sglangToolCallParsers...)}},
 	{ParamDefinition: ParamDefinition{Key: "enable_auto_tool_choice", Type: "boolean", Control: "switch", Group: "model", Default: false}, Flags: map[string]flagPair{EngineVLLM: {On: "--enable-auto-tool-choice"}, EngineSGLang: {On: "--enable-auto-tool-choice"}}},
 	{ParamDefinition: ParamDefinition{Key: "limit_mm_per_prompt", Type: "json", Control: "json", Group: "multimodal", MultimodalOnly: true}, Flags: map[string]flagPair{EngineVLLM: {On: "--limit-mm-per-prompt"}}},

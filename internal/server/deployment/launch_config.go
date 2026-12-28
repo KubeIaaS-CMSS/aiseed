@@ -41,17 +41,28 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 	if err != nil {
 		return deploy.Materialized{}, wrapProductError(messages.ErrorExtraArgsInvalid, "extra_args cannot be parsed", map[string]any{"detail": err.Error()}, err)
 	}
-	if err := deploy.ValidateExtraArgsJSON(extra); err != nil {
-		return deploy.Materialized{}, err
-	}
-	command, err := effectiveRequestCommand(req, selection)
+	command, err := effectiveRequestCommand(req, selection.Entrypoint)
 	if err != nil {
 		return deploy.Materialized{}, err
 	}
-	if err := ValidateChangedExtraArgs(engine, extra, command, stored); err != nil {
+	templateArgs := selection.ExtraArgs
+	chatCommand := command
+	if base != nil {
+		templateArgs = deploy.EditPreviewChatTemplateArgs(engine, templateArgs, base.Args.TemplateArgs)
+		if engine == deploy.EngineVLLM || engine == deploy.EngineSGLang {
+			chatCommand, err = effectiveRequestCommand(req, base.TemplateEntrypoint)
+			if err != nil {
+				return deploy.Materialized{}, err
+			}
+		}
+	}
+	if err := ValidateChangedExtraArgs(engine, extra, chatCommand, stored); err != nil {
 		return deploy.Materialized{}, err
 	}
-	templateArgs := selection.ExtraArgs
+	unset := req.QuickParamsUnset
+	if base != nil {
+		unset = deploy.ChatTemplateEditUnsets(engine, *quickBase, req.QuickParams, unset, extra)
+	}
 	// Task intent comes from the current explicit API contract, never a model
 	// name or an architecture guess. A full command/entrypoint remains owned
 	// by its author; only the ordinary engine-generated command gets defaults.
@@ -67,7 +78,7 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 		}
 	}
 	out, err := deploy.Materialize(deploy.MaterializeInput{
-		Engine: engine, Command: &command, Raw: req.QuickParams, Unset: req.QuickParamsUnset, TemplateArgs: templateArgs, ExtraArgs: extra, Cards: cards,
+		Engine: engine, Command: &command, ChatTemplateCommand: &chatCommand, Raw: req.QuickParams, Unset: unset, TemplateArgs: templateArgs, ExtraArgs: extra, Cards: cards,
 		EngineVersion: engineVersion, Base: quickBase,
 	})
 	if err != nil {
@@ -75,7 +86,7 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 	}
 	validationRequest := req
 	if base != nil {
-		edited, removed, err := deploy.EditedParams(engine, *quickBase, req.QuickParams, req.QuickParamsUnset)
+		edited, removed, err := deploy.EditedParams(engine, *quickBase, req.QuickParams, unset)
 		if err != nil {
 			return deploy.Materialized{}, err
 		}
@@ -91,9 +102,12 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 // Create, evaluate and edit share the same historical and manual allowances.
 func ValidateChangedExtraArgs(engine string, args []string, command deploy.EffectiveCommand, stored *deploy.StoredLaunchConfig) error {
 	if !command.InterpretEngineDialect || sameStoredExtraArgs(engine, args, stored) {
-		return nil
+		return deploy.ValidateExtraArgsJSON(args)
 	}
-	return deploy.ValidateExtraArgsForEngine(engine, args)
+	if err := deploy.ValidateCommandExtraArgsJSON(engine, command, args); err != nil {
+		return err
+	}
+	return deploy.ValidateExtraArgsForCommand(engine, command, args)
 }
 
 func sameStoredExtraArgs(engine string, args []string, stored *deploy.StoredLaunchConfig) bool {
@@ -108,12 +122,12 @@ func sameStoredExtraArgs(engine string, args []string, stored *deploy.StoredLaun
 	return err == nil && slices.Equal(previous, args)
 }
 
-func effectiveRequestCommand(req *dto.DeployRequest, selection templateSelection) (deploy.EffectiveCommand, error) {
+func effectiveRequestCommand(req *dto.DeployRequest, templateEntrypoint []string) (deploy.EffectiveCommand, error) {
 	overrides, err := RequestContainerOverrides(req.ContainerOverrides)
 	if err != nil {
 		return deploy.EffectiveCommand{}, err
 	}
-	return deploy.ResolveEffectiveCommand(overrides, selection.Entrypoint)
+	return deploy.ResolveEffectiveCommand(overrides, templateEntrypoint)
 }
 
 // ValidateRequestedLaunchConfig checks what this request stated - its form
@@ -299,13 +313,13 @@ func DeployTargetCards(node *store.Node, placement any) []deploy.CardFacts {
 	return cards
 }
 
-// editLaunchBase keeps the two edit allowances from the same stored row:
-// unchanged fields yield to new arguments, and unchanged historical arguments
-// retain their original engine's validation allowance. It lives for one request.
+// editLaunchBase keeps the stored values and command context needed by an edit
+// preview. It lives for one request.
 type editLaunchBase struct {
-	Deployment *store.Deployment
-	Quick      deploy.LaunchConfig
-	Args       deploy.StoredLaunchConfig
+	Deployment         *store.Deployment
+	Quick              deploy.LaunchConfig
+	Args               deploy.StoredLaunchConfig
+	TemplateEntrypoint []string
 }
 
 // evaluationLaunchBase keeps deployment_id's historical missing-ID behavior:
@@ -326,7 +340,17 @@ func (s *Service) evaluationLaunchBase(id uint) (*editLaunchBase, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &editLaunchBase{Deployment: stored, Quick: quick, Args: deploy.StoredLaunchConfig{Engine: stored.Engine, ExtraArgsText: stored.ExtraArgs}}, nil
+	base := &editLaunchBase{Deployment: stored, Quick: quick, Args: deploy.StoredLaunchConfig{Engine: stored.Engine, ExtraArgsText: stored.ExtraArgs}}
+	engine, _ := deploy.SelectEngine(stored.Engine)
+	if engine != nil && (engine.Name() == deploy.EngineVLLM || engine.Name() == deploy.EngineSGLang) {
+		snapshot, err := planning.DeploymentTemplate(stored)
+		if err != nil {
+			return nil, err
+		}
+		base.Args.TemplateArgs = snapshot.ExtraArgs
+		base.TemplateEntrypoint = snapshot.Entrypoint
+	}
+	return base, nil
 }
 
 // StoredLaunchConfig decodes the typed configuration used by both the edit

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/deploy"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -104,6 +105,17 @@ func deploymentChanges(st *store.Store, dep *store.Deployment, reqs map[string][
 		}
 	}
 	objectChanges("quick_params", dep.QuickParams, next.QuickParams)
+	chatField := "quick_params." + deploy.ChatTemplateKwargsKey
+	if next.CatalogSelectionSnapshot != dep.CatalogSelectionSnapshot && !slices.ContainsFunc(out, func(change dto.DeploymentChange) bool {
+		return change.Field == chatField
+	}) {
+		// The old value may live only in the snapshot. Report its removal
+		// even when the quick_params column itself already has the new value.
+		snapshot, _ := deploy.DecodeCatalogSelection([]byte(dep.CatalogSelectionSnapshot))
+		params, _, _ := deploy.ReverseArgs(dep.Engine, snapshot.ExtraArgs)
+		quick, _ := storedObject(next.QuickParams)
+		add(chatField, restart, params[deploy.ChatTemplateKwargsKey], quick[deploy.ChatTemplateKwargsKey])
+	}
 	if dep.ExtraArgs != next.ExtraArgs {
 		add("extra_args", restart, dep.ExtraArgs, next.ExtraArgs)
 	}

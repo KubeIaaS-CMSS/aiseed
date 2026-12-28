@@ -10,6 +10,32 @@ import (
 // The extra-args text box is shell-lexed, so each case goes through
 // ParseArgsText first: the table states what the user types, not what the
 // validator receives.
+func TestValidateChatTemplateExtraArgsOnlyForKnownServerCommands(t *testing.T) {
+	args := []string{ChatTemplateKwargsFlag, "/model/kwargs.json"}
+	for _, tc := range []struct {
+		name, engine string
+		command      EffectiveCommand
+		wantError    bool
+	}{
+		{"vllm", EngineVLLM, EffectiveCommand{Mode: CommandEngine}, true},
+		{"sglang", EngineSGLang, EffectiveCommand{Mode: CommandEngine}, true},
+		{"sglang serve auto", EngineSGLang, EffectiveCommand{Mode: CommandEngine, Entrypoint: []string{"sglang", "serve"}}, true},
+		{"sglang serve diffusion", EngineSGLang, EffectiveCommand{Mode: CommandEngine, Entrypoint: []string{"sglang", "serve", "--model-type", "diffusion"}}, true},
+		{"callable", EngineCallable, EffectiveCommand{Mode: CommandEngine}, false},
+		{"custom entrypoint", EngineVLLM, EffectiveCommand{Mode: CommandEngine, Entrypoint: []string{"/custom"}}, false},
+		{"manual", EngineVLLM, EffectiveCommand{Mode: CommandManual}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateCommandExtraArgsJSON(tc.engine, tc.command, args); (err != nil) != tc.wantError {
+				t.Fatalf("JSON validation error = %v, want error %t", err, tc.wantError)
+			}
+			if err := ValidateExtraArgsForCommand(tc.engine, tc.command, args); (err != nil) != tc.wantError {
+				t.Fatalf("dictionary validation error = %v, want error %t", err, tc.wantError)
+			}
+		})
+	}
+}
+
 func TestValidateExtraArgsJSON(t *testing.T) {
 	const good = `{"cudagraph_mode":"FULL_DECODE_ONLY"}`
 	for name, tc := range map[string]struct {

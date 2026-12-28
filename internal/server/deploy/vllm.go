@@ -4,6 +4,7 @@
 package deploy
 
 import (
+	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"strconv"
@@ -62,7 +63,7 @@ func (vLLMEngine) Profile() Profile {
 			// not a companion of the tier flag and lands in the quick form's
 			// advanced list on its own.
 			"kv_disk_limit_gib",
-			"reasoning_parser", "tool_call_parser",
+			"reasoning_parser", "tool_call_parser", "default_chat_template_kwargs",
 			"enable_auto_tool_choice", "trust_remote_code", "enforce_eager",
 		},
 	}
@@ -276,6 +277,7 @@ func BuildVLLM(p Params) ResolvedLaunch {
 	if q.ReasoningParser != "" {
 		b.injectDictionary("reasoning_parser", q.ReasoningParser)
 	}
+	injectChatTemplateKwargs(b, q)
 	if q.ToolCallParser != "" {
 		b.injectDictionary("tool_call_parser", q.ToolCallParser)
 	}
@@ -358,4 +360,22 @@ func speculativeConfig(q LaunchConfig) string {
 	}
 	raw, _ := json.Marshal(config)
 	return string(raw)
+}
+
+// injectChatTemplateKwargs emits the single JSON-valued flag verbatim. Shared
+// by vLLM and SGLang: both read the flag spelling from their own dictionary
+// row, so the form owns one object and no adapter rebuilds it (ADR 0020).
+func injectChatTemplateKwargs(b *builder, q LaunchConfig) {
+	if q.DefaultChatTemplateKwargs == "" {
+		return
+	}
+	spec, known := b.dictionary()["default_chat_template_kwargs"]
+	if !known || spec.Flag == "" {
+		return
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(q.DefaultChatTemplateKwargs)); err != nil {
+		return
+	}
+	b.injectKV(spec.Flag, compact.String())
 }

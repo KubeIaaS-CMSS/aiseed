@@ -54,8 +54,8 @@ type DeviceGrant struct {
 	// still voided (DockerRunEnv), so that a container granted no cards
 	// does not get every card its own selection names (ADR 0095).
 	ToolkitNode bool
-	// OffEnv is the off value of each device switch and platform-owned key
-	// the grant's vendor's runtime reads (ADR 0095). A driver
+	// OffEnv is the non-empty off value of each device switch and
+	// platform-owned key the grant's vendor's runtime reads (ADR 0095). A driver
 	// writes it for each key the workload does not state (GrantedEnv), so
 	// that an image's own cannot turn one on; it is part of the grant, not
 	// of the workload's environment.

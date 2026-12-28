@@ -1,5 +1,5 @@
 import { Col, Divider, Row, Typography } from "antd";
-import type { EngineProfile, Model } from "../../api";
+import type { EngineProfile, EvaluateResponse, Model } from "../../api";
 import DeployParamField from "./DeployParamField";
 import { visibleParamSpecs } from "./deployHelpers";
 import { useTranslation } from "react-i18next";
@@ -8,10 +8,12 @@ export default function DeployModelStep({
   profile,
   engine,
   model,
+  chatTemplateKwargs,
 }: {
   profile?: EngineProfile;
   engine: string;
   model?: Model;
+  chatTemplateKwargs?: EvaluateResponse["chat_template_kwargs"];
 }) {
   const { t } = useTranslation("deploy");
   const modelSpecs = visibleParamSpecs(
@@ -30,11 +32,18 @@ export default function DeployModelStep({
     <div>
       <Typography.Title level={4}>{t("modelStep.title")}</Typography.Title>
       <Row gutter={16}>
-        {modelSpecs.map((spec) => (
-          <Col xs={24} md={12} key={spec.key}>
-            <DeployParamField spec={spec} />
-          </Col>
-        ))}
+        {modelSpecs.map((spec) => {
+          const chatTemplate = spec.key === "default_chat_template_kwargs";
+          if (chatTemplate && !chatTemplateKwargs) return null;
+          return (
+            <Col xs={24} md={chatTemplate ? 24 : 12} key={spec.key}>
+              <DeployParamField
+                spec={spec}
+                chatTemplateKwargs={chatTemplate ? chatTemplateKwargs : undefined}
+              />
+            </Col>
+          );
+        })}
       </Row>
       {multimodalSpecs.length > 0 && (
         <>

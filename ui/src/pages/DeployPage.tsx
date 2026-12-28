@@ -78,7 +78,8 @@ export default function DeployPage() {
     [location.search],
   );
   const openID = queryEditID ?? queryFromID;
-  const { state, reload } = useDeploymentDraft(openID);
+  const clone = !queryEditID && !!queryFromID;
+  const { state, reload } = useDeploymentDraft(openID, clone);
   if (!openID) return <DeployForm />;
   if (state.status === "error") {
     const missing = state.error instanceof APIError && state.error.status === 404;
@@ -97,7 +98,7 @@ export default function DeployPage() {
       </div>
     );
   }
-  if (state.status !== "ready" || state.id !== openID) {
+  if (state.status !== "ready" || state.id !== openID || state.clone !== clone) {
     return (
       <div className="deploy-page" aria-busy="true">
         <Typography.Text type="secondary" role="status">

@@ -42,6 +42,9 @@ type MaterializeInput struct {
 	// Command is the final command context for a new request. Nil keeps legacy
 	// callers that have no entrypoint information from making a dialect claim.
 	Command *EffectiveCommand
+	// ChatTemplateCommand is the saved command context for chat-template args
+	// in an edit preview. Other parameters still use Command.
+	ChatTemplateCommand *EffectiveCommand
 	// Raw is the request's quick_params exactly as submitted: whether a key is
 	// present is what makes it explicit, which is why this is not LaunchConfig.
 	Raw map[string]any
@@ -168,11 +171,17 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 			continue
 		}
 		if raw == nil {
+			if key == paramChatTemplateKwargs {
+				return Materialized{}, chatTemplateObjectError()
+			}
 			continue
 		}
 		if canonical, ok := canonicalValue(spec, raw); ok {
 			explicit[key] = canonical
 			continue
+		}
+		if key == paramChatTemplateKwargs && !legacy {
+			return Materialized{}, chatTemplateObjectError()
 		}
 		// Keep the value the caller sent so validation can name it.
 		explicit[key] = raw
@@ -187,16 +196,51 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 	if err != nil {
 		return Materialized{}, err
 	}
-	templateParams, _, templateResidual, _, err := reverseArgs(engine.Name(), templateArgs)
+	// Startup normalization and export verification must preserve the saved argv.
+	templateChatMode, userChatMode := chatTemplateTemplateArgs, chatTemplateUserArgs
+	chatCommand := in.ChatTemplateCommand
+	if chatCommand == nil {
+		chatCommand = in.Command
+	}
+	if legacy || (chatCommand != nil && !chatTemplateCommand(engine.Name(), *chatCommand)) {
+		templateChatMode, userChatMode = chatTemplateOpaqueArgs, chatTemplateOpaqueArgs
+	}
+	templateParams, _, templateResidual, _, err := reverseLaunchArgs(engine.Name(), templateArgs, templateChatMode)
 	if err != nil {
 		return Materialized{}, err
 	}
 	if flag, value, found := firstFlag(in.ExtraArgs, affectedCompositeFlags); found {
 		return Materialized{}, unsetConflict(firstUnsetKeyForFlag(engine.Name(), flag, unset), flag, "extra_args", value)
 	}
-	extraParams, extraFlags, userResidual, _, err := reverseArgs(engine.Name(), in.ExtraArgs)
+	extraParams, extraFlags, userResidual, _, err := reverseLaunchArgs(engine.Name(), in.ExtraArgs, userChatMode)
 	if err != nil {
 		return Materialized{}, err
+	}
+	flag, source := residualChatTemplateFlag(engine.Name(), userResidual), "extra_args"
+	if flag == "" {
+		flag, source = residualChatTemplateFlag(engine.Name(), templateResidual), "template_args"
+	}
+	if flag != "" {
+		if _, removed := unset[paramChatTemplateKwargs]; removed && !legacy {
+			return Materialized{}, unsetConflict(paramChatTemplateKwargs, flag, source, flag)
+		}
+		if value, stated := explicit[paramChatTemplateKwargs]; stated && !legacy && !sameValue(value, base[paramChatTemplateKwargs]) {
+			return Materialized{}, opaqueChatTemplateConflict(flag, source, value)
+		}
+		// Keep both layers in their original form when their meaning still
+		// depends on the engine's parser.
+		if _, stated := templateParams[paramChatTemplateKwargs]; stated {
+			templateParams, _, templateResidual, _, err = reverseLaunchArgs(engine.Name(), templateArgs, chatTemplateOpaqueArgs)
+			if err != nil {
+				return Materialized{}, err
+			}
+		}
+		if _, stated := extraParams[paramChatTemplateKwargs]; stated {
+			extraParams, extraFlags, userResidual, _, err = reverseLaunchArgs(engine.Name(), in.ExtraArgs, chatTemplateOpaqueArgs)
+			if err != nil {
+				return Materialized{}, err
+			}
+		}
 	}
 	for key := range unset {
 		if value, stated := extraParams[key]; stated {

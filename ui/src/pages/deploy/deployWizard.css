@@ -198,6 +198,29 @@
   gap: 8px;
 }
 
+/* The chat-template kwargs value is one JSON box with two merge shortcuts. */
+.deploy-chat-template-kwargs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 720px;
+}
+.deploy-chat-template-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.deploy-chat-template-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.deploy-chat-template-kwargs textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
 .deploy-choice-card {
   display: inline-flex;
   min-height: 42px;

@@ -61,8 +61,19 @@ func jsonValuedFlag(flag string) bool {
 // is left to the engine and the launch checks. The --flag=value spelling is
 // read too.
 func ValidateExtraArgsJSON(args []string) error {
+	return validateExtraArgsJSON(args, false)
+}
+
+func ValidateCommandExtraArgsJSON(engine string, command EffectiveCommand, args []string) error {
+	return validateExtraArgsJSON(args, chatTemplateCommand(engine, command))
+}
+
+func validateExtraArgsJSON(args []string, chatTemplate bool) error {
 	for index := 0; index < len(args); index++ {
 		flag, value, glued := strings.Cut(args[index], "=")
+		if flag == chatTemplateKwargsFlag && !chatTemplate {
+			continue
+		}
 		if !strings.HasPrefix(flag, "--") || !jsonValuedFlag(flag) {
 			continue
 		}

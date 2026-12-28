@@ -1,5 +1,6 @@
 import type { EngineProfile, Node } from "../../api";
 import { deployDraftPayload } from "./deployHelpers";
+import { chatTemplateKwargsKey } from "./chatTemplateKwargsText";
 
 type Obj = Record<string, unknown>;
 
@@ -61,7 +62,10 @@ export function editPayload(
   const storedQuick = isObject(base.request.quick_params) ? base.request.quick_params : {};
   const quick = isObject(body.quick_params) ? body.quick_params : {};
   const unset = new Set(Array.isArray(body.quick_params_unset) ? (body.quick_params_unset as string[]) : []);
-  for (const key of Object.keys(storedQuick)) if (!(key in quick)) unset.add(key);
+  for (const key of Object.keys(storedQuick)) {
+    if (key === chatTemplateKwargsKey && values.command_mode === "manual") continue;
+    if (!(key in quick)) unset.add(key);
+  }
   if (unset.size) body.quick_params_unset = [...unset];
 
   // The form owns tp, pp and the GPU list of a placement; the rest of the

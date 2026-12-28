@@ -62,7 +62,7 @@ func (sglangEngine) Profile() Profile {
 			"max_num_seqs", "max_num_batched_tokens", "enable_prefix_caching",
 			"data_parallel_size",
 			"enable_cache_report",
-			"kv_cache_dtype", "reasoning_parser", "tool_call_parser",
+			"kv_cache_dtype", "reasoning_parser", "tool_call_parser", "default_chat_template_kwargs",
 			"enable_auto_tool_choice", "trust_remote_code", "enforce_eager",
 		},
 	}
@@ -178,6 +178,7 @@ func (sglangEngine) Build(p Params) ResolvedLaunch {
 	if q.ReasoningParser != "" {
 		b.injectDictionary("reasoning_parser", q.ReasoningParser)
 	}
+	injectChatTemplateKwargs(b, q)
 	if q.ToolCallParser != "" {
 		b.injectDictionary("tool_call_parser", q.ToolCallParser)
 	}

@@ -66,6 +66,10 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code.startsWith("TENANT_") || error.code === "QUOTA_EXCEEDED") {
     return t(`tenant:${error.code}`, { ...params, defaultValue: error.fallback || error.code });
   }
+  if (error.code === "LAUNCH_CONFIG_CONFLICT" && params.reason === "raw_chat_template_arg") {
+    const conflict = params.source === "template_args" ? "templateConflict" : "customArgsConflict";
+    return t(`workbench.chatTemplateKwargs.${conflict}`, { ...params, ns: "deploy", defaultValue: error.fallback });
+  }
   if (error.code === "IMAGE_ARCHIVE_LOAD_FAILED") {
     const reason = String(params.reason ?? "load_failed");
     const fallback = t("apiError.IMAGE_ARCHIVE_LOAD_FAILED", {});

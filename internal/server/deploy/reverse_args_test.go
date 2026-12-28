@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -168,5 +169,78 @@ func TestReverseArgsHandlesCacheReportBooleanFlag(t *testing.T) {
 		if len(residual) != 0 || params["enable_cache_report"] != true {
 			t.Fatalf("%s: params=%#v residual=%#v", engine, params, residual)
 		}
+	}
+}
+
+// A catalog spec can spell chat template kwargs one field per dotted flag. The
+// reader must fold those into the same dictionary value as the canonical JSON
+// form, otherwise the template default stays hidden in the residual and is
+// emitted a second time alongside the form value.
+func TestReverseArgsFoldsDottedChatTemplateKwargs(t *testing.T) {
+	args := []string{
+		"--model", "/model",
+		"--default-chat-template-kwargs.thinking=true",
+		"--default-chat-template-kwargs.reasoning_effort=high",
+		"--tensor-parallel-size", "8",
+	}
+	params, extra, err := ReverseArgs(EngineVLLM, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if params["default_chat_template_kwargs"] != `{"reasoning_effort":"high","thinking":true}` {
+		t.Fatalf("default_chat_template_kwargs = %#v, want the whole folded object", params["default_chat_template_kwargs"])
+	}
+	for _, token := range extra {
+		if strings.HasPrefix(token, "--default-chat-template-kwargs") {
+			t.Fatalf("dotted kwargs leaked into residual: %#v", extra)
+		}
+	}
+}
+
+func TestReverseArgsReadsChatTemplateKwargsJSON(t *testing.T) {
+	params, extra, err := ReverseArgs(EngineVLLM, []string{
+		"--default-chat-template-kwargs", `{"enable_thinking":false}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if params["default_chat_template_kwargs"] != `{"enable_thinking":false}` {
+		t.Fatalf("default_chat_template_kwargs = %#v, want the whole JSON object", params["default_chat_template_kwargs"])
+	}
+	if len(extra) != 0 {
+		t.Fatalf("residual = %#v, want empty", extra)
+	}
+}
+
+func TestReverseArgsFollowsVLLMDottedValueTypesAndPrecedence(t *testing.T) {
+	args := []string{
+		"--default-chat-template-kwargs.thinking", "true",
+		"--default-chat-template-kwargs.nested", `{"limit":0.5,"model":"custom"}`,
+		"--default-chat-template-kwargs.nested.limit=1.25",
+		"--default-chat-template-kwargs.nested.big=9007199254740993",
+		"--default-chat-template-kwargs.styles=[0,null]",
+		"--default-chat-template-kwargs.styles+=brief,fast",
+		"--default-chat-template-kwargs", `{"whole":true,"thinking":false}`,
+	}
+	params, extra, err := ReverseArgs(EngineVLLM, args)
+	const want = `{"nested":{"big":9007199254740993,"limit":1.25,"model":"custom"},"styles":[0,null,"brief","fast"],"thinking":true}`
+	if err != nil || params[paramChatTemplateKwargs] != want || len(extra) != 0 {
+		t.Fatalf("params=%v, residual=%v, err=%v; want %s", params, extra, err, want)
+	}
+}
+
+func TestReverseArgsKeepsOpaqueChatTemplateOptions(t *testing.T) {
+	args := []string{chatTemplateKwargsFlag, `{"thinking":true}`, chatTemplateKwargsFlag + ".budget=1k"}
+	params, extra, err := ReverseArgs(EngineVLLM, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(params) != 0 || !reflect.DeepEqual(extra, args) {
+		t.Fatalf("opaque group changed: params=%#v residual=%v", params, extra)
+	}
+	sglangArgs := []string{chatTemplateKwargsFlag + ".thinking", "true"}
+	params, extra, err = ReverseArgs(EngineSGLang, sglangArgs)
+	if err != nil || len(params) != 0 || !reflect.DeepEqual(extra, sglangArgs) {
+		t.Fatalf("SGLang args changed: params=%#v residual=%v err=%v", params, extra, err)
 	}
 }

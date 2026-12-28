@@ -369,6 +369,7 @@
   },
   "param_dict": {
     "data_parallel_size": "--dp-size",
+    "default_chat_template_kwargs": "--default-chat-template-kwargs",
     "dtype": "--dtype",
     "enable_auto_tool_choice": "--enable-auto-tool-choice",
     "enable_cache_report": "--enable-cache-report",
@@ -903,6 +904,30 @@
       ],
       "layout": "quick",
       "order": 31
+    },
+    {
+      "key": "default_chat_template_kwargs",
+      "flag": "--default-chat-template-kwargs",
+      "label": {
+        "en": "Chat Template Params",
+        "zh": "聊天模板参数"
+      },
+      "type": "json",
+      "control": "json",
+      "group": "model",
+      "placeholder": {
+        "en": "{}",
+        "zh": "{}"
+      },
+      "help": {
+        "en": "Maps to the --default-chat-template-kwargs flag (vLLM / SGLang).",
+        "zh": "对应启动参数 --default-chat-template-kwargs（vLLM / SGLang）。"
+      },
+      "engines": [
+        "sglang"
+      ],
+      "layout": "quick",
+      "order": 32
     },
     {
       "key": "tool_call_parser",
@@ -1684,6 +1709,7 @@
     "kv_cache_dtype",
     "reasoning_parser",
     "tool_call_parser",
+    "default_chat_template_kwargs",
     "enable_auto_tool_choice",
     "trust_remote_code",
     "enforce_eager"

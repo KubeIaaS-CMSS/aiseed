@@ -113,6 +113,9 @@ export default function DeployQuickForm({
     () => new Map(specs.map((spec) => [spec.key, spec])),
     [specs],
   );
+  // The whole chat-template value is one JSON field, rendered as its own row
+  // with shortcuts instead of a feature card.
+  const chatTemplateSpec = specMap.get("default_chat_template_kwargs");
   // The dictionary owns the quick surface: layout "quick" rows in their
   // declared order, everything else in the advanced fold. The order buckets
   // are the resource row, the KV tiers, then the feature grid.
@@ -179,7 +182,8 @@ export default function DeployQuickForm({
   const advancedSpecs = specs.filter(
     (spec) =>
       (!quickKeys.has(spec.key) || quickValueFieldKeys.has(spec.key)) &&
-      spec.layout !== "hidden",
+      spec.layout !== "hidden" &&
+      spec.key !== "default_chat_template_kwargs",
   );
   const epValue = Boolean(
     Form.useWatch(epSpec?.key || "__missing_ep", { form, preserve: true }),
@@ -469,6 +473,21 @@ export default function DeployQuickForm({
           </div>
         </div>
       </div>
+
+      {chatTemplateSpec && result?.chat_template_kwargs && (
+        <div className="deploy-workbench-row">
+          <div className="deploy-workbench-label">
+            {t("workbench.chatTemplateKwargs.title")}
+          </div>
+          <div className="deploy-workbench-body">
+            <DeployParamField
+              spec={chatTemplateSpec}
+              chatTemplateKwargs={result.chat_template_kwargs}
+              hideLabel
+            />
+          </div>
+        </div>
+      )}
 
       <div className="deploy-workbench-row">
         <div className="deploy-workbench-label">

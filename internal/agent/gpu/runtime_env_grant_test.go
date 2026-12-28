@@ -46,17 +46,18 @@ func TestDeviceNodeGrantsPinThePlainRuntime(t *testing.T) {
 	}
 }
 
-// A granted launch's grant carries the off value of every device switch and
-// platform-owned key the vendor's runtime reads, for the driver to write
-// where the workload does not state its own (ADR 0095). Card selection keys
-// and runtime options are not among them, nor another vendor's keys.
+// A granted launch's grant carries each non-empty off value of the vendor's
+// device switches and platform-owned keys, for the driver to write where the
+// workload does not state its own (ADR 0095). Empty values are not rendered:
+// Ascend Docker Runtime rejects empty hook parameters. Card selection keys and
+// runtime options are not among them, nor another vendor's keys.
 func TestResolveInjectionCarriesTheVendorsOffValues(t *testing.T) {
 	for _, tc := range []struct {
 		vendor string
 		want   map[string]string
 	}{
 		{"nvidia", map[string]string{"NVIDIA_GDS": "disabled", "NVIDIA_MOFED": "disabled", "NVIDIA_NVSWITCH": "disabled", "NVIDIA_GDRCOPY": "disabled", "NVIDIA_IMEX_CHANNELS": "void"}},
-		{"ascend", map[string]string{"ASCEND_VNPU_SPECS": "", "ASCEND_RUNTIME_OPTIONS": ""}},
+		{"ascend", nil},
 		{"ppu", nil},
 	} {
 		p := &FixedProber{VendorName: tc.vendor}

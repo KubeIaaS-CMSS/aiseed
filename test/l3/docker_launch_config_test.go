@@ -132,7 +132,7 @@ func TestDockerTemplateArgsSplitReachesContainer(t *testing.T) {
 			// straight back - a race that has nothing to do with what is being
 			// proven here.
 			GPUs: `{"vendor":"nvidia"}`,
-			Args: `["--dtype","half","--kv-cache-dtype","fp8","--no-enable-flashinfer-autotune"]`,
+			Args: `["--dtype","half","--kv-cache-dtype","fp8","--no-enable-flashinfer-autotune","--default-chat-template-kwargs.thinking=true","--default-chat-template-kwargs.custom.scale","0.5"]`,
 			Env:  `{}`, PreStartArgv: `[]`,
 		}},
 	}
@@ -156,6 +156,15 @@ func TestDockerTemplateArgsSplitReachesContainer(t *testing.T) {
 	}
 	if got := launchArgValues(argv, "--no-enable-flashinfer-autotune"); len(got) != 1 {
 		t.Errorf("--no-enable-flashinfer-autotune appears %d times, want once verbatim: a flag the dictionary does not know passes through unchanged; argv=%v", len(got), argv)
+	}
+	const chatTemplateFlag = "--default-chat-template-kwargs"
+	if got := launchArgValues(argv, chatTemplateFlag); len(got) != 1 || got[0] != `{"custom":{"scale":0.5},"thinking":true}` {
+		t.Errorf("chat template kwargs=%v, want one normalized object; argv=%v", got, argv)
+	}
+	for _, token := range argv {
+		if strings.HasPrefix(token, chatTemplateFlag+".") {
+			t.Errorf("dotted chat template argument %q remained in argv", token)
+		}
 	}
 	// The alias is the case a text comparison gets wrong: "half" in the spec and
 	// "float16" in the configuration are the same value, so an untouched deploy

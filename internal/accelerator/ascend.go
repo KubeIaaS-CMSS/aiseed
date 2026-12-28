@@ -105,7 +105,8 @@ var ascendVendor = vendorSpec{
 	// Ascend Docker Runtime (mind-cluster ascend-docker-runtime): the card
 	// selection; a vNPU carved on the host and the VIRTUAL/NODRV options,
 	// which the platform owns; the mount lists and links the node's
-	// administrator set up.
+	// administrator set up. The platform-owned keys intentionally declare no
+	// Off value: the runtime rejects an empty parameter during hook injection.
 	runtimeEnv: []RuntimeEnv{
 		{Key: AscendEnvVisibleDevices, Class: RuntimeEnvCardSelection},
 		{Key: "ASCEND_VNPU_SPECS", Class: RuntimeEnvPlatformOwned},

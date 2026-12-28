@@ -63,12 +63,22 @@ func LintArgs(engine string, args []string) []ArgProblem {
 	return problems
 }
 
-// ValidateExtraArgsForEngine judges only user arguments at a request boundary.
+// ValidateExtraArgsForCommand judges only user arguments at a request boundary.
 // A dictionary flag whose value cannot be decoded is an error there, not an
 // advanced passthrough. Unknown flags remain the deployer's escape hatch;
 // catalog and stored argv retain ReverseArgs' lossless reading contract.
-func ValidateExtraArgsForEngine(engine string, args []string) error {
-	problems := LintArgs(engine, args)
+func ValidateExtraArgsForCommand(engine string, command EffectiveCommand, args []string) error {
+	if !slices.Contains(enginenames.DialectNames(), engine) {
+		return nil
+	}
+	mode := chatTemplateUserArgs
+	if !chatTemplateCommand(engine, command) {
+		mode = chatTemplateOpaqueArgs
+	}
+	_, _, _, problems, err := reverseLaunchArgs(engine, args, mode)
+	if err != nil {
+		return err
+	}
 	if len(problems) > 0 {
 		return paramErrorf(ParamFieldExtraArgs, "invalid extra_args: %s", problems[0])
 	}
@@ -141,6 +151,9 @@ func undecodableReason(spec engineParam) string {
 	case "number":
 		return "is not a number"
 	case "json":
+		if spec.Key == paramChatTemplateKwargs {
+			return "is not a JSON object"
+		}
 		return "is not valid JSON"
 	}
 	if spec.Type == "enum" && len(spec.Enum) > 0 {

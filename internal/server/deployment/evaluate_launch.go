@@ -31,6 +31,11 @@ func (r *evaluateState) resolveEngineAndModel() bool {
 		// A draft with an early field error is what the form must fix before a
 		// preview means anything; continuing would only re-report the same
 		// rules from the assembled launch.
+		var modelResolved bool
+		r.resp.ChatTemplateKwargs, modelResolved = r.chatTemplateKwargsControls()
+		if modelResolved && r.excludeDeployment == 0 {
+			r.clearHiddenChatTemplateDraft()
+		}
 		r.writeFieldErrors()
 		return false
 	}
@@ -50,6 +55,7 @@ func (r *evaluateState) resolveEngineAndModel() bool {
 		r.writeFieldErrors()
 		return false
 	}
+	r.resp.ChatTemplateKwargs, _ = r.chatTemplateKwargsControls()
 	r.s.noteHealthCheckableOf(&r.resp, &r.selection, r.model)
 	// A quick registration may not have metadata yet. Keep evaluation and
 	// scheduling usable, but tell clients that the VRAM estimate is incomplete.
@@ -78,7 +84,10 @@ func (r *evaluateState) materializeLaunch() bool {
 	// One materialization decides this deployment's launch configuration. The
 	// preview below, the estimate, and a create submitted from this form all
 	// read the same object.
-	r.launch, err = materializeDeployRequestWithBase(r.eng.Name(), r.req, r.selection, requestTargetCards(r.profileNode, r.req), r.s.requestEngineVersion(r.eng.Name(), r.req, r.selection, r.targetVendor, r.profileNode), r.base)
+	version := r.s.requestEngineVersion(r.eng.Name(), r.req, r.selection, r.targetVendor, r.profileNode)
+	engine := r.eng.Name()
+	clearHiddenDraft := r.clearHiddenChatTemplateDraft()
+	r.launch, err = materializeDeployRequestWithBase(engine, r.req, r.selection, requestTargetCards(r.profileNode, r.req), version, r.base)
 	if r.errs.add(fieldExtraArgs, err) {
 		// ProductErrors that name a key land on that key's control; the
 		// extra-args parse error is the one that starts on the text box.
@@ -93,7 +102,7 @@ func (r *evaluateState) materializeLaunch() bool {
 	if r.base != nil {
 		storedArgs = &r.base.Args
 	}
-	if command, err := effectiveRequestCommand(r.req, r.selection); err == nil && command.InterpretEngineDialect && !sameStoredExtraArgs(r.eng.Name(), submittedExtra, storedArgs) {
+	if command, err := effectiveRequestCommand(r.req, r.selection.Entrypoint); err == nil && command.InterpretEngineDialect && !sameStoredExtraArgs(r.eng.Name(), submittedExtra, storedArgs) {
 		r.resp.Warnings = append(r.resp.Warnings, deploy.ExtraArgsEngineWarnings(r.eng.Name(), r.launch.UserResidual)...)
 	}
 	priority := requestPriorityScheduling(r.req, r.eng.Name(), r.targetVendor, placementPD(r.req) != nil, r.launch.TemplateResidual, r.launch.UserResidual, r.selection.Entrypoint)
@@ -103,15 +112,9 @@ func (r *evaluateState) materializeLaunch() bool {
 		return false
 	}
 	r.resp.EffectiveParams = launchConfigMap(r.quick)
-	// FormValues is the same configuration read as a display instruction: the
-	// effective values plus the argument text after the moved flags left it.
-	// The form sets its fields from this and derives nothing itself.
-	formValues := launchConfigMap(r.quick)
-	formValues["extra_args"] = deploy.FormatArgsText(r.launch.UserResidual)
-	r.resp.FormValues = formValues
+	r.resp.FormValues, r.resp.Moved = r.launchFormValues(submittedExtra, clearHiddenDraft)
 	r.resp.Defaults = &dto.EvaluateDefaults{ModelMount: deploy.DefaultModelMount, MasterPort: deploy.DefaultMasterPort, Engine: deploy.DefaultEngine}
 	r.resp.EngineDecidesParamKeys = r.launch.EngineDecidesParamKeys
-	r.resp.Moved = r.launch.Moved
 	r.resp.TemplateParams = r.launch.TemplateParams
 	r.resp.TemplateResidualArgs = r.launch.TemplateResidual
 	// The form values are already answered, so the deployer sees the share
