@@ -734,6 +734,15 @@ retention_class, created_at
 - 阶段 8 浏览器证据（`source_sha 2bb9da21`，二进制 `a93b10d0…`，`make ui && make server`）：`test/e2e/tenant_switch_boundary.py`（`run_id 20261227t202622z-ab2ad8c1`）PASS，覆盖三 tab 切换、旧 cookie 拒绝、模型/配置/API key 隔离、配额与 grant 管理、身份邀请与本地账号、viewer 只读断言、清理；`--case assistant --locale en`（`20261227t202708z-355a9cb7`）PASS，覆盖草稿清空、他租户会话隐藏、请求无历史、旧 cookie 401、上游凭据隔离与切换中止。归档：`reviews/acceptance-2026-12-28/README.md`、两份 `report.json` 与 `logs/`。
 - 未覆盖与阻塞：阶段 8 矩阵中 deployment/benchmark/storage 同名隔离、跨租户 terminal/proxy、SSE/WS 浏览器级撤权、硬配额并发 HTTP 压测（`TestSchedulingActivityAtFleetScale` 性能预算未在空闲 Linux 复核）、真实重启中任务矩阵、浏览器级审计导出下载与观测查询均未逐格留证；完整 `go test ./...` 与 api 全包 `-race` 未在超时内完成；L3 整条 make 因默认 daemon 上门槛用例返回 2（用例级已通过）。因此本 ADR 状态保持「实施中」。
 
+### 2026-12-28 上午补验与控制器读取审计结论
+
+- 追加提交：`6b307f58`（标注 12-25 历史快照并纠正当前阻塞口径）、`17c0f230` + `8edfd76e`（`test/l3` 按 gzip 压缩后的 `docker save` 字节数衡量 fake-engine 镜像体积，消除 classic/containerd 两种 Docker store 的 tar 差异，不放宽 10 MiB 上限）、`b072f3bf`（扩展浏览器 e2e 覆盖存储隔离与平台名称唯一性、跨租户直接访问拒绝、审计导出分页与摘要完整性及保留期更新恢复、租户日志/指标查询隔离）。
+- `AISEED_TEST_STRICT=1 make test-l3` 在专属 dockerd（`DOCKER_HOST=unix:///tmp/aiseed-e2e.sock`，验证后已停止清理，加载 `alpine:3.20`）下整条 PASS，EXIT=0（`/tmp/s15-l3.log`）；此前失败仅为 classic store 上未压缩 `docker save` 约 11.47 MiB 与 containerd 压缩 blob 6.39 MiB 的度量口径差异。
+- `TestSchedulingActivityAtFleetScale` 在空闲 Linux 上以 `-v` 复核（`/tmp/s9-sched-v.log`，EXIT=0）：504600 事件重放 8.47s（预算 60s）、非缓存请求 77–102ms（预算 2s）、缓存 p95 1.10–4.08ms（预算 200ms）。前述“200µs p95”为笔误，已按代码中的真实预算更正。
+- 浏览器 e2e 在 `b072f3bf` 重跑两份均 PASS（`source_sha b072f3bf`，`run_id 20261228t014309z-6a0ce1cb` / `20261228t014348z-b6d8df4e`），`tenant-switch-boundary-report.json` 新增 `storage-and-direct-access`、`audit-export`（digest `5ebd7bf3…`、6 页 12 条、保留期更新并恢复）、`observability-isolation`（平台日志 403、他租户实例日志 404、指标 200 且为空）三层证据；报告 `missing` 同步收窄。
+- 控制器与 deployment-owned worker 读取审计结论（对应早前“逐项审计 platform maintenance 与 deployment-owned worker 读取”开放项）：image acquisition（`controller/image_acquisition.go`）、cache cleanup（`controller/model_storage.go`、`planning.CachePlanForTenant`）、instance lifecycle（`controller/controller.go`、`units.go`、`storage_cache_events.go`）、sleep/wake 与 failover（`controller/node_failover_drain.go`、`node_failover_plan.go`）在存在 `dep.TenantID` 时均走 `ForTenant` 入口并校验节点 `use` grant；残留的全局 `NodeWithGPUs` 调用仅位于 `dep.TenantID == 0` 旧无租户部署兼容分支，节点级共享缓存清理（`controller/storage_cache.go` 的 `CacheOperation`）本身无租户上下文，属于平台维护路径。该开放项据此关闭，不另留隐式默认租户兜底。
+- 阶段 8 仍未逐格覆盖：真实部署/评测/实例的创建与运行、并发配额 HTTP 压测、SSE/WS 浏览器级撤权即时断开、真实 server 重启中的任务矩阵、助手独立成员撤权/确认卡拒绝/MCP 重新鉴权。ADR 状态保持「实施中」。
+
 ### 2026-12-26 接续快照
 
 仍按安全评审、配额与异步、后台及长连接、ADR 0106、租户 UI、完整门禁六步顺序推进，首期尚未验收完成。
