@@ -806,7 +806,7 @@ retention_class, created_at
 ### 当前验收阻塞
 
 - 12-28 验收证据显示静态门禁、UI 四片、L2 三片及定向 Go/race 已通过；阶段 8 矩阵仍有 7 个“部分”格及助手侧遗漏，不能据此改 ADR 状态。
-- `TestSchedulingActivityAtFleetScale` 的 200µs p95 性能预算尚未在空闲 Linux 上单独复核；不得用放宽预算替代结论。
+- `TestSchedulingActivityAtFleetScale` 的缓存 p95 预算为 200ms（非缓存 2s、重放 60s；`-race` 下分别为 2s/20s/10m），需在空闲 Linux 上以 `-v` 单独复核并归档 p95 数值；不得用放宽预算替代结论。
 - 完整 `go test ./...` 尚未在 Linux 全量重跑；macOS 上的 dGPU/udocker、挂载/PTY 等环境限制不能作为租户逻辑结论。
 - L3 用例在专用 daemon 上已通过，但 `AISEED_TEST_STRICT=1 make test-l3` 默认 daemon 整条仍返回 2；api 全包 `go test -race ./internal/server/api` 两次超时，不能记为全包 race 通过。阶段 8 仍未完成。
 

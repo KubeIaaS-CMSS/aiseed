@@ -16,6 +16,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import traceback
 from urllib.parse import urlsplit
@@ -536,6 +537,132 @@ def verify_local_account_membership(browser, base, admins, tenant_a, tenant_b, s
         page.close()
 
 
+def verify_audit_export_and_retention(active, peer, base, tenant_a, tenant_b, marker, artifacts, report):
+    stage("verify browser-session audit export, integrity and retention")
+    exported, pages = [], 0
+    after_id = 0
+    while True:
+        suffix = f"?limit=2&after_id={after_id}" if after_id else "?limit=2"
+        page = get_json(active, base, AUDIT + "/export" + suffix)
+        check(page["tenant_id"] == tenant_a["tenant_id"], "audit export leaked another tenant id")
+        check(page["algorithm"] == "aiseed.audit.v1" and re.fullmatch(r"[0-9a-f]{64}", page["digest"]),
+              "audit export returned an unexpected digest")
+        check(page["integrity"]["verified"] and page["integrity"].get("first_mismatch_id", 0) == 0,
+              "audit export integrity was not verified")
+        check(not any(secret in json.dumps(page) for secret in artifacts.secrets), "audit export contained a cleartext credential")
+        exported.extend(page["items"])
+        pages += 1
+        if not page["next_after_id"]:
+            break
+        after_id = page["next_after_id"]
+        check(pages <= 50, "audit export pagination did not terminate")
+    full = get_json(active, base, AUDIT + "/export")
+    check(full["digest"] and full["integrity"]["verified"] and len(full["items"]) == len(exported),
+          "full audit export disagreed with paginated export")
+    check(get_json(active, base, AUDIT + "/integrity")["verified"], "tenant audit integrity endpoint failed")
+    peer_events = [row for row in get_json(peer, base, AUDIT)["items"] if row["action"] == "quota.update"]
+    check(len(peer_events) == 1 and json.loads(peer_events[0]["details"]).get("limit") == 5,
+          "peer quota audit fixture missing")
+    check(all(json.loads(row["details"]).get("limit") != 5 for row in exported if row["action"] == "quota.update"),
+          "tenant audit export contained the peer tenant's quota change")
+    retention_path = API + "/audit/retention"
+    check(get_json(active, base, retention_path)["retention_days"] == 0, "unexpected default audit retention")
+    viewer_denied = active.put(base + retention_path, timeout=TIMEOUT_MS, data={"retention_days": -1})
+    check(viewer_denied.status == 400, "invalid audit retention was accepted")
+    changed = active.put(base + retention_path, timeout=TIMEOUT_MS, data={"retention_days": 30})
+    check(changed.status == 200 and changed.json() == {"retention_days": 30}, "audit retention update failed")
+    check(get_json(peer, base, retention_path)["retention_days"] == 30, "retention update did not persist")
+    check("audit_retention" not in get_json(active, base, API + "/settings"), "audit retention leaked into settings")
+    updates = [row for row in get_json(active, base, AUDIT)["items"] if row["action"] == "audit.retention.update"]
+    check(bool(updates), "audit retention change was not audited")
+    restored = active.put(base + retention_path, timeout=TIMEOUT_MS, data={"retention_days": 0})
+    check(restored.status == 200 and restored.json() == {"retention_days": 0}, "audit retention could not be restored")
+    report["evidence"].append({"layer": "audit-export", "pages": pages, "events": len(exported),
+                               "algorithm": full["algorithm"], "digest": full["digest"],
+                               "integrity_verified": True, "peer_events_absent": True,
+                               "retention_updated_and_restored": True})
+    return full["digest"]
+
+
+def verify_observability_isolation(active, base, tenant_b, report):
+    stage("verify browser-session metrics and log scope")
+    logs = get_json(active, base, API + "/logs/search?source=instance")
+    check(logs["items"] == [], "instance log query returned rows without an instance")
+    platform = active.get(base + API + "/logs/search?source=node", timeout=TIMEOUT_MS)
+    check(platform.status == 403 and platform.json()["code"] == "LOGS_TENANT_SCOPE_REQUIRED",
+          "tenant could query platform node logs")
+    unknown = active.get(base + API + "/logs/search?source=instance&instances=other-tenant-instance", timeout=TIMEOUT_MS)
+    check(unknown.status == 404, "foreign instance log query was distinguishable from a missing instance")
+    metrics = active.get(base + API + "/metrics/query?metric=aiseed_gpu_utilization", timeout=TIMEOUT_MS)
+    check(metrics.status == 200, f"tenant metrics query failed: {metrics.status} {metrics.text()}")
+    check(metrics.json()["items"] == [], "tenant metrics query returned series without instances")
+    report["evidence"].append({"layer": "observability-isolation", "instance_logs_empty": True,
+                               "platform_logs_status": platform.status, "foreign_instance_logs_status": unknown.status,
+                               "metrics_status": metrics.status, "metrics_empty": True})
+
+
+def verify_same_name_and_direct_access(active, peer, base, storage_root, marker, tenant_a, tenant_b, artifacts, report):
+    stage("verify storage name uniqueness, storage isolation and cross-tenant direct access")
+    name = marker + "-storage"
+    created = {}
+    for suffix, client in (("-a", active), ("-b", peer)):
+        response = client.post(base + STORAGES, timeout=TIMEOUT_MS, data={
+            "name": name + suffix, "type": "local", "path": str(storage_root / (name + suffix)),
+            "all_nodes": True, "targets": [],
+        })
+        check(response.status == 201, f"storage fixture returned {response.status}")
+        created[response.json()["id"]] = response.json()
+    # Storage names are platform-unique: a second tenant cannot reuse a name
+    # even when the first tenant's storage has no grant to it.
+    duplicate = peer.post(base + STORAGES, timeout=TIMEOUT_MS, data={
+        "name": name + "-a", "type": "local", "path": str(storage_root / (name + "-dup")),
+        "all_nodes": True, "targets": [],
+    })
+    check(duplicate.status == 409, "platform storage name uniqueness was not enforced across tenants")
+    own_id = next(storage_id for storage_id, row in created.items() if row["name"] == name + "-a")
+    peer_id = next(storage_id for storage_id, row in created.items() if row["name"] == name + "-b")
+    check(own_id != peer_id, "storage creation merged two tenants' entries")
+    # A storage becomes visible only through an explicit tenant grant; grant
+    # each tenant exactly its own resource and assert the peer stays hidden.
+    for client, tenant, storage_id in ((active, tenant_a, own_id), (peer, tenant_b, peer_id)):
+        reason = marker + "-solo-storage-" + str(tenant["tenant_id"])
+        headers = {"X-Aiseed-Access-Reason": reason, "X-Correlation-ID": reason}
+        cap = active.post(base + API + "/platform/capabilities", headers=headers, timeout=TIMEOUT_MS, data={
+            "target_tenant_id": tenant["tenant_id"], "action": "tenant.grants.write", "reason": reason,
+        })
+        check(cap.status == 201, "could not authorize solo storage grant")
+        proof = cap.json()["capability"]
+        artifacts.remember(proof)
+        headers["X-Aiseed-Platform-Capability"] = proof
+        granted = active.put(base + f"{API}/platform/tenants/{tenant['tenant_id']}/grants", headers=headers,
+                             timeout=TIMEOUT_MS, data={"resource_type": "storage", "resource_id": storage_id,
+                                                       "actions": ["read", "use"]})
+        check(granted.status == 200, "could not provision solo storage grant")
+    own_rows = get_json(active, base, STORAGES)["items"]
+    peer_rows = get_json(peer, base, STORAGES)["items"]
+    check(any(row["id"] == own_id for row in own_rows) and not any(row["id"] == peer_id for row in own_rows),
+          "storage list exposed the peer tenant's resource")
+    check(any(row["id"] == peer_id for row in peer_rows) and not any(row["id"] == own_id for row in peer_rows),
+          "peer storage list exposed the active tenant's resource")
+    absent = active.get(base + STORAGES + "/4294967295", timeout=TIMEOUT_MS)
+    foreign = active.get(base + STORAGES + f"/{peer_id}", timeout=TIMEOUT_MS)
+    check(foreign.status == absent.status == 404 and foreign.json() == absent.json(),
+          "foreign storage was distinguishable from an absent storage")
+    deleted = active.delete(base + STORAGES + f"/{peer_id}", timeout=TIMEOUT_MS)
+    check(deleted.status == 404, "foreign storage could be deleted")
+    for path in (API + "/instances/4294967295/logs", API + "/nodes/4294967295/terminal",
+                 API + "/deployments/4294967295", API + "/benchmarks/4294967295"):
+        first = active.get(base + path, timeout=TIMEOUT_MS)
+        second = peer.get(base + path, timeout=TIMEOUT_MS)
+        check(first.status in (403, 404) and second.status in (403, 404),
+              f"direct access to {path} was not refused ({first.status}/{second.status})")
+    report["evidence"].append({"layer": "storage-and-direct-access", "storage_ids": [own_id, peer_id],
+                               "platform_storage_name_uniqueness": 409,
+                               "foreign_storage_read_and_delete": 404,
+                               "direct_access_denied_paths": [API + "/instances/{uuid}/logs", API + "/nodes/{uuid}/terminal",
+                                                              API + "/deployments/{id}", API + "/benchmarks/{id}"]})
+
+
 def test_tenant_switch_boundary(play, browser, server, artifacts, report, marker):
     base = server.base
     context = browser.new_context(locale="en-US", timezone_id="UTC", viewport={"width": 1440, "height": 900})
@@ -593,6 +720,9 @@ def test_tenant_switch_boundary(play, browser, server, artifacts, report, marker
         report["evidence"].append({"layer": "authorization", "foreign_model_read_and_delete": 404,
                                    "foreign_key_and_config_delete": 404, "directions": 2})
         verify_local_account_membership(browser, base, (context, setup), first, second, server.storage_root, marker, artifacts, report)
+        verify_same_name_and_direct_access(context.request, setup, base, server.storage_root, marker, first, second, artifacts, report)
+        verify_audit_export_and_retention(context.request, setup, base, first, second, marker, artifacts, report)
+        verify_observability_isolation(context.request, base, second, report)
     finally:
         stage("close provisioning and browser contexts")
         try:

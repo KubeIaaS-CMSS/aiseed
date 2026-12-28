@@ -16,7 +16,7 @@
     "internal/server/api/auth_tenant.go",
     "internal/server/api/auth_tenant_invitations.go"
   ],
-  "required_evidence": ["ui", "request", "persistence", "authorization", "local-accounts", "identity-invitation", "quota-management", "resource-grant-management", "cleanup"],
+  "required_evidence": ["ui", "request", "persistence", "authorization", "local-accounts", "identity-invitation", "quota-management", "resource-grant-management", "storage-and-direct-access", "audit-export", "observability-isolation", "cleanup"],
   "fields": [{
     "field_id": "active_tenant_id",
     "component": "共享控制台 Radio Menu",
@@ -30,8 +30,8 @@
     "5.2": "两次选择分别捕获真实切换 POST 和三个标签刷新请求；独立读取新会话和资源清单。"
   },
   "missing": [
-    "MISSING: 硬配额的运行时准入、其他共享资源授权及其执行效果；本用例只检查限额设置和共享存储授权及其审计隔离",
-    "MISSING: 部署与实例、日志、统计、导出",
+    "MISSING: 硬配额的运行时准入与并发 HTTP 压测；本用例只检查限额设置、共享存储授权和审计隔离",
+    "MISSING: 真实部署/评测/实例的创建与运行、SSE/WS 撤权即时断开、server 重启恢复；存储名称按平台唯一设计（409），本用例覆盖按租户分别授权的存储隔离与对部署/实例/节点端点的跨租户直接访问拒绝",
     "MISSING: 助手会话、内部推理来源、运行状态变化及实际推理",
     "N/A: 此用例只检查注册的模型元数据、令牌管理和外部助手配置，未分配 agent、GPU 或推理运行时"
   ]
