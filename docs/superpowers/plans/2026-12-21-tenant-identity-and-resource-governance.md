@@ -1,5 +1,9 @@
 # 第 9 项：租户、账号与资源治理实施方案
 
+> **当前执行版本：2026-12-28 商用前收口计划。**
+>
+> 本文件前面的章节保留原始设计背景；实际执行顺序以文末“当前执行计划”和“智能体交接上下文”为准。当前只读审查结论是：核心多租户基础已实现，但 ADR 0103/0106 仍未完成商用验收。本文不把未实现行为写成当前能力，也不替代 ADR 的架构决策。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在保留 AISeed 当前单机、单站点和本地管理员体验的前提下，建立可验证的租户隔离、账号身份、租户角色、资源归属、配额准入与审计边界。
@@ -359,3 +363,141 @@ UI 只消费 server 下发的 `actions` 和 `limits`；不能在 TS 中复制角
 每个阶段独立提交并可单独回滚。schema migration 只能向前兼容，down 迁移只在测试数据库验证；生产回滚通过旧二进制读取兼容列和 feature gate，不直接删除 tenant 数据。启用多租户前先以只读审计模式运行归属检查，确认没有 unknown rows、孤立 grant、负 usage 或未带 tenant 的新写入。
 
 在用户确认第 9 项前，本计划保持为设计文档；不得按这些路径创建实体、迁移、路由或 UI。
+
+## 13. 当前执行计划：商用前收口
+
+本节替代前面按“从零设计”的阶段顺序，适用于当前已经有实现的工作树。实施时以 ADR 0103、ADR 0106 和当前代码为准；旧评审中已经关闭的问题不重复修复，已有定向证据不重复运行。
+
+### 13.1 执行规则
+
+1. 先读取 `secrets/tenant-overnight-20261225.md`，核对当前分支、源码 SHA、旧云主机隔离目录、进程和最后一份正式日志。
+2. 只使用旧云主机的既有 SSH 密钥和隔离目录，不覆盖运行中的 server/agent，不在本地 Mac 或新云主机判定 Linux/容器结果。
+3. 每次代码修改后只运行受影响包、对应 UI 测试和新增负例；涉及并发、撤权、恢复或长连接时追加相关包 `-race`。
+4. 只有一个阶段完成、跨越存储/API/UI 边界或修改公共契约时，才运行一次 `make test`；没有源码变化不重复运行完整门禁。
+5. L2、L3 和浏览器 E2E 只在对应阶段完成后集中运行，并记录真实执行数、跳过数和外部阻塞，不能把 `t.Skip` 当成通过。
+6. 不执行 commit/push。每个批次保留源码 manifest、命令、退出码、报告和清理结果。
+
+### 13.2 六阶段和十三个批次
+
+#### 阶段 A：基线和契约（批次 A0）
+
+- 对照 ADR 0103/0106、当前代码和评审报告建立缺口矩阵。
+- 把每个缺口标成“代码缺口”“测试缺口”“环境阻塞”或“已关闭”。
+- 固定本轮源代码 SHA，禁止覆盖已有运行中的验证目录。
+- 输出：`baseline.md`、文件 manifest、未完成清单和批次顺序。
+- 通过条件：所有后续工作都有明确入口、测试和验收证据。
+
+#### 阶段 B：配额契约（批次 B1–B3）
+
+- B1：补齐 `model_storage_bytes`、`concurrent_requests`，贯通 API、usage、审计和 UI。
+- B2：实现 `reserved -> running -> releasing -> released`，删除/缩容/取消/失败/挂起先进入 `releasing`，物理清理完成后才释放。
+- B3：验证并发创建、失败回滚、取消、超时、迟到回执和 server 重启恢复；重复释放不能影响新 reservation。
+- 定向门禁：`store`、`api`、`controller` 配额包；相关包 `-race -timeout 40m`。
+- 阶段出口：ADR 0103 的配额维度、状态机和所有写入口一致，且有并发和恢复证据。
+
+#### 阶段 C：节点平台边界（批次 C1–C3）
+
+- C1：逐项分类 `fs`、`doctor`、`runtime`、`accelerator`、`scheduling`、`recheck`、地址修改、诊断、recovery、token、SSH 等入口。
+- C2：高危操作接入专用 platform capability，绑定会话、操作者、节点、动作、访问理由和 membership version；审计失败时不得执行。
+- C3：复核节点删除预览、关联删除、批量升级的固定快照、停止/释放/续跑和节点凭据恢复。
+- 定向门禁：API/Auth/Store race、Node 22 RTL、宿主机 Chrome 主路径。
+- 阶段出口：所有会影响其他租户工作负载或暴露敏感信息的入口都有授权矩阵、审计和跨租户负例。
+
+#### 阶段 D：后台与共享资源（批次 D1–D3）
+
+- D1：审计 storage cache、model copy/download retry、directory deletion、instance lifecycle、sleep/wake、failover 的 tenant context 传播。
+- D2：镜像 peer sync 同时校验 source node、target node、image 和租户授权；重试前重新校验。
+- D3：复核共享存储删除的 NFS 父子导出、别名路径、并发注册、未知回执和重启恢复；`force` 必须有平台 capability 和审计。
+- 定向门禁：Controller/Store/API race；只复跑失败或新增的用例，不重跑已通过的助手和租户切换批次。
+- 阶段出口：后台任务不会通过裸 ID、旧 grant 或共享物理路径扩大到其他租户。
+
+#### 阶段 E：ADR 0106（批次 E1–E2）
+
+- E1：将 `AssistantBackendReader` 收紧为 tenant-scoped 实例读取；内部来源固定 `deployment_id`，调用时复核 model、实例、能力和生命周期。
+- E2：验证停止、删除、改名、休眠、唤醒、能力撤销、成员撤权、session 变更、MCP re-auth、确认卡和外部模型回归。
+- 定向门禁：AI helper、planning、proxy、API race；助手 UI RTL；英文和中文浏览器 E2E。
+- 阶段出口：内部/外部模型来源互不串用，内部地址、端口和 API key 不泄露，撤权和生命周期错误稳定。
+
+#### 阶段 F：双租户验收和最终门禁（批次 F1–F2）
+
+- F1：浏览器验证同名 Deployment、Benchmark、Storage、API Key、助手配置、served name、日志、指标、审计导出和租户切换。
+- F2：按固定顺序执行最终门禁：
+
+  ```bash
+  make test
+  go test -race -timeout 40m -count=1 ./internal/server/store ./internal/server/api ./internal/server/controller
+  go vet ./...
+  make test-l2
+  AISEED_TEST_STRICT=1 make test-l3
+  python3 test/e2e/tenant_switch_boundary.py --locale en
+  python3 test/e2e/tenant_switch_boundary.py --locale zh
+  make test-fleet-perf-processes
+  ```
+
+- L3 结束后必须统计实际跳过数：
+
+  ```bash
+  go test -tags=docker -v ./test/l3/ | grep -c '^--- SKIP'
+  ```
+
+- 阶段出口：所有关键矩阵格子有真实请求、持久化读取、日志/指标、清理和报告证据；任何超时、缺依赖、磁盘不足或未启动浏览器都单独标为阻塞。
+
+### 13.3 每个批次的固定交付物
+
+每个批次必须在隔离目录生成：
+
+- `source.sha256`：源码和二进制版本；
+- `manifest.sha256`：上传文件清单；
+- `commands.txt`：实际执行的命令；
+- `stage`：当前阶段；
+- `*.exit`：真实退出码；
+- `report.json` 或 `test2json` 输出；
+- `cleanup.log`：进程、容器、挂载点和临时文件清理结果。
+
+没有正式 `exit`、报告或清理记录的批次，不得汇报为通过。
+
+### 13.4 固定汇报格式
+
+```text
+当前阶段：
+当前批次：
+本批目的：
+已修改文件：
+已验证命令：
+PASS / FAIL / SKIP：
+已关闭风险：
+当前阻塞：
+下一批：
+距离商用还剩：
+```
+
+### 13.5 给另一个智能体的可复制交接上下文
+
+将下面内容作为新智能体的第一条任务说明：
+
+```text
+你正在 /Users/shenwei/github/aiseed 继续 AISeed 多租户商用前收口工作。
+
+目标：按照 docs/superpowers/plans/2026-12-21-tenant-identity-and-resource-governance.md 的“当前执行计划：商用前收口”，完成 ADR 0103 和 ADR 0106 的剩余开发与验收。ADR 是契约，未实现内容不能写成当前能力。
+
+硬约束：
+1. 每次开始先读取 secrets/tenant-overnight-20261225.md、git status、当前 HEAD，并核对旧云主机现场。
+2. 只使用旧云主机的既有 SSH 密钥和隔离目录；不在本地 Mac 或新云主机判定 Linux/容器结果。
+3. 不覆盖正在运行的 server/agent/测试目录；只清理本批确认闲置且可重建的临时文件。
+4. 不提交、不推送。
+5. 按批次定向测试；源码没有变化时不重复 make test。
+6. 每个批次必须保存 source SHA、manifest、命令、exit、PASS/FAIL/SKIP、日志和 cleanup 证据。
+
+当前优先级：
+1. 配额契约：model_storage_bytes、concurrent_requests、reserved/running/releasing/released。
+2. 节点高危操作：platform capability、访问理由、审计和负例。
+3. 后台边界：storage cache、model/image sync、directory deletion、sleep/wake、failover 的 tenant context。
+4. AI 助手：tenant-scoped instances、内部 deployment 生命周期、撤权、MCP、确认卡和外部模型回归。
+5. 双租户浏览器矩阵及最终 make/race/vet/L2/L3/规模门禁。
+
+测试策略：先跑受影响包和新增负例；并发、撤权、恢复、长连接变更追加 -race；阶段完成才跑 make test；L2/L3/浏览器只在阶段完成后集中跑，并核对真实跳过数。任何环境失败必须标记 environment-blocked，不能算代码通过。
+
+每次汇报使用：当前阶段、当前批次、本批目的、已修改文件、已验证命令、PASS/FAIL/SKIP、已关闭风险、当前阻塞、下一批、距离商用还剩。
+
+停止条件：用户明确要求停止，或所有 ADR 0103/0106 的关键验收矩阵格子均有真实证据并完成最终门禁。完成前不得把 ADR 状态改为“已实施”。
+```
