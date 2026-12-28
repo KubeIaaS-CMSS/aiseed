@@ -96,15 +96,15 @@
 | 2 | 跨租户直连 | 部分 | e2e 旧 cookie 拒绝、API 负例与 store/API 测试；terminal/proxy 跨租户未在浏览器覆盖 |
 | 3 | 会话与切换 | 通过（浏览器） | 两份 report 的 request/ui/authorization 层 + `reviews/2026-12-27-tenant-governance-run-log.md` |
 | 4 | 撤权即时生效 | 部分 | 单测覆盖 session 撤销/长建立即取消（S5 `provider_testconn_revocation_test.go`、tenant route matrix）；SSE/WS 浏览器级未覆盖 |
-| 5 | 配额硬上限 | 部分 | S4 `quota_fault_test.go`（并发 reservation、写入失败回滚）；未做 200 节点/并发 HTTP 压测，`TestSchedulingActivityAtFleetScale` 性能预算未复核 |
+| 5 | 配额硬上限 | 部分 | S4 `quota_fault_test.go`（并发 reservation、写入失败回滚）+ `8590e499` 并发 HTTP 创建硬上限（12 并发 / limit=3，接受数=3、其余 409 `QUOTA_EXCEEDED`、usage/落库均不超发）；`TestSchedulingActivityAtFleetScale` 性能预算已复核；200 节点 churn 报告仍未做 |
 | 6 | 重启恢复 | 部分 | store/API 单测覆盖重启失败路径与 reservation 恢复；e2e 脚本含 cleanup 退出；真实 server 重启中任务矩阵未执行 |
-| 7 | 审计与导出 | 部分 | S6 store/API 测试（导出分页、租户隔离、篡改检测、保留清理与链锚点）；浏览器级导出下载与清理未覆盖 |
-| 8 | 观测隔离 | 部分 | 单测覆盖 SSE/日志按租户过滤；指标/日志浏览器查询未覆盖 |
+| 7 | 审计与导出 | 通过（浏览器+API） | S6 store/API 测试 + `b072f3bf` e2e `audit-export` 层（6 页 12 条、digest、integrity、retention 更新并恢复），见 `tenant-switch-boundary-report.json` |
+| 8 | 观测隔离 | 通过（浏览器+API） | 单测 + `b072f3bf` e2e `observability-isolation` 层（平台日志 403、他租户实例日志 404、指标 200 且为空），见 `tenant-switch-boundary-report.json` |
 
-## 9. 未完成与阻塞
+## 9. 未完成与阻塞（2026-12-28 11:20 CST 更新）
 
-- 阶段 8 矩阵 §8 中标“部分”的格尚未逐格留证，需补浏览器/端到端用例；ADR-0103 状态因此保持「实施中」。
-- 完整 `go test ./...` / `make test` 未在 Linux 全量重跑（本次覆盖：UI 四片全绿、Go store/api 定向、auth/store/api `-race`、L2 三片、L3、extapi/pluginsdk、静态门禁）；macOS 上既有失败项（dGPU/udocker 原生资产、`/private/var` 软链、PTY、端口占用等）属 darwin 环境限制。
-- `TestSchedulingActivityAtFleetScale` 已在云主机 Linux 上 `go test -count=5` 复核并 EXIT=0（`/tmp/s9-scheduling.log`）；测试本身未输出 p95 明细，仍需将性能统计显式归档后才能关闭该验收项。
-- L3 已在专用 daemon 下重跑：`internal/agent/runtime/docker` 与 `internal/agent/engine` 通过，但 `test/l3` 仍有 `TestFakeEngineImageSmoke` 失败（fake-engine tar 约 10.95 MiB，超过测试 10 MiB 上限），因此整条命令仍未通过；另一次整条运行的 host-gateway 失败已被专用 daemon 配置修复。
-- api 全包 `go test -race ./internal/server/api` 在空闲云主机改用 `-timeout 90m` 仍于 5401.6s 包级超时（停在 `TestApplySlurmClusterErrorsAreCoded/permission`），本机与云主机两次 40m 尝试同样超时；已完成部分 0 DATA RACE、0 用例失败，但**不能记为全包 race 通过**。变更相关范围的定向 `-race`（Tenant/Audit/Route/PlatformLimit/Settings/RouteImpact/AIReader/Grant/Quota/ProviderTest/Metric/Session/Role）已在云主机 PASS 844.9s；auth/store 全包 `-race` 已通过。
+- 阶段 8 矩阵仍有 5 格“部分”：同名隔离 deployment/benchmark/storage（P0-1）、terminal/proxy 跨租户直连（P0-2）、SSE/WS 浏览器级撤权（P0-3）、200 节点 churn（P0-4 余项）、真实 server 重启中任务矩阵（P0-5）、助手独立成员撤权/确认卡拒绝/MCP 重鉴权（P0-8）。ADR-0103 状态因此保持「实施中」，详见 `remaining-todo.md`。
+- Linux 全量 `go test ./...` 三片全绿：`s16-fullgo-1.log` EXIT=0、`s17-fullgo-2.log` EXIT=0、`s17-fullgo-3.log` EXIT=0（新云主机 172.20.229.85，`scripts/go_package_shard.sh 1/3..3/3`）。合并 `origin/multi`（`613c1899`）后的三处回归已修复并提交 `ce58baa8`（聊天模板测试补租户上下文、6 个 vendor profile golden 同步 `default_chat_template_kwargs`、hub 镜像检查测试补节点授权），本地全量 `./internal/server/api` PASS 209.4s。
+- `TestSchedulingActivityAtFleetScale` 已复核并关闭：Linux `-v` 实测缓存 p95 1.10–4.08ms（预算 200ms）、非缓存 77–101ms（预算 2s）、重放 60s 预算，证据 `/tmp/s9-sched-v.log`；ADR 中“200µs”笔误已更正。
+- `AISEED_TEST_STRICT=1 make test-l3` 已在专用 dockerd（`unix:///tmp/aiseed-e2e.sock`，vfs）整条 EXIT=0（`/tmp/s15-l3.log`：`runtime/docker` 10.6s、`test/l3` 347.9s）；fake-engine 体积口径改为压缩后写出字节，坚持 `<10<<20` 预算（`17c0f230`/`8edfd76e`）。
+- api 全包 `-race` 以按首字母六组拆分全部 PASS，0 DATA RACE：`[A-C]` 1005.9s、`[D-F]` 784.9s、`[G-L]` 588.0s、`[M-P]` 886.4s（旧云主机 `s9-race-api-g1..g4.log`）、`[R-S]` 2656.4s（旧云主机 `s9-race-api-g5.log`）、`[T-Z]` 1031.8s（新云主机 `s16-race-g6.log`）。旧云主机 g6 曾因代码同步中间态 `[build failed]`，已在完整工作树复跑通过；auth/store 全包 `-race` 已通过，变更范围定向 `-race` PASS 844.9s。因此 P1-1 关闭（分组覆盖全包，不依赖单一 90m 进程）。
