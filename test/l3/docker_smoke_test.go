@@ -18,6 +18,13 @@ import (
 	"time"
 )
 
+type countingWriter struct{ n *int64 }
+
+func (w countingWriter) Write(p []byte) (int, error) {
+	*w.n += int64(len(p))
+	return len(p), nil
+}
+
 func TestDockerEnvironmentAvailable(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		if os.Getenv("AISEED_TEST_STRICT") == "1" {
@@ -63,14 +70,15 @@ func TestFakeEngineImageSmoke(t *testing.T) {
 	if err := save.Start(); err != nil {
 		t.Fatalf("docker save fake-engine: %v", err)
 	}
-	compressed := gzip.NewWriter(io.Discard)
-	size, copyErr := io.Copy(compressed, archive)
+	var shipped int64
+	compressed := gzip.NewWriter(&countingWriter{n: &shipped})
+	_, copyErr := io.Copy(compressed, archive)
 	closeErr := compressed.Close()
 	if err := save.Wait(); err != nil || copyErr != nil || closeErr != nil {
 		t.Fatalf("docker save fake-engine: wait=%v copy=%v close=%v", err, copyErr, closeErr)
 	}
-	if size == 0 || size >= 10<<20 {
-		t.Fatalf("fake-engine compressed saved image size=%d bytes, want >0 and <10 MiB", size)
+	if shipped == 0 || shipped >= 10<<20 {
+		t.Fatalf("fake-engine compressed saved image size=%d bytes, want >0 and <10 MiB", shipped)
 	}
 	modelDir := t.TempDir()
 	if err := os.WriteFile(modelDir+"/config.json", []byte(`{"model_type":"qwen3"}`), 0o644); err != nil {
