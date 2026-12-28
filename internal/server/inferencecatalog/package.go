@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"aiseed.ai/aiseed/internal/server/inferencecatalog/canonicalgzip"
 	"aiseed.ai/aiseed/pkg/catalogasset"
 )
 
@@ -299,9 +300,7 @@ func packPackage(writer io.Writer, fsys fs.FS) (pkg Package, err error) {
 	sort.Strings(files)
 
 	counted := &countingWriter{writer: writer}
-	gz := gzip.NewWriter(counted)
-	gz.Header.ModTime = time.Unix(0, 0).UTC()
-	gz.Header.OS = 255
+	gz := canonicalgzip.NewWriter(counted)
 	tarWriter := tar.NewWriter(gz)
 	for _, name := range files {
 		data, err := fs.ReadFile(fsys, name)

@@ -104,5 +104,15 @@ Vendor, cloud provider and model organization names and logos shown in the UI
 are trademarks of their respective owners and are used only to identify
 compatible hardware and services.
 
+--------------------------------------------------------------------------------
+In-tree derived Go packages
+--------------------------------------------------------------------------------
+
+internal/server/inferencecatalog/canonicalgzip
+  Derived from the Go standard library compress/gzip and compress/flate
+  (Go 1.26.12) to freeze canonical catalog archive bytes across Go toolchains.
+  Copyright 2009 The Go Authors.
+  License: BSD-3-Clause (internal/server/inferencecatalog/canonicalgzip/LICENSE)
+
 Third-party Go modules and npm packages are listed in go.mod and
 ui/package.json and are distributed under their own licenses.
