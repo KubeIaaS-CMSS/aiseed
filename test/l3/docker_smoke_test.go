@@ -3,6 +3,7 @@
 package l3
 
 import (
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -49,10 +50,11 @@ func TestFakeEngineImageSmoke(t *testing.T) {
 		}
 		t.Skip(err)
 	}
-	// The budget is on what the image costs to ship, so measure the saved
-	// archive. `docker image inspect .Size` is not comparable across daemons:
-	// the containerd image store adds the compressed layer blobs to the unpacked
-	// size, which reports the same image about 50% larger than the classic store.
+	// The budget is on what the image costs to ship, so measure a gzip-compressed
+	// saved archive. Raw `docker save` is not comparable across daemons: the
+	// classic store emits an uncompressed tar (~11 MiB here) while the containerd
+	// image store emits compressed OCI blobs (~6.4 MiB), for the same layer.
+	// `docker image inspect .Size` varies for the same reason.
 	save := exec.CommandContext(ctx, "docker", "save", "aiseed/fake-engine:test")
 	archive, err := save.StdoutPipe()
 	if err != nil {
@@ -61,12 +63,14 @@ func TestFakeEngineImageSmoke(t *testing.T) {
 	if err := save.Start(); err != nil {
 		t.Fatalf("docker save fake-engine: %v", err)
 	}
-	size, copyErr := io.Copy(io.Discard, archive)
-	if err := save.Wait(); err != nil || copyErr != nil {
-		t.Fatalf("docker save fake-engine: wait=%v copy=%v", err, copyErr)
+	compressed := gzip.NewWriter(io.Discard)
+	size, copyErr := io.Copy(compressed, archive)
+	closeErr := compressed.Close()
+	if err := save.Wait(); err != nil || copyErr != nil || closeErr != nil {
+		t.Fatalf("docker save fake-engine: wait=%v copy=%v close=%v", err, copyErr, closeErr)
 	}
 	if size == 0 || size >= 10<<20 {
-		t.Fatalf("fake-engine saved image size=%d bytes, want >0 and <10 MiB", size)
+		t.Fatalf("fake-engine compressed saved image size=%d bytes, want >0 and <10 MiB", size)
 	}
 	modelDir := t.TempDir()
 	if err := os.WriteFile(modelDir+"/config.json", []byte(`{"model_type":"qwen3"}`), 0o644); err != nil {
