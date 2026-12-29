@@ -43,6 +43,52 @@
   ol:not([data-slot]) { list-style: decimal; }
 }
 
+/* 私有云 §3.1：在手写适配层覆盖按钮，不修改 CLI 托管组件与排版 token。
+   link/contentSized 继续使用内容驱动高度，不改变已有换行与交互契约。 */
+[data-slot="button"] {
+  font-size: var(--pc-button-font-size);
+  line-height: var(--pc-button-line-height);
+  border-radius: var(--pc-button-radius);
+  --primary-action: var(--pc-button-primary);
+  --primary-action-hover: var(--pc-button-primary-hover);
+  --primary-action-active: var(--pc-button-primary-active);
+  --fg-on-primary-action: var(--pc-button-inverse);
+  --secondary-action: var(--pc-button-secondary);
+  --secondary-action-hover: var(--pc-button-secondary);
+  --secondary-action-active: var(--pc-button-secondary-active);
+  --destructive-action: var(--pc-button-danger);
+  --destructive-action-hover: var(--pc-button-danger-hover);
+  --destructive-action-active: var(--pc-button-danger-active);
+  --fg-on-destructive-action: var(--pc-button-inverse);
+}
+[data-slot="button"]:is(.h-control-xs, .h-control-sm) { height: var(--pc-button-height-small); }
+[data-slot="button"].h-control-md { height: var(--pc-button-height); }
+[data-slot="button"]:is(.h-control-lg, .h-control-xl) {
+  height: var(--pc-button-height-large);
+  font-size: var(--pc-button-font-size-large);
+}
+[data-slot="button"]:is(.text-fg-default, .text-fg-on-neutral-action) {
+  color: var(--pc-button-secondary-text);
+}
+[data-slot="button"].text-fg-brand { color: var(--pc-button-primary); }
+[data-slot="button"].text-fg-muted { color: var(--pc-button-icon); }
+[data-slot="button"]:not(:disabled):not([data-disabled]):is(.text-fg-default, .text-fg-muted, .text-fg-brand):hover {
+  color: var(--pc-button-primary-hover);
+}
+[data-slot="button"]:not(:disabled):not([data-disabled]):is(.text-fg-default, .text-fg-muted, .text-fg-brand):active {
+  color: var(--pc-button-primary-active);
+}
+[data-slot="button"]:is(:disabled, [data-disabled]) {
+  opacity: 1;
+  color: var(--pc-button-disabled-text);
+  --primary-action: var(--pc-button-primary-disabled);
+  --destructive-action: var(--pc-button-danger-disabled);
+  --secondary-action: var(--pc-button-disabled-bg);
+}
+[data-slot="button"]:is(:disabled, [data-disabled]):is(.text-fg-on-primary-action, .text-fg-on-destructive-action) {
+  color: var(--pc-button-inverse);
+}
+
 /* Code typography is independent of surrounding drawer/heading/body inheritance.
    Do not change html's root size: Zeron's rem scale assumes the browser root. */
 pre,

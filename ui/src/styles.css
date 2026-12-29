@@ -6,6 +6,31 @@
   /* Reference surfaces for vendor artwork contrast. */
   --vendor-logo-light: #fff;
   --assistant-panel-width: 480px;
+  /* 私有云规范 §3.1：按钮专用语义层，不改 pinned Zeron token。 */
+  --pc-button-primary: #1A6AFF;
+  --pc-button-primary-hover: #4787FF;
+  --pc-button-primary-active: #1458D7;
+  --pc-button-primary-disabled: #A3C3FF;
+  --pc-button-inverse: #FFFFFF;
+  --pc-button-secondary: #EFF1F7;
+  --pc-button-secondary-active: #E8F0FF;
+  --pc-button-secondary-text: #3E3F43;
+  --pc-button-disabled-bg: #F5F5F6;
+  --pc-button-disabled-text: #9D9EA9;
+  --pc-button-icon: #5C6A87;
+  --pc-button-danger: #E63A2E;
+  --pc-button-danger-hover: #EB6157;
+  --pc-button-danger-active: #B82E24;
+  --pc-button-danger-disabled: #F5B0AB;
+  --pc-button-dashed-border: #E1E5EE;
+  --pc-button-radius: 4px;
+  --pc-button-font-size: 12px;
+  --pc-button-font-size-large: 14px;
+  --pc-button-line-height: 1.5;
+  --pc-button-height-small: 24px;
+  --pc-button-height: 32px;
+  --pc-button-height-large: 36px;
+  --pc-button-padding: 16px;
   color: var(--fg-muted);
   background: var(--surface-base);
   font-synthesis: none;
