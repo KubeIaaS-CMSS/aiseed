@@ -87,6 +87,44 @@ func TestTenantResourceGrantLifecycleAndExpiry(t *testing.T) {
 	}
 }
 
+func TestRevokingNodeGrantMarksDeploymentForControlledDrain(t *testing.T) {
+	st := newTestStore(t)
+	tenantID := testTenantID(t, st)
+	node, err := st.RegisterNode("drain-node", HashToken("drain-node-token"), "drain-node-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenantID, NodeID: node.ID, Name: "drain", ServedName: "drain", State: DeployActive, Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenantID, node.ID, 1, ResourceTypeNode, []string{GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RevokeTenantResource(tenantID, node.ID, ResourceTypeNode); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.ExpansionBlocked || got.ExpansionBlockReason == "" {
+		t.Fatalf("deployment was not placed into controlled drain: %+v", got)
+	}
+	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); !errors.Is(err, ErrDeploymentExpansionBlocked) {
+		t.Fatalf("scale after grant revocation err=%v", err)
+	}
+	if err := st.ResumeDeploymentScheduling(t.Context(), tenantID, dep.ID, AuditEvent{
+		ActorUserID: 1, ActorTenantID: tenantID, PrincipalKind: "platform_capability",
+		Reason: "verify resumed grant", CorrelationID: "resume-grant-test",
+	}, func(*Store, *Deployment) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+		t.Fatalf("scale after explicit drain clear: %v", err)
+	}
+}
+
 func TestTenantResourceGrantDoesNotCrossTenants(t *testing.T) {
 	st := newTestStore(t)
 	var first Tenant

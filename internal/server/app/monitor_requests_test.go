@@ -99,15 +99,38 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ux.Close() })
 
-	live := func(id uint, limit int) uxrecord.LiveSnapshot { return uxrecord.LiveSnapshot{Waiting: int(id)} }
+	liveCalls := 0
+	live := func(id uint, limit int) uxrecord.LiveSnapshot {
+		liveCalls++
+		return uxrecord.LiveSnapshot{Waiting: int(id)}
+	}
 	src := newRequestSource(st, live, ux)
 	ctx := auth.WithPrincipal(context.Background(), auth.Principal{TenantID: appDefaultTenantID(t, st)})
 
-	if !src.DeploymentExists(dep.ID) || src.DeploymentExists(dep.ID+100) {
-		t.Fatal("DeploymentExists does not follow the store")
+	if !src.DeploymentExists(ctx, dep.ID) {
+		t.Fatal("DeploymentExists hid own deployment")
 	}
-	if got := src.Live(4, 10); got.Waiting != 4 {
+	if got := src.Live(ctx, dep.ID, 10); got.Waiting != int(dep.ID) {
 		t.Fatalf("live = %+v", got)
+	}
+	for _, refused := range []struct {
+		ctx context.Context
+		id  uint
+	}{
+		{ctx, foreignDep.ID},
+		{ctx, dep.ID + 100},
+		{ctx, 0},
+		{context.Background(), dep.ID},
+	} {
+		if src.DeploymentExists(refused.ctx, refused.id) {
+			t.Fatalf("DeploymentExists allowed out-of-scope id %d", refused.id)
+		}
+		if got := src.Live(refused.ctx, refused.id, 10); got.Waiting != 0 || len(got.Requests) != 0 {
+			t.Fatalf("Live returned an out-of-scope snapshot: %+v", got)
+		}
+	}
+	if liveCalls != 1 {
+		t.Fatalf("gateway fetched %d live snapshots, want 1", liveCalls)
 	}
 	from, to := now.Add(-time.Hour).UnixMilli(), now.Add(time.Minute).UnixMilli()
 	records, next, err := src.History(ctx, monitorapi.HistoryQuery{DeploymentID: dep.ID, FromMS: from, ToMS: to, Limit: 2})
@@ -120,6 +143,12 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	cells, err := src.Grid(ctx, dep.ID, uxrecord.GridIO, from, to)
 	if err != nil || len(cells) != 1 || cells[0].N != 3 {
 		t.Fatalf("io grid = %+v, %v", cells, err)
+	}
+	// deploymentID=0 is the tenant aggregate, not a platform aggregate: the
+	// foreign deployment has one request in ux.db but must not affect the grid.
+	aggregateCells, err := src.Grid(ctx, 0, uxrecord.GridIO, from, to)
+	if err != nil || len(aggregateCells) != 1 || aggregateCells[0].N != 3 {
+		t.Fatalf("tenant aggregate grid = %+v, %v", aggregateCells, err)
 	}
 	total, withUsage, withCache, err := src.Coverage(ctx, 0, from, to)
 	if err != nil || total != 3 || withUsage != 3 || withCache != 3 {
@@ -140,6 +169,10 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	if err != nil || len(found) != 3 || found[0].ID != "r0" || found[0].Trace.Trace != trace {
 		t.Fatalf("lookup = %+v, %v", found, err)
 	}
+	foreignFound, err := src.Lookup(ctx, monitorapi.LookupQuery{RequestID: "foreign", FromMS: from, ToMS: to})
+	if err != nil || len(foreignFound) != 0 {
+		t.Fatalf("foreign request lookup = %+v, %v", foreignFound, err)
+	}
 	found, err = src.Lookup(ctx, monitorapi.LookupQuery{RequestID: "r2", FromMS: from, ToMS: to})
 	if err != nil || len(found) != 1 || found[0].ID != "r2" {
 		t.Fatalf("lookup by id = %+v, %v", found, err)
@@ -159,6 +192,10 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	if refused[0] != want {
 		t.Fatalf("rejection round trip = %+v, want %+v", refused[0], want)
 	}
+	foreignRefused, err := src.LookupRejections(ctx, monitorapi.LookupQuery{RequestID: "foreign-gw", FromMS: from, ToMS: to})
+	if err != nil || len(foreignRefused) != 0 {
+		t.Fatalf("foreign rejection lookup = %+v, %v", foreignRefused, err)
+	}
 	if _, err := src.LookupRejections(ctx, monitorapi.LookupQuery{TraceID: trace, FromMS: from, ToMS: to}); !errors.Is(err, monitorapi.ErrBadHistoryQuery) {
 		t.Fatalf("rejection trace lookup err = %v", err)
 	}
@@ -174,12 +211,12 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	if err := st.DeleteDeployment(gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	got := src.DeploymentNames([]uint{dep.ID, gone.ID, dep.ID + 100})
+	got := src.DeploymentNames(ctx, []uint{dep.ID, gone.ID, foreignDep.ID, dep.ID + 100})
 	if len(got) != 2 || got[dep.ID] != (monitorapi.DeploymentName{Name: "chat-served"}) || got[gone.ID] != (monitorapi.DeploymentName{Name: "old-served", Deleted: true}) {
 		t.Fatalf("deployment names = %v", got)
 	}
 
-	names := src.KeyNames()
+	names := src.KeyNames(ctx)
 	if names[key.ID] != "chat-app" {
 		t.Fatalf("names = %v", names)
 	}
@@ -187,12 +224,17 @@ func TestRequestSourceReadsTheRequestStore(t *testing.T) {
 	if _, err := st.CreateAPIKey("batch", 0); err != nil {
 		t.Fatal(err)
 	}
-	if len(src.KeyNames()) != len(names) {
+	if len(src.KeyNames(ctx)) != len(names) {
 		t.Fatal("names refreshed before the TTL")
 	}
 	src.namesAt = time.Time{}
-	if len(src.KeyNames()) != len(names)+1 {
+	if len(src.KeyNames(ctx)) != len(names)+1 {
 		t.Fatal("names not refreshed after the TTL")
+	}
+	foreignCtx := auth.WithPrincipal(context.Background(), auth.Principal{TenantID: foreignTenant.ID})
+	foreignNames := src.KeyNames(foreignCtx)
+	if foreignNames[key.ID] != "" || foreignNames[foreignKeys[0].ID] != "foreign-key" {
+		t.Fatalf("foreign key names = %v", foreignNames)
 	}
 }
 

@@ -11,13 +11,22 @@ import (
 	"aiseed.ai/aiseed/internal/proto"
 )
 
+func runtimeFailureDeployment(t *testing.T, s *Store) uint {
+	t.Helper()
+	dep, err := s.CreateDeployment(testDeploymentTenant(t, s, &Deployment{Name: "runtime-failure", ServedName: "runtime-failure", State: "active"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dep.ID
+}
+
 // The server fails an instance only with a reason: SetInstanceState refuses
 // the failed state, SetInstanceFailed refuses an empty code, and a failure
 // it records is stored whole and goes on the timeline event next to the
 // detail. A later transition clears it.
 func TestSetInstanceFailedRequiresAndRecordsItsReason(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.CreateInstance(&Instance{UUID: "server-failed", DeploymentID: 3, State: proto.InstPending}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "server-failed", DeploymentID: runtimeFailureDeployment(t, s), State: proto.InstPending}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetInstanceState("server-failed", proto.InstFailed, "no reason"); !errors.Is(err, ErrFailedNeedsReason) {
@@ -73,8 +82,9 @@ func TestSetInstanceFailedRequiresAndRecordsItsReason(t *testing.T) {
 // its phase, which is what holds its GPU claim.
 func TestServerFailureDoesNotKeepTheStartsProgressPhase(t *testing.T) {
 	s := newTestStore(t)
+	depID := runtimeFailureDeployment(t, s)
 	for _, uuid := range []string{"leader", "asleep"} {
-		if _, err := s.CreateInstance(&Instance{UUID: uuid, DeploymentID: 3, State: proto.InstPending}); err != nil {
+		if _, err := s.CreateInstance(&Instance{UUID: uuid, DeploymentID: depID, State: proto.InstPending}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -183,7 +193,7 @@ func TestOldAgentPortRefusalReadsAsItsCode(t *testing.T) {
 // of the ended phase is on the failure's own event.
 func TestServerFailureEventSummarizesThePhaseItEnds(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.CreateInstance(&Instance{UUID: "leader", DeploymentID: 3, State: proto.InstPending}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "leader", DeploymentID: runtimeFailureDeployment(t, s), State: proto.InstPending}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpdateInstanceStatus(proto.InstanceStatus{UUID: "leader", State: proto.InstStarting, Phase: proto.PhaseContainerUnpack, Progress: 0.4, BytesDone: 40, BytesTotal: 100}); err != nil {
@@ -214,7 +224,7 @@ func TestServerFailureEventSummarizesThePhaseItEnds(t *testing.T) {
 // keeps its sleep phase, which is what holds its GPU claim.
 func TestServerFailureKeepsASleepReportedAfterTheRowWasRead(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.CreateInstance(&Instance{UUID: "racing", DeploymentID: 3, State: proto.InstPending}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "racing", DeploymentID: runtimeFailureDeployment(t, s), State: proto.InstPending}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpdateInstanceStatus(proto.InstanceStatus{UUID: "racing", State: proto.InstRunning, Phase: proto.PhaseHealthCheck}); err != nil {

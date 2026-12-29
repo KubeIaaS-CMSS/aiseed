@@ -51,6 +51,7 @@ type fakePrefill struct {
 	bodies   []map[string]any
 	traces   []string // the traceparent of each call
 	engineID string
+	observed func()
 	// cached is the prompt its prefix cache served; vLLM with
 	// --enable-prompt-tokens-details reports it (captured on gpu3: 0 on a
 	// new prompt, 880 of 888 on a repeat).
@@ -63,8 +64,11 @@ func (f *fakePrefill) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.bodies = append(f.bodies, body)
 	f.traces = append(f.traces, r.Header.Get("traceparent"))
-	mode := f.mode
+	mode, observed := f.mode, f.observed
 	f.mu.Unlock()
+	if observed != nil {
+		observed()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	switch mode {
 	case "500":
@@ -107,10 +111,11 @@ func (f *fakePrefill) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // reports its own cache, nothing here. A stream carries usage when asked
 // for it, a plain reply always.
 type fakeDecode struct {
-	mu     sync.Mutex
-	bodies []map[string]any
-	paths  []string
-	traces []string // the traceparent of each call
+	mu          sync.Mutex
+	bodies      []map[string]any
+	paths       []string
+	traces      []string // the traceparent of each call
+	prefillSeen <-chan struct{}
 }
 
 func (f *fakeDecode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +125,18 @@ func (f *fakeDecode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.bodies = append(f.bodies, body)
 	f.traces = append(f.traces, r.Header.Get("traceparent"))
 	f.paths = append(f.paths, r.URL.Path)
+	prefillSeen := f.prefillSeen
 	f.mu.Unlock()
+	if prefillSeen != nil {
+		select {
+		case <-prefillSeen:
+		case <-r.Context().Done():
+			return
+		case <-time.After(5 * time.Second):
+			http.Error(w, "prefill did not reach the engine", http.StatusGatewayTimeout)
+			return
+		}
+	}
 	cached := 0
 	if kv, _ := body["kv_transfer_params"].(map[string]any); kv["do_remote_prefill"] == true {
 		cached = 1036

@@ -1,15 +1,63 @@
 package api
 
 import (
+	"fmt"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/api/dto"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+func TestMetricsQueryScopesServerRoutingCounters(t *testing.T) {
+	st := managementSessionTestStore(t)
+	otherTenant, err := st.CreateTenant("other-metrics", "Other metrics", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(tenantID uint, name string) string {
+		t.Helper()
+		dep, err := st.CreateDeployment(&store.Deployment{TenantID: tenantID, Name: name, ServedName: name})
+		if err != nil {
+			t.Fatalf("create %s deployment: %v", name, err)
+		}
+		if _, err := st.CreateInstance(&store.Instance{UUID: name + "-replica", DeploymentID: dep.ID, State: proto.InstRunning}); err != nil {
+			t.Fatalf("create %s instance: %v", name, err)
+		}
+		return strconv.FormatUint(uint64(dep.ID), 10)
+	}
+	own, foreign := create(1, "owned"), create(otherTenant.ID, "foreign")
+	point := func(deployment, instance string, count float64) dto.MonitorSeries {
+		labels := map[string]string{"node": "server"}
+		if deployment != "" {
+			labels["deployment"] = deployment
+		}
+		if instance != "" {
+			labels["instance"] = instance
+		}
+		return dto.MonitorSeries{Labels: labels, Points: []dto.Point{{1000, count}}}
+	}
+	h := newMetricsQueryHandler(func(string, int64, int64, int64) ([]dto.MonitorSeries, error) {
+		return []dto.MonitorSeries{
+			point(own, "owned-replica", 7),
+			point(foreign, "foreign-replica", 9),
+			point(own, "foreign-replica", 11),
+			point("", "", 17),
+		}, nil
+	})
+	h.d.Store = st
+	rec := httptest.NewRecorder()
+	h.metricsQuery(rec, tenantHTTPRequest("GET", "/api/v1/metrics/query?metric=aiseed_proxy_routed_total", nil))
+	want := fmt.Sprintf(`{"items":[{"labels":{"deployment":%q,"deployment_name":"owned","instance":"owned-replica","node":"server"},"points":[[1000,7]]}],"total":1}`, own)
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != 200 || got != want {
+		t.Fatalf("routing counters = %d\n got %s\nwant %s", rec.Code, got, want)
+	}
+}
 
 // newMetricsQueryHandler builds a handler whose MetricsQuery dependency only
 // records the parsed window so tests can assert handler-side parameter rules.

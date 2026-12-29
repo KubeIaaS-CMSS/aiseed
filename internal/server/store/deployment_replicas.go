@@ -29,6 +29,9 @@ func (s *Store) ScaleDeploymentReplicas(id uint, from, replicas int, drain []str
 			}
 			return err
 		}
+		if dep.ExpansionBlocked && replicas > dep.Replicas {
+			return ErrDeploymentExpansionBlocked
+		}
 		result := tx.Model(&Deployment{}).Where("id = ? AND replicas = ?", id, from).Update("replicas", replicas)
 		if result.Error != nil {
 			return result.Error
@@ -71,11 +74,14 @@ type ReplicaUnitsPatch struct {
 func (s *Store) SetDeploymentReplicaUnits(id uint, patch ReplicaUnitsPatch) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var dep Deployment
-		if err := tx.Select("id", "node_id", "tenant_id", "n_nodes", "CPULimitMillis", "MemoryLimitBytes", "VRAMLimitBytes").First(&dep, id).Error; err != nil {
+		if err := tx.Select("id", "node_id", "tenant_id", "n_nodes", "replicas", "expansion_blocked", "CPULimitMillis", "MemoryLimitBytes", "VRAMLimitBytes").First(&dep, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
 			return err
+		}
+		if dep.ExpansionBlocked && patch.Replicas > dep.Replicas {
+			return ErrDeploymentExpansionBlocked
 		}
 		updates := map[string]any{"placement": patch.Placement, "node_ids": patch.NodeIDs, "node_id": patch.NodeID, "replicas": patch.Replicas}
 		if dep.NodeID != patch.NodeID {

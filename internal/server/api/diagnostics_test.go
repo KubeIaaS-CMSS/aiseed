@@ -14,6 +14,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/debuglog"
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/diagnostics"
 	"aiseed.ai/aiseed/internal/server/store"
@@ -70,6 +71,19 @@ func TestDebugSessionRoutes(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		return rec.Code, rec.Body.String()
 	}
+	readCapability := platformTestCapability(t, router, admin, auth.PlatformDiagnosticsRead, 0, "diagnostics route test")
+	writeCapability := platformTestCapability(t, router, admin, auth.PlatformDiagnosticsWrite, 0, "diagnostics route test")
+	platformCall := func(token, capability, method, body string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/v1/diagnostics/debug-session", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Aiseed-Platform-Capability", capability)
+		req.Header.Set("X-Aiseed-Access-Reason", "diagnostics route test")
+		req.Header.Set("X-Correlation-ID", "diagnostics-route-test")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
 	const limits = `"limits":{"default_duration_seconds":600,"min_duration_seconds":60,"max_duration_seconds":3600,"default_max_bytes":10737418240,"max_max_bytes":53687091200,"node_max_bytes":209715200,"request_max_bytes":16777216,"keep_days":7}`
 
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
@@ -80,8 +94,11 @@ func TestDebugSessionRoutes(t *testing.T) {
 			t.Fatalf("member %s = %d", method, code)
 		}
 	}
-	if code, body := call(admin, http.MethodGet, ""); code != http.StatusOK || strings.TrimSpace(body) != `{"session":null,`+limits+`}` {
+	if code, body := platformCall(admin, readCapability, http.MethodGet, ""); code != http.StatusOK || strings.TrimSpace(body) != `{"session":null,`+limits+`}` {
 		t.Fatalf("before any session = %d %s", code, body)
+	}
+	if code, _ := call(admin, http.MethodGet, ""); code != http.StatusBadRequest {
+		t.Fatalf("missing platform evidence = %d", code)
 	}
 	for body, want := range map[string]string{
 		`nope`:                         `"code":"DEBUG_SESSION_INVALID"`,
@@ -91,12 +108,12 @@ func TestDebugSessionRoutes(t *testing.T) {
 		`{"deployment_ids":[99]}`:      `"code":"DIAGNOSTICS_SCOPE_UNKNOWN","error":"no such deployment","params":{"id":"99"}`,
 		`{"node_uuids":["not-there"]}`: `"params":{"id":"not-there"}`,
 	} {
-		if code, got := call(admin, http.MethodPost, body); code != http.StatusBadRequest || !strings.Contains(got, want) {
+		if code, got := platformCall(admin, writeCapability, http.MethodPost, body); code != http.StatusBadRequest || !strings.Contains(got, want) {
 			t.Fatalf("POST %s = %d %s", body, code, got)
 		}
 	}
 
-	code, body := call(admin, http.MethodPost, `{"duration_seconds":120,"max_bytes":1048576,"node_uuids":["`+node.UUID+`"]}`)
+	code, body := platformCall(admin, writeCapability, http.MethodPost, `{"duration_seconds":120,"max_bytes":1048576,"node_uuids":["`+node.UUID+`"]}`)
 	if code != http.StatusCreated {
 		t.Fatalf("start = %d %s", code, body)
 	}
@@ -116,13 +133,13 @@ func TestDebugSessionRoutes(t *testing.T) {
 	if deps, _ := json.Marshal(s["deployment_ids"]); string(deps) != `[]` {
 		t.Fatalf("deployment_ids = %s", deps)
 	}
-	if code, got := call(admin, http.MethodPost, `{}`); code != http.StatusConflict || !strings.Contains(got, `"code":"DEBUG_SESSION_OPEN"`) {
+	if code, got := platformCall(admin, writeCapability, http.MethodPost, `{}`); code != http.StatusConflict || !strings.Contains(got, `"code":"DEBUG_SESSION_OPEN"`) {
 		t.Fatalf("second start = %d %s", code, got)
 	}
-	if code, got := call(admin, http.MethodDelete, ""); code != http.StatusOK || !strings.Contains(got, `"open":false,"ended":"stopped","ended_at":"`) {
+	if code, got := platformCall(admin, writeCapability, http.MethodDelete, ""); code != http.StatusOK || !strings.Contains(got, `"open":false,"ended":"stopped","ended_at":"`) {
 		t.Fatalf("stop = %d %s", code, got)
 	}
-	if code, got := call(admin, http.MethodDelete, ""); code != http.StatusOK || !strings.Contains(got, `"ended":"stopped"`) {
+	if code, got := platformCall(admin, writeCapability, http.MethodDelete, ""); code != http.StatusOK || !strings.Contains(got, `"ended":"stopped"`) {
 		t.Fatalf("second stop answers the last session = %d %s", code, got)
 	}
 	if code, _ := call(admin, http.MethodPut, `{}`); code != http.StatusMethodNotAllowed {
@@ -133,6 +150,10 @@ func TestDebugSessionRoutes(t *testing.T) {
 	router = Router(Deps{Store: st, AuthSigner: signer})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/debug-session", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer "+admin)
+	capability := platformTestCapability(t, router, admin, auth.PlatformDiagnosticsWrite, 0, "diagnostics unavailable test")
+	req.Header.Set("X-Aiseed-Platform-Capability", capability)
+	req.Header.Set("X-Aiseed-Access-Reason", "diagnostics unavailable test")
+	req.Header.Set("X-Correlation-ID", "diagnostics-unavailable-test")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"DIAGNOSTICS_UNAVAILABLE"`) {
@@ -180,6 +201,19 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		return rec
 	}
+	readCapability := platformTestCapability(t, router, admin, auth.PlatformDiagnosticsRead, 0, "diagnostics bundle test")
+	writeCapability := platformTestCapability(t, router, admin, auth.PlatformDiagnosticsWrite, 0, "diagnostics bundle test")
+	platformCall := func(token, capability, method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Aiseed-Platform-Capability", capability)
+		req.Header.Set("X-Aiseed-Access-Reason", "diagnostics bundle test")
+		req.Header.Set("X-Correlation-ID", "diagnostics-bundle-test")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
 	for _, r := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/diagnostics/bundles"}, {http.MethodPost, "/api/v1/diagnostics/bundles"},
 		{http.MethodGet, "/api/v1/diagnostics/bundles/x"}, {http.MethodGet, "/api/v1/diagnostics/bundles/x/download"},
@@ -191,7 +225,7 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 			t.Fatalf("member %s %s = %d", r.method, r.path, rec.Code)
 		}
 	}
-	if rec := call(admin, http.MethodGet, "/api/v1/diagnostics/bundles", ""); rec.Code != http.StatusOK ||
+	if rec := platformCall(admin, readCapability, http.MethodGet, "/api/v1/diagnostics/bundles", ""); rec.Code != http.StatusOK ||
 		strings.TrimSpace(rec.Body.String()) != `{"bundles":[],"limits":{"default_window_seconds":3600,"max_window_seconds":604800,"max_nodes":64,"max_instances":64,"keep_days":7}}` {
 		t.Fatalf("empty list = %d %s", rec.Code, rec.Body.String())
 	}
@@ -202,11 +236,11 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 		`{"from":"2026-11-02T00:00:00Z","to":"2026-11-01T00:00:00Z"}`: `"params":{"field":"window","max":604800}`,
 		`{"deployment_ids":[42]}`:                                     `"code":"DIAGNOSTICS_SCOPE_UNKNOWN"`,
 	} {
-		if rec := call(admin, http.MethodPost, "/api/v1/diagnostics/bundles", body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+		if rec := platformCall(admin, writeCapability, http.MethodPost, "/api/v1/diagnostics/bundles", body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("POST %s = %d %s", body, rec.Code, rec.Body.String())
 		}
 	}
-	rec := call(admin, http.MethodPost, "/api/v1/diagnostics/bundles", `{"doctor":false}`)
+	rec := platformCall(admin, writeCapability, http.MethodPost, "/api/v1/diagnostics/bundles", `{"doctor":false}`)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body.String())
 	}
@@ -221,7 +255,7 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		rec = call(admin, http.MethodGet, "/api/v1/diagnostics/bundles/"+started.ID, "")
+		rec = platformCall(admin, readCapability, http.MethodGet, "/api/v1/diagnostics/bundles/"+started.ID, "")
 		if strings.Contains(rec.Body.String(), `"state":"ready"`) {
 			break
 		}
@@ -233,15 +267,15 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"requested_by":"admin"`) || !strings.Contains(rec.Body.String(), `{"id":"server_log","path":"server/aiseed-server.log","status":"pass","bytes":`) {
 		t.Fatalf("bundle = %s", rec.Body.String())
 	}
-	rec = call(admin, http.MethodGet, "/api/v1/diagnostics/bundles/"+started.ID+"/download", "")
+	rec = platformCall(admin, readCapability, http.MethodGet, "/api/v1/diagnostics/bundles/"+started.ID+"/download", "")
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/gzip" ||
 		rec.Header().Get("Content-Disposition") != `attachment; filename="aiseed-diagnostics-`+started.ID+`.tar.gz"` || rec.Body.Len() == 0 {
 		t.Fatalf("download = %d %v", rec.Code, rec.Header())
 	}
-	if rec := call(admin, http.MethodGet, "/api/v1/diagnostics/bundles/nope/download", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"DIAGNOSTICS_BUNDLE_NOT_FOUND","error":"no such diagnostics collection ready to download","params":{"bundle":"nope"}`) {
+	if rec := platformCall(admin, readCapability, http.MethodGet, "/api/v1/diagnostics/bundles/nope/download", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"DIAGNOSTICS_BUNDLE_NOT_FOUND","error":"no such diagnostics collection ready to download","params":{"bundle":"nope"}`) {
 		t.Fatalf("missing download = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := call(admin, http.MethodGet, "/api/v1/diagnostics/bundles", ""); !strings.Contains(rec.Body.String(), `"id":"`+started.ID+`"`) {
+	if rec := platformCall(admin, readCapability, http.MethodGet, "/api/v1/diagnostics/bundles", ""); !strings.Contains(rec.Body.String(), `"id":"`+started.ID+`"`) {
 		t.Fatalf("list = %s", rec.Body.String())
 	}
 }

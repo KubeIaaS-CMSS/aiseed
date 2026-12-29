@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/store"
 )
 
 // The KV disk tier is the first managed mount the container writes to, and the
@@ -23,6 +24,11 @@ import (
 // container.
 func TestDockerKVDiskOffloadMountsAWritableManagedDirectory(t *testing.T) {
 	fixture := newV4DockerFixture(t, "kv-disk")
+	// Keep this mount test independent of the size of the host filesystem.
+	// Admission still checks the actual disk, including the 2 GiB tier.
+	if err := fixture.env.Store().SetStoragePolicy(store.StoragePolicy{ReserveFreeBytes: 1 << 30}); err != nil {
+		t.Fatal(err)
+	}
 	depID, instance := fixture.createDeployment(t, map[string]any{
 		"image": fixture.imageRef, "served_name": "l3-kv-disk",
 		"quick_params": map[string]any{

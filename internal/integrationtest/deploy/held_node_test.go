@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
+	"aiseed.ai/aiseed/internal/testenv/apiwire"
 )
 
 // siteHold holds every node out of scheduling once switched on, the way a
@@ -57,8 +59,12 @@ func TestAHeldNodeKeepsItsReplicasAndNewWorkWaits(t *testing.T) {
 		return err == nil && lastSeen(t, env, node.UUID) > seen && row.Scheduling == store.NodeCordoned && row.SchedulingBy == "maint"
 	})
 
-	// An operator cannot turn it back on; the refusal carries the hold.
-	resp, err := api.Do(mustRequest(t, http.MethodPut, env.URL()+"/api/v1/nodes/"+node.UUID+"/scheduling", `{"scheduling":"schedulable"}`))
+	// A platform operator cannot turn it back on; the refusal carries the hold.
+	req := mustRequest(t, http.MethodPut, env.URL()+"/api/v1/nodes/"+node.UUID+"/scheduling", `{"scheduling":"schedulable"}`)
+	if err := apiwire.AuthorizeNodeOperation(api.Client, env.URL(), api.Token, auth.PlatformNodeSchedulingWrite, node.UUID, "verify maintenance hold", req); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := api.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

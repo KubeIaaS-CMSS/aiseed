@@ -46,6 +46,29 @@ func nodeNameRouteFixture(t *testing.T, installer *fakeInstaller) (*store.Store,
 		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
+		if method == http.MethodPost && path == "/api/v1/nodes" {
+			const reason = "validate node display name"
+			proof := issueTestPlatformCapability(t, router, token, map[string]any{"action": auth.PlatformNodeCreate, "target_tenant_id": 0, "reason": reason})
+			req.Header.Set("X-Aiseed-Platform-Capability", proof)
+			req.Header.Set("X-Aiseed-Access-Reason", reason)
+			req.Header.Set("X-Correlation-ID", "node-name-validation")
+		}
+		if method == http.MethodPost && path == "/api/v1/nodes/install" {
+			const reason = "validate node installation name"
+			proof := issueTestPlatformCapability(t, router, token, map[string]any{"action": auth.PlatformNodeProvisionWrite, "target_tenant_id": 0, "reason": reason})
+			req.Header.Set("X-Aiseed-Platform-Capability", proof)
+			req.Header.Set("X-Aiseed-Access-Reason", reason)
+			req.Header.Set("X-Correlation-ID", "node-name-validation")
+		}
+		if method == http.MethodPatch && strings.HasSuffix(path, "/name") {
+			uuid := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/nodes/"), "/name")
+			proof := issueTestPlatformCapability(t, router, token, map[string]any{
+				"action": auth.PlatformNodeNameWrite, "target_node_uuid": uuid, "reason": "validate node display name",
+			})
+			req.Header.Set("X-Aiseed-Platform-Capability", proof)
+			req.Header.Set("X-Aiseed-Access-Reason", "validate node display name")
+			req.Header.Set("X-Correlation-ID", "node-name-validation")
+		}
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		return rec

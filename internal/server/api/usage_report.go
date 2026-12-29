@@ -46,12 +46,19 @@ func (a *apiHandlers) usageCounters() *usagereport.Counters {
 	return a.d.UsageReport.Counters()
 }
 
-func (a *apiHandlers) getUsageReport(w http.ResponseWriter, _ *http.Request) {
+func (a *apiHandlers) getUsageReport(w http.ResponseWriter, r *http.Request) {
 	if a.d.UsageReport == nil {
 		writeJSON(w, http.StatusOK, dto.UsageReportStatus{})
 		return
 	}
-	writeJSON(w, http.StatusOK, a.d.UsageReport.Status())
+	out := a.d.UsageReport.Status()
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.usage_report.read", "usage_report", "status", "OK", nil); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *apiHandlers) putUsageReportEnabled(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +75,12 @@ func (a *apiHandlers) putUsageReportEnabled(w http.ResponseWriter, r *http.Reque
 		writeServerSettingsError(w, err)
 		return
 	}
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.usage_report.write", "usage_report", "enabled", "OK", map[string]any{"enabled": *req.Enabled}); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, a.d.UsageReport.Status())
 }
 
@@ -82,6 +95,12 @@ func (a *apiHandlers) getUsageReportPreview(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.usage_report.preview", "usage_report", "preview", "OK", nil); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

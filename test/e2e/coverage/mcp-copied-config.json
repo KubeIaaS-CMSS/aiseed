@@ -29,7 +29,7 @@
     {
       "selection": "generic-json",
       "contract_id": "aiseed/settings/mcp-copied-generic-json",
-      "name": "设置 / 折叠时复制MCP JSON / JSON原地址与header可读取自有网络且不改变折叠",
+      "name": "设置 / 折叠时复制MCP JSON / 原地址读取自有网络、切换租户后令牌范围保持隔离",
       "test_file": "test/e2e/mcp_copied_config.py",
       "test_function": "test_mcp_copied_config",
       "command": "python3 test/e2e/mcp_copied_config.py --case generic-json"

@@ -118,6 +118,7 @@ read GET /api/v1/monitor/metrics
 read GET /api/v1/monitor/overview
 read GET /api/v1/monitor/requests/lookup
 read GET /api/v1/monitor/series
+read GET /api/v1/monitor/trace-link
 read GET /api/v1/networks
 read GET /api/v1/networks/{id}
 read GET /api/v1/networks/{id}/search
@@ -184,6 +185,7 @@ read GET /api/v1/tenant/audit
 read GET /api/v1/tenant/audit/export
 read GET /api/v1/tenant/audit/integrity
 read GET /api/v1/tenant/grants
+read GET /api/v1/tenant/grants/{resource_id}/revocation-preview
 read GET /api/v1/tenant/invitations
 read GET /api/v1/tenant/management
 read GET /api/v1/tenant/members

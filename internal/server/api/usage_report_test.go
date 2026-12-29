@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/usagereport"
 )
 
@@ -98,17 +99,33 @@ func usageRun(t *testing.T, usage *fakeUsageReport, notices *fakeNotices) *image
 func TestUsageReportRoutes(t *testing.T) {
 	usage := &fakeUsageReport{enabled: true, preview: []byte(`{"schema":1,"install_id":"abc"}`)}
 	run := usageRun(t, usage, nil)
+	readCapability := platformTestCapability(t, run.router, run.admin, auth.PlatformUsageReportRead, 0, "usage report route test")
+	writeCapability := platformTestCapability(t, run.router, run.admin, auth.PlatformUsageReportWrite, 0, "usage report route test")
+	platformDo := func(capability, method, path, contentType, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+run.admin)
+		req.Header.Set("X-Aiseed-Platform-Capability", capability)
+		req.Header.Set("X-Aiseed-Access-Reason", "usage report route test")
+		req.Header.Set("X-Correlation-ID", "usage-report-route-test")
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		run.router.ServeHTTP(rec, req)
+		return rec
+	}
 
-	rec := run.do(http.MethodGet, "/api/v1/usage-report", "", "")
+	rec := platformDo(readCapability, http.MethodGet, "/api/v1/usage-report", "", "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"enabled":true,"editable":true,"last_day":"2026-10-21"}` {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = run.do(http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{"enabled":false}`)
+	rec = platformDo(writeCapability, http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{"enabled":false}`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"enabled":false`) || len(usage.saves) != 1 || usage.saves[0] {
 		t.Fatalf("switch off = %d %s, saves %v", rec.Code, rec.Body.String(), usage.saves)
 	}
 	for _, body := range []string{`{}`, `{"enabled":"no"}`, `nope`, `{"enabled":null}`} {
-		rec := run.do(http.MethodPut, "/api/v1/usage-report/enabled", "application/json", body)
+		rec := platformDo(writeCapability, http.MethodPut, "/api/v1/usage-report/enabled", "application/json", body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"`+ErrorUsageReportInvalid+`"`) {
 			t.Fatalf("PUT %s = %d %s", body, rec.Code, rec.Body.String())
 		}
@@ -117,19 +134,19 @@ func TestUsageReportRoutes(t *testing.T) {
 		t.Fatalf("rejected requests were saved: %v", usage.saves)
 	}
 	// The preview is the report's bytes, verbatim.
-	rec = run.do(http.MethodGet, "/api/v1/usage-report/preview", "", "")
+	rec = platformDo(readCapability, http.MethodGet, "/api/v1/usage-report/preview", "", "")
 	if rec.Code != http.StatusOK || rec.Body.String() != `{"schema":1,"install_id":"abc"}` ||
 		rec.Header().Get("Content-Type") != "application/json" || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("preview = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
 	usage.err = errors.New("database is locked")
-	if rec := run.do(http.MethodGet, "/api/v1/usage-report/preview", "", ""); rec.Code != http.StatusInternalServerError {
+	if rec := platformDo(readCapability, http.MethodGet, "/api/v1/usage-report/preview", "", ""); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("failed preview = %d %s", rec.Code, rec.Body.String())
 	}
 
 	// Without server.yaml there is nowhere to keep the choice.
 	usage.readOnly = true
-	rec = run.do(http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{"enabled":true}`)
+	rec = platformDo(writeCapability, http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{"enabled":true}`)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"`+ErrorUsageReportReadOnly+`"`) {
 		t.Fatalf("read-only switch = %d %s", rec.Code, rec.Body.String())
 	}
@@ -151,13 +168,29 @@ func TestUsageReportRoutes(t *testing.T) {
 
 func TestUsageReportRoutesWithoutTheProgram(t *testing.T) {
 	run := newImageManifestRun(t)
-	if rec := run.do(http.MethodGet, "/api/v1/usage-report", "", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"enabled":false,"editable":false}` {
+	readCapability := platformTestCapability(t, run.router, run.admin, auth.PlatformUsageReportRead, 0, "usage report unavailable test")
+	writeCapability := platformTestCapability(t, run.router, run.admin, auth.PlatformUsageReportWrite, 0, "usage report unavailable test")
+	platformDo := func(capability, method, path, contentType, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+run.admin)
+		req.Header.Set("X-Aiseed-Platform-Capability", capability)
+		req.Header.Set("X-Aiseed-Access-Reason", "usage report unavailable test")
+		req.Header.Set("X-Correlation-ID", "usage-report-unavailable-test")
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		run.router.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := platformDo(readCapability, http.MethodGet, "/api/v1/usage-report", "", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"enabled":false,"editable":false}` {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := run.do(http.MethodGet, "/api/v1/usage-report/preview", "", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), ErrorUsageReportUnavailable) {
+	if rec := platformDo(readCapability, http.MethodGet, "/api/v1/usage-report/preview", "", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), ErrorUsageReportUnavailable) {
 		t.Fatalf("preview = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := run.do(http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{"enabled":true}`); rec.Code != http.StatusConflict {
+	if rec := platformDo(writeCapability, http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{"enabled":true}`); rec.Code != http.StatusConflict {
 		t.Fatalf("switch = %d %s", rec.Code, rec.Body.String())
 	}
 	rec := run.do(http.MethodGet, "/api/v1/notices", "", "")
@@ -218,9 +251,25 @@ func TestNoticeRoutes(t *testing.T) {
 func TestCountUsageCountsRoutesAndErrorCodes(t *testing.T) {
 	usage := &fakeUsageReport{enabled: true}
 	run := usageRun(t, usage, nil)
-	run.do(http.MethodGet, "/api/v1/usage-report", "", "")
-	run.do(http.MethodGet, "/api/v1/usage-report", "", "")
-	rec := run.do(http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{}`)
+	readCapability := platformTestCapability(t, run.router, run.admin, auth.PlatformUsageReportRead, 0, "usage count test")
+	writeCapability := platformTestCapability(t, run.router, run.admin, auth.PlatformUsageReportWrite, 0, "usage count test")
+	platformDo := func(capability, method, path, contentType, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+run.admin)
+		req.Header.Set("X-Aiseed-Platform-Capability", capability)
+		req.Header.Set("X-Aiseed-Access-Reason", "usage count test")
+		req.Header.Set("X-Correlation-ID", "usage-count-test")
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		run.router.ServeHTTP(rec, req)
+		return rec
+	}
+	platformDo(readCapability, http.MethodGet, "/api/v1/usage-report", "", "")
+	platformDo(readCapability, http.MethodGet, "/api/v1/usage-report", "", "")
+	rec := platformDo(writeCapability, http.MethodPut, "/api/v1/usage-report/enabled", "application/json", `{}`)
 	if rec.Header().Get(usageErrorHeader) != "" {
 		t.Fatalf("the error code leaked as a header: %v", rec.Header())
 	}

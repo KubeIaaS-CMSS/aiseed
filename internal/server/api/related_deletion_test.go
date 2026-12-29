@@ -55,7 +55,7 @@ func TestRelatedNodeDeletionDoesNotReadOrCascadeAcrossTenants(t *testing.T) {
 	}
 	deleteSelected := func(session string, id uint) (int, string) {
 		t.Helper()
-		res := rig.do(session, http.MethodDelete, fmt.Sprintf("%s?cascade_deployment_ids=%d", path, id), "")
+		res := platformTestNodeOperation(t, rig.h, session, auth.PlatformNodeDelete, node.UUID, http.MethodDelete, fmt.Sprintf("%s?cascade_deployment_ids=%d", path, id), "")
 		return res.Code, res.Body.String()
 	}
 	code, body := deleteSelected(rig.session, foreign.ID)
@@ -75,10 +75,10 @@ func TestRelatedNodeDeletionDoesNotReadOrCascadeAcrossTenants(t *testing.T) {
 		t.Fatal(err)
 	}
 	viewerRouter := Router(Deps{Store: rig.st, AuthSigner: signer})
-	if out := platformTestRequest(viewerRouter, viewer, "", http.MethodDelete, fmt.Sprintf("%s?cascade_deployment_ids=%d", path, own.ID), "", ""); out.Code != http.StatusForbidden {
+	if out := platformTestNodeOperation(t, viewerRouter, viewer, auth.PlatformNodeDelete, node.UUID, http.MethodDelete, fmt.Sprintf("%s?cascade_deployment_ids=%d", path, own.ID), ""); out.Code != http.StatusForbidden {
 		t.Fatalf("account admin overrode tenant viewer: %d %s", out.Code, out.Body)
 	}
-	if out := rig.do(rig.session, http.MethodDelete, fmt.Sprintf("%s?force=true&cascade_deployment_ids=%d", path, own.ID), ""); out.Code != http.StatusOK {
+	if out := platformTestNodeOperation(t, rig.h, rig.session, auth.PlatformNodeDelete, node.UUID, http.MethodDelete, fmt.Sprintf("%s?force=true&cascade_deployment_ids=%d", path, own.ID), ""); out.Code != http.StatusOK {
 		t.Fatalf("own stopped deployment cannot be removed: %d %s", out.Code, out.Body)
 	}
 	if _, err := rig.st.GetDeployment(own.ID); !errors.Is(err, store.ErrNotFound) {

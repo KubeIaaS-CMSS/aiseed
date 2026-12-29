@@ -8,7 +8,7 @@ let pending: Promise<string> | null = null;
 
 function loadTraceLink(): Promise<string> {
   pending ??= api
-    .telemetryExport()
+    .traceLink()
     .then((exp) => exp.trace_link)
     .catch(() => {
       pending = null; // try again next time

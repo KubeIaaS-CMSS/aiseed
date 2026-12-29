@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/slurmcluster"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -467,7 +468,9 @@ func TestRemovingASlurmNodeTakesItOffTheListUntilAReportBringsItBack(t *testing.
 		t.Fatalf("before = %v", item)
 	}
 	uuid, _ := missing[0].(map[string]any)["node_uuid"].(string)
-	if rec := rig.do(rig.session, http.MethodDelete, "/api/v1/nodes/"+uuid, ""); rec.Code != http.StatusOK {
+	const reason = "remove offline slurm node"
+	proof := platformTestNodeCapability(t, rig.h, rig.session, auth.PlatformNodeDelete, uuid, reason)
+	if rec := platformTestRequest(rig.h, rig.session, proof, http.MethodDelete, "/api/v1/nodes/"+uuid, "", reason); rec.Code != http.StatusOK {
 		t.Fatalf("remove = %d %s", rec.Code, rec.Body)
 	}
 	if item = slurmEntryItem(t, rig); item["slurm_gpu_nodes"] != float64(1) || item["missing_count"] != float64(0) || item["node_count"] != float64(1) {

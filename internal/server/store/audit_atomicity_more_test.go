@@ -127,7 +127,14 @@ func TestSetTenantQuotaRollsBackWhenAuditAppendFails(t *testing.T) {
 	if err := st.DB().Model(&TenantQuotaPolicy{}).Where("tenant_id = ? AND dimension = ?", tenantID, QuotaInstances).Count(&count).Error; err != nil {
 		t.Fatal(err)
 	}
-	if count != 0 {
-		t.Fatalf("quota policy persisted despite audit failure: %d", count)
+	if count != 1 {
+		t.Fatalf("default quota policy disappeared after audit failure: %d", count)
+	}
+	var policy TenantQuotaPolicy
+	if err := st.DB().Where("tenant_id = ? AND dimension = ?", tenantID, QuotaInstances).First(&policy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if policy.Limit != 0 {
+		t.Fatalf("quota policy changed despite audit failure: %+v", policy)
 	}
 }

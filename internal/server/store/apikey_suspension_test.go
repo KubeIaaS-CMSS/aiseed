@@ -189,6 +189,33 @@ func TestRevokedAPIKeyCannotResume(t *testing.T) {
 	}
 }
 
+func TestSuspendedTenantRejectsNewAPIKeyAuthentication(t *testing.T) {
+	st := openAPIKeyStore(t)
+	tenant, err := st.CreateTenant("suspended-tenant", "Suspended tenant", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := st.CreateAPIKeyForTenant("tenant-key", 0, tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.ResolveAPIKey(full); !ok {
+		t.Fatal("active tenant key was rejected")
+	}
+	if err := st.UpdateTenantStatus(tenant.ID, TenantStatusSuspended, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.ResolveAPIKey(full); ok {
+		t.Fatal("suspended tenant key remained usable")
+	}
+	if err := st.UpdateTenantStatus(tenant.ID, TenantStatusActive, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.ResolveAPIKey(full); !ok {
+		t.Fatal("tenant key did not resume after activation")
+	}
+}
+
 func TestAPIKeySuspensionAndRevocationSerialize(t *testing.T) {
 	st := openAPIKeyStore(t)
 	full, err := st.CreateAPIKey("concurrent-suspension", 0)

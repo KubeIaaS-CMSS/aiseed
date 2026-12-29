@@ -39,6 +39,27 @@ func TestTenantGrantMutationIsScopedAndAuditsTheCaller(t *testing.T) {
 		return `{"resource_id":` + stringID(node) + `,"resource_type":"node","actions":` + actions + `}`
 	}
 	del := func(node uint) string { return grants + "/" + stringID(node) + "?resource_type=node" }
+	preview := func(node uint) string {
+		return grants + "/" + stringID(node) + "/revocation-preview?resource_type=node"
+	}
+	for _, tc := range []struct {
+		id     uint
+		status int
+		body   string
+	}{
+		{0, http.StatusBadRequest, ""},
+		{own, http.StatusOK, `{"deployments":[],"instances":0}`},
+		{foreign, http.StatusNotFound, `{"code":"TENANT_RESOURCE_NOT_FOUND","error":"tenant resource not found"}`},
+		{foreign + 100000, http.StatusNotFound, `{"code":"TENANT_RESOURCE_NOT_FOUND","error":"tenant resource not found"}`},
+	} {
+		rec := rig.do(rig.session, http.MethodGet, preview(tc.id), "")
+		if rec.Code != tc.status || (tc.body != "" && strings.TrimSpace(rec.Body.String()) != tc.body) {
+			t.Fatalf("preview %d: %d %s", tc.id, rec.Code, rec.Body)
+		}
+		if tc.status == http.StatusOK && rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("preview must not be cached")
+		}
+	}
 	for _, id := range []uint{foreign, foreign + 100000} {
 		remove := rig.do(rig.session, http.MethodDelete, del(id), "")
 		narrow := rig.do(rig.session, http.MethodPut, grants, put(id, `["read"]`))

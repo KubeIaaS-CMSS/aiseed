@@ -80,7 +80,7 @@ func TestAIConnectionToolPreservesPlatformTokenScope(t *testing.T) {
 				}
 				return
 			}
-			if direct.Code != http.StatusOK || err != nil || !strings.Contains(result, `"outcome":"credentials_unavailable"`) {
+			if direct.Code != http.StatusForbidden || err == nil || !strings.Contains(err.Error(), "403") || result != "" {
 				t.Fatalf("write scope diverged from the existing route: direct=%d tool=%v %s", direct.Code, err, result)
 			}
 		})
@@ -128,8 +128,16 @@ func TestAIConnectionToolRejectsTargetsAndExtraArguments(t *testing.T) {
 	if _, _, err := reader.Get(context.Background(), "/api/v1/nodes/"+node.UUID+"/connection-diagnostics", nil); err == nil {
 		t.Fatal("generic GET reader opened a POST route")
 	}
-	if _, err := connectionToolResult(t, reader, `{"node_uuid":"`+strings.Repeat("0", 32)+`"}`); err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("nonexistent node did not retain HTTP 404: %v", err)
+	if _, err := connectionToolResult(t, reader, `{"node_uuid":"`+node.UUID+`"}`); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("assistant diagnosed a node without explicit authorization: %v", err)
+	}
+	proof := platformTestNodeCapability(t, router, token, auth.PlatformNodeDoctorRead, node.UUID, "verify fixed node diagnostic scope")
+	ask.Header.Set("X-Aiseed-Platform-Capability", proof)
+	if _, err := connectionToolResult(t, a.apiReaderFor(ask), `{"node_uuid":"`+strings.Repeat("0", 32)+`"}`); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("assistant proof permitted a different node: %v", err)
+	}
+	if probes != 0 {
+		t.Fatal("denied diagnostic ran a node probe")
 	}
 }
 
@@ -139,11 +147,13 @@ func TestAIConnectionToolForwardsCookieAndLogsTheFixedOperation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cookie, _ := sessionLogin(t, router, "aiseed-test-password-2026")
+	cookie, token := sessionLogin(t, router, "aiseed-test-password-2026")
+	proof := platformTestNodeCapability(t, router, token, auth.PlatformNodeDoctorRead, node.UUID, "verify cookie-bound node diagnostic")
 	var logged bytes.Buffer
 	a := &apiHandlers{mux: router.(*chi.Mux), d: Deps{Store: st, Log: slog.New(slog.NewJSONHandler(&logged, nil))}}
 	ask := httptest.NewRequest(http.MethodPost, "/api/v1/ai/ask", nil)
 	ask.AddCookie(cookie)
+	ask.Header.Set("X-Aiseed-Platform-Capability", proof)
 	borrowed := chi.NewRouteContext()
 	borrowed.RoutePath = "/api/v1/ai/ask"
 	ask = ask.WithContext(context.WithValue(ask.Context(), chi.RouteCtxKey, borrowed))
@@ -161,8 +171,8 @@ func TestAIConnectionToolForwardsCookieAndLogsTheFixedOperation(t *testing.T) {
 	if record["user"] != "admin" || record["method"] != "POST" || record["route"] != "/api/v1/nodes/{uuid}/connection-diagnostics" || record["status"] != float64(200) {
 		t.Fatalf("fixed probe audit lost caller or operation: %v", record)
 	}
-	if strings.Contains(logged.String(), cookie.Value) {
-		t.Fatal("management session leaked to audit log")
+	if strings.Contains(logged.String(), cookie.Value) || strings.Contains(logged.String(), proof) {
+		t.Fatal("management credential leaked to the assistant audit log")
 	}
 }
 
@@ -195,6 +205,7 @@ func TestAIConnectionToolRetainsSafeRuntimeEvidenceAndReadOnlyState(t *testing.T
 	a := &apiHandlers{mux: router.(*chi.Mux)}
 	ask := httptest.NewRequest(http.MethodPost, "/api/v1/ai/ask", nil)
 	ask.Header.Set("Authorization", "Bearer "+token)
+	ask.Header.Set("X-Aiseed-Platform-Capability", platformTestNodeCapability(t, router, token, auth.PlatformNodeDoctorRead, node.UUID, "verify diagnostic redaction"))
 	result, err := connectionToolResult(t, a.apiReaderFor(ask), `{"node_uuid":"`+node.UUID+`"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +247,7 @@ func TestAIConnectionToolCancellationReachesTheExistingProbe(t *testing.T) {
 	a := &apiHandlers{mux: router.(*chi.Mux)}
 	ask := httptest.NewRequest(http.MethodPost, "/api/v1/ai/ask", nil)
 	ask.Header.Set("Authorization", "Bearer "+token)
+	ask.Header.Set("X-Aiseed-Platform-Capability", platformTestNodeCapability(t, router, token, auth.PlatformNodeDoctorRead, node.UUID, "verify diagnostic cancellation"))
 	tool, ok := aihelper.LookupTool("get_node_connection_diagnostics")
 	if !ok {
 		t.Fatal("connection tool missing")
@@ -295,6 +307,7 @@ func TestAIConnectionToolReadsExistingPartialReportAsAdministrator(t *testing.T)
 	a := &apiHandlers{mux: router.(*chi.Mux)}
 	ask := httptest.NewRequest(http.MethodPost, "/api/v1/ai/ask", nil)
 	ask.Header.Set("Authorization", "Bearer "+token)
+	ask.Header.Set("X-Aiseed-Platform-Capability", platformTestNodeCapability(t, router, token, auth.PlatformNodeDoctorRead, node.UUID, "verify offline diagnostic"))
 	result, err := connectionToolResult(t, a.apiReaderFor(ask), `{"node_uuid":"`+node.UUID+`"}`)
 	if err != nil {
 		t.Fatal(err)

@@ -9,7 +9,7 @@ import (
 )
 
 // NodeConnectionDiagnostics permits one read-only POST, with its target and
-// credentials still chosen by the existing administrator-only handler.
+// credentials still checked by the existing capability-protected handler.
 func (rd *aiReader) NodeConnectionDiagnostics(ctx context.Context, nodeUUID string) (int, []byte, error) {
 	if len(nodeUUID) != 32 {
 		return 0, nil, errors.New("node connection diagnostics requires a node UUID")
@@ -27,5 +27,14 @@ func (rd *aiReader) NodeConnectionDiagnostics(ctx context.Context, nodeUUID stri
 	if rd.mux.Find(chi.NewRouteContext(), http.MethodPost, target) != pattern {
 		return 0, nil, errors.New("node connection diagnostics is unavailable")
 	}
-	return rd.readRequest(ctx, http.MethodPost, target, pattern)
+	if rd.nodeDiagnosticProof == "" {
+		return rd.readRequest(ctx, http.MethodPost, target, pattern)
+	}
+	probe := *rd
+	probe.header = rd.header.Clone()
+	probe.header.Set("X-Aiseed-Platform-Capability", rd.nodeDiagnosticProof)
+	if rd.correlationID != "" {
+		probe.header.Set("X-Correlation-ID", rd.correlationID)
+	}
+	return probe.readRequest(ctx, http.MethodPost, target, pattern)
 }

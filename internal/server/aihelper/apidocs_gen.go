@@ -209,7 +209,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/monitor/deployments/{}/signals": "部署详情指标面板的序列：`start`（Unix 毫秒，必填）、`end`（默认现在）、`step`（如 `30s`，可省略）。窗口不限于监控中枢的固定范围；窗口内点数超过 600 时 `step` 会被调大，实际值在 `step_ms`。返回 `{start_ms,end_ms,step_ms,sources,concurrency,kv,throughput}`，三组序列的 `labels.metric` 分别为 `running`/`waiting`、`usage_pct`、`prompt_tok_s`/`generation_tok_s`；`running`、`prompt_tokens`、`generation_tokens` 各自取引擎值，引擎没有数据时取网关值，`sources` 给出各取自谁，口径与服务监控的 `sources` 相同。引擎的序列带 `instance` 标签；网关按部署统计、不分实例，取自网关的序列不带该标签。`waiting` 与 `usage_pct` 只能由引擎提供。不缓存。`start`、`end`、`step` 非法时 400 `MONITOR_RANGE_INVALID`（`detail`）；未知或已删除的部署同服务监控",
 
-	"/api/v1/monitor/distributions": "`range` 内结束的请求分布：`input_output`（输入档 × 输出档）与 `uncached_ttft`（非缓存输入档 × 首 token 时间档）两个网格的 `{x, y, n}`，档位下界 `token_buckets` 与首 token 档上界 `ttft_bounds_ms`，`coverage` 给总请求数、带 usage 的数与报了缓存命中的数；`deployment` 可选，缺省为全集群，未知部署 404",
+	"/api/v1/monitor/distributions": "`range` 内结束的请求分布：`input_output`（输入档 × 输出档）与 `uncached_ttft`（非缓存输入档 × 首 token 时间档）两个网格的 `{x, y, n}`，档位下界 `token_buckets` 与首 token 档上界 `ttft_bounds_ms`，`coverage` 给总请求数、带 usage 的数与报了缓存命中的数；`deployment` 可选，缺省为当前租户可见部署的聚合，未知部署 404",
 
 	"/api/v1/monitor/metrics": "指标目录，返回 `{items:[{series,name,source,kind,unit,quantiles,labels,description}],total}`。`source` 为 `engine`、`gateway`、`gpu`、`dgpu`、`node`、`network`、`kv_disk` 或 `benchmark`；推理直方图展开为分位数 gauge（`quantiles:true`）及 `_sum`、`_count`。字段口径见[推理指标词表](inference-metrics.md)",
 
@@ -218,6 +218,8 @@ var routeDocs = map[string]string{
 	"/api/v1/monitor/requests/lookup": "跨部署查已结束请求与路由前拒绝；`trace_id`（32 位十六进制）或 `request_id` 必须二选一。可成对传 `from`+`to`（Unix 毫秒，最多 24 小时），`limit` 1–500（默认 100）；返回 `requests/rejections/deployments/window`。未传时间时按网关 trace 时间定位或查最近 1 小时；抽样丢弃的请求与拒绝查不到。见[跨部署查找请求](#跨部署查找请求)",
 
 	"/api/v1/monitor/series": "指标浏览器（`metric` 必填，`range` ∈ `15m|1h|6h|24h|168h|720h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node|deployment|instance|gpu`，`fn` ∈ `avg|sum|max|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；结果超过序列/点数上限时返回 400；未知指标返回 `[]`）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；只对当前租户可见的资源补充名称。删除记录可确认归属的部署带 `deployment_deleted:\"true\"`，已撤权、已删除或无法证明授权的节点不返回",
+
+	"/api/v1/monitor/trace-link": "返回监控页的公共 trace 链接模板 `{\"trace_link\":\"…\"}`；未配置或历史模板不合规时返回空字符串。不会返回遥测导出配置或凭据",
 
 	"/api/v1/networks": "网络列表（含加载关系、解析节点数、有提示的节点数）与角色/类型字典（`types`：`host_ethernet` / `host_rdma` / `accelerator_rdma` / `accelerator_hccs`；`type_roles`：每种类型可承担的角色）；第一项是管理网（`id` 0、`builtin: true`）",
 
@@ -372,6 +374,8 @@ var routeDocs = map[string]string{
 	"/api/v1/tenant/audit/integrity": "重算当前租户可见审计事件的 `integrity_hash`，返回 `events_checked`/`verified`/`first_mismatch_id`/`checked_at`；不读取也不暴露其他租户事件",
 
 	"/api/v1/tenant/grants": "列出当前租户的资源授权",
+
+	"/api/v1/tenant/grants/{}/revocation-preview": "按 `resource_type` 预览当前租户授权撤销影响：`deployments`（每项含 `id`、`name`）和 `instances`（实例数）。撤销时重新计算；未找到授权返回 404",
 
 	"/api/v1/tenant/invitations": "列出当前租户未过期的邀请，可用 `after` 翻页；不返回邀请码",
 

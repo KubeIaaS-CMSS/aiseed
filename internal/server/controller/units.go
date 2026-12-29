@@ -139,6 +139,12 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 			}
 			continue
 		}
+		// A revoked node/GPU grant places the deployment into a controlled
+		// drain. Existing replicas keep serving, but no replacement or scale-out
+		// may be launched until a platform operator clears the block.
+		if dep.ExpansionBlocked {
+			continue
+		}
 		attempts := match.Failed[slot.Key]
 		if planning.AttemptsExhausted(attempts, c.maxAttempts) {
 			if done, err := c.finalizeFailedAttempts(ctx, dep, attempts); err != nil || !done {
@@ -239,7 +245,10 @@ func (c *Controller) prepareUnits(dep *store.Deployment, pd *planning.PDPlacemen
 		for _, uuid := range pd.NodeUUIDs(mode) {
 			var node *store.Node
 			var err error
-			if dep.TenantID != 0 {
+			// Automatic PD placement needs its previous topology for repick.
+			// The unscoped node is only a topology fact: autoPlaceUnit and
+			// unitNodes check the actual grants before placing or launching.
+			if dep.TenantID != 0 && !dep.UnitsAuto {
 				node, err = c.store.NodeWithGPUsForTenant(uuid, dep.TenantID, store.GrantActionUse)
 			} else {
 				node, err = c.store.NodeWithGPUs(uuid)
@@ -557,25 +566,6 @@ func (c *Controller) unitNodes(ctx context.Context, dep *store.Deployment, deplo
 // image pulls finished ten minutes apart). It starts what is missing and
 // reports whether everything is there; a multi-node generation also has its
 // image pulled onto every node ahead of the launch.
-func (c *Controller) generationReady(ctx context.Context, dep *store.Deployment, model *store.Model, nodes []*store.Node) (bool, error) {
-	ready := true
-	for rank, node := range nodes {
-		_, present, err := c.ensureDeploymentModelsPresent(ctx, node, dep, model, rank)
-		if err != nil {
-			return false, err
-		}
-		delivery := c.deploymentImageDelivery(ctx, dep, node)
-		ready = ready && present && delivery.present
-		if len(nodes) > 1 && delivery.present {
-			ready = ready && c.imagePrePulled(ctx, dep, node)
-		}
-	}
-	if !ready && len(nodes) > 1 {
-		c.q.addAfter(depKey(dep.ID), groupPollInterval)
-	}
-	return ready, nil
-}
-
 // masterPortHolder is the leaving leader of an ordinary multi-node deployment
 // that may still listen on the deployment's master port on node: every
 // generation of such a deployment rendezvous on that one port at its leader,

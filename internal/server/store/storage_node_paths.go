@@ -7,7 +7,31 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+
+	"aiseed.ai/aiseed/internal/proto"
 )
+
+// NodeFilesDeletable reports whether a node's own files in the storage may be
+// deleted: a read-only (disabled) local storage keeps its files, while an
+// nfs_cache storage's node caches stay this control plane's to evict however
+// the storage is set (docs/adr/0034-model-files-belong-to-storages.md).
+func NodeFilesDeletable(storage *Storage) bool {
+	return storage != nil && (storage.Type != proto.StorageLocal || storage.Enabled)
+}
+
+// NodeNeedsOwnDirectory reports whether a node cannot use a local or
+// nfs_cache storage's directory and needs one of its own (a per-node path):
+// the agent may not create or write it, or the node has none set. A
+// connected node's report is what this reads; an offline one says nothing.
+func NodeNeedsOwnDirectory(storageType string, state *StorageNodeState) bool {
+	if state == nil || (storageType != proto.StorageLocal && storageType != proto.StorageNFSCache) {
+		return false
+	}
+	if state.State == proto.StorageStateReady {
+		return storageType == proto.StorageLocal && !state.Writable
+	}
+	return state.Reason == proto.StorageReasonPermissionDenied || state.Reason == proto.StorageReasonPathMissing
+}
 
 // SetStorageNodePath gives one node its own directory for a storage: the
 // node's override row is created or its path replaced. On a storage that does

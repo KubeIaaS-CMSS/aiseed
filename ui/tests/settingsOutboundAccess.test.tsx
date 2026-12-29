@@ -4,7 +4,7 @@ import { afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
 
-const { i18n, locale } = await createI18n(["settings", "common"]);
+const { i18n, locale } = await createI18n(["settings", "common", "tenant"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: AIConfigModal } = await import("../src/pages/settings/AIConfigModal.tsx");
@@ -17,6 +17,14 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 type Call = { path: string; method: string; body?: Record<string, unknown> };
 type Policy = { restrict_private_hosts: boolean; allow_private_hosts: string[]; editable: boolean; revision: string };
 const unexpectedRequests: string[] = [];
+const telemetryReason = "Verify collector configuration";
+
+function telemetryCapability({ path, method, body }: Call) {
+  if (path !== "/api/v1/platform/capabilities" || method !== "POST") return undefined;
+  assert.ok(body?.action === "telemetry.export.read" || body?.action === "telemetry.export.write");
+  assert.deepEqual(body, { action: body.action, target_tenant_id: 0, reason: telemetryReason });
+  return json({ capability: "test-telemetry-capability" }, 201);
+}
 
 function outboundFixture(reply?: (call: Call, policy: Policy) => Response | undefined, privateHosts: string[] = []) {
   const calls: Call[] = [];
@@ -71,15 +79,22 @@ test("the collector test can allow its endpoint without treating the browser tra
   const fixture = outboundFixture((call, policy) => {
     if (call.path === "/api/v1/telemetry/export" && call.method === "GET") return json({ enabled: false, endpoint: "http://collector.internal:4318", headers: [], sample_ratio: 1, trace_link: "https://grafana.internal/t/{trace_id}", status });
     if (call.path === "/api/v1/telemetry/export/test" && call.method === "POST") return json({ ok: policy.allow_private_hosts.includes("collector.internal"), trace_id: "test-span", traces_url: "http://collector.internal:4318/v1/traces", error: "" });
-    return undefined;
+    return telemetryCapability(call);
   });
   render(<I18nextProvider i18n={i18n}><TelemetryCard /></I18nextProvider>);
   const user = userEvent.setup();
+  const refresh = await screen.findByRole("button", { name: locale.common.actions.refresh });
+  assert.equal((refresh as HTMLButtonElement).disabled, true);
+  await user.type(await screen.findByLabelText(i18n.t("tenant:management.accessReason")), telemetryReason);
+  assert.equal(fixture.calls.some((call) => call.path === "/api/v1/platform/capabilities"), false);
+  await user.click(refresh);
   const allow = await screen.findByRole("checkbox", { name: /collector\.internal/ });
   await user.click(allow);
   await user.click(screen.getByRole("button", { name: locale.settings.telemetry.test }));
   await screen.findByText(locale.settings.telemetry.testOK);
   assert.deepEqual(fixture.policy().allow_private_hosts, ["existing.internal", "collector.internal"]);
+  assert.deepEqual(fixture.calls.filter((call) => call.path === "/api/v1/platform/capabilities").map((call) => call.body?.action),
+    ["telemetry.export.read", "telemetry.export.write"]);
   const checks = fixture.calls.filter((call) => call.path.endsWith("/check"));
   assert.ok(checks.length > 0);
   for (const call of checks) assert.deepEqual(call.body, { hosts: ["collector.internal"] });
@@ -298,10 +313,12 @@ test("saving a collector configuration can allow its endpoint before the exporte
   const fixture = outboundFixture((call) => {
     if (call.path === "/api/v1/telemetry/export" && call.method === "GET") return json({ enabled: false, endpoint: "http://collector.internal:4318", headers: [], sample_ratio: 1, trace_link: "", status });
     if (call.path === "/api/v1/telemetry/export" && call.method === "PUT") return json({ ...call.body, headers: [], status });
-    return undefined;
+    return telemetryCapability(call);
   });
   render(<I18nextProvider i18n={i18n}><TelemetryCard /></I18nextProvider>);
   const user = userEvent.setup();
+  await user.type(await screen.findByLabelText(i18n.t("tenant:management.accessReason")), telemetryReason);
+  await user.click(screen.getByRole("button", { name: locale.common.actions.refresh }));
   await user.click(await screen.findByRole("checkbox", { name: /collector\.internal/ }));
   await user.click(screen.getByRole("button", { name: locale.settings.common.save, exact: true }));
   await screen.findByText(locale.settings.telemetry.saved);

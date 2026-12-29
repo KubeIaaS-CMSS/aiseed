@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"aiseed.ai/aiseed/internal/proto"
-	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/pkg/enginelog"
 )
 
@@ -80,13 +79,8 @@ func TestMeasuredAfterReportFallsBackToIncoming(t *testing.T) {
 }
 
 func TestUpdateInstanceStatusPreservesMeasuredAcrossResync(t *testing.T) {
-	s, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	if _, err := s.CreateInstance(&Instance{UUID: "inst-1", DeploymentID: 1, NodeID: 1}); err != nil {
-		t.Fatalf("create instance: %v", err)
-	}
+	s := newTestStore(t)
+	newProgressTestInstance(t, s, "inst-1")
 	report := func(containerID, measured string) {
 		t.Helper()
 		st := proto.InstanceStatus{UUID: "inst-1", State: proto.InstRunning, ContainerID: containerID}

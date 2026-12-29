@@ -51,6 +51,8 @@ const (
 	ErrorDataLaneUnavailable         = "DATA_LANE_UNAVAILABLE"
 	ErrorInstanceUnavailable         = "INSTANCE_UNAVAILABLE"
 	ErrorTooManyRequests             = messages.ErrorTooManyRequests
+	ErrorTenantQuotaExceeded         = "TENANT_QUOTA_EXCEEDED"
+	ErrorTenantSuspended             = messages.ErrorTenantSuspended
 	ErrorUpstreamRejected            = "UPSTREAM_REJECTED"
 	ErrorExternalRouteUnsupported    = "EXTERNAL_ROUTE_UNSUPPORTED"
 	ErrorExternalModelInvalid        = "EXTERNAL_MODEL_INVALID"
@@ -87,6 +89,8 @@ var gatewayErrors = map[string]gatewayError{
 	ErrorInvalidAPIKey:         {http.StatusUnauthorized, typeAuthentication, "", "invalid or missing API key"},
 	ErrorModelAccessDenied:     {http.StatusForbidden, typePermission, "model", "this API key may not call model {model}"},
 	ErrorTooManyRequests:       {http.StatusTooManyRequests, typeInvalidRequest, "", "the API key's admission limit is reached; retry later"},
+	ErrorTenantQuotaExceeded:   {http.StatusTooManyRequests, typeInvalidRequest, "", "the tenant's concurrent request quota is reached; retry later"},
+	ErrorTenantSuspended:       {http.StatusForbidden, typePermission, "", "tenant is suspended"},
 	ErrorModelRequired:         {http.StatusBadRequest, typeInvalidRequest, "model", "request body must specify a model"},
 	ErrorRequestTooLarge:       {http.StatusRequestEntityTooLarge, typeInvalidRequest, "", "request body exceeds {max_bytes} bytes"},
 	ErrorRequestBodyInvalid:    {http.StatusBadRequest, typeInvalidRequest, "", "{detail}"},

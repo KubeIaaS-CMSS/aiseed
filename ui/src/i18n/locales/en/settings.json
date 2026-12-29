@@ -555,7 +555,7 @@
     "sampleRatio": "Sample ratio",
     "sampleRatioHelp": "Applies to the traces the gateway starts itself; a trace whose upstream already decided keeps that decision. The platform's own request view is not affected.",
     "traceLink": "Trace link",
-    "traceLinkHelp": "A tracing backend URL containing {trace_id}; with it, a trace id in the request details opens there. Optional.",
+    "traceLinkHelp": "Optional. Signed-in tenants can see this template. Keep credentials out of the URL.",
     "test": "Send a test span",
     "testHelp": "Sends one span named aiseed test span with what is filled in now (no need to save first).",
     "testOK": "The collector accepted the test span",

@@ -19,6 +19,25 @@ import (
 // and image is re-checked.
 const groupPollInterval = 10 * time.Second
 
+func (c *Controller) generationReady(ctx context.Context, dep *store.Deployment, model *store.Model, nodes []*store.Node) (bool, error) {
+	ready := true
+	for rank, node := range nodes {
+		_, present, err := c.ensureDeploymentModelsPresent(ctx, node, dep, model, rank)
+		if err != nil {
+			return false, err
+		}
+		delivery := c.deploymentImageDelivery(ctx, dep, node)
+		ready = ready && present && delivery.present
+		if len(nodes) > 1 && delivery.present {
+			ready = ready && c.imagePrePulled(ctx, dep, node)
+		}
+	}
+	if !ready && len(nodes) > 1 {
+		c.q.addAfter(depKey(dep.ID), groupPollInterval)
+	}
+	return ready, nil
+}
+
 // imagePrePuller pulls an image onto a node ahead of any launch; the hub
 // implements it (hub.PullImage) and records the result on the image's node
 // row.
@@ -241,7 +260,7 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		reserved++
 	}
-	if err := c.store.CreateInstances(insts, reads, modelFiles...); err != nil {
+	if err := c.store.CreateScheduledInstances(dep.TenantID, dep.ID, insts, reads, modelFiles...); err != nil {
 		return err
 	}
 	persisted = true

@@ -41,6 +41,32 @@ from assistant_model_sources_browser import test_assistant_sources
 from assistant_wake_browser import test_assistant_wake
 IMAGE = "aiseed/fake-engine:test"
 
+
+def source_revision(root):
+    """Return a stable evidence label even when the checkout has no .git dir."""
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
+                                       text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "working-tree"
+
+
+def target_revision(root, ref):
+    try:
+        return subprocess.check_output(["git", "rev-parse", ref], cwd=root,
+                                       text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "working-tree" if ref == "HEAD" else f"unavailable:{ref}"
+
+
+def working_tree_state(root):
+    try:
+        return "dirty" if subprocess.check_output(["git", "status", "--porcelain"],
+                                                   cwd=root, text=True,
+                                                   stderr=subprocess.DEVNULL) else "clean"
+    except (OSError, subprocess.CalledProcessError):
+        return "unversioned"
+
 def require_dedicated_daemon(host, context=""):
     check(not context, "DOCKER_CONTEXT must be empty so it cannot override the dedicated DOCKER_HOST")
     check(isinstance(host, str) and bool(host.strip()), "explicit dedicated DOCKER_HOST is required")
@@ -87,8 +113,8 @@ def main():
           and manifest["driver_file"] == str(Path(__file__).resolve().relative_to(ROOT)),
           "coverage manifest does not bind this case")
     report = {"contract": contract, "case": manifest["name"], "run_id": run_id, "status": "NOT_RUN", "step": "preflight", "last_step": None,
-        "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        "working_tree": "dirty" if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT) else "clean",
+        "source_sha": source_revision(ROOT),
+        "working_tree": working_tree_state(ROOT),
         "lane": "local-real-agent-docker-fake-gpu-facts", "identity": "admin browser / node agent / Docker",
         "product_mutation": args.mutation,
         "check_family": args.check_family, "probe_only": args.check_family != "all",
@@ -103,7 +129,7 @@ def main():
         "browser_case_sha256": digest(ROOT / "test/e2e/deployment_replica_browser.py"),
         "batch_checks_sha256": digest(ROOT / "test/e2e/deployment_replica_checks.py"),
         "target_ref": args.target_ref,
-        "target_sha": subprocess.check_output(["git", "rev-parse", args.target_ref], cwd=ROOT, text=True).strip(),
+        "target_sha": target_revision(ROOT, args.target_ref),
         "execution": ("API creates the initial fixture deployment; browser stops it and explicitly deletes its node and stopped deployment; real agent and Docker run the audited fake-engine; synthetic GPU facts only"
                       if args.case == "node-related" else
                       "Browser changes assistant's saved model source and sends a question to the container; API stops the agent deployment for the failure assertion"

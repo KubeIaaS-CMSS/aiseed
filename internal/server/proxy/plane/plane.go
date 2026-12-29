@@ -10,6 +10,8 @@
 package plane
 
 import (
+	"errors"
+
 	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/inferenceapi"
 	"aiseed.ai/aiseed/internal/server/priority"
@@ -37,6 +39,9 @@ const (
 
 // ErrNotFound is what a lookup returns for a row that does not exist.
 var ErrNotFound = store.ErrNotFound
+
+// ErrRequestQuotaExceeded means the tenant has no concurrent request slots.
+var ErrRequestQuotaExceeded = errors.New("tenant concurrent request quota exceeded")
 
 // ErrDataLaneUnavailable is what opening a tunnel returns when the node's
 // data lane was detached and did not reattach within the wait the tunnel
@@ -84,6 +89,7 @@ type Snapshots interface {
 type Lookups interface {
 	ResolveAPIKey(presented string) (store.APIKeyIdentity, bool)
 	APIKeyScopeByID(id uint) (store.APIKeyIdentity, error)
+	TenantActive(id uint) (bool, error)
 	InferenceOpenAccess() (bool, error)
 	InferenceOpenAccessAllowed() (bool, error)
 	PriorityClassGeneration() uint64
@@ -125,4 +131,13 @@ type Source interface {
 	Lookups
 	Reports
 	ControlPlane
+	RequestQuota
+}
+
+// RequestQuota manages the lifetime of a concurrent request slot.
+type RequestQuota interface {
+	// ReserveRequestSlot returns false, nil when the tenant has no limit.
+	ReserveRequestSlot(tenantID, requestID uint) (bool, error)
+	RenewRequestSlot(tenantID, requestID uint) error
+	ReleaseRequestSlot(tenantID, requestID uint) error
 }

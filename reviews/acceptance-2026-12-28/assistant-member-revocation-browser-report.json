@@ -1,0 +1,71 @@
+{
+  "contract": "aiseed/assistant/tenant-switch-conversation-boundary",
+  "run_id": "20261228t140220z-fbad0aa8",
+  "t0": "2026-12-28T14:02:20.509299+00:00",
+  "evidence": [
+    {
+      "layer": "configuration",
+      "tenant_ids": [
+        1,
+        2
+      ],
+      "configuration_ids": [
+        1,
+        2
+      ]
+    },
+    {
+      "layer": "ui",
+      "draft_cleared": true,
+      "other_tenant_threads_hidden": true,
+      "own_thread_reopened": true
+    },
+    {
+      "layer": "request",
+      "tenant_switches": 3,
+      "new_requests_carry_no_history": true,
+      "old_cookie_status": 401
+    },
+    {
+      "layer": "upstream",
+      "separate_models_and_credentials": true,
+      "aborted_on_switch": true
+    },
+    {
+      "layer": "member-revocation",
+      "member_user_id": 2,
+      "stream_closed_within_ms": 5000,
+      "upstream_aborted": true,
+      "old_cookie_status": 401,
+      "administrator_still_authorized": true
+    },
+    {
+      "layer": "cleanup",
+      "server_exited": true,
+      "private_state": "retained for scoped diagnosis"
+    }
+  ],
+  "status": "PASS",
+  "source_sha": "working-tree",
+  "test_sha256": "7a89216ef604a41e554c625c4fb813b9e311447a196b44a8c9eaa96cc06284d1",
+  "runner_sha256": "2e0223352a12c8dd48012867ed3ab62732ecb5c412c2e94923b6bdaeb2d2b1f7",
+  "coverage_manifest_sha256": "c32e2d43401cc15698df1dbdc66ca304dd22d439278d2848c93a9ea5824c850c",
+  "fixture_sha256": "ecd0d46402060a57795108300213bf7ed62ee3780b928e40599c4a24293a170d",
+  "locale": "en-US",
+  "timezone": "UTC",
+  "lane": "local-real-server-sqlite-external-openai-fixture",
+  "missing": [
+    "MISSING: 确认卡拒绝和 MCP 重新鉴权",
+    "N/A: 此用例使用两个严格的本地 OpenAI 兼容 upstream，不验证内部部署、容器或第三方服务"
+  ],
+  "binary_sha256": "9abd890dd226d1629e6471f96e241889d0d9ca376e6dc37225ab60cb370b8b34",
+  "health": {
+    "status": "ok",
+    "version": "dev",
+    "edition": "community",
+    "nodes": 0,
+    "sessions": 0
+  },
+  "browser_version": "159.0.8154.112",
+  "upstream_fixture_sha256": "1bf50024d330ef093cbf24620166727dda2711b21300541d6a1a725c805aa46c"
+}

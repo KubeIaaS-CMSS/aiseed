@@ -104,21 +104,32 @@ func TestNodeConnectionDiagnosticsWireIdentityAndReadOnlyState(t *testing.T) {
 }
 
 func TestNodeConnectionDiagnosticsUnavailableAndNoTargetInput(t *testing.T) {
-	rig := newTokenRig(t)
-	defer rig.st.Close()
-	node, _, err := rig.st.CreateNodePending("no-ssh", "agent_dial")
+	trig := newTokenRig(t)
+	defer trig.st.Close()
+	node, _, err := trig.st.CreateNodePending("no-ssh", "agent_dial")
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/v1/nodes/" + node.UUID + "/connection-diagnostics"
+	capability := platformTestNodeCapability(t, trig.h, trig.session, auth.PlatformNodeDoctorRead, node.UUID, "diagnose node connectivity")
+	do := func(method, p, body string, bearer bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, p, strings.NewReader(body))
+		if bearer {
+			req.Header.Set("Authorization", "Bearer "+trig.session)
+			req.Header.Set("X-Aiseed-Platform-Capability", capability)
+		}
+		rec := httptest.NewRecorder()
+		trig.h.ServeHTTP(rec, req)
+		return rec
+	}
 	for _, body := range []string{"", "{}"} {
-		rec := rig.do(rig.session, http.MethodPost, path, body)
+		rec := do(http.MethodPost, path, body, true)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"outcome":"credentials_unavailable"`) || !strings.Contains(rec.Body.String(), `"exposure":null`) {
 			t.Fatalf("unavailable report: %d %s", rec.Code, rec.Body)
 		}
 	}
 	for _, body := range []string{`{"url":"http://other.example"}`, `{broken`, `{} {}`, strings.Repeat("x", 2048)} {
-		rec := rig.do(rig.session, http.MethodPost, path, body)
+		rec := do(http.MethodPost, path, body, true)
 		if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), "other.example") {
 			t.Fatalf("arbitrary input accepted or echoed: %d %s", rec.Code, rec.Body)
 		}
@@ -129,13 +140,13 @@ func TestNodeConnectionDiagnosticsUnavailableAndNoTargetInput(t *testing.T) {
 			t.Fatalf("invalid input needs a localized stable code: %s (decode=%v)", rec.Body, err)
 		}
 	}
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/nodes/missing/connection-diagnostics", ""); rec.Code != http.StatusNotFound {
+	if rec := trig.do(trig.session, http.MethodPost, "/api/v1/nodes/missing/connection-diagnostics", ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("404=%d", rec.Code)
 	}
-	if rec := rig.do("", http.MethodPost, path, ""); rec.Code != http.StatusUnauthorized {
+	if rec := trig.do("", http.MethodPost, path, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("auth=%d", rec.Code)
 	}
-	if rec := rig.do(rig.session, http.MethodGet, path, ""); rec.Code != http.StatusMethodNotAllowed {
+	if rec := do(http.MethodGet, path, "", true); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("method=%d", rec.Code)
 	}
 }
@@ -165,18 +176,26 @@ func TestNodeConnectionDiagnosticsStoreFailureHasSafeStableCode(t *testing.T) {
 
 func TestNodeConnectionDiagnosticsRouteRequiresAdministrator(t *testing.T) {
 	st, signer, router := newSessionRouter(t)
+	node, _, err := st.CreateNodePending("diagnostic-route", "agent_dial")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, role := range []string{"user", "admin"} {
 		token, err := managementSessionTestToken(t, st, signer, auth.Claims{Username: role, Role: role})
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/missing/connection-diagnostics", nil)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/"+node.UUID+"/connection-diagnostics", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
+		if role == "admin" {
+			capability := platformTestNodeCapability(t, router, token, auth.PlatformNodeDoctorRead, node.UUID, "diagnose node connectivity")
+			req.Header.Set("X-Aiseed-Platform-Capability", capability)
+		}
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		want := http.StatusForbidden
 		if role == "admin" {
-			want = http.StatusNotFound
+			want = http.StatusOK
 		}
 		if rec.Code != want {
 			t.Fatalf("%s=%d body=%s", role, rec.Code, rec.Body)

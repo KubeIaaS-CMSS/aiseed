@@ -158,6 +158,7 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 | GET | `/api/v1/tenant/quotas` | 返回当前租户可配置的硬配额维度与实际使用量；未设置的上限返回 0 | 当前租户 tenant_admin |
 | PUT | `/api/v1/tenant/quotas` | 设置当前租户配额；0 表示不限额，不接受未提供准入控制的维度 | 当前租户 tenant_admin |
 | GET | `/api/v1/tenant/grants` | 列出当前租户的资源授权 | 当前租户 tenant_admin |
+| GET | `/api/v1/tenant/grants/{resource_id}/revocation-preview` | 按 `resource_type` 预览当前租户授权撤销影响：`deployments`（每项含 `id`、`name`）和 `instances`（实例数）。撤销时重新计算；未找到授权返回 404 | 当前租户 tenant_admin |
 | PUT | `/api/v1/tenant/grants` | 收窄已有有效授权，保留原有效期 | 当前租户 tenant_admin |
 | DELETE | `/api/v1/tenant/grants/{resource_id}` | 撤销当前租户的资源授权 | 当前租户 tenant_admin |
 | POST | `/api/v1/platform/capabilities` | 为明确动作、目标与访问原因申请短期平台能力，先记录签发审计。节点操作能力必须传 `target_node_uuid`；`node.host_terminal.open` 的响应附有该节点的 `terminal` 预检结果。批量升级操作的目标字段见下文 | 管理员会话 |
@@ -167,12 +168,24 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 | GET | `/api/v1/platform/tenants/{tenant_id}/local-accounts` | 分页列出在指定租户创建的本地登录账号和账号状态 | 管理员会话 + `tenant.accounts.read` 平台能力 |
 | PATCH | `/api/v1/platform/tenants/{tenant_id}/local-accounts/{user_id}` | 停用、锁定或恢复指定本地账号并记录独立审计 | 管理员会话 + `tenant.accounts.status.write` 平台能力 |
 | PUT | `/api/v1/platform/tenants/{tenant_id}/grants` | 平台显式向目标租户授予资源，授权及审计同事务提交 | 管理员会话 + `tenant.grants.write` 平台能力 |
+| POST | `/api/v1/platform/tenants/{tenant_id}/deployments/{id}/force-stop` | 在租户资源 grant 被撤销并进入受控 drain 后，由平台显式停止指定部署；只改变期望状态，实例清理仍由 controller 异步完成，并记录独立平台审计 | 管理员会话 + `deployment.force_stop` 平台能力 |
+| POST | `/api/v1/platform/tenants/{tenant_id}/deployments/{id}/resume-scheduling` | 复核撤权影响的实例已清理、当前授权仍可满足选址后，解除调度封锁并写独立平台审计；成功返回 204，保持部署原期望状态 | 管理员会话 + `deployment.resume_scheduling` 平台能力 |
+
+申请 `deployment.resume_scheduling` 能力时，须同时指定 `target_tenant_id`、`target_deployment_id` 和 `reason`。执行时使用相同会话和访问原因，目标必须与路径一致。部署不属于目标租户时返回 404。实例仍待清理时返回 409 `DEPLOYMENT_GRANT_CLEANUP_PENDING`，没有符合配置的已授权资源时返回 409 `DEPLOYMENT_GRANT_PLACEMENT_UNAVAILABLE`。租户被挂起或部署未处于撤权封锁也返回 409。暂时没有空闲容量可以恢复调度并等待，实际启动仍检查授权与配额。审计写入失败返回 503，封锁保持。
 
 单节点强制驱逐、升级、运行时重启与 SSH 凭据写入和删除使用同会话、同节点的能力，通过 `X-Aiseed-Platform-Capability` 发送。访问原因来自签发的能力；服务端在执行前写入请求审计，并追加操作结果。
 
 本地恢复管理员在默认租户中必须保持启用和管理员角色，即使默认租户还有其他管理员也一样。违反此约束返回 HTTP 409（`TENANT_RECOVERY_ADMIN`；若触发最后一名管理员保护则是 `TENANT_LAST_ADMIN`）。
 
 账号目录每页最多 100 项，按 `user_id` 递增，返回 `items`（每项只有 `user_id`、`username`、`status`）及 `statuses`。有后续页时返回 `next_after`，作为下一次请求的 `after` 查询参数。平台登录账号和仅加入指定租户的外部租户账号不进入该目录。PATCH 接受 `{"status":"locked"}`，允许 `active`、`suspended`、`locked`，成功返回 204。更改登录状态会撤销账号在所有租户的现有会话与管理令牌；恢复后须重新登录及签发令牌。租户成员身份、推理 API Key 和其他账号保持原状。
+
+租户模型存储超限时，受配额控制的下载、复制、同步和注册返回 HTTP 409
+`QUOTA_EXCEEDED`，参数为 `dimension`、`limit`、`used`、`request`、
+`available`。模型文件准备和额度预留在同一事务提交；额度不足的目标不会生成
+传输任务。启用上限后，无法确认大小的新模型文件操作返回 HTTP 409
+`MODEL_FILE_QUOTA_SIZE_UNKNOWN`。开启上限时，已知大小的既有副本计入用量。目录和节点缓存
+删除进入待确认后继续计入用量，服务端接受对应操作的清理确认后才退还配额。
+
 
 `GET /api/v1/tenant/management` 返回 `tenant_id`、`members`、`quotas`、`grants`、`audit`、`platform`、
 `roles`、`member_statuses`、`platform_statuses` 和 `create_local_accounts`。管理布尔值由当前 membership 与登录类型计算，
@@ -960,7 +973,7 @@ const importBody = {
 | POST | `/api/v1/deployments/{id}/catalog-template` | 把运行中的部署写成推理模板：先对 chat、completions、embeddings、System One 决策等低成本操作各发一个最小请求，再按部署实际运行的启动参数、权重 commit 与 GPU 生成平铺 YAML，不写入目录。见[另存为推理模板](#另存为推理模板) | JWT：租户 operator |
 | POST | `/api/v1/deployments/{id}/stop` | 停止部署：删除全部实例，保留配置 | JWT |
 | POST | `/api/v1/deployments/{id}/start` | 启动已停止的部署，按保留的配置重新调度（每个副本的重试次数重新计）；已在运行则不做任何事；删除中的部署 409 `DEPLOYMENT_DELETING` | JWT |
-| DELETE | `/api/v1/deployments/{id}` | 删除部署 | JWT |
+| DELETE | `/api/v1/deployments/{id}` | 删除当前租户的部署。普通删除返回 202，等待实例清理；`?force=true` 立即删除部署记录，返回 200 `{"status":"deleted"}`，并尽力通知原承载节点清理，即使节点授权已撤销。200 不代表容器已清理。其他租户的部署返回 404 | JWT |
 | POST | `/api/v1/deployments/{id}/sleep` | 休眠部署（`?level=1\|2`，默认 1；`?mode=wait\|abort`，默认 wait；`?wake_on_request=true\|false`，请求能否唤醒这次休眠，默认取部署的 `sleep_wakes_on_request`，其他值 400 `SLEEP_INVALID_WAKE_ON_REQUEST`）：睡眠意图写进每个活跃实例的期望状态，网关立即不再派发给它们。保持休眠（`wake_on_request` 为 false）时部署记为"整体处于睡眠命令下"（此后新起的实例也按此睡眠并被保持）；请求能唤醒时只点名醒着的副本，部署整体不在命令下。响应 `{"status":"sleeping","level","mode","wake_on_request"}`，时间线 `SLEEP_ORDERED` 记 `wake_on_request`。`?role=prefill` 只睡 PD 部署该角色的实例（响应带 `role`、`instances`），部署整体不算在睡眠命令下；非 PD 400 `PD_NOT_PD`，不是该部署模式的角色 400 `PD_ROLE_UNKNOWN`，模式不允许为空的角色（如 decode）400 `SLEEP_ROLE_CANNOT_EMPTY`。`level=1` 时本节点主机内存放不下将卸载的权重（可用内存减去 max(总量 5%, 4 GiB) 余量）409 `SLEEP_HOST_MEMORY_INSUFFICIENT`（`params.node`、`need_gib`、`available_gib`），改用 L2；节点没有最近的主机内存观测时不拦 | JWT |
 | POST | `/api/v1/deployments/{id}/wake` | 唤醒部署：已睡着的实例须放得回原卡，否则 409 `WAKE_INSUFFICIENT_GPU_MEMORY`（全有或全无）。`?role=` 只唤醒 PD 该角色的实例。`?partial=true` 唤醒放得下的那部分，响应 `{"status":"waking","woken":[...],"refused":[{"instances","node","gpu_indexes","shortfall_gib","occupants"}]}`；一个也放不下时仍 409。409 的参数描述第一个被拒的节点，`refused` 列出全部被拒的副本；任何唤醒都会撤销部署整体的睡眠命令并解除被唤醒实例的保持休眠，要等位的唤醒（202 `waiting`）同时解除等位实例的保持。卡被平台外进程占着时 409 `WAKE_GPU_HELD_OUTSIDE`（参数同上，`refused[].held_outside` 为 true）。`?wait=true` 放得下的先醒、其余等位，`?yield=true`（可加 `&yield_level=1\|2`，默认 1，占用者主机放不下 L1 时自动改 2）先让占用者休眠再等位；响应见[唤醒等位与让位唤醒](#唤醒等位与让位唤醒) | JWT |
 | POST | `/api/v1/deployments/{id}/units/suggest` | 为多机部署推荐一个副本的节点；请求体 `{"units":[...]}` 为已选副本，返回推荐 `unit` 或无法放置的原因，不保存；见[推荐多机副本节点](#推荐多机副本节点) | JWT |
@@ -1085,6 +1098,11 @@ const importBody = {
 ### 查询部署详情
 
 `GET /api/v1/deployments/{id}` 返回一个部署的配置与当前状态，需管理鉴权。
+
+因节点或设备授权撤销暂停调度的部署额外返回 `grant_drain`，其中 `draining` 是排空实例数，
+`pending_cleanup` 是其余尚未确认清理的实例数。清理确认后，当前租户的平台管理员会话可收到
+`resume_tenant_id` 以发起恢复；恢复接口仍会重新检查租户状态、授权和部署选址。
+恢复请求可直接使用已签发 capability 中的访问原因（支持中文等 Unicode 文本），无需再次发送该原因。
 请求无查询参数或请求体；路径中的 `id` 是正整数部署 ID，从列表的 `items[].id` 取得。
 
 成功返回 HTTP 200，响应体直接是部署对象，外层没有 `item` 或 `items`。
@@ -2172,16 +2190,16 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | POST | `/api/v1/updates/prefetch` | 登录页请 server 在后台开始检查更新：不需登录，总是 204 空响应、不透露任何结果；已有新鲜的检查（成功 1 小时、失败 5 分钟内）或已有检查在跑、或自动检测已关闭时什么也不做，所以无论调用多频繁，server 对外的检查次数不变 | 无 |
 | PUT | `/api/v1/updates/channel` | 切换更新渠道 `{"channel":"release"\|"nightly"}`：写入 `server.yaml` 的 `update_channel` 并立即生效，返回 `{channel}`；没有 server.yaml 时 409 `UPDATE_CHANNEL_READ_ONLY`，其他值 400 `UPDATE_CHANNEL_INVALID` | JWT(admin) |
 | PUT | `/api/v1/updates/auto-check` | 开关自动检测新版本 `{"enabled":true\|false}`：写入 `server.yaml` 的 `auto_check_updates`（开启时删除该键）并立即生效，返回 `{enabled}`；关闭后 `prefetch` 不再检查，也不拉取通知。自动检查附带安装标识与版本，节点数与 GPU 型号只在 `usage_report` 开启时附带（见[配置](configuration.md#镜像目录与镜像拉取)）。没有 server.yaml 时 409 `UPDATE_AUTO_CHECK_READ_ONLY`，缺少或不是布尔值时 400 `UPDATE_AUTO_CHECK_INVALID` | JWT(admin) |
-| GET | `/api/v1/usage-report` | 用户体验改进计划状态 `{enabled, editable, last_day?, last_attempt?: {at, day, ok, error?}, next_due_at?}`：是否加入（`server.yaml` 的 `usage_report`）、能否在控制台修改、最近一份送达的报告覆盖的 UTC 日、本进程最近一次投递、下一份报告的预计时间（[用户体验改进计划](usage-report.md)） | JWT(admin) |
-| PUT | `/api/v1/usage-report/enabled` | 加入或退出 `{"enabled":true\|false}`：写入 `server.yaml` 的 `usage_report`（加入时删除该键）并立即生效，返回状态。没有 server.yaml 时 409 `USAGE_REPORT_READ_ONLY`，缺少或不是布尔值时 400 `USAGE_REPORT_INVALID` | JWT(admin) |
-| GET | `/api/v1/usage-report/preview` | 下一份报告的原文（`application/json`，与实际发送的字节相同，不取走进程内计数）；未接入改进计划的服务端 404 `USAGE_REPORT_UNAVAILABLE` | JWT(admin) |
-| GET | `/api/v1/diagnostics/debug-session` | 当前调试采集（或上一次）`{session, limits}`：`session` 为 `{id, started_by, started_at, until, max_bytes, deployment_ids, nodes: [{uuid, name, state, reason?}], open, ended?, ended_at?, server_log_bytes, request_bytes, requests}`，从未开过时为 `null`；`limits` 是时长与大小的默认值和上限。节点 `state` 为 `collecting`、`skipped`（`reason` 为 `offline` 或 `unsupported`）或 `failed`；`ended` 为 `deadline`、`size_limit` 或 `stopped` | JWT(admin) |
-| POST | `/api/v1/diagnostics/debug-session` | 开始调试采集 `{duration_seconds?, max_bytes?, deployment_ids?, node_uuids?}`（省略取默认值 600 秒、10 GiB），返回 201 与状态。时长不在 60–3600 秒或大小不在 1 MiB–50 GiB 时 400 `DEBUG_SESSION_INVALID`（`params.field`、`params.max`），部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有采集 409 `DEBUG_SESSION_OPEN`，服务端未启用诊断 404 `DIAGNOSTICS_UNAVAILABLE` | JWT(admin) |
-| DELETE | `/api/v1/diagnostics/debug-session` | 停止调试采集，返回状态；没有进行中的采集时返回上一次的状态 | JWT(admin) |
-| GET | `/api/v1/diagnostics/bundles` | 保留中的诊断信息收集 `{bundles, limits}`，新的在前；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node`、`records` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`）；旧版 server 写下的收集照常列出 | JWT(admin) |
-| POST | `/api/v1/diagnostics/bundles` | 开始收集 `{from?, to?, deployment_ids?, instance_uuids?, node_uuids?, doctor?}`（RFC 3339；都省略为最近 1 小时；`doctor` 默认 `true`），返回 202 与 `state: "running"` 的收集。时间范围无效或超过 7 天、节点或实例超过 64 个时 400 `DIAGNOSTICS_BUNDLE_INVALID`，部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有收集在进行 409 `DIAGNOSTICS_BUNDLE_RUNNING` | JWT(admin) |
-| GET | `/api/v1/diagnostics/bundles/{id}` | 一次收集的状态；不存在时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND` | JWT(admin) |
-| GET | `/api/v1/diagnostics/bundles/{id}/download` | 下载已完成的收集（`application/gzip`，`aiseed-diagnostics-<id>.tar.gz`）；不存在或未完成时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND` | JWT(admin) |
+| GET | `/api/v1/usage-report` | 用户体验改进计划状态 `{enabled, editable, last_day?, last_attempt?: {at, day, ok, error?}, next_due_at?}`：是否加入（`server.yaml` 的 `usage_report`）、能否在控制台修改、最近一份送达的报告覆盖的 UTC 日、本进程最近一次投递、下一份报告的预计时间（[用户体验改进计划](usage-report.md)） | 管理员会话 + `usage_report.read` 平台能力 |
+| PUT | `/api/v1/usage-report/enabled` | 加入或退出 `{"enabled":true\|false}`：写入 `server.yaml` 的 `usage_report`（加入时删除该键）并立即生效，返回状态。没有 server.yaml 时 409 `USAGE_REPORT_READ_ONLY`，缺少或不是布尔值时 400 `USAGE_REPORT_INVALID` | 管理员会话 + `usage_report.write` 平台能力 |
+| GET | `/api/v1/usage-report/preview` | 下一份报告的原文（`application/json`，与实际发送的字节相同，不取走进程内计数）；未接入改进计划的服务端 404 `USAGE_REPORT_UNAVAILABLE` | 管理员会话 + `usage_report.read` 平台能力 |
+| GET | `/api/v1/diagnostics/debug-session` | 当前调试采集（或上一次）`{session, limits}`：`session` 为 `{id, started_by, started_at, until, max_bytes, deployment_ids, nodes: [{uuid, name, state, reason?}], open, ended?, ended_at?, server_log_bytes, request_bytes, requests}`，从未开过时为 `null`；`limits` 是时长与大小的默认值和上限。节点 `state` 为 `collecting`、`skipped`（`reason` 为 `offline` 或 `unsupported`）或 `failed`；`ended` 为 `deadline`、`size_limit` 或 `stopped` | 管理员会话 + `diagnostics.read` 平台能力 |
+| POST | `/api/v1/diagnostics/debug-session` | 开始调试采集 `{duration_seconds?, max_bytes?, deployment_ids?, node_uuids?}`（省略取默认值 600 秒、10 GiB），返回 201 与状态。时长不在 60–3600 秒或大小不在 1 MiB–50 GiB 时 400 `DEBUG_SESSION_INVALID`（`params.field`、`params.max`），部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有采集 409 `DEBUG_SESSION_OPEN`，服务端未启用诊断 404 `DIAGNOSTICS_UNAVAILABLE` | 管理员会话 + `diagnostics.write` 平台能力 |
+| DELETE | `/api/v1/diagnostics/debug-session` | 停止调试采集，返回状态；没有进行中的采集时返回上一次的状态 | 管理员会话 + `diagnostics.write` 平台能力 |
+| GET | `/api/v1/diagnostics/bundles` | 保留中的诊断信息收集 `{bundles, limits}`，新的在前；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node`、`records` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`）；旧版 server 写下的收集照常列出 | 管理员会话 + `diagnostics.read` 平台能力 |
+| POST | `/api/v1/diagnostics/bundles` | 开始收集 `{from?, to?, deployment_ids?, instance_uuids?, node_uuids?, doctor?}`（RFC 3339；都省略为最近 1 小时；`doctor` 默认 `true`），返回 202 与 `state: "running"` 的收集。时间范围无效或超过 7 天、节点或实例超过 64 个时 400 `DIAGNOSTICS_BUNDLE_INVALID`，部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有收集在进行 409 `DIAGNOSTICS_BUNDLE_RUNNING` | 管理员会话 + `diagnostics.write` 平台能力 |
+| GET | `/api/v1/diagnostics/bundles/{id}` | 一次收集的状态；不存在时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND` | 管理员会话 + `diagnostics.read` 平台能力 |
+| GET | `/api/v1/diagnostics/bundles/{id}/download` | 下载已完成的收集（`application/gzip`，`aiseed-diagnostics-<id>.tar.gz`）；不存在或未完成时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND` | 管理员会话 + `diagnostics.read` 平台能力 |
 | GET | `/api/v1/experience` | 功能体验模式状态 `{enabled, ready, port, user, password?, error?}`：体验环境是否在运行、控制台是否已应答、端口（控制台端口 +10）、账号，运行时附密码；自行退出时 `error` 为原因。体验环境是独立进程与数据目录，只含模拟数据；体验环境自身的控制台与无数据目录的服务端 404 `EXPERIENCE_UNAVAILABLE` | JWT(admin) |
 | PUT | `/api/v1/experience/enabled` | 开关体验环境 `{"enabled":true\|false}`：开启时清空上次数据、生成新密码并启动，已在运行则不变；关闭时停止进程。返回状态；缺少或不是布尔值时 400 `EXPERIENCE_INVALID`，端口被其他程序占用时 409 `EXPERIENCE_PORT_IN_USE`（`params.port`），其他启动失败 409 `EXPERIENCE_FAILED`（`params.reason`） | JWT(admin) |
 | POST | `/api/v1/experience/reset` | 清空运行中体验环境的数据并重新启动，密码不变；未运行时 409 `EXPERIENCE_FAILED` | JWT(admin) |
@@ -2199,9 +2217,9 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | PATCH | `/api/v1/security/settings` | 修改上述开关，只改 body 里出现的字段；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略 | admin |
 | GET | `/api/v1/branding` | 品牌外观：`product_name`、`console_title`、`login_description`、`logo`（base64 `data:` URL，PNG/JPEG/WebP/SVG），四个字段总是出现，空串表示用内置默认值（默认文案由客户端按界面语言渲染）。登录页在登录前就要显示，所以不需登录 | 无 |
 | PATCH | `/api/v1/branding` | 修改品牌外观，只改 body 里出现的字段，空串恢复该项默认；文字去掉首尾空白后 `product_name` 最多 32 字、`console_title` 最多 64 字、`login_description` 最多 200 字（只有它允许换行），不得含控制字符；`logo` 解码后最多 128 KiB。不合法时 400 `FIELD_INVALID`（`field`、`detail`）且不写入；返回保存后的完整值 | admin |
-| GET | `/api/v1/telemetry/export` | 网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态) | JWT |
-| PUT | `/api/v1/telemetry/export` | 整体保存配置并立即生效；未列出的 header 删除，缺少或为 `null` 的 header 值沿用已存值。字段与错误见[Trace 导出设置与状态](#trace-导出设置与状态) | JWT(admin) |
-| POST | `/api/v1/telemetry/export/test` | 用请求体里的草稿设置（同 PUT，不保存、不要求 `enabled`）发一个名为 `aiseed test span` 的测试 span，只发一次不重试：200 `{ok, trace_id, traces_url, error}`，`ok=false` 时 `error` 是 Collector 的答复或连接错误；草稿本身不合法时同 PUT 的 400 | JWT(admin) |
+| GET | `/api/v1/telemetry/export` | 网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态) | 管理员会话 + `telemetry.export.read` 平台能力 |
+| PUT | `/api/v1/telemetry/export` | 整体保存配置并立即生效；未列出的 header 删除，缺少或为 `null` 的 header 值沿用已存值。字段与错误见[Trace 导出设置与状态](#trace-导出设置与状态) | 管理员会话 + `telemetry.export.write` 平台能力 |
+| POST | `/api/v1/telemetry/export/test` | 用请求体里的草稿设置（同 PUT，不保存、不要求 `enabled`）发一个名为 `aiseed test span` 的测试 span，只发一次不重试：200 `{ok, trace_id, traces_url, error}`，`ok=false` 时 `error` 是 Collector 的答复或连接错误；草稿本身不合法时同 PUT 的 400 | 管理员会话 + `telemetry.export.write` 平台能力 |
 | GET | `/api/v1/pull/source-rules` | 来源规则列表（按生效顺序）：`{id, position, kind, match, endpoints[], allow_upstream, control_plane, note, node_requirements, matched_nodes}`；`kind` 由 `match` 推出：带 `http://`/`https://` 的是站点规则 `url`（模型站点，如 `https://huggingface.co`），否则是镜像规则 `image`；`control_plane` 为管理节点取模型元数据时也按此规则找地址（只有站点规则可设） | JWT |
 | POST | `/api/v1/pull/source-rules` | 新建来源规则；`allow_upstream` 必填，`control_plane` 默认 `false`。站点规则的 `match` 是站点根地址（不带路径），端点是 http(s) 地址、可带路径；规则不合法 400 `PULL_SETTING_INVALID`（`field`：`match`、`endpoints`、`control_plane`、`note`、`requirements`） | JWT(admin) |
 | PUT | `/api/v1/pull/source-rules/{id}` | 整体替换一条规则 | JWT(admin) |
@@ -2270,7 +2288,9 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 
 `PUT /api/v1/telemetry/export`：整体保存设置并立即生效：`{enabled, endpoint, headers:[{name, value}], sample_ratio, trace_link}`；header 不给 `value`（或为 `null`）时沿用已存的同名值，没列出的已存 header 删除；`sample_ratio` 不给为 1。header 值加密存储。
 
-地址无效 400 `TELEMETRY_ENDPOINT_INVALID`，header 名非法、重复或是导出器自设的 400 `TELEMETRY_HEADER_INVALID`（`name`），新 header 没给值 400 `TELEMETRY_HEADER_VALUE_REQUIRED`（`name`），比例越界 400 `TELEMETRY_SAMPLE_RATIO_INVALID`，链接不是含 `{trace_id}` 的 http(s) 地址 400 `TELEMETRY_TRACE_LINK_INVALID`；未知字段 400。
+地址无效 400 `TELEMETRY_ENDPOINT_INVALID`，header 名非法、重复或是导出器自设的 400 `TELEMETRY_HEADER_INVALID`（`name`），新 header 没给值 400 `TELEMETRY_HEADER_VALUE_REQUIRED`（`name`），比例越界 400 `TELEMETRY_SAMPLE_RATIO_INVALID`；未知字段 400。
+
+`trace_link` 会公开给已登录的租户。可留空；非空时须为 HTTP(S) 地址，`{trace_id}` 放在路径里或作为完整查询值。禁止 URL 用户信息、固定查询值和片段，格式错误返回 400 `TELEMETRY_TRACE_LINK_INVALID`。不要在模板的任何部分放置秘密；外部追踪系统需独立校验用户访问权限。
 
 ### 来源规则连通测试
 
@@ -2326,9 +2346,10 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 | GET | `/api/v1/monitor/deployments/{id}` | 服务监控快照；`range` 为 `15m/1h/6h/24h/168h/720h`（默认 `1h`），也可使用 `from`+`to`。含请求、延迟、副本、`health`、供日志查询的 `log_instances`、指标来源 `sources`（engine/gateway）；PD 另有 `pd` 的降级、Prefill 统计与 `kv_transfer`。未知部署 404；已删除的部署 404 `MONITOR_DEPLOYMENT_DELETED`，`params` 含 `deployment_id`、`name`、`served_name`。见[服务监控返回值](#服务监控返回值) | JWT |
 | GET | `/api/v1/monitor/deployments/{id}/requests` | 逐请求视图：`view=live`（默认）或 `history`；`limit` 1–500（实时默认 50），可按 `key`、`instance` 筛选，历史还可按 `priority_class` 筛选。历史另支持 `range` 或成对 `from`+`to`（Unix 毫秒）、`cursor`、`min_ms/max_ms`；`results` 为 `completed/length/client_closed/interrupted/error`，多个值用逗号分隔。记录含 `result/segments/pd/trace_id`，以及 `priority_class`（网关给请求的优先级，启用前的记录和进行中的请求为空）；用 `next_cursor` 翻页。见[逐请求查询](#逐请求查询) | JWT |
 | GET | `/api/v1/monitor/requests/lookup` | 跨部署查已结束请求与路由前拒绝；`trace_id`（32 位十六进制）或 `request_id` 必须二选一。可成对传 `from`+`to`（Unix 毫秒，最多 24 小时），`limit` 1–500（默认 100）；返回 `requests/rejections/deployments/window`。未传时间时按网关 trace 时间定位或查最近 1 小时；抽样丢弃的请求与拒绝查不到。见[跨部署查找请求](#跨部署查找请求) | JWT |
+| GET | `/api/v1/monitor/trace-link` | 返回监控页的公共 trace 链接模板 `{"trace_link":"…"}`；未配置或历史模板不合规时返回空字符串。不会返回遥测导出配置或凭据 | JWT |
 | GET | `/api/v1/monitor/deployments/{id}/latency` | `range` 内完整回复的端到端延迟、阶段耗时与生成速度：`requests` 为数量，`end_to_end`、`segments` 含 `mean_ms/p50_ms/p95_ms`；`speeds` 含 `prefill_tok_s/thinking_tok_s/answering_tok_s/decode_tok_s`。不受日志抽样影响。见[延迟汇总口径](#延迟汇总口径) | JWT |
 | GET | `/api/v1/monitor/deployments/{id}/signals` | 部署详情指标面板的序列：`start`（Unix 毫秒，必填）、`end`（默认现在）、`step`（如 `30s`，可省略）。窗口不限于监控中枢的固定范围；窗口内点数超过 600 时 `step` 会被调大，实际值在 `step_ms`。返回 `{start_ms,end_ms,step_ms,sources,concurrency,kv,throughput}`，三组序列的 `labels.metric` 分别为 `running`/`waiting`、`usage_pct`、`prompt_tok_s`/`generation_tok_s`；`running`、`prompt_tokens`、`generation_tokens` 各自取引擎值，引擎没有数据时取网关值，`sources` 给出各取自谁，口径与服务监控的 `sources` 相同。引擎的序列带 `instance` 标签；网关按部署统计、不分实例，取自网关的序列不带该标签。`waiting` 与 `usage_pct` 只能由引擎提供。不缓存。`start`、`end`、`step` 非法时 400 `MONITOR_RANGE_INVALID`（`detail`）；未知或已删除的部署同服务监控 | JWT |
-| GET | `/api/v1/monitor/distributions` | `range` 内结束的请求分布：`input_output`（输入档 × 输出档）与 `uncached_ttft`（非缓存输入档 × 首 token 时间档）两个网格的 `{x, y, n}`，档位下界 `token_buckets` 与首 token 档上界 `ttft_bounds_ms`，`coverage` 给总请求数、带 usage 的数与报了缓存命中的数；`deployment` 可选，缺省为全集群，未知部署 404 | JWT |
+| GET | `/api/v1/monitor/distributions` | `range` 内结束的请求分布：`input_output`（输入档 × 输出档）与 `uncached_ttft`（非缓存输入档 × 首 token 时间档）两个网格的 `{x, y, n}`，档位下界 `token_buckets` 与首 token 档上界 `ttft_bounds_ms`，`coverage` 给总请求数、带 usage 的数与报了缓存命中的数；`deployment` 可选，缺省为当前租户可见部署的聚合，未知部署 404 | JWT |
 | GET | `/api/v1/monitor/metrics` | 指标目录，返回 `{items:[{series,name,source,kind,unit,quantiles,labels,description}],total}`。`source` 为 `engine`、`gateway`、`gpu`、`dgpu`、`node`、`network`、`kv_disk` 或 `benchmark`；推理直方图展开为分位数 gauge（`quantiles:true`）及 `_sum`、`_count`。字段口径见[推理指标词表](inference-metrics.md) | JWT |
 | GET | `/api/v1/monitor/series` | 指标浏览器（`metric` 必填，`range` ∈ `15m\|1h\|6h\|24h\|168h\|720h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node\|deployment\|instance\|gpu`，`fn` ∈ `avg\|sum\|max\|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；结果超过序列/点数上限时返回 400；未知指标返回 `[]`）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；只对当前租户可见的资源补充名称。删除记录可确认归属的部署带 `deployment_deleted:"true"`，已撤权、已删除或无法证明授权的节点不返回 | JWT |
 
@@ -2470,6 +2491,8 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 助手只使用当前租户已保存的配置。省略 `config_id` 时使用租户默认配置；指定时只读取该配置。可用性查询的 `config_id` 必须是单个正整数。提问不能用 `platform_model`、`model` 或 `tenant_id` 覆盖后端或租户。内部推理服务按保存的部署 ID 调用，不可用时返回 `AI_ASSISTANT_DEPLOYMENT_UNAVAILABLE`，不切换到其他服务。
 
 对象按引用指定，由 server 组装上下文；`question` 可选，但 `ask` 任务必须提供（或只发图片）。追问时带 `history:[{role:user|assistant,content,images?}]`，最多保留最近 10 轮。
+
+平台管理员可显式申请目标节点的 `node.doctor.read` 能力，并在当次提问的 `X-Aiseed-Platform-Capability` 头携带。该凭证仅供固定的节点连接诊断工具使用；诊断接口复核会话、动作和目标节点并记录审计。普通读取、变更工具和后续提问不接续该授权。
 
 `images` 是随问题发送的图片，每张为 `data:image/(png|jpeg|webp|gif);base64,…`；`history` 里的用户轮次可以带各自的 `images`，助手轮次不能带。图片按 OpenAI 的多段 `content`（文本加 `image_url`）发给 AI 服务。上限见 `GET /api/v1/ai/available`：每条消息 4 张、每次请求合计 8 张、单张解码后不超过 2 MiB，内容必须与声明的类型一致。只有当前 AI 服务开了「支持图片输入」才接受图片。
 

@@ -41,6 +41,10 @@ func (a *apiHandlers) restartInstance(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusConflict, ErrorDeploymentNotActive, "only an active deployment's instances can be restarted", map[string]any{"state": string(dep.State)})
 		return
 	}
+	if dep.ExpansionBlocked {
+		writeStoreErr(w, store.ErrDeploymentExpansionBlocked)
+		return
+	}
 	if err := a.checkRestartStorage(dep); err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return

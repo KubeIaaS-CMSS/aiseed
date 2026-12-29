@@ -355,6 +355,13 @@ func (c *Controller) reconcileDeployment(ctx context.Context, id uint) error {
 	if dep.TenantID == 0 {
 		return store.ErrTenantContextRequired
 	}
+	if dep.State == store.DeployActive && dep.ExpansionBlocked {
+		insts, err := c.store.InstancesForDeploymentForTenant(id, dep.TenantID)
+		if err != nil {
+			return err
+		}
+		return c.reconcileGrantDrain(ctx, dep, insts)
+	}
 	if _, err := c.store.NodeByID(dep.NodeID); err != nil {
 		return fmt.Errorf("deployment %d: node %d not found", id, dep.NodeID)
 	}

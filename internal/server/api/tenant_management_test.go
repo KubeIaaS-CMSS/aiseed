@@ -185,24 +185,28 @@ func TestTenantQuotaListAllowsFirstConfigurationAndReportsUnconfiguredUsage(t *t
 			t.Fatalf("quota list returned %d %s", rec.Code, rec.Body)
 		}
 		found := false
+		foundStorage := false
+		foundConcurrent := false
 		for _, row := range rows.Items {
-			if row.Dimension == store.QuotaConcurrentRequest || row.Dimension == "model_storage_bytes" {
-				t.Fatalf("unenforced limit was offered: %s", row.Dimension)
-			}
 			if row.Dimension == store.QuotaDeployments {
 				found = true
 				if row.Limit != limit || row.Reserved != reserved || row.Running != running {
 					t.Fatalf("deployment quota = %+v, want limit=%d reserved=%d running=%d", row, limit, reserved, running)
 				}
 			}
+			if row.Dimension == store.QuotaModelStorageBytes {
+				foundStorage = true
+			}
+			if row.Dimension == store.QuotaConcurrentRequest {
+				foundConcurrent = true
+			}
 		}
-		if !found {
-			t.Fatal("deployment quota was not offered for configuration")
+		if !found || !foundStorage || !foundConcurrent {
+			t.Fatalf("quota dimensions missing: deployment=%v model_storage=%v concurrent_requests=%v", found, foundStorage, foundConcurrent)
 		}
 	}
 	list(rig.session, 0, 1, 0)
 	for _, invalid := range []string{
-		`{"dimension":"concurrent_requests","limit":2}`,
 		`{"dimension":"deploymets","limit":2}`,
 		`{"dimension":"deployments","limit":-1}`,
 		`{"dimension":"deployments","limit":2,"tenant_id":2}`,

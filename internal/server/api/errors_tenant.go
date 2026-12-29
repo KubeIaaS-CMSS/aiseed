@@ -6,7 +6,7 @@ const (
 	ErrorTenantContextRequired    = "TENANT_CONTEXT_REQUIRED"
 	ErrorTenantMembershipRequired = "TENANT_MEMBERSHIP_REQUIRED"
 	ErrorTenantMembershipInactive = "TENANT_MEMBERSHIP_INACTIVE"
-	ErrorTenantSuspended          = "TENANT_SUSPENDED"
+	ErrorTenantSuspended          = messages.ErrorTenantSuspended
 	ErrorTenantSwitchRequired     = "TENANT_SWITCH_REQUIRED"
 	ErrorTenantMemberExists       = "TENANT_MEMBER_EXISTS"
 	ErrorTenantInvitationNotFound = "TENANT_INVITATION_NOT_FOUND"

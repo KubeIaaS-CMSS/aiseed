@@ -28,9 +28,10 @@ type TenantQuotaUsage struct {
 }
 
 const (
-	QuotaReservationReserved = "reserved"
-	QuotaReservationRunning  = "running"
-	QuotaReservationReleased = "released"
+	QuotaReservationReserved  = "reserved"
+	QuotaReservationRunning   = "running"
+	QuotaReservationReleasing = "releasing"
+	QuotaReservationReleased  = "released"
 )
 
 // TenantQuotaReservation records one resource's contribution to a tenant
@@ -58,5 +59,6 @@ const (
 	QuotaMemoryBytes               = "memory_bytes"
 	QuotaBenchmarkGPUs             = "benchmark_gpus"
 	QuotaBatchBenchmarkConcurrency = "batch_benchmark_concurrency"
+	QuotaModelStorageBytes         = "model_storage_bytes"
 	QuotaConcurrentRequest         = "concurrent_requests"
 )

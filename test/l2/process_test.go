@@ -451,7 +451,9 @@ func TestServerDialAgentUpgradesWithoutReachingTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+adminToken)
+	if err := apiwire.AuthorizePlatformOperation(processHTTPClient, base, adminToken, "node.create", "register server dial test node", req); err != nil {
+		t.Fatal(err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := processHTTPClient.Do(req)
 	if err != nil {
@@ -601,7 +603,9 @@ func createNode(t *testing.T, base, adminToken, name string) (processNode, strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+adminToken)
+	if err := apiwire.AuthorizePlatformOperation(processHTTPClient, base, adminToken, "node.create", "register L2 test node", req); err != nil {
+		t.Fatal(err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := processHTTPClient.Do(req)
 	if err != nil {

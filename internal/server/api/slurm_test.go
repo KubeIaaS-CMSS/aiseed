@@ -189,7 +189,9 @@ func TestSlurmClusterLifecycleOverTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec := rig.do(rig.session, http.MethodDelete, "/api/v1/nodes/"+node.UUID, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"deleted"`) {
+	const reason = "remove slurm node without SSH"
+	proof := platformTestNodeCapability(t, rig.h, rig.session, auth.PlatformNodeDelete, node.UUID, reason)
+	if rec := platformTestRequest(rig.h, rig.session, proof, http.MethodDelete, "/api/v1/nodes/"+node.UUID, "", reason); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"deleted"`) {
 		t.Fatalf("delete slurm node (needs no SSH) = %d %s", rec.Code, rec.Body)
 	}
 	if rec := rig.do(rig.session, http.MethodDelete, "/api/v1/slurm/clusters/"+uuid, ""); rec.Code != http.StatusNoContent {
@@ -348,7 +350,9 @@ func TestSlurmNodeDeleteNeedsNoSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	grantTestNode(t, rig.st, node)
-	rec := rig.do(rig.session, http.MethodDelete, "/api/v1/nodes/"+node.UUID, "")
+	const reason = "remove slurm node without SSH"
+	proof := platformTestNodeCapability(t, rig.h, rig.session, auth.PlatformNodeDelete, node.UUID, reason)
+	rec := platformTestRequest(rig.h, rig.session, proof, http.MethodDelete, "/api/v1/nodes/"+node.UUID, "", reason)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"deleted"`) {
 		t.Fatalf("delete slurm node = %d %s", rec.Code, rec.Body)
 	}

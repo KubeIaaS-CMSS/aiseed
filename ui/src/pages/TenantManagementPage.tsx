@@ -5,6 +5,7 @@ import { api, type AuditEvent, type PlatformTenant, type TenantGrant, type Tenan
 import { apiErrorText } from "../apiError";
 import PlatformLocalAccountsPanel from "./PlatformLocalAccountsPanel";
 import TenantInvitationsPanel from "./TenantInvitationsPanel";
+import GrantRevocationDialog from "./GrantRevocationDialog";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="rounded-xl border border-border-subtle bg-surface-raised p-4"><h2 className="mb-3 text-heading-sm">{title}</h2>{children}</section>;
@@ -20,6 +21,7 @@ export default function TenantManagementPage() {
   const [members, setMembers] = useState<TenantMember[]>([]);
   const [quotas, setQuotas] = useState<TenantQuota[]>([]);
   const [grants, setGrants] = useState<TenantGrant[]>([]);
+  const [revoking, setRevoking] = useState<TenantGrant>();
   const [platformTenants, setPlatformTenants] = useState<PlatformTenant[]>([]);
   const [accountTenant, setAccountTenant] = useState<PlatformTenant>();
   const [audit, setAudit] = useState<AuditEvent[]>([]);
@@ -32,7 +34,7 @@ export default function TenantManagementPage() {
   const load = useCallback(async () => {
     const current = ++generation.current;
     setBusy(true); setError("");
-    setDescriptor(undefined); setMembers([]); setQuotas([]); setGrants([]); setAudit([]); setPlatformTenants([]); setAccountTenant(undefined);
+    setDescriptor(undefined); setMembers([]); setQuotas([]); setGrants([]); setAudit([]); setPlatformTenants([]); setAccountTenant(undefined); setRevoking(undefined);
     try {
       const scope = await api.tenantManagement();
       if (current !== generation.current) return;
@@ -109,7 +111,7 @@ export default function TenantManagementPage() {
           {grants.map(row => <tr key={row.id}><td>{row.resource_type} · {row.resource_id}</td><td><form aria-label={t("management.actions") + " " + row.resource_type + " " + row.resource_id} onSubmit={event => void saveGrant(event, row)}>
             {row.allowed_actions.map(action => <label key={action}><input type="checkbox" name="actions" value={action} defaultChecked={row.actions[action as keyof typeof row.actions]} />{t("actions." + action)}</label>)}
             <button type="submit" disabled={!row.allowed_actions.length}>{t("management.saveGrant")}</button>
-            <button type="button" onClick={() => void mutate(() => api.revokeTenantGrant(row.resource_type, row.resource_id))}>{t("management.revokeGrant")}</button>
+            <button type="button" onClick={() => setRevoking(row)}>{t("management.revokeGrant")}</button>
           </form></td><td>{t("statuses." + row.status)}</td></tr>)}
         </Table>
       </Section>}
@@ -124,5 +126,7 @@ export default function TenantManagementPage() {
         <Table title={t("management.audit")} empty={!audit.length} emptyText={empty}>{audit.map(row => <tr key={row.id}><td>{row.action}</td><td>{row.resource_type ? row.resource_type + " · " + (row.resource_id ?? "") : "—"}</td><td>{row.result_code}</td><td>{row.created_at}</td></tr>)}</Table>
       </Section>}
     </fieldset>
+    {descriptor?.grants && revoking && <GrantRevocationDialog key={revoking.id} grant={revoking}
+      onClose={() => setRevoking(undefined)} onRevoked={() => { setNotice(t("management.saved")); void load(); }} />}
   </div>;
 }

@@ -105,6 +105,90 @@ func TestNodeInstallCommandRequiresScopedCapabilityAndAuditsBeforeDisclosure(t *
 	}
 }
 
+func TestNodeSSHReadRequiresScopedCapabilityAndAuditsBeforeDisclosure(t *testing.T) {
+	rig := newPullRig(t)
+	node := rig.node("ssh-read-node", false, nil)
+	if _, err := rig.st.SetNodeSSHCredential(node.UUID, "node.example", 2222, "ubuntu", store.NodeSSHSecrets{Password: "secret-password"}); err != nil {
+		t.Fatal(err)
+	}
+	const reason = "inspect the node recovery endpoint"
+	proof := platformTestNodeCapability(t, rig.router, rig.admin, auth.PlatformNodeCredentialsRead, node.UUID, reason)
+	path := "/api/v1/nodes/" + node.UUID + "/ssh"
+	for _, tc := range []struct{ session, capability, path string }{
+		{rig.admin, "", path},
+		{rig.member, proof, path},
+		{rig.admin, proof, "/api/v1/nodes/other-node/ssh"},
+	} {
+		if res := platformTestRequest(rig.router, tc.session, tc.capability, http.MethodGet, tc.path, "", reason); res.Code != http.StatusForbidden {
+			t.Fatalf("unscoped SSH read returned %d %s", res.Code, res.Body)
+		}
+	}
+	res := platformTestRequest(rig.router, rig.admin, proof, http.MethodGet, path, "", reason)
+	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "secret-password") || !strings.Contains(res.Body.String(), `"host":"node.example"`) {
+		t.Fatalf("authorized SSH read status=%d body=%s", res.Code, res.Body)
+	}
+	var audit []store.AuditEvent
+	if err := rig.st.DB().Where("resource_id = ? AND correlation_id = ?", node.UUID, "platform-operation-test").Order("id").Find(&audit).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(audit) != 2 || audit[0].Action != "platform.node.credentials.read" || audit[0].ResultCode != "REQUESTED" || audit[1].Action != "platform.node.credentials.read.result" || audit[1].ResultCode != "OK" {
+		t.Fatalf("SSH read audit = %+v", audit)
+	}
+}
+
+func TestNodeDeleteRequiresScopedCapabilityAndAuditsBeforeMutation(t *testing.T) {
+	rig := newPullRig(t)
+	node := rig.node("delete-capability-node", false, nil)
+	const reason = "retire the node after maintenance"
+	proof := platformTestNodeCapability(t, rig.router, rig.admin, auth.PlatformNodeDelete, node.UUID, reason)
+	path := "/api/v1/nodes/" + node.UUID + "?force=true"
+	if res := platformTestRequest(rig.router, rig.admin, "", http.MethodDelete, path, "", reason); res.Code != http.StatusForbidden {
+		t.Fatalf("unscoped node delete returned %d %s", res.Code, res.Body)
+	}
+	if res := platformTestRequest(rig.router, rig.member, proof, http.MethodDelete, path, "", reason); res.Code != http.StatusForbidden {
+		t.Fatalf("member node delete returned %d %s", res.Code, res.Body)
+	}
+	res := platformTestRequest(rig.router, rig.admin, proof, http.MethodDelete, path, "", reason)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"status":"deleted"`) {
+		t.Fatalf("authorized node delete status=%d body=%s", res.Code, res.Body)
+	}
+	var audit []store.AuditEvent
+	if err := rig.st.DB().Where("resource_id = ? AND correlation_id = ?", node.UUID, "platform-operation-test").Order("id").Find(&audit).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(audit) != 2 || audit[0].Action != "platform.node.delete" || audit[0].ResultCode != "REQUESTED" || audit[1].Action != "platform.node.delete.result" || audit[1].ResultCode != "OK" {
+		t.Fatalf("node delete audit = %+v", audit)
+	}
+}
+
+func TestNodeRenameRequiresScopedCapabilityAndAuditsBeforeMutation(t *testing.T) {
+	rig := newPullRig(t)
+	node := rig.node("rename-capability-node", false, nil)
+	const reason = "normalize the platform node display name"
+	proof := platformTestNodeCapability(t, rig.router, rig.admin, auth.PlatformNodeNameWrite, node.UUID, reason)
+	path := "/api/v1/nodes/" + node.UUID + "/name"
+	for _, tc := range []struct{ session, capability, path string }{
+		{rig.admin, "", path},
+		{rig.member, proof, path},
+		{rig.admin, proof, "/api/v1/nodes/other-node/name"},
+	} {
+		if res := platformTestRequest(rig.router, tc.session, tc.capability, http.MethodPatch, tc.path, `{"name":"renamed"}`, reason); res.Code != http.StatusForbidden {
+			t.Fatalf("unscoped node rename returned %d %s", res.Code, res.Body)
+		}
+	}
+	res := platformTestRequest(rig.router, rig.admin, proof, http.MethodPatch, path, `{"name":"renamed"}`, reason)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"name":"renamed"`) {
+		t.Fatalf("authorized node rename status=%d body=%s", res.Code, res.Body)
+	}
+	var audit []store.AuditEvent
+	if err := rig.st.DB().Where("resource_id = ? AND correlation_id = ?", node.UUID, "platform-operation-test").Order("id").Find(&audit).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(audit) != 2 || audit[0].Action != "platform.node.name.write" || audit[0].ResultCode != "REQUESTED" || audit[1].Action != "platform.node.name.write.result" || audit[1].ResultCode != "OK" {
+		t.Fatalf("node rename audit = %+v", audit)
+	}
+}
+
 func TestPlatformNodeOperationsRequireScopedProofAndAuditBeforeRestart(t *testing.T) {
 	rig := newPullRig(t)
 	node := rig.runtimeNode("audited-restart", "docker", true)

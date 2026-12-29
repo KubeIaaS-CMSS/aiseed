@@ -15,9 +15,9 @@
     "ui/src/assistant/AssistantPanel.tsx",
     "ui/src/assistant/threads.ts"
   ],
-  "required_evidence": ["configuration", "ui", "request", "upstream", "cleanup"],
+  "required_evidence": ["configuration", "ui", "request", "upstream", "member-revocation", "cleanup"],
   "missing": [
-    "MISSING: 独立成员撤权、确认卡拒绝和 MCP 重新鉴权",
-    "N/A: 此用例使用两个严格的本地 OpenAI 兼容 upstream，不验证内部部署、容器或第三方服务"
+    "N/A: 确认卡拒绝和 MCP 重新鉴权由 aiseed/assistant-controlled-changes 和 aiseed/settings/mcp-copied-generic-json 独立验证",
+    "N/A: 此用例使用两个严格的本地 OpenAI 兼容 upstream；内部来源选择和唤醒另有专用用例，本用例不验证真实第三方服务"
   ]
 }

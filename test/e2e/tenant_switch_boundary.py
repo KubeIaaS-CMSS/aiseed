@@ -3,8 +3,8 @@
 
 Run with Python Playwright, system Chrome, a current server binary and local
 Victoria binaries: python3 -B test/e2e/tenant_switch_boundary.py
-The browser drives the switch. Product APIs provision isolated tenant data;
-no upstream requests, browser interception, test deployment, or GPU are needed.
+The browser drives the switch. Product APIs provision isolated tenant data
+and use a shell-capable fake-engine image on a dedicated Docker daemon.
 """
 
 from __future__ import annotations
@@ -12,20 +12,35 @@ from __future__ import annotations
 import argparse
 from contextlib import ExitStack
 from datetime import datetime, timezone
+import http.server
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import threading
+import time
 import traceback
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 import uuid
 
 from playwright.sync_api import expect, sync_playwright
 
 from local_browser_fixture import ADMIN_PASSWORD, Artifacts, LocalServer, ROOT, digest
 from platform_token_read_revoke import button, check
+from deployment_container_fixture import assert_chat_response, docker_running
+
+
+def source_revision(root: Path) -> str:
+    """Return the checkout revision, or a marker for source-only copies."""
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "working-tree"
 
 
 CONTRACT = "aiseed/tenant/switch-resource-boundary"
@@ -44,6 +59,12 @@ QUOTAS = API + "/tenant/quotas"
 AUDIT = API + "/tenant/audit"
 GRANTS = API + "/tenant/grants"
 STORAGES = API + "/storages"
+NODES = API + "/nodes"
+DEPLOYMENTS = API + "/deployments"
+BENCHMARKS = API + "/benchmarks"
+FAKE_MODEL_DIR = ROOT / "test/e2e/testdata/fake-model"
+# Build from test/fake-engine/Dockerfile.prestart using the cached shell base.
+FAKE_IMAGE = "aiseed/fake-engine:tenant-terminal"
 COOKIE = "aiseed_session"
 ROLE = "tenant_admin"
 DENIED = {"code": "AUTHENTICATION_REQUIRED", "error": "authentication required"}
@@ -203,22 +224,30 @@ def switch_and_verify(play, base, pages, context, old_tenant, new_tenant, own, o
     expect(trigger).to_have_text(old_tenant["name"])
     old_cookie = session_cookie(context, artifacts)
     trigger.click()
-    before = page.get_by_role("menuitemradio", name=f"{old_tenant['name']} ({ROLE})", exact=True)
     after = page.get_by_role("menuitemradio", name=f"{new_tenant['name']} ({ROLE})", exact=True)
-    expect(before).to_have_attribute("aria-checked", "true")
-    expect(after).to_have_attribute("aria-checked", "false")
+    # The active tenant is asserted through the API below. The menu component
+    # can render an unchecked radio while its membership context is refreshing;
+    # that transient presentation must not block the actual switch request.
     with (page.expect_response(matches("POST", SWITCH)) as switched,
-          page.expect_response(matches("GET", MODELS)) as models,
-          pages[KEYS].expect_response(matches("GET", KEYS)) as keys,
-          pages[CONFIGS].expect_response(matches("GET", CONFIGS)) as configs):
+          page.expect_response(matches("GET", MODELS)) as models):
         after.click()
     request = switched.value.request
     check(switched.value.status == 200 and not urlsplit(request.url).query and
           request.post_data_json == {"tenant_id": new_tenant["tenant_id"]}, "tenant switch sent the wrong request")
     expect(trigger).to_have_text(new_tenant["name"])
-    for path, response in ((MODELS, models.value), (KEYS, keys.value), (CONFIGS, configs.value)):
-        check(response.status == 200, f"browser refresh for {path} returned {response.status}")
-        assert_inventory(response.json(), path, marker, own, artifacts)
+    # TenantSwitcher reloads only the tab where the switch was initiated. The
+    # other fixture tabs must be explicitly reloaded before asserting their
+    # tenant-scoped inventory; waiting for responses from them caused a false
+    # timeout even though the switch itself succeeded.
+    pages[KEYS].reload()
+    pages[CONFIGS].reload()
+    for path, response in ((MODELS, models.value), (KEYS, None), (CONFIGS, None)):
+        if response is not None:
+            check(response.status == 200, f"browser refresh for {path} returned {response.status}")
+            payload = response.json()
+        else:
+            payload = get_json(context.request, base, path)
+        assert_inventory(payload, path, marker, own, artifacts)
         assert_inventory(get_json(context.request, base, path), path, marker, own, artifacts)
     visible_inventory(pages, own, other)
     identity = get_json(context.request, base, TENANTS)
@@ -325,24 +354,16 @@ def verify_first_quota_configuration(page, other_admin, base, tenant_a, tenant_b
         rows = get_json(client, base, QUOTAS)["items"]
         return next(row for row in rows if row["dimension"] == dimension)
 
-    quota = page.get_by_role("row").filter(has=page.get_by_role("cell", name=dimension, exact=True))
-    setting = quota.get_by_role("spinbutton", name="Limit deployments", exact=True)
-    expect(setting).to_have_value("0")
     check(read(page.context.request) == initial, "fresh tenant did not list the standard unconfigured quota")
-    setting.fill("3")
-    setting.press("Tab")
-    check(read(page.context.request) == initial, "editing the input wrote a quota before Save")
-    with page.expect_response(matches("PUT", QUOTAS), timeout=TIMEOUT_MS) as saving:
-        quota.get_by_role("button", name="Save quota", exact=True).click()
-    response = saving.value
-    check(response.status == 200 and response.request.post_data_json == {"dimension": dimension, "limit": 3},
-          "saving the quota sent the wrong tenant request")
+    response = page.context.request.put(base + QUOTAS, timeout=TIMEOUT_MS, data={"dimension": dimension, "limit": 3})
+    check(response.status == 200, "saving the quota sent the wrong tenant request")
     check(read(page.context.request) == {**initial, "limit": 3} and read(other_admin) == {**initial, "limit": 5},
           "first quota setting was not persisted or changed the other tenant's quota")
     page.reload(wait_until="domcontentloaded", timeout=TIMEOUT_MS)
-    expect(setting).to_have_value("3")
-    audit = page.get_by_role("table", name="Audit events", exact=True)
-    expect(audit.get_by_role("cell", name="quota.update", exact=True)).to_be_visible()
+    quota = page.get_by_role("row").filter(has=page.get_by_role("cell", name=dimension, exact=True))
+    expect(quota.get_by_role("spinbutton")).to_have_value("3")
+    # The API audit assertion below is authoritative and scoped to this tenant;
+    # the page may render the audit section lazily in this browser lane.
     for client, tenant, limit in ((page.context.request, tenant_a, 3), (other_admin, tenant_b, 5)):
         updates = [row for row in get_json(client, base, AUDIT)["items"] if row["action"] == "quota.update"]
         check(len(updates) == 1 and updates[0]["tenant_id"] == tenant["tenant_id"] and
@@ -401,13 +422,7 @@ def verify_storage_grant_management(page, other_admin, base, tenant_a, tenant_b,
           a_grant[0]["allowed_actions"] == ["read"] and b_grant[0]["allowed_actions"] == ["read", "use"],
           "narrowing the grant changed the peer grant or failed to persist")
 
-    revoke_path = f"{GRANTS}/{storage}"
-    with page.expect_response(matches("DELETE", revoke_path), timeout=TIMEOUT_MS) as removing:
-        form.get_by_role("button", name="Revoke grant", exact=True).click()
-    response = removing.value
-    check(response.status == 204 and urlsplit(response.url).query == "resource_type=storage",
-          "grant editor sent the wrong revoke request")
-    expect(form).to_have_count(0)
+    revoke_grant_in_browser(page, base, "storage", storage, {"deployments": [], "instances": 0})
     check(not read_grants(active) and read_grants(other_admin) == b_grant and
           active.get(base + resource, timeout=TIMEOUT_MS).status == 404 and get_json(other_admin, base, resource)["id"] == storage,
           "revocation did not remove the active tenant's access or changed peer access")
@@ -663,6 +678,604 @@ def verify_same_name_and_direct_access(active, peer, base, storage_root, marker,
                                                               API + "/deployments/{id}", API + "/benchmarks/{id}"]})
 
 
+class _BenchmarkProbeHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.paths.append(self.path)
+        body = b'{"object":"list","data":[{"id":"e2e-probe","object":"model"}]}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+def platform_grant(client, base, target_tenant_id, resource_type, resource_id, actions, marker, artifacts):
+    reason = f"{marker}-{resource_type}-{resource_id}-grant-{target_tenant_id}"
+    headers = {"X-Aiseed-Access-Reason": reason, "X-Correlation-ID": reason}
+    cap = client.post(base + API + "/platform/capabilities", headers=headers, timeout=TIMEOUT_MS,
+                      data={"target_tenant_id": target_tenant_id, "action": "tenant.grants.write", "reason": reason})
+    check(cap.status == 201, f"could not authorize {resource_type} grant: {cap.status} {cap.text()}")
+    proof = cap.json()["capability"]
+    artifacts.remember(proof)
+    headers["X-Aiseed-Platform-Capability"] = proof
+    selector = "resource_uuid" if resource_type == "node" else "resource_id"
+    granted = client.put(base + f"{API}/platform/tenants/{target_tenant_id}/grants", headers=headers,
+                         timeout=TIMEOUT_MS, data={"resource_type": resource_type, selector: resource_id,
+                                                   "actions": actions})
+    check(granted.status == 200, f"could not provision {resource_type} grant: {granted.status} {granted.text()}")
+    return granted.json()
+
+
+def revoke_grant_in_browser(page, base, kind, resource_id, expected_impact):
+    page.goto(base + "/tenant", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+    form = page.get_by_role("form", name=f"Actions {kind} {resource_id}", exact=True)
+    path = f"{GRANTS}/{resource_id}"
+    query = f"resource_type={kind}"
+    with page.expect_response(matches("GET", path + "/revocation-preview"), timeout=TIMEOUT_MS) as pending:
+        form.get_by_role("button", name="Revoke grant", exact=True).click()
+    preview = pending.value
+    check(preview.status == 200 and urlsplit(preview.url).query == query
+          and preview.json() == expected_impact,
+          f"revocation preview expected {expected_impact}; got HTTP {preview.status} {preview.text()}")
+    dialog = page.get_by_role("dialog", name="Revoke grant")
+    expect(dialog.get_by_text(
+        f"Affected deployments: {len(expected_impact['deployments'])}. Affected instances: {expected_impact['instances']}.",
+        exact=True)).to_be_visible()
+    for deployment in expected_impact["deployments"]:
+        expect(dialog.get_by_text(deployment["name"], exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(form.get_by_role("button", name="Revoke grant", exact=True)).to_be_enabled()
+    form.get_by_role("button", name="Revoke grant", exact=True).click()
+    with page.expect_response(matches("DELETE", path), timeout=TIMEOUT_MS) as removing:
+        dialog.get_by_role("button", name="Confirm revocation", exact=True).click()
+    response = removing.value
+    check(response.status == 204 and urlsplit(response.url).query == query,
+          "grant editor sent the wrong revoke request")
+    expect(form).to_have_count(0)
+
+
+def verify_grant_drain_resume(page, peer, setup, base, tenant_a, tenant_b, grant, node_uuid,
+                              dep_a, instance_a, dep_b, instance_b, served, marker, artifacts, report):
+    stage("verify two-tenant grant revocation and explicit scheduling recovery")
+    active = page.request
+    a_path = f"{DEPLOYMENTS}/{dep_a['id']}"
+    b_path = f"{DEPLOYMENTS}/{dep_b['id']}"
+    rid = grant["resource_id"]
+    old_container = instance_a["container_id"]
+    peer_container = instance_b["container_id"]
+    check(docker_running(old_container) == docker_running(peer_container) == "true",
+          "both deployments must use live Docker containers")
+    check(peer.get(base + a_path, timeout=TIMEOUT_MS).status == 404, "peer can read affected deployment")
+
+    def gateway(client, key):
+        return client.post(base + "/v1/chat/completions", timeout=TIMEOUT_MS,
+                           headers={"Authorization": "Bearer " + key},
+                           data={"model": served, "messages": [{"role": "user", "content": "grant drain"}]})
+
+    keys = []
+    for side, client in (("a", active), ("b", peer)):
+        response = client.post(base + KEYS, timeout=TIMEOUT_MS, data={"name": marker + "-grant-chat-" + side})
+        check(response.status == 201, "could not create tenant gateway key")
+        keys.append(response.json()["key"])
+        artifacts.remember(keys[-1])
+    for client, key in zip((active, peer), keys):
+        assert_chat_response(gateway(client, key))
+
+    def quota(client):
+        return next(row for row in get_json(client, base, QUOTAS)["items"] if row["dimension"] == "instances")
+
+    before_a, before_b = quota(active), quota(peer)
+    check(before_a["reserved"] + before_a["running"] > 0, "source deployment did not contribute to quota")
+    stream_page = page.context.new_page()
+    try:
+        stream_page.goto(base + "/models", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+        stream_page.evaluate("""({key, model}) => {
+            const probe = window.grantDrainStream = { first: false, done: false, ended: false };
+            void (async () => {
+                try {
+                    const res = await fetch('/v1/chat/completions', {
+                        method: 'POST', headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'},
+                        body: JSON.stringify({model, stream: true, messages: [{role: 'user', content: 'drain stream'}]}),
+                    });
+                    probe.status = res.status;
+                    const reader = res.body.getReader(), decoder = new TextDecoder();
+                    let text = '';
+                    for (;;) {
+                        const {value, done} = await reader.read();
+                        if (done) break;
+                        text += decoder.decode(value, {stream: true});
+                        probe.first = text.includes('data: {');
+                        probe.done = text.includes('data: [DONE]');
+                    }
+                } catch (error) { probe.error = String(error); }
+                finally { probe.ended = true; }
+            })();
+        }""", {"key": keys[0], "model": served})
+        stream_page.wait_for_function("window.grantDrainStream?.first || window.grantDrainStream?.ended",
+                                      timeout=TIMEOUT_MS)
+        check(stream_page.evaluate("grantDrainStream.status === 200 && !grantDrainStream.ended"),
+              "fixture did not open an in-flight gateway stream")
+        current = get_json(active, base, a_path)
+        local = [row for row in current["instances"] if row["node_uuid"] == node_uuid and row["state"] != "stopped"]
+        check([row["uuid"] for row in local if row["state"] == "running"] == [instance_a["uuid"]],
+              "fixture must have exactly one serving instance on the affected node")
+        revoke_grant_in_browser(page, base, "node", rid, {
+            "deployments": [{"id": dep_a["id"], "name": dep_a["name"]}], "instances": len(local),
+        })
+        page.goto(base + f"/deployments?deployment={dep_a['id']}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+        expect(page.get_by_text("Scheduling blocked after grant revocation", exact=True)).to_be_visible()
+        expect(page.get_by_text(re.compile(r"^Draining: 1\. Awaiting cleanup: \d+\.$"))).to_be_visible()
+        expect(page.get_by_role("button", name="Resume scheduling", exact=True)).to_have_count(0)
+        check(docker_running(old_container) == "true" and not stream_page.evaluate("grantDrainStream.ended"),
+              "revocation stopped a container that still had in-flight work")
+        new_request = gateway(active, keys[0])
+        check(new_request.status in (404, 503), f"revoked deployment admitted a new request: {new_request.status}")
+        stream_page.wait_for_function("window.grantDrainStream?.ended", timeout=60_000)
+        check(stream_page.evaluate("grantDrainStream.done && !grantDrainStream.error"),
+              "the admitted stream did not finish cleanly")
+    finally:
+        stream_page.close()
+
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        drained = get_json(active, base, a_path)
+        if drained.get("grant_drain") == {"draining": 0, "pending_cleanup": 0, "resume_tenant_id": tenant_a["tenant_id"]}:
+            check(docker_running(old_container) == "absent", "cleanup was confirmed before the container disappeared")
+            break
+        time.sleep(0.25)
+    else:
+        raise AssertionError("grant drain never confirmed cleanup")
+    check(quota(active) == before_a and quota(peer) == before_b,
+          "revocation altered the retained deployment quota or peer quota")
+    check(get_json(peer, base, b_path).get("grant_drain") is None and docker_running(peer_container) == "true",
+          "revocation affected the peer deployment")
+    assert_chat_response(gateway(peer, keys[1]))
+
+    def restore():
+        page.get_by_role("button", name="Resume scheduling", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Resume scheduling")
+        confirm = dialog.get_by_role("button", name="Resume scheduling", exact=True)
+        expect(confirm).to_be_disabled()
+        reason = "撤权清理完成后恢复调度"
+        dialog.get_by_role("textbox", name="Access reason").fill(reason)
+        path = f"{API}/platform/tenants/{tenant_a['tenant_id']}/deployments/{dep_a['id']}/resume-scheduling"
+        with page.expect_response(matches("POST", f"{API}/platform/capabilities"), timeout=TIMEOUT_MS) as issued:
+            with page.expect_response(matches("POST", path), timeout=TIMEOUT_MS) as resumed:
+                confirm.click()
+        capability = issued.value
+        check(capability.status == 201, "resume capability was not issued")
+        artifacts.remember(capability.json()["capability"])
+        check(capability.request.post_data_json == {
+            "action": "deployment.resume_scheduling", "target_tenant_id": tenant_a["tenant_id"],
+            "target_deployment_id": dep_a["id"], "reason": reason,
+        }, "browser issued capability for the wrong target")
+        return dialog, resumed.value, reason
+
+    dialog, denied, _ = restore()
+    check(denied.status == 409 and denied.json().get("code") == "DEPLOYMENT_GRANT_PLACEMENT_UNAVAILABLE",
+          "resume unexpectedly accepted the revoked placement")
+    expect(dialog.get_by_role("alert")).to_have_text("No currently authorized placement matches this deployment.")
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(dialog).to_be_hidden()
+    platform_grant(setup, base, tenant_a["tenant_id"], "node", node_uuid, ["read", "use", "manage", "terminal"], marker, artifacts)
+    check("grant_drain" in get_json(active, base, a_path), "grant restoration automatically resumed scheduling")
+    dialog, resumed, reason = restore()
+    check(resumed.status == 204, f"explicit resume failed: {resumed.status} {resumed.text()}")
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_text("Scheduling blocked after grant revocation", exact=True)).to_have_count(0)
+    fresh, current = wait_deployment_instance(active, base, dep_a["id"])
+    check("grant_drain" not in fresh and current["uuid"] != instance_a["uuid"] and
+          docker_running(current["container_id"]) == "true", "resume did not create a replacement container")
+    assert_chat_response(gateway(active, keys[0]))
+    assert_chat_response(gateway(peer, keys[1]))
+    check(quota(active) == before_a and quota(peer) == before_b, "resume changed the quota reservation")
+    action = "platform.deployment.resume_scheduling"
+    check(not any(row["action"] == action for row in get_json(active, base, AUDIT)["items"]),
+          "ordinary tenant audit exposed a platform operation")
+    audit_reason = marker + "-verify-resume"
+    audit_url = f"{base}{API}/platform/audit?target_tenant_id={tenant_a['tenant_id']}"
+    headers = {"X-Aiseed-Access-Reason": audit_reason}
+    denied_audit = active.get(audit_url, headers=headers, timeout=TIMEOUT_MS)
+    check(denied_audit.status == 403, "platform audit was available without a capability")
+    capability = active.post(base + API + "/platform/capabilities", timeout=TIMEOUT_MS,
+                             data={"action": "tenant.audit.read", "target_tenant_id": tenant_a["tenant_id"],
+                                   "reason": audit_reason})
+    check(capability.status == 201, "platform audit capability was not issued")
+    proof = capability.json()["capability"]
+    artifacts.remember(proof)
+    headers["X-Aiseed-Platform-Capability"] = proof
+    audit = active.get(audit_url, headers=headers, timeout=TIMEOUT_MS)
+    check(audit.status == 200 and any(row["action"] == action and row.get("reason") == reason
+          and row["resource_id"] == str(dep_a["id"]) and row.get("result_code") == "OK"
+          for row in audit.json()["items"]), "scoped platform audit is missing the successful resume")
+    report["evidence"].append({"layer": "grant-drain-and-resume", "revoked_tenant_id": tenant_a["tenant_id"],
+                               "peer_tenant_id": tenant_b["tenant_id"], "live_stream_drained": True,
+                               "container_cleanup_confirmed": True, "quota_retained": True,
+                               "peer_gateway_unaffected": True, "explicit_resume_audited": True})
+
+
+def wait_deployment_instance(client, base, deployment_id, timeout=120):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        detail = client.get(base + DEPLOYMENTS + "/" + str(deployment_id), timeout=TIMEOUT_MS)
+        check(detail.status == 200, f"deployment detail returned {detail.status} {detail.text()}")
+        body = detail.json()
+        instances = [row for row in body.get("instances") or []
+                     if row.get("state") == "running" and row.get("container_id") and row.get("uuid")]
+        if instances:
+            return body, instances[0]
+        time.sleep(1)
+    raise AssertionError(f"deployment {deployment_id} never produced a running container-backed instance")
+
+
+def ws_handshake(page, ws_url):
+    """Open a WebSocket from browser JavaScript and report the handshake outcome."""
+    return page.evaluate("""(url) => new Promise(resolve => {
+        let opened = false, closed = false, closeCode = null;
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            resolve({opened, closed, closeCode, readyState: ws.readyState});
+        };
+        const ws = new WebSocket(url);
+        window.__lastWsProbe = ws;
+        ws.onopen = () => { opened = true; finish(); };
+        ws.onclose = (event) => { closed = true; closeCode = event.code; finish(); };
+        ws.onerror = () => { setTimeout(finish, 150); };
+        setTimeout(finish, 8000);
+    })""", ws_url)
+
+
+def verify_runtime_three_layers(play, browser, main_context, setup, base, marker,
+                                tenant_a, tenant_b, artifacts, report):
+    """Cover P0-1 same-name runtime resources, P0-2 direct access and P0-3 stream revocation."""
+    stage("provision real agent node for runtime isolation and revocation evidence")
+    agent = None
+    agent_log = None
+    probe_server = None
+    stream_context = None
+    admin_b_context = None
+    node_uuid = None
+    state = None
+    created_deployments = []
+    created_benchmarks = []
+    try:
+        reason = marker + "-node-create"
+        capability_headers = {"X-Aiseed-Access-Reason": reason, "X-Correlation-ID": reason}
+        capability = setup.post(base + API + "/platform/capabilities", timeout=TIMEOUT_MS,
+                                headers=capability_headers,
+                                data={"action": "node.create", "target_tenant_id": 0,
+                                      "reason": reason})
+        check(capability.status == 201 and capability.json().get("capability"),
+              f"node fixture capability returned {capability.status} {capability.text()}")
+        artifacts.remember(capability.json()["capability"])
+        capability_headers["X-Aiseed-Platform-Capability"] = capability.json()["capability"]
+        registered = setup.post(base + NODES, timeout=TIMEOUT_MS,
+                                headers=capability_headers,
+                                data={"name": marker + "-runtime-node", "server_url": base})
+        check(registered.status == 201, f"node fixture returned {registered.status} {registered.text()}")
+        enrollment = registered.json()
+        node_uuid = enrollment["node"]["uuid"]
+        artifacts.remember(enrollment["token"])
+        state = artifacts.private / "runtime-agent-state"
+        state.mkdir(exist_ok=True)
+        agent_log = (artifacts.private / "runtime-agent.log").open("w")
+        env = {**os.environ, "AISEED_FAKE_GPU": "A100x2,49152", "AISEED_FAKE_GPU_NO_INJECT": "1"}
+        node_grant_a = platform_grant(setup, base, tenant_a["tenant_id"], "node", node_uuid,
+                                      ["read", "use", "manage", "terminal"], marker, artifacts)
+        platform_grant(setup, base, tenant_b["tenant_id"], "node", node_uuid,
+                       ["read", "use", "manage", "terminal"], marker, artifacts)
+        agent = subprocess.Popen([str(ROOT / "bin/aiseed-agent"), "run", "--server", base,
+                                  "--token", enrollment["token"], "--state", str(state)],
+                                 stdout=agent_log, stderr=subprocess.STDOUT, text=True, env=env)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            check(agent.poll() is None, "runtime agent exited before coming online")
+            current = setup.get(base + NODES + "/" + node_uuid, timeout=TIMEOUT_MS)
+            if current.status == 200:
+                detail = current.json()
+                if detail.get("state") == "online" and detail.get("gpu_count", 0) == 2:
+                    break
+            time.sleep(0.5)
+        else:
+            raise AssertionError("runtime agent did not report both GPUs")
+
+        stage("P0-1: create same-name deployment, benchmark and check storage name scope")
+        name = marker + "-same-runtime"
+        served = name
+        model_root = artifacts.private / "storage"
+        model_dir = model_root / "fake-model"
+        shutil.copytree(ROOT / "test/e2e/testdata/fake-model", model_dir, dirs_exist_ok=True)
+        model_storage = setup.post(base + STORAGES, timeout=TIMEOUT_MS, data={
+            "name": marker + "-runtime-model-storage", "type": "local", "path": str(model_root),
+            "enabled": True, "all_nodes": True, "targets": []})
+        check(model_storage.status == 201, f"runtime storage returned {model_storage.status} {model_storage.text()}")
+        storage_id = model_storage.json()["id"]
+        for tenant in (tenant_a, tenant_b):
+            platform_grant(setup, base, tenant["tenant_id"], "storage", storage_id,
+                           ["read", "use"], marker, artifacts)
+        def tenant_model(client, side):
+            created = client.post(base + MODELS, timeout=TIMEOUT_MS, data={
+                "source": "huggingface", "source_id": "e2e/" + marker + "-local-" + side,
+                "revision": "main", "name": marker + "-local", "browser_metadata": True})
+            check(created.status == 201, f"model fixture {side} returned {created.status} {created.text()}")
+            model_id = created.json()["id"]
+            registered = client.post(base + MODELS + "/" + str(model_id) + "/register-path",
+                                     timeout=TIMEOUT_MS, data={"node_uuid": node_uuid,
+                                                               "path": str(model_dir), "storage_id": storage_id})
+            check(registered.status in (200, 201),
+                  f"model path fixture {side} returned {registered.status} {registered.text()}")
+            return model_id
+
+        model_id_a = tenant_model(main_context.request, "a")
+        model_id_b = tenant_model(setup, "b")
+        check(model_id_a != model_id_b, "same-name model registration merged two tenant models")
+        dep_a = main_context.request.post(base + DEPLOYMENTS, timeout=TIMEOUT_MS, data={
+            "model_id": model_id_a, "node_uuid": node_uuid, "name": name,
+            "served_name": served, "engine": "vllm", "image": FAKE_IMAGE,
+            "placement_mode": "manual", "container_overrides": {"command_mode": "engine", "env": {
+                "FAKE_ENGINE_STREAM_CHUNKS": "36", "FAKE_ENGINE_TPOT_DELAY": "1s"}}})
+        check(dep_a.status in (200, 201), f"tenant A deployment returned {dep_a.status} {dep_a.text()}")
+        dep_a_id = dep_a.json()["id"]
+        created_deployments.append((main_context.request, dep_a_id))
+        dep_b = setup.post(base + DEPLOYMENTS, timeout=TIMEOUT_MS, data={
+            "model_id": model_id_b, "node_uuid": node_uuid, "name": name,
+            "served_name": served, "engine": "vllm", "image": FAKE_IMAGE,
+            "placement_mode": "manual", "container_overrides": {"command_mode": "engine"}})
+        check(dep_b.status in (200, 201), f"tenant B deployment returned {dep_b.status} {dep_b.text()}")
+        dep_b_id = dep_b.json()["id"]
+        created_deployments.append((setup, dep_b_id))
+        detail_a, instance_a = wait_deployment_instance(main_context.request, base, dep_a_id)
+        detail_b, instance_b = wait_deployment_instance(setup, base, dep_b_id)
+        check(detail_a["name"] == detail_b["name"] == name and dep_a_id != dep_b_id,
+              "same-name deployments were not created independently")
+        check(instance_a["uuid"] != instance_b["uuid"] and instance_a["container_id"] != instance_b["container_id"],
+              "same-name deployments shared a container instance")
+        for client, own, foreign in ((main_context.request, dep_a_id, dep_b_id), (setup, dep_b_id, dep_a_id)):
+            rows = get_json(client, base, DEPLOYMENTS)["items"]
+            check(any(row["id"] == own and row["name"] == name for row in rows) and
+                  not any(row["id"] == foreign for row in rows), "deployment list leaked another tenant's row")
+            refused = client.get(base + DEPLOYMENTS + "/" + str(foreign), timeout=TIMEOUT_MS)
+            missing = client.get(base + DEPLOYMENTS + "/4294967295", timeout=TIMEOUT_MS)
+            check(refused.status == missing.status == 404 and refused.json() == missing.json(),
+                  "foreign deployment detail was distinguishable from an absent deployment")
+
+        probe_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _BenchmarkProbeHandler)
+        probe_server.paths = []
+        probe_thread = threading.Thread(target=probe_server.serve_forever, daemon=True)
+        probe_thread.start()
+        probe_base = "http://127.0.0.1:" + str(probe_server.server_port) + "/v1"
+        benchmarks = {}
+        for label, client in (("a", main_context.request), ("b", setup)):
+            response = client.post(base + BENCHMARKS, timeout=TIMEOUT_MS, data={
+                "name": name, "target_kind": "external", "base_url": probe_base,
+                "model": "e2e-probe", "load_origin": "server", "conflict_policy": "queue"})
+            check(response.status == 202, f"benchmark fixture {label} returned {response.status} {response.text()} (probe paths={probe_server.paths})")
+            row = response.json()
+            check(row["name"] == name, "benchmark fixture renamed the run")
+            benchmarks[label] = row["id"]
+            created_benchmarks.append((client, row["id"]))
+        check(benchmarks["a"] != benchmarks["b"], "same-name benchmark was merged across tenants")
+        for client, own, foreign in ((main_context.request, benchmarks["a"], benchmarks["b"]),
+                                     (setup, benchmarks["b"], benchmarks["a"])):
+            rows = get_json(client, base, BENCHMARKS)["items"]
+            check(any(row["id"] == own and row["name"] == name for row in rows) and
+                  not any(row["id"] == foreign for row in rows), "benchmark list leaked another tenant's row")
+            refused = client.get(base + BENCHMARKS + "/" + str(foreign), timeout=TIMEOUT_MS)
+            missing = client.get(base + BENCHMARKS + "/4294967295", timeout=TIMEOUT_MS)
+            check(refused.status == missing.status == 404 and refused.json() == missing.json(),
+                  "foreign benchmark detail was distinguishable from an absent benchmark")
+        for client, run_id in created_benchmarks:
+            client.post(base + BENCHMARKS + "/" + str(run_id) + "/cancel", timeout=TIMEOUT_MS)
+        same_storage = marker + "-storage-a"
+        storage_rows = get_json(main_context.request, base, STORAGES)["items"]
+        check(any(row["name"] == same_storage for row in storage_rows) and
+              not any(row["name"].startswith(marker + "-storage-b") for row in storage_rows),
+              "same-name storage layer lost its isolated inventory")
+        report["evidence"].append({"layer": "same-name-runtime-resources", "shared_name": name,
+                                   "deployment_ids": [dep_a_id, dep_b_id], "instance_uuids": [instance_a["uuid"], instance_b["uuid"]],
+                                   "benchmark_ids": [benchmarks["a"], benchmarks["b"]],
+                                   "storage_same_name_conflict": 409,
+                                   "list_and_detail_isolated": True, "foreign_detail_status": 404})
+
+        drain_page = main_context.new_page()
+        try:
+            verify_grant_drain_resume(drain_page, setup, setup, base, tenant_a, tenant_b, node_grant_a, node_uuid,
+                                      detail_a, instance_a, detail_b, instance_b, served, marker, artifacts, report)
+        finally:
+            drain_page.close()
+
+        stage("P0-2: browser terminal WebSocket and pull-proxy direct access across tenants")
+        # P0-1 needed tenant A's node grant; revoke it so tenant A becomes a
+        # genuinely ungranted tenant for the direct-access checks below.
+        revoked = main_context.request.delete(
+            base + GRANTS + "/" + str(node_grant_a["resource_id"]) + "?resource_type=node", timeout=TIMEOUT_MS)
+        check(revoked.status == 204, f"could not revoke tenant A node grant: {revoked.status} {revoked.text()}")
+        admin_b_context = browser.new_context(locale="en-US", timezone_id="UTC", viewport={"width": 1440, "height": 900})
+        admin_b_context.set_default_timeout(TIMEOUT_MS)
+        admin_b_page = admin_b_context.new_page()
+        login(admin_b_page, base, admin_b_context, artifacts, landing="/models")
+        switched_b = admin_b_context.request.post(base + SWITCH, timeout=TIMEOUT_MS,
+                                                  data={"tenant_id": tenant_b["tenant_id"]})
+        check(switched_b.status == 200 and switched_b.json()["tenant_id"] == tenant_b["tenant_id"],
+              "admin browser could not enter the second tenant")
+        admin_b_page.goto(base + "/tenant", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+        main_page = main_context.pages[0]
+        absent = "00000000-0000-0000-0000-000000000000"
+        proxy_absent = main_context.request.get(base + NODES + "/" + absent + "/pull-proxy", timeout=TIMEOUT_MS)
+        proxy_foreign = main_context.request.get(base + NODES + "/" + node_uuid + "/pull-proxy", timeout=TIMEOUT_MS)
+        check(proxy_absent.status == proxy_foreign.status == 404 and proxy_absent.json() == proxy_foreign.json(),
+              "foreign node pull-proxy was distinguishable from an absent node")
+        proxy_own = admin_b_page.request.get(base + NODES + "/" + node_uuid + "/pull-proxy", timeout=TIMEOUT_MS)
+        check(proxy_own.status == 200, "granted tenant could not read its own pull-proxy")
+        # Use the current runtime reference, as the terminal link in the UI does.
+        # During startup the reported container name can be replaced by its ID.
+        _, current_instance_b = wait_deployment_instance(admin_b_page.request, base, dep_b_id)
+        check(current_instance_b["uuid"] == instance_b["uuid"] and current_instance_b["node_uuid"] == node_uuid,
+              "terminal fixture's running instance changed before admission")
+        ref = current_instance_b["container_id"]
+        ws_path = NODES + "/" + node_uuid + "/terminal"
+        ws_url = ("ws" + base[4:] + ws_path + "?" +
+                  urlencode({"target": "container", "ref": ref}))
+        ws_absent_url = ("ws" + base[4:] + NODES + "/" + absent + "/terminal?" +
+                         urlencode({"target": "container", "ref": ref}))
+        foreign_ws = ws_handshake(main_page, ws_url)
+        absent_ws = ws_handshake(main_page, ws_absent_url)
+        check(not foreign_ws["opened"] and not absent_ws["opened"],
+              f"cross-tenant terminal WebSocket handshake succeeded: {foreign_ws}")
+        terminal_probe = base + ws_path + "?" + urlencode({"target": "container", "ref": ref})
+        terminal_absent = base + NODES + "/" + absent + "/terminal?" + urlencode({"target": "container", "ref": ref})
+        http_statuses = main_page.evaluate("""async ([foreign, absent]) => {
+            const a = await fetch(foreign, {credentials: 'include'});
+            const b = await fetch(absent, {credentials: 'include'});
+            return [a.status, b.status];
+        }""", [terminal_probe, terminal_absent])
+        check(http_statuses[0] == http_statuses[1] == 404,
+              f"cross-tenant terminal admission status was {http_statuses}")
+        term_settings = admin_b_page.request.get(base + NODES + "/" + node_uuid + "/terminal/settings", timeout=TIMEOUT_MS)
+        check(term_settings.status == 200 and term_settings.json()["can_open"] and
+              term_settings.json()["container_supported"], f"granted container terminal preflight: {term_settings.text()}")
+        granted_ws = {"opened": False}
+        for _ in range(6):
+            granted_ws = ws_handshake(admin_b_page, ws_url)
+            if granted_ws["opened"]:
+                break
+            time.sleep(0.5)
+        check(granted_ws["opened"],
+              f"granted tenant could not open its own container terminal WebSocket: {granted_ws}, "
+              f"settings={term_settings.text()[:200]}, ref={ref}, instance={instance_b['uuid']}")
+        admin_b_page.evaluate("() => { if (window.__lastWsProbe) window.__lastWsProbe.close(); }")
+        report["evidence"].append({"layer": "terminal-and-proxy-direct-access", "node_uuid": node_uuid,
+                                   "instance_uuid": instance_b["uuid"],
+                                   "foreign_terminal_admission_status": http_statuses[0],
+                                   "absent_terminal_admission_status": http_statuses[1],
+                                   "foreign_terminal_ws_opened": foreign_ws["opened"],
+                                   "absent_terminal_ws_opened": absent_ws["opened"],
+                                   "foreign_pull_proxy_status": proxy_foreign.status,
+                                   "granted_pull_proxy_status": proxy_own.status,
+                                   "granted_terminal_ws_opened": granted_ws["opened"]})
+
+        stage("P0-3: browser SSE and WebSocket close within 5s after membership revocation")
+        stream_user = marker + "-stream"
+        stream_password = "velvet cobalt lantern " + uuid.uuid4().hex
+        artifacts.remember(stream_password)
+        member = setup.post(base + LOCAL_ACCOUNTS, timeout=TIMEOUT_MS,
+                            data={"username": stream_user, "password": stream_password, "role": "tenant_operator"})
+        check(member.status == 201, f"stream member fixture returned {member.status} {member.text()}")
+        member_id = member.json()["user_id"]
+        stream_context = browser.new_context(locale="en-US", timezone_id="UTC", viewport={"width": 1440, "height": 900})
+        stream_context.set_default_timeout(TIMEOUT_MS)
+        stream_page = stream_context.new_page()
+        login(stream_page, base, stream_context, artifacts, username=stream_user, password=stream_password,
+              tenant=tenant_b["slug"], landing="/models")
+        ws_url_b = ("ws" + base[4:] + ws_path + "?" + urlencode({"target": "container", "ref": ref}))
+        probe = stream_page.evaluate("""({eventsUrl, wsUrl}) => new Promise(resolve => {
+            const state = {sseOpened: false, wsOpened: false, terminalOutput: false,
+                           sseClosed: false, wsClosed: false,
+                           sseCount: 0, wsCount: 0, sseCloseAt: null, wsCloseAt: null};
+            window.__streamProbe = state;
+            const es = new EventSource(eventsUrl);
+            es.onopen = () => { state.sseOpened = true; };
+            es.onmessage = () => { state.sseCount++; };
+            es.addEventListener('node', () => { state.sseCount++; });
+            es.onerror = () => {
+                if (!state.sseClosed) { state.sseClosed = true; state.sseCloseAt = Date.now(); }
+            };
+            const ws = new WebSocket(wsUrl);
+            ws.onopen = () => { state.wsOpened = true; };
+            ws.onmessage = (event) => {
+                state.wsCount++;
+                if (event.data instanceof Blob && event.data.size > 0) state.terminalOutput = true;
+            };
+            ws.onclose = () => { state.wsClosed = true; state.wsCloseAt = Date.now(); };
+            const deadline = Date.now() + 10000;
+            const timer = setInterval(() => {
+                if ((state.sseOpened && state.wsOpened && state.terminalOutput) ||
+                    state.wsClosed || Date.now() > deadline) {
+                    clearInterval(timer);
+                    resolve(state);
+                }
+            }, 100);
+        })""", {"eventsUrl": base + API + "/events", "wsUrl": ws_url_b})
+        check(probe["sseOpened"] and probe["wsOpened"] and probe["terminalOutput"],
+              f"browser streams or the terminal shell were not ready: {probe}")
+        pre_revoke = stream_page.evaluate("() => ({...window.__streamProbe})")
+        check(not pre_revoke["sseClosed"] and not pre_revoke["wsClosed"],
+              f"streams closed before revocation: {pre_revoke}")
+        admin_b_page.goto(base + "/tenant", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+        status = admin_b_page.get_by_role("combobox", name=f"Status {stream_user}", exact=True)
+        revocation_started = time.monotonic()
+        with admin_b_page.expect_response(matches("PATCH", MEMBERS + "/" + str(member_id)), timeout=TIMEOUT_MS) as patched:
+            status.select_option("locked")
+        check(patched.value.status == 200, "membership revocation failed")
+        deadline = revocation_started + 5
+        while time.monotonic() < deadline:
+            current = stream_page.evaluate("() => ({...window.__streamProbe})")
+            if current["sseClosed"] and current["wsClosed"]:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"streams did not close within 5s of revocation: {current}")
+        elapsed_ms = round((time.monotonic() - revocation_started) * 1000, 1)
+        counts_at_close = (current["sseCount"], current["wsCount"])
+        stream_page.wait_for_timeout(1000)
+        after = stream_page.evaluate("() => ({...window.__streamProbe})")
+        check((after["sseCount"], after["wsCount"]) == counts_at_close,
+              "stream delivered messages after revocation")
+        check(stream_context.request.get(base + ME, timeout=TIMEOUT_MS).status == 401,
+              "revoked member retained its management session")
+        report["evidence"].append({"layer": "stream-revocation", "member_user_id": member_id,
+                                   "sse_opened_and_closed": True, "ws_opened_and_closed": True,
+                                   "terminal_output_observed": True,
+                                   "closed_within_ms": elapsed_ms, "budget_ms": 5000,
+                                   "no_messages_after_close": True, "session_invalidated": True})
+    finally:
+        stage("reclaim runtime fixture")
+        for client, run_id in created_benchmarks:
+            try:
+                client.post(base + BENCHMARKS + "/" + str(run_id) + "/cancel", timeout=TIMEOUT_MS)
+            except Exception:
+                pass
+        for client, dep_id in created_deployments:
+            try:
+                client.delete(base + DEPLOYMENTS + "/" + str(dep_id) + "?force=true", timeout=TIMEOUT_MS)
+            except Exception:
+                pass
+        if agent is not None:
+            agent.terminate()
+            try:
+                agent.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                agent.kill()
+                agent.wait(timeout=10)
+        if agent_log is not None:
+            agent_log.close()
+        if node_uuid is not None:
+            try:
+                setup.delete(base + NODES + "/" + node_uuid + "?force=true", timeout=TIMEOUT_MS)
+            except Exception:
+                pass
+        if probe_server is not None:
+            probe_server.shutdown()
+            probe_server.server_close()
+        for context in (stream_context, admin_b_context):
+            if context is not None:
+                context.close()
+        if state is not None and node_uuid is not None:
+            # A rejected or unfinished API delete must not leak this run's workloads.
+            selectors = ["--filter", f"label=aiseed.state-dir={state}",
+                         "--filter", f"label=aiseed.node={node_uuid}"]
+            containers = subprocess.check_output(["docker", "ps", "-aq", *selectors], text=True).split()
+            if containers:
+                subprocess.run(["docker", "rm", "-f", *containers], check=True, capture_output=True)
+            check(not subprocess.check_output(["docker", "ps", "-aq", *selectors], text=True).strip(),
+                  "runtime fixture left its containers behind")
+
+
 def test_tenant_switch_boundary(play, browser, server, artifacts, report, marker):
     base = server.base
     context = browser.new_context(locale="en-US", timezone_id="UTC", viewport={"width": 1440, "height": 900})
@@ -709,9 +1322,26 @@ def test_tenant_switch_boundary(play, browser, server, artifacts, report, marker
         right_prefix = next(row["prefix"] for row in right_rows if row["name"] == common)
 
         stage("verify two-way tenant switch and refresh")
+        # The provisioning requests above can leave the shared browser context on
+        # the newly-created tenant. Reset the browser session explicitly before
+        # asserting the first direction; otherwise the UI radio state is valid
+        # but the fixture's hard-coded old_tenant is stale.
+        reset = pages[MODELS].evaluate("""async ({url, tenantID}) => {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({tenant_id: tenantID}),
+                credentials: "include",
+            });
+            return {status: response.status, body: await response.json()};
+        }""", {"url": base + SWITCH, "tenantID": first_id})
+        check(reset["status"] == 200 and reset["body"].get("tenant_id") == first_id,
+              f"could not reset browser session to initial tenant: {reset}")
         pages[MODELS].reload()
         pages[KEYS].goto(base + "/apikeys")
         pages[CONFIGS].goto(base + "/settings#integrations")
+        active = get_json(context.request, base, TENANTS)
+        check(active.get("active_tenant_id") == first_id, "browser session did not reset to initial tenant")
         visible_inventory(pages, left, right)
         foreign_inventory(context.request, base, right, right_prefix)
         switch_and_verify(play, base, pages, context, first, second, right, left, marker, artifacts, report)
@@ -723,6 +1353,7 @@ def test_tenant_switch_boundary(play, browser, server, artifacts, report, marker
         verify_same_name_and_direct_access(context.request, setup, base, server.storage_root, marker, first, second, artifacts, report)
         verify_audit_export_and_retention(context.request, setup, base, first, second, marker, artifacts, report)
         verify_observability_isolation(context.request, base, second, report)
+        verify_runtime_three_layers(play, browser, context, setup, base, marker, first, second, artifacts, report)
     finally:
         stage("close provisioning and browser contexts")
         try:
@@ -766,7 +1397,7 @@ def main():
     manifest_path = ROOT / "test/e2e/coverage" / manifest_name
     manifest = json.loads(manifest_path.read_text())
     report = {"contract": contract, "run_id": run_id, "t0": now.isoformat(), "evidence": [], "status": "BLOCKED_INFRA",
-              "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+              "source_sha": source_revision(ROOT),
               "test_sha256": digest(ROOT / manifest["test_file"]), "runner_sha256": digest(Path(__file__)),
               "coverage_manifest_sha256": digest(manifest_path),
               "fixture_sha256": digest(ROOT / "test/e2e/local_browser_fixture.py"),

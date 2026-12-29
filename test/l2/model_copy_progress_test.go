@@ -67,6 +67,37 @@ func TestModelCopyProgressSurvivesServerRestart(t *testing.T) {
 	if err := json.Unmarshal(body, &model); err != nil || model.ID == 0 {
 		t.Fatalf("model: %s %v", body, err)
 	}
+	const quotaLimit = 64 << 20
+	authedPutJSON(t, h.base, h.adminToken, "/api/v1/tenant/quotas", map[string]any{
+		"dimension": "model_storage_bytes", "limit": quotaLimit,
+	})
+	type storageQuota struct {
+		Dimension string `json:"dimension"`
+		Limit     int64  `json:"limit"`
+		Reserved  int64  `json:"reserved"`
+		Running   int64  `json:"running"`
+	}
+	readQuota := func() storageQuota {
+		t.Helper()
+		response, body := authedDo(t, http.MethodGet, h.base, h.adminToken, "/api/v1/tenant/quotas", nil)
+		var result struct {
+			Items []storageQuota `json:"items"`
+		}
+		if err := json.Unmarshal(body, &result); err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("read quota status=%d body=%s err=%v", response.StatusCode, body, err)
+		}
+		for _, row := range result.Items {
+			if row.Dimension == "model_storage_bytes" {
+				return row
+			}
+		}
+		t.Fatal("model storage quota missing")
+		return storageQuota{}
+	}
+	baseline := readQuota()
+	if baseline.Limit != quotaLimit || baseline.Reserved != 0 || baseline.Running < int64(len(weights)) {
+		t.Fatalf("unexpected registered source usage: %+v", baseline)
+	}
 	post(fmt.Sprintf("/api/v1/models/%d/copy", model.ID), map[string]any{
 		"source": map[string]any{"storage_id": sourceStorage, "node_uuid": h.node.UUID},
 		"target": map[string]any{"storage_id": targetStorage, "node_uuid": h.node.UUID}, "rate_limit_kib_s": 1024,
@@ -119,6 +150,10 @@ func TestModelCopyProgressSurvivesServerRestart(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(partial.Path, "model.safetensors")); !os.IsNotExist(err) {
 		t.Fatalf("progress appeared only after whole file completed: %v", err)
 	}
+	inProgress := readQuota()
+	if inProgress.Reserved < int64(len(weights)) || inProgress.Running != baseline.Running {
+		t.Fatalf("copy did not reserve model bytes: baseline=%+v in_progress=%+v", baseline, inProgress)
+	}
 	killProcess(t, h.server)
 	h.server = startStreamServer(t, h)
 	h.adminToken = login(t, h.base)
@@ -128,5 +163,11 @@ func TestModelCopyProgressSurvivesServerRestart(t *testing.T) {
 	if err != nil || !bytes.Equal(actual, weights) {
 		t.Fatalf("resumed contents differ: bytes=%d err=%v", len(actual), err)
 	}
+	settled := readQuota()
+	copiedBytes := max(ready.Size, ready.Downloaded, int64(len(weights)))
+	if settled.Limit != quotaLimit || settled.Reserved != 0 || settled.Running != baseline.Running+copiedBytes {
+		t.Fatalf("copy usage did not settle exactly once: baseline=%+v recovered=%+v copybytes=%d", baseline, settled, copiedBytes)
+	}
+	t.Logf("model byte quota before=%+v in_progress=%+v after_restart=%+v", baseline, inProgress, settled)
 	t.Logf("partial=%d/%d bytes, restarted server, verified complete copy=%d bytes", partial.Downloaded, partial.Size, len(actual))
 }

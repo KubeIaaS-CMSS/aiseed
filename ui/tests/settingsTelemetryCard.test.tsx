@@ -6,7 +6,7 @@ import { createI18n } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
-const { i18n, locale } = await createI18n(["settings", "common"]);
+const { i18n, locale } = await createI18n(["settings", "common", "tenant"]);
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -67,6 +67,12 @@ function renderCard() {
   render(<I18nextProvider i18n={i18n}><TelemetryCard /></I18nextProvider>);
   return user;
 }
+async function openCard() {
+  const user = renderCard();
+  await user.type(await screen.findByLabelText(i18n.t("tenant:management.accessReason")), "Inspect trace export");
+  await user.click(screen.getByRole("button", { name: locale.common.actions.refresh }));
+  return user;
+}
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save });
 const endpoint = () => screen.getByRole("textbox", { name: tl.endpoint }) as HTMLInputElement;
 
@@ -78,7 +84,7 @@ after(() => closeChannels());
 
 test("an admin turns export on with a collector and a token, and saves it", async () => {
   const api = stub({ load: async () => exported() });
-  const user = renderCard();
+  const user = await openCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
   assert.ok(screen.getByText(tl.state.off));
   await user.click(screen.getByRole("switch", { name: tl.enabled }));
@@ -107,7 +113,7 @@ test("an admin turns export on with a collector and a token, and saves it", asyn
 
 test("a stored header left empty is kept, a removed one is dropped", async () => {
   const api = stub({ load: async () => exported({ enabled: true, endpoint: "http://c:4318", headers: [{ name: "Authorization" }, { name: "X-Scope-OrgID" }] }) });
-  const user = renderCard();
+  const user = await openCard();
   await waitFor(() => assert.equal(endpoint().value, "http://c:4318"));
   await user.click(screen.getByRole("button", { name: "Remove header 2" }));
   await user.click(saveButton());
@@ -117,7 +123,7 @@ test("a stored header left empty is kept, a removed one is dropped", async () =>
 
 test("a test sends the draft without saving and shows what the collector said", async () => {
   const api = stub({ load: async () => exported({ endpoint: "http://c:4318", headers: [{ name: "Authorization" }] }) });
-  const user = renderCard();
+  const user = await openCard();
   await waitFor(() => assert.equal(endpoint().value, "http://c:4318"));
   await user.click(screen.getByRole("button", { name: new RegExp(tl.test) }));
   assert.ok(await screen.findByText(tl.testOK));
@@ -137,7 +143,7 @@ test("a test sends the draft without saving and shows what the collector said", 
 
 test("the test is off without an endpoint", async () => {
   stub({ load: async () => exported() });
-  renderCard();
+  await openCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
   assert.equal((screen.getByRole("button", { name: new RegExp(tl.test) }) as HTMLButtonElement).disabled, true);
 });
@@ -145,7 +151,7 @@ test("the test is off without an endpoint", async () => {
 test("a refused save names the field from the server's code", async () => {
   const api = stub({ load: async () => exported() });
   api.failSaveWith(new APIError("TELEMETRY_HEADER_VALUE_REQUIRED", { name: "X-Token" }, "header X-Token needs a value", 400));
-  const user = renderCard();
+  const user = await openCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
   await user.click(saveButton());
   assert.ok(await screen.findByText(/Header X-Token has no value yet/));
@@ -158,14 +164,14 @@ test("the status shows the counts, the last error and an unusable stored setting
     status: { ...idle, active: true, traces_url: "http://c:4318/v1/traces", exported: 120, dropped: 3, failed: 7, queued: 2,
       last_error: "collector answered 503: busy", last_error_at: at + 1000, last_export_at: at, setting_error: "" },
   }) });
-  renderCard();
+  await openCard();
   assert.ok(await screen.findByText("exported 120 · dropped 3 · failed 7 · queued 2"));
   assert.ok(screen.getByText(/collector answered 503: busy/));
   assert.ok(screen.getByText(tl.state.failing), "an error after the last success reads as failing");
   cleanup();
 
   stub({ load: async () => exported({ enabled: true, status: { ...idle, setting_error: "telemetry export header \"A\": decrypt failed" } }) });
-  renderCard();
+  await openCard();
   assert.ok(await screen.findByText(tl.settingError));
   assert.ok(screen.getByText(tl.state.broken));
 });
@@ -176,28 +182,28 @@ test("a failed load is reported and can be retried", async () => {
     if (fail) throw new Error("settings offline");
     return exported({ endpoint: "http://c" });
   } });
-  const user = renderCard();
+  const user = await openCard();
   assert.ok(await screen.findByText(/settings offline/));
   assert.equal((saveButton() as HTMLButtonElement).disabled, true);
   fail = false;
-  await user.click(screen.getByRole("button", { name: locale.common.actions.retry }));
+  await user.click(await screen.findByRole("button", { name: locale.common.actions.retry }));
   await waitFor(() => assert.equal(endpoint().value, "http://c"));
   assert.equal(api.loads(), 2);
 });
 
-test("a non-admin sees the setting but cannot change or test it", async () => {
-  stub({ role: "user", load: async () => exported({ endpoint: "http://c" }) });
+test("a non-admin cannot read, change or test telemetry settings", async () => {
+  const api = stub({ role: "user", load: async () => exported({ endpoint: "http://c" }) });
   renderCard();
   assert.ok(await screen.findByText(tl.adminOnly));
-  await waitFor(() => assert.equal(endpoint().value, "http://c"));
-  assert.equal(endpoint().disabled, true);
+  assert.equal(screen.queryByRole("textbox", { name: tl.endpoint }), null);
   assert.equal((saveButton() as HTMLButtonElement).disabled, true);
-  assert.equal((screen.getByRole("button", { name: new RegExp(tl.test) }) as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryByRole("button", { name: new RegExp(tl.test) }), null);
+  assert.equal(api.loads(), 0);
 });
 
 test("the switch and the save work from the keyboard", async () => {
   const api = stub({ load: async () => exported({ endpoint: "http://c" }) });
-  const user = renderCard();
+  const user = await openCard();
   await waitFor(() => assert.equal(endpoint().disabled, false));
   screen.getByRole("switch", { name: tl.enabled }).focus();
   await user.keyboard(" ");

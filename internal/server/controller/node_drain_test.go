@@ -33,6 +33,32 @@ func setRunning(t *testing.T, st *store.Store, uuid string) {
 	}
 }
 
+func TestControlledGrantDrainDoesNotLaunchReplacement(t *testing.T) {
+	st, hub, nodes, model := poolFixture(t, "grant_drain_block", 2, 1)
+	dep := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, map[string][]string{"aiseed.ai/vendor": {"nvidia"}})
+	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Updates(map[string]any{
+		"expansion_blocked": true, "expansion_block_reason": "resource grant revoked",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	c := New(st, hub, nil)
+	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	insts, err := st.InstancesForDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(insts) != 0 {
+		t.Fatalf("controlled drain launched instances: %+v", insts)
+	}
+	for node, updates := range hub.updates {
+		if len(updates) != 0 {
+			t.Fatalf("controlled drain pushed state to %s: %+v", node, updates)
+		}
+	}
+}
+
 // Draining a node moves a pool replica without a moment of lower capacity:
 // the replica keeps serving while its replacement starts on another node,
 // and only once the replacement runs does it drain. The replacement never

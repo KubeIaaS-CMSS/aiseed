@@ -15,15 +15,25 @@ afterEach(() => { globalThis.fetch = originalFetch; });
 
 test("node deletion only sends force when the caller explicitly selects it", async () => {
   const requests: { url: string; method?: string }[] = [];
+  let issued = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     requests.push({ url, method: init?.method });
+    if (url === "/api/v1/platform/capabilities") {
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        action: "node.delete", target_node_uuid: "node/one", reason: "remove node from platform",
+      });
+      return Response.json({ capability: `delete-proof-${++issued}` }, { status: 201 });
+    }
+    assert.equal(new Headers(init?.headers).get("X-Aiseed-Platform-Capability"), `delete-proof-${issued}`);
     return Response.json({ status: "deleted", agent_uninstalled: !url.endsWith("?force=true") });
   }) as typeof fetch;
   assert.deepEqual(await api.deleteNode("node/one"), { status: "deleted", agent_uninstalled: true });
   assert.deepEqual(await api.deleteNode("node/one", true), { status: "deleted", agent_uninstalled: false });
   assert.deepEqual(requests, [
+    { url: "/api/v1/platform/capabilities", method: "POST" },
     { url: "/api/v1/nodes/node%2Fone", method: "DELETE" },
+    { url: "/api/v1/platform/capabilities", method: "POST" },
     { url: "/api/v1/nodes/node%2Fone?force=true", method: "DELETE" },
   ]);
 });

@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/bus"
 )
 
 func TestTenantQuotaReservationsRejectMissingTenantContext(t *testing.T) {
@@ -174,6 +177,68 @@ func TestTenantQuotaPendingReservationPromotesAndReleasesExactlyOnce(t *testing.
 	}
 }
 
+func TestTenantQuotaReservationPersistsAcrossStoreRestartAndIsolatesTenants(t *testing.T) {
+	path := t.TempDir() + "/quota-restart.db"
+	st, err := Open(path, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultTenant := testTenantID(t, st)
+	other, err := st.CreateTenant("tenant-b", "Tenant B", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uint{defaultTenant, other.ID} {
+		if err := st.SetTenantQuota(id, QuotaGPUCards, 2, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.ReserveTenantResourcesPending(defaultTenant, "restart-lease", 41, map[string]int64{QuotaGPUCards: 2}); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	st, err = Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	_, usage, err := st.TenantQuota(defaultTenant, QuotaGPUCards)
+	if err != nil || usage.Reserved != 2 || usage.Running != 0 {
+		t.Fatalf("pending reservation lost across restart: usage=%+v err=%v", usage, err)
+	}
+	_, otherUsage, err := st.TenantQuota(other.ID, QuotaGPUCards)
+	if err != nil || otherUsage.Reserved != 0 || otherUsage.Running != 0 {
+		t.Fatalf("tenant isolation broken before promotion: usage=%+v err=%v", otherUsage, err)
+	}
+	if err := st.PromoteTenantReservations(defaultTenant, "restart-lease", 41); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PromoteTenantReservations(defaultTenant, "restart-lease", 41); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReleaseTenantReservations(defaultTenant, "restart-lease", 41); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReleaseTenantReservations(defaultTenant, "restart-lease", 41); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReserveTenantResourcesPending(other.ID, "new-lease", 51, map[string]int64{QuotaGPUCards: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReleaseTenantReservations(defaultTenant, "restart-lease", 41); err != nil {
+		t.Fatal(err)
+	}
+	_, usage, err = st.TenantQuota(defaultTenant, QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 0 {
+		t.Fatalf("tenant A not released: usage=%+v err=%v", usage, err)
+	}
+	_, otherUsage, err = st.TenantQuota(other.ID, QuotaGPUCards)
+	if err != nil || otherUsage.Reserved != 1 || otherUsage.Running != 0 {
+		t.Fatalf("duplicate release affected tenant B: usage=%+v err=%v", otherUsage, err)
+	}
+}
+
 func TestBenchmarkQuotaFollowsExecutionLifecycle(t *testing.T) {
 	st := newTestStore(t)
 	tenantID := testTenantID(t, st)
@@ -318,6 +383,153 @@ func TestBatchQuotaReservationsRecoverBeforeResume(t *testing.T) {
 	_, usage, err := st.TenantQuota(tenantID, QuotaBatchBenchmarkConcurrency)
 	if err != nil || usage.Reserved != 0 || usage.Running != 1 {
 		t.Fatalf("recovered batch usage=%+v err=%v", usage, err)
+	}
+}
+
+func TestTenantQuotaReservationReleaseKeepsUsageUntilCompletion(t *testing.T) {
+	st := newTestStore(t)
+	tenantID := testTenantID(t, st)
+	if err := st.SetTenantQuota(tenantID, QuotaGPUCards, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReserveTenantResources(tenantID, "deployment", 91, map[string]int64{QuotaGPUCards: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BeginTenantReservationRelease(tenantID, "deployment", 91); err != nil {
+		t.Fatal(err)
+	}
+	var row TenantQuotaReservation
+	if err := st.DB().Where("tenant_id = ? AND resource_type = ? AND resource_id = ?", tenantID, "deployment", 91).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.State != QuotaReservationReleasing {
+		t.Fatalf("reservation state=%q", row.State)
+	}
+	_, usage, err := st.TenantQuota(tenantID, QuotaGPUCards)
+	if err != nil || usage.Reserved != 1 || usage.Running != 0 {
+		t.Fatalf("releasing usage=%+v err=%v", usage, err)
+	}
+	if err := st.ReserveTenantResources(tenantID, "deployment", 92, map[string]int64{QuotaGPUCards: 1}); err == nil {
+		t.Fatal("releasing reservation stopped counting against the hard quota")
+	} else {
+		var exceeded *QuotaExceededError
+		if !errors.Is(err, ErrTenantQuotaReleasing) && !errors.As(err, &exceeded) {
+			// The existing owner is still counted; either explicit state refusal or
+			// the hard quota rejection is acceptable for a competing owner.
+			t.Fatalf("competing reservation error=%v", err)
+		}
+	}
+	if err := st.CompleteTenantReservationRelease(tenantID, "deployment", 91); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CompleteTenantReservationRelease(tenantID, "deployment", 91); err != nil {
+		t.Fatal(err)
+	}
+	_, usage, err = st.TenantQuota(tenantID, QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 0 {
+		t.Fatalf("completed usage=%+v err=%v", usage, err)
+	}
+}
+
+func TestSweepExpiredTenantQuotaReservationsIsIdempotent(t *testing.T) {
+	st := newTestStore(t)
+	tenantID := testTenantID(t, st)
+	if err := st.SetTenantQuota(tenantID, QuotaGPUCards, 2, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReserveTenantResourcesPending(tenantID, TenantRequestQuotaResourceType, 93, map[string]int64{QuotaGPUCards: 2}); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().UTC().Add(-time.Minute)
+	if err := st.DB().Model(&TenantQuotaReservation{}).Where("tenant_id = ? AND resource_type = ? AND resource_id = ?", tenantID, TenantRequestQuotaResourceType, 93).Update("expires_at", past).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count, err := st.SweepExpiredTenantReservations(time.Now().UTC()); err != nil || count != 1 {
+		t.Fatalf("sweep count=%d err=%v", count, err)
+	}
+	if count, err := st.SweepExpiredTenantReservations(time.Now().UTC()); err != nil || count != 0 {
+		t.Fatalf("second sweep count=%d err=%v", count, err)
+	}
+	_, usage, err := st.TenantQuota(tenantID, QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 0 {
+		t.Fatalf("swept usage=%+v err=%v", usage, err)
+	}
+}
+
+func TestSweepExpiredTenantQuotaReservationsDoesNotReleasePromotedOwner(t *testing.T) {
+	st := newTestStore(t)
+	tenantID := testTenantID(t, st)
+	if err := st.ReserveTenantResourcesPending(tenantID, TenantRequestQuotaResourceType, 94, map[string]int64{QuotaGPUCards: 1}); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().UTC().Add(-time.Minute)
+	if err := st.DB().Model(&TenantQuotaReservation{}).Where("tenant_id = ? AND resource_type = ? AND resource_id = ?", tenantID, TenantRequestQuotaResourceType, 94).Update("expires_at", past).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PromoteTenantReservations(tenantID, TenantRequestQuotaResourceType, 94); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := st.SweepExpiredTenantReservations(time.Now().UTC()); err != nil || count != 0 {
+		t.Fatalf("sweep count=%d err=%v", count, err)
+	}
+	_, usage, err := st.TenantQuota(tenantID, QuotaGPUCards)
+	if err != nil || usage.Reserved != 0 || usage.Running != 1 {
+		t.Fatalf("promoted usage=%+v err=%v", usage, err)
+	}
+}
+
+func TestDurableReservationSurvivesLegacyExpiry(t *testing.T) {
+	st := newTestStore(t)
+	tenantID := testTenantID(t, st)
+	if err := st.DB().Transaction(func(tx *gorm.DB) error {
+		return reserveTenantResourcesTxState(tx, tenantID, "benchmark", 95, map[string]int64{QuotaBatchBenchmarkConcurrency: 1}, time.Now().UTC(), QuotaReservationReserved)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var row TenantQuotaReservation
+	if err := st.DB().Where("tenant_id = ? AND resource_type = ? AND resource_id = ?", tenantID, "benchmark", 95).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.ExpiresAt != nil {
+		t.Fatalf("durable reservation has a lease: %+v", row)
+	}
+	past := time.Now().UTC().Add(-time.Minute)
+	if err := st.DB().Model(&row).Update("expires_at", past).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count, err := st.SweepExpiredTenantReservations(time.Now().UTC()); err != nil || count != 0 {
+		t.Fatalf("internal reserved sweep count=%d err=%v", count, err)
+	}
+	_, usage, err := st.TenantQuota(tenantID, QuotaBatchBenchmarkConcurrency)
+	if err != nil || usage.Reserved != 1 || usage.Running != 0 {
+		t.Fatalf("durable quota usage = %+v, err = %v", usage, err)
+	}
+}
+
+func TestCreateTenantInitializesAllQuotaPolicies(t *testing.T) {
+	st := newTestStore(t)
+	tenant, err := st.CreateTenant("quota-defaults", "Quota defaults", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.ListTenantQuotas(tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(tenantQuotaDimensions()) {
+		t.Fatalf("quota rows=%d want=%d", len(rows), len(tenantQuotaDimensions()))
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		seen[row.Dimension] = true
+		if row.Limit != 0 || row.Reserved != 0 || row.Running != 0 {
+			t.Fatalf("default quota row=%+v", row)
+		}
+	}
+	for _, dimension := range tenantQuotaDimensions() {
+		if !seen[dimension] {
+			t.Fatalf("missing default quota dimension %s", dimension)
+		}
 	}
 }
 

@@ -34,12 +34,16 @@ export const aiApi = {
    * text and reasoning delta, then one done or error event. A failure before
    * the model is asked (no endpoint, unknown subject) rejects like aiAsk.
    */
-  aiAskStream: async (body: AIAskRequest, onEvent: (event: AIStreamEvent) => void, signal?: AbortSignal) => {
+  aiAskStream: async (body: AIAskRequest, onEvent: (event: AIStreamEvent) => void, signal?: AbortSignal, diagnosticCapability?: string) => {
     const path = "/api/v1/ai/ask";
     const res = await fetch(path, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        ...(diagnosticCapability ? { "X-Aiseed-Platform-Capability": diagnosticCapability } : {}),
+      },
       body: JSON.stringify(body),
       signal,
     });

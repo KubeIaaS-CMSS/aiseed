@@ -1,7 +1,7 @@
 {
   "contract": "aiseed/tenant/switch-resource-boundary",
-  "run_id": "20261228t014309z-6a0ce1cb",
-  "t0": "2026-12-28T01:43:09.550971+00:00",
+  "run_id": "20261228t035235z-2a265dc1",
+  "t0": "2026-12-28T03:52:35.335729+00:00",
   "evidence": [
     {
       "layer": "request",
@@ -21,18 +21,18 @@
       "layer": "persistence",
       "active_tenant_id": 2,
       "model_ids": {
-        "e2e-20261228t014309z-6a0ce1cb-common": 3,
-        "e2e-20261228t014309z-6a0ce1cb-b": 4
+        "e2e-20261228t035235z-2a265dc1-common": 3,
+        "e2e-20261228t035235z-2a265dc1-b": 4
       },
       "config_id": 2,
       "keys": [
-        "e2e-20261228t014309z-6a0ce1cb-b",
-        "e2e-20261228t014309z-6a0ce1cb-common"
+        "e2e-20261228t035235z-2a265dc1-b",
+        "e2e-20261228t035235z-2a265dc1-common"
       ]
     },
     {
       "layer": "ui",
-      "active_tenant": "e2e-20261228t014309z-6a0ce1cb",
+      "active_tenant": "e2e-20261228t035235z-2a265dc1",
       "previous_tenant_rows_absent": true,
       "tabs": 3
     },
@@ -63,13 +63,13 @@
       "layer": "persistence",
       "active_tenant_id": 1,
       "model_ids": {
-        "e2e-20261228t014309z-6a0ce1cb-common": 1,
-        "e2e-20261228t014309z-6a0ce1cb-a": 2
+        "e2e-20261228t035235z-2a265dc1-common": 1,
+        "e2e-20261228t035235z-2a265dc1-a": 2
       },
       "config_id": 1,
       "keys": [
-        "e2e-20261228t014309z-6a0ce1cb-a",
-        "e2e-20261228t014309z-6a0ce1cb-common"
+        "e2e-20261228t035235z-2a265dc1-a",
+        "e2e-20261228t035235z-2a265dc1-common"
       ]
     },
     {
@@ -159,7 +159,7 @@
       "pages": 6,
       "events": 12,
       "algorithm": "aiseed.audit.v1",
-      "digest": "ff65fb8235d7893d84f68b5dbc80bd4f980051f53e38c5e599a7d20da7c765da",
+      "digest": "da4cc0e90e1b3e861b89e92c9c61edb6c65ec6ce94c21f6d191c4c2f305d6544",
       "integrity_verified": true,
       "peer_events_absent": true,
       "retention_updated_and_restored": true
@@ -173,23 +173,64 @@
       "metrics_empty": true
     },
     {
+      "layer": "same-name-runtime-resources",
+      "shared_name": "e2e-20261228t035235z-2a265dc1-same-runtime",
+      "deployment_ids": [
+        1,
+        2
+      ],
+      "instance_uuids": [
+        "0fa8ad440b3010eb58ae89f83162be12",
+        "b47fd4777f2d9cdb7c54110031d124a2"
+      ],
+      "benchmark_ids": [
+        1,
+        2
+      ],
+      "storage_same_name_conflict": 409,
+      "list_and_detail_isolated": true,
+      "foreign_detail_status": 404
+    },
+    {
+      "layer": "terminal-and-proxy-direct-access",
+      "node_uuid": "414281fe0bb588dbfd1a7924ed450d6c",
+      "instance_uuid": "b47fd4777f2d9cdb7c54110031d124a2",
+      "foreign_terminal_admission_status": 404,
+      "absent_terminal_admission_status": 404,
+      "foreign_terminal_ws_opened": false,
+      "absent_terminal_ws_opened": false,
+      "foreign_pull_proxy_status": 404,
+      "granted_pull_proxy_status": 200,
+      "granted_terminal_ws_opened": true
+    },
+    {
+      "layer": "stream-revocation",
+      "member_user_id": 4,
+      "sse_opened_and_closed": true,
+      "ws_opened_and_closed": true,
+      "closed_within_ms": 892.8,
+      "budget_ms": 5000,
+      "no_messages_after_close": true,
+      "session_invalidated": true
+    },
+    {
       "layer": "cleanup",
       "server_exited": true,
       "private_state": "retained for scoped diagnosis"
     }
   ],
   "status": "PASS",
-  "source_sha": "b072f3bff35ea88d3b0ead5ee4be48e2f93f6ad7",
-  "test_sha256": "e3711cd3e923ce6efb57fe0953929e33237fb68af0865ef44f54b2eb183087cd",
-  "runner_sha256": "e3711cd3e923ce6efb57fe0953929e33237fb68af0865ef44f54b2eb183087cd",
-  "coverage_manifest_sha256": "524d42da8c156d148ab74dd1000cb4819a6555fec2638d8ab6952a6c3f70fb6b",
+  "source_sha": "173f01e7e0df10fa9252e53a564f5afbe5eda096",
+  "test_sha256": "60b8c03f1c1beeeedbef5eb180acd664f482183238c6ab8fedfb166b660898f5",
+  "runner_sha256": "60b8c03f1c1beeeedbef5eb180acd664f482183238c6ab8fedfb166b660898f5",
+  "coverage_manifest_sha256": "0f81d13dada8337397254eb0f62051c327d8a63d8b99e91f09acc24b7a95bba6",
   "fixture_sha256": "e831138b9b98f16d70669da9a5eee1b17862db4d888e2da3ef2211b53c056ded",
   "locale": "en-US",
   "timezone": "UTC",
   "lane": "local-real-server-sqlite",
   "missing": [
     "MISSING: 硬配额的运行时准入与并发 HTTP 压测；本用例只检查限额设置、共享存储授权和审计隔离",
-    "MISSING: 真实部署/评测/实例的创建与运行、SSE/WS 撤权即时断开、server 重启恢复；存储名称按平台唯一设计（409），本用例覆盖按租户分别授权的存储隔离与对部署/实例/节点端点的跨租户直接访问拒绝",
+    "MISSING: 真实 server 重启中的任务恢复矩阵与 200 节点 churn；本用例以 fake-agent 真实节点、真实部署/实例与评测行覆盖同名资源隔离、terminal/proxy 跨租户直连拒绝以及 SSE/WS 撤权即时断开，存储名称按平台唯一设计（409）",
     "MISSING: 助手会话、内部推理来源、运行状态变化及实际推理",
     "N/A: 此用例只检查注册的模型元数据、令牌管理和外部助手配置，未分配 agent、GPU 或推理运行时"
   ],
@@ -201,5 +242,5 @@
     "nodes": 0,
     "sessions": 0
   },
-  "browser_version": "159.0.8154.112"
+  "browser_version": "158.0.8127.88"
 }

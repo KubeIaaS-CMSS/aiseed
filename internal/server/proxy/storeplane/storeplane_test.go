@@ -57,6 +57,43 @@ func TestNoStoreIsNoSource(t *testing.T) {
 	}
 }
 
+func TestRequestSlotsFollowTenantQuota(t *testing.T) {
+	st := openStore(t, bus.New())
+	src := New(st)
+	tenantA, err := st.CreateTenant("quota-a", "Quota A", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenantB, err := st.CreateTenant("quota-b", "Quota B", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tenant := range []*store.Tenant{tenantA, tenantB} {
+		if err := st.SetTenantQuota(tenant.ID, store.QuotaConcurrentRequest, 1, 0); err != nil {
+			t.Fatal(err)
+		}
+		reserved, err := src.ReserveRequestSlot(tenant.ID, 1)
+		if err != nil || !reserved {
+			t.Fatalf("tenant %d first slot: reserved=%v err=%v", tenant.ID, reserved, err)
+		}
+	}
+	if reserved, err := src.ReserveRequestSlot(tenantA.ID, 2); reserved || !errors.Is(err, plane.ErrRequestQuotaExceeded) {
+		t.Fatalf("exhausted tenant: reserved=%v err=%v", reserved, err)
+	}
+	if err := src.RenewRequestSlot(tenantA.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.ReleaseRequestSlot(tenantA.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if reserved, err := src.ReserveRequestSlot(tenantA.ID, 2); err != nil || !reserved {
+		t.Fatalf("released slot was not reusable: reserved=%v err=%v", reserved, err)
+	}
+	if reserved, err := src.ReserveRequestSlot(tenantB.ID, 2); reserved || !errors.Is(err, plane.ErrRequestQuotaExceeded) {
+		t.Fatalf("releasing A changed B quota: reserved=%v err=%v", reserved, err)
+	}
+}
+
 func seed(t *testing.T, st *store.Store) (store.Deployment, store.Instance, store.Node) {
 	t.Helper()
 	node := store.Node{UUID: "node-1", Name: "n1", RuntimeDriver: "docker"}

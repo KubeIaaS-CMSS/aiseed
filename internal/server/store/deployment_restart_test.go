@@ -154,6 +154,40 @@ func TestRollingRestartRequestAndFinish(t *testing.T) {
 	}
 }
 
+func TestRevokedGrantBlocksDeploymentRestarts(t *testing.T) {
+	st, err := Open("file:store_restart_grant_block_test?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	node, err := st.RegisterNode("grant-block-node", HashToken("grant-block-token"), "grant-block")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, State: DeployActive, Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Model(&Deployment{}).Where("id = ?", dep.ID).Updates(map[string]any{"expansion_blocked": true, "expansion_block_reason": "resource grant revoked"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); !errors.Is(err, ErrDeploymentExpansionBlocked) {
+		t.Fatalf("rolling restart after grant revoke = %v", err)
+	}
+	if _, err := st.RestartDeploymentNow(dep.ID); !errors.Is(err, ErrDeploymentExpansionBlocked) {
+		t.Fatalf("immediate restart after grant revoke = %v", err)
+	}
+	read, err := st.GetDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := *read
+	next.Replicas++
+	if err := st.EditDeployment(read, nil, DeploymentEdit{Next: &next}); !errors.Is(err, ErrDeploymentExpansionBlocked) {
+		t.Fatalf("capacity edit after grant revoke = %v", err)
+	}
+}
+
 // Restarting at once retires every instance that has not already begun
 // leaving, failed attempts included, and ends a rolling restart, in one write;
 // a deployment that stopped meanwhile is refused and untouched.
@@ -201,6 +235,56 @@ func TestRestartDeploymentNowRetiresEveryInstanceAtOnce(t *testing.T) {
 	}
 	if _, err := st.RestartDeploymentNow(dep.ID); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("restarting a stopped deployment: err = %v", err)
+	}
+}
+
+// A restart request and its instance retirement survive a process restart on
+// the same SQLite file. This models an interrupted controller between request
+// persistence and the next reconciliation pass.
+func TestDeploymentRestartRecoveryAcrossStoreReopen(t *testing.T) {
+	path := t.TempDir() + "/deployment-recovery.db"
+	st, err := Open(path, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := st.RegisterNode("recovery-node", HashToken("recovery-token"), "recovery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: testTenantID(t, st), ModelID: 1, NodeID: node.ID, State: DeployActive, Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := st.CreateInstance(&Instance{UUID: "recovery-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requested := time.Now().UTC().Truncate(time.Microsecond)
+	if err := st.RequestRollingRestart(dep.ID, requested); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err = Open(path, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	persisted, err := st.GetDeployment(dep.ID)
+	if err != nil || persisted.RestartRequestedAt == nil || !persisted.RestartRequestedAt.Equal(requested) {
+		t.Fatalf("restart marker after reopen = %v, err=%v", persisted.RestartRequestedAt, err)
+	}
+	if got, err := st.InstanceByUUID(inst.UUID); err != nil || got.State != proto.InstRunning {
+		t.Fatalf("instance after reopen = %+v, err=%v", got, err)
+	}
+	if _, err := st.RestartDeploymentNow(dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err = st.GetDeployment(dep.ID)
+	if err != nil || persisted.RestartRequestedAt != nil {
+		t.Fatalf("restart marker not cleared: %v, err=%v", persisted.RestartRequestedAt, err)
 	}
 }
 

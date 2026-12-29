@@ -225,6 +225,7 @@ GET /api/v1/monitor/metrics
 GET /api/v1/monitor/overview
 GET /api/v1/monitor/requests/lookup
 GET /api/v1/monitor/series
+GET /api/v1/monitor/trace-link
 GET /api/v1/networks
 GET /api/v1/networks/{id}
 GET /api/v1/networks/{id}/search
@@ -303,6 +304,7 @@ GET /api/v1/tenant/audit
 GET /api/v1/tenant/audit/export
 GET /api/v1/tenant/audit/integrity
 GET /api/v1/tenant/grants
+GET /api/v1/tenant/grants/{resource_id}/revocation-preview
 GET /api/v1/tenant/invitations
 GET /api/v1/tenant/management
 GET /api/v1/tenant/members
@@ -456,6 +458,8 @@ POST /api/v1/notices/read
 POST /api/v1/platform-tokens
 POST /api/v1/platform/capabilities
 POST /api/v1/platform/tenants
+POST /api/v1/platform/tenants/{tenant_id}/deployments/{id}/force-stop
+POST /api/v1/platform/tenants/{tenant_id}/deployments/{id}/resume-scheduling
 POST /api/v1/plugins/install
 POST /api/v1/plugins/overrides
 POST /api/v1/plugins/{id}/disable

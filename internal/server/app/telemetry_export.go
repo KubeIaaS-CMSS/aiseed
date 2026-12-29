@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +96,14 @@ func (t *telemetryService) Export() dto.TelemetryExport {
 		out.Status.SettingError = err.Error()
 	}
 	return out
+}
+
+func (t *telemetryService) PublicTraceLink() string {
+	stored, err := t.store.TelemetryExport()
+	if err != nil || !traceexport.ValidPublicTraceLink(stored.TraceLink) {
+		return ""
+	}
+	return stored.TraceLink
 }
 
 func unixMS(at time.Time) *int64 {
@@ -202,17 +209,9 @@ func telemetryConfigError(err error) error {
 	}
 }
 
-// traceIDPlaceholder is where a trace link takes the trace id.
-const traceIDPlaceholder = "{trace_id}"
-
-// validTraceLink accepts empty, or an http(s) URL holding {trace_id}.
 func validTraceLink(link string) error {
-	if link == "" {
-		return nil
-	}
-	u, err := url.Parse(strings.ReplaceAll(link, traceIDPlaceholder, "0"))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !strings.Contains(link, traceIDPlaceholder) {
-		return &api.TelemetryError{Code: api.ErrorTelemetryTraceLinkInvalid, Fallback: "the trace link must be an http(s) URL containing {trace_id}"}
+	if !traceexport.ValidPublicTraceLink(link) {
+		return &api.TelemetryError{Code: api.ErrorTelemetryTraceLinkInvalid, Fallback: "use an HTTP(S) trace link with {trace_id} in the path or as a query value, without credentials, fixed query values, or a fragment"}
 	}
 	return nil
 }

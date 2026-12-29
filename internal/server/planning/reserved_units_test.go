@@ -117,7 +117,11 @@ func TestUnitChoiceCountsTheCardsSleepersKeep(t *testing.T) {
 func TestAMultiNodeRankRefusedForASleepersCardNamesIt(t *testing.T) {
 	st, node, chat, _ := reservedNode(t, 2, false)
 	// Card 1 is taken by an awake never instance: only card 0 could serve.
-	if _, err := st.CreateInstance(&store.Instance{UUID: "busy-1", DeploymentID: 99, NodeID: node.ID, State: "running", GPUIndexes: "[1]", NNodes: 1}); err != nil {
+	busy, err := st.CreateDeployment(&store.Deployment{TenantID: chat.TenantID, Name: "busy", ModelID: chat.ModelID, NodeID: node.ID, ServedName: "busy", Engine: "vllm", State: "active", NNodes: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&store.Instance{UUID: "busy-1", DeploymentID: busy.ID, NodeID: node.ID, State: "running", GPUIndexes: "[1]", NNodes: 1}); err != nil {
 		t.Fatal(err)
 	}
 	req := scheduler.Request{WeightBytes: 8 << 30, HeadCount: 8, GPUMemUtil: 0.9, AllowedTPs: []int{1}}

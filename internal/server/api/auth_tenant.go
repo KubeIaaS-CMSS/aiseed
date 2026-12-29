@@ -396,6 +396,41 @@ func (a *apiHandlers) appendPlatformAudit(r *http.Request, ctx platformAuditCont
 	})
 }
 
+// appendPlatformAuditFailure records a denied platform attempt when the
+// request carried enough evidence to identify the actor and correlation. It
+// deliberately never changes the response path: denial handling must remain
+// fail-closed even if the audit store is unavailable.
+func (a *apiHandlers) appendPlatformAuditFailure(r *http.Request, target uint, action, resourceType, resourceID, result string, details map[string]any) {
+	p, ok := requestPrincipal(r)
+	if !ok || p.UserID == 0 {
+		return
+	}
+	reason := strings.TrimSpace(r.Header.Get("X-Aiseed-Access-Reason"))
+	if reason == "" {
+		reason = strings.TrimSpace(r.URL.Query().Get("reason"))
+	}
+	correlation := strings.TrimSpace(r.Header.Get("X-Correlation-ID"))
+	if correlation == "" {
+		correlation = middleware.GetReqID(r.Context())
+	}
+	if reason == "" || correlation == "" {
+		return
+	}
+	auditDetails, err := storeAuditDetails(details)
+	if err != nil {
+		return
+	}
+	var targetPtr *uint
+	if target != 0 {
+		targetPtr = &target
+	}
+	_ = a.d.Store.AppendAuditEvent(&store.AuditEvent{
+		TenantID: target, TargetTenantID: targetPtr, ActorTenantID: p.TenantID, ActorUserID: p.UserID,
+		PrincipalKind: p.CredentialKind, Action: action, ResourceType: resourceType, ResourceID: resourceID,
+		ResultCode: result, CorrelationID: correlation, Reason: reason, Details: auditDetails,
+	})
+}
+
 // storeAuditDetails keeps the API package from constructing ad-hoc JSON that
 // could accidentally include credentials. The store still validates the final
 // structured object before persisting it.
@@ -449,60 +484,6 @@ func (a *apiHandlers) setTenantQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"dimension": policy.Dimension, "limit": policy.Limit, "reserved": usage.Reserved, "running": usage.Running})
-}
-
-func (a *apiHandlers) listTenantGrants(w http.ResponseWriter, r *http.Request) {
-	p, ok := requestPrincipal(r)
-	if !ok || p.TenantID == 0 {
-		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before using this resource", nil)
-		return
-	}
-	rows, err := a.d.Store.ListTenantResourceGrants(p.TenantID, r.URL.Query().Get("resource_type"))
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	items := make([]tenantGrantDTO, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, tenantGrantDTOFromStore(row))
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
-}
-
-func (a *apiHandlers) putTenantGrant(w http.ResponseWriter, r *http.Request) {
-	p, ok := requestPrincipal(r)
-	if !ok || p.TenantID == 0 {
-		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before using this resource", nil)
-		return
-	}
-	var req tenantGrantRequest
-	if !decodeJSONBody(w, r, &req) {
-		return
-	}
-	grant, err := a.d.Store.NarrowTenantResourceGrantAs(p, req.ResourceID, strings.TrimSpace(req.ResourceType), req.Actions, middleware.GetReqID(r.Context()))
-	if err != nil {
-		a.writeTenantManagementError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, tenantGrantDTOFromStore(*grant))
-}
-
-func (a *apiHandlers) deleteTenantGrant(w http.ResponseWriter, r *http.Request) {
-	p, ok := requestPrincipal(r)
-	if !ok || p.TenantID == 0 {
-		writeProductError(w, http.StatusConflict, ErrorTenantContextRequired, "select a tenant before using this resource", nil)
-		return
-	}
-	id, err := strconv.ParseUint(chi.URLParam(r, "resource_id"), 10, 32)
-	if err != nil || id == 0 {
-		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "resource_id must be positive", map[string]any{"field": "resource_id"})
-		return
-	}
-	if err := a.d.Store.RevokeTenantResourceAs(p, uint(id), strings.TrimSpace(r.URL.Query().Get("resource_type")), middleware.GetReqID(r.Context())); err != nil {
-		a.writeTenantManagementError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *apiHandlers) writeTenantManagementError(w http.ResponseWriter, err error) {

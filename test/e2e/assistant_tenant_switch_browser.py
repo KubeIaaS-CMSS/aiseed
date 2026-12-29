@@ -10,7 +10,7 @@ from assistant_fixture import AssistantEndpoint
 from local_browser_fixture import ADMIN_PASSWORD, ROOT, digest
 from platform_token_read_revoke import check
 from tenant_switch_boundary import (
-    API, CONFIGS, COOKIE, DENIED, LOGIN, ROLE, SWITCH, TENANTS, TIMEOUT_MS,
+    API, CONFIGS, COOKIE, DENIED, LOCAL_ACCOUNTS, LOGIN, MEMBERS, ROLE, SWITCH, TENANTS, TIMEOUT_MS,
     create_second_tenant, get_json, login, matches, session_cookie, stage,
 )
 
@@ -40,6 +40,7 @@ def test_assistant_tenant_switch(play, browser, server, artifacts, report, marke
     question_a = f"Tenant A conversation {suffix}"
     question_b = f"Tenant B conversation {suffix}"
     held_question = f"Tenant A in-flight {suffix}"
+    member_question = f"Tenant B member in-flight {suffix}"
     draft = f"Tenant A unsent draft {suffix}"
     report["upstream_fixture_sha256"] = digest(ROOT / "test/e2e/assistant_fixture.py")
 
@@ -71,7 +72,8 @@ def test_assistant_tenant_switch(play, browser, server, artifacts, report, marke
             artifacts.remember(key)
         endpoint_a = stack.enter_context(AssistantEndpoint(f"model-a-{suffix}", keys[0], slow_seconds=25,
                                                           direct_question=question_a, held_question=held_question))
-        endpoint_b = stack.enter_context(AssistantEndpoint(f"model-b-{suffix}", keys[1], direct_question=question_b))
+        endpoint_b = stack.enter_context(AssistantEndpoint(f"model-b-{suffix}", keys[1], slow_seconds=25,
+                                                          direct_question=question_b, held_question=member_question))
         config_a = save_backend(context.request, base, marker + "-a", endpoint_a)
         config_b = save_backend(setup, base, marker + "-b", endpoint_b)
         check(config_a != config_b, "the two tenants reused a configuration")
@@ -188,3 +190,40 @@ def test_assistant_tenant_switch(play, browser, server, artifacts, report, marke
             {"layer": "request", "tenant_switches": 3, "new_requests_carry_no_history": True, "old_cookie_status": 401},
             {"layer": "upstream", "separate_models_and_credentials": True, "aborted_on_switch": True},
         ])
+
+        stage("assistant: revoke an independent member with an active response")
+        username = marker + "-assistant-member"
+        password = "Assistant fixture " + secrets.token_urlsafe(24)
+        artifacts.remember(password)
+        created = setup.post(base + LOCAL_ACCOUNTS, timeout=TIMEOUT_MS,
+                             data={"username": username, "password": password, "role": "tenant_operator"})
+        check(created.status == 201, f"assistant member creation returned {created.status}")
+        member_id = created.json()["user_id"]
+        member = browser.new_context(locale=report["locale"], timezone_id="UTC", viewport={"width": 1440, "height": 900})
+        stack.callback(member.close)
+        member.set_default_timeout(TIMEOUT_MS)
+        member_page = member.new_page()
+        login(member_page, base, member, artifacts, username=username, password=password,
+              tenant=memberships[b]["slug"], locale=locale)
+        check(get_json(member.request, base, TENANTS)["active_tenant_id"] == b,
+              "independent member did not authenticate in tenant B")
+        member_page.get_by_role("button", name=labels["title"], exact=True).click()
+        member_panel = member_page.get_by_role("dialog").last
+        expect(member_panel.get_by_text(endpoint_b.model, exact=True)).to_be_visible()
+        composer(member_panel).fill(member_question)
+        member_panel.get_by_role("button", name=panel_labels["send"], exact=True).click()
+        check(endpoint_b.wait_slow_started(10), "the member's question never reached the tenant upstream")
+        stopping = member_panel.get_by_role("button", name=labels["stop"], exact=True)
+        expect(stopping).to_be_visible()
+        locked = setup.patch(base + MEMBERS + "/" + str(member_id), timeout=TIMEOUT_MS, data={"status": "locked"})
+        check(locked.status == 200, f"member lock returned {locked.status}")
+        expect(stopping).to_have_count(0, timeout=5000)
+        endpoint_b.release_slow()
+        check(endpoint_b.wait_aborted(10), "locking the member did not close the upstream connection")
+        refused = member.request.get(base + AVAILABLE, timeout=TIMEOUT_MS)
+        check(refused.status == 401 and refused.json() == DENIED, "a locked member can still call the assistant")
+        check(get_json(setup, base, AVAILABLE)["backend_name"] == endpoint_b.model,
+              "locking one member invalidated the unaffected administrator")
+        report["evidence"].append({"layer": "member-revocation", "member_user_id": member_id,
+                                   "stream_closed_within_ms": 5000, "upstream_aborted": True,
+                                   "old_cookie_status": refused.status, "administrator_still_authorized": True})

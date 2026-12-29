@@ -51,10 +51,8 @@ func TestManagedNodesCannotUseHostInstallerAddresses(t *testing.T) {
 					{"server-url", `{"server_url":"https://replacement.example"}`, ErrorServerURLNotApplicable},
 					{"server-dial-address", `{"host_address":"192.0.2.10"}`, ErrorServerDialAddressNotApplicable},
 				} {
-					req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+node.UUID+"/"+request.suffix, strings.NewReader(request.body))
-					req.Header.Set("Authorization", "Bearer "+admin)
-					rec := httptest.NewRecorder()
-					router.ServeHTTP(rec, req)
+					path := "/api/v1/nodes/" + node.UUID + "/" + request.suffix
+					rec := platformTestNodeOperation(t, router, admin, auth.PlatformNodeAddressWrite, node.UUID, http.MethodPut, path, request.body)
 					var wire struct {
 						Code string `json:"code"`
 					}

@@ -1,4 +1,10 @@
 {
+  "grantDrain": {
+    "title": "授权已撤销，调度已暂停",
+    "status": "正在排空：{{draining}} 个。等待清理：{{pending}} 个。",
+    "resume": "恢复调度",
+    "reason": "访问原因"
+  },
   "detailLayout": {
     "recordState": "实例状态",
     "matchEmpty": "当前副本下没有符合筛选条件的实例",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, Button, Card, Descriptions, Form, Input, InputNumber, Space, Switch, Tag, Typography, message } from "antd";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
@@ -10,6 +10,7 @@ import { OutboundHostAccess, useOutboundHostAccess } from "../../components/Outb
 import { resetTraceLinkCache } from "../monitor/useTraceLink";
 import type { TelemetryExport, TelemetryExportTest, TelemetryExportUpdate } from "../../telemetryApi";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { PlatformReasonField } from "../../components/PlatformReasonField";
 
 const { Text, Paragraph } = Typography;
 
@@ -71,29 +72,31 @@ export default function TelemetryCard() {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
   const isAdmin = useIsAdmin();
+  const [reason, setReason] = useState("");
   const [current, setCurrent] = useState<TelemetryExport>();
   const [draft, setDraft] = useState<Draft>();
   const outboundAccess = useOutboundHostAccess([draft?.endpoint ?? ""], isAdmin && !!draft);
   const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TelemetryExportTest | { error: string; ok: false; trace_id: ""; traces_url: "" }>();
 
-  const load = useCallback(
-    () =>
-      api
-        .telemetryExport()
-        .then((exp) => {
-          setCurrent(exp);
-          setDraft(draftOf(exp));
-          setLoadError("");
-        })
-        .catch((error) => setLoadError(apiErrorText(tCommon, error))),
-    [tCommon],
-  );
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const load = async () => {
+    const accessReason = reason.trim();
+    if (!isAdmin || !accessReason || loading) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const exp = await api.telemetryExport(accessReason);
+      setCurrent(exp);
+      setDraft(draftOf(exp));
+    } catch (error) {
+      setLoadError(apiErrorText(tCommon, error));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const edit = (change: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...change } : d));
   const editHeader = (key: number, change: Partial<HeaderRow>) =>
@@ -104,7 +107,7 @@ export default function TelemetryCard() {
     setSaving(true);
     try {
       await outboundAccess.authorize();
-      const saved = await api.updateTelemetryExport(updateOf(draft));
+      const saved = await api.updateTelemetryExport(updateOf(draft), reason.trim());
       setCurrent(saved);
       setDraft(draftOf(saved));
       resetTraceLinkCache(); // request details read the new trace link
@@ -122,7 +125,7 @@ export default function TelemetryCard() {
     setTest(undefined);
     try {
       await outboundAccess.authorize();
-      setTest(await api.testTelemetryExport(updateOf(draft)));
+      setTest(await api.testTelemetryExport(updateOf(draft), reason.trim()));
     } catch (error) {
       setTest({ ok: false, error: apiErrorText(tCommon, error), trace_id: "", traces_url: "" });
     } finally {
@@ -131,7 +134,8 @@ export default function TelemetryCard() {
   };
 
   const status = current?.status;
-  const editable = isAdmin && !!draft;
+  const editable = isAdmin && !!draft && !loading && reason.trim() !== "";
+  const loadLabel = tCommon(loadError ? "actions.retry" : "actions.refresh");
   let state = <Tag>{t("telemetry.state.off")}</Tag>;
   if (status?.setting_error) state = <Tag color="error">{t("telemetry.state.broken")}</Tag>;
   else if (status?.active && status.last_error && (status.last_export_at ?? 0) < (status.last_error_at ?? 0)) state = <Tag color="warning">{t("telemetry.state.failing")}</Tag>;
@@ -152,9 +156,14 @@ export default function TelemetryCard() {
       >
         <Space direction="vertical" size={8} style={{ width: "100%", maxWidth: 820 }}>
           <Text type="secondary">{t("telemetry.description")} <HelpTip content={t("telemetry.descriptionHelp")} /></Text>
-          {loadError && (
-            <Alert type="error" showIcon message={loadError} action={<Button size="small" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />
-          )}
+          {loadError && <Alert type="error" showIcon message={loadError} />}
+          {isAdmin && <>
+            <PlatformReasonField value={reason} onChange={setReason} disabled={loading || saving || testing} />
+            <Button size="small" loading={loading} aria-label={loadLabel} aria-busy={loading}
+              disabled={!reason.trim() || saving || testing} onClick={() => void load()}>
+              {loadLabel}
+            </Button>
+          </>}
           {!isAdmin && <Alert type="info" showIcon message={t("telemetry.adminOnly")} />}
           {status?.setting_error && <Alert type="error" showIcon message={t("telemetry.settingError")} description={status.setting_error} />}
           {draft && (

@@ -77,7 +77,7 @@ func settleNodeCachesForSwitch(tx *gorm.DB, storage *Storage) error {
 		}
 		return out
 	}
-	return tx.Where("id IN ?", stale).Delete(&ModelFile{}).Error
+	return deleteModelFileRowsTx(tx, tx.Where("id IN ?", stale))
 }
 
 // storageScope reports, for each node holding one of rows, whether the

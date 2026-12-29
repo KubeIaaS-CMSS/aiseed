@@ -353,7 +353,7 @@ func TestZStackCloudDeploymentReservesGPUUntilAgentConfirmsRemoval(t *testing.T)
 	// removed before deleting the connection configuration it depends on.
 	requestJSON(t, env, "DELETE", providerPath, "", http.StatusConflict)
 	// The in-process agent fixture has no SSH host to uninstall.
-	requestJSON(t, env, "DELETE", "/api/v1/nodes/"+nodeUUID+"?force=true", "", http.StatusOK)
+	removeFixtureNode(t, env, nodeUUID)
 	requestJSON(t, env, "DELETE", providerPath, "", http.StatusOK)
 	assertCloudProviderPaths(t, env)
 }

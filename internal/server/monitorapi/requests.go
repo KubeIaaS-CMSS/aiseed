@@ -14,21 +14,21 @@ import (
 // in-flight table and the request store (ux.db). The app wires both in;
 // this package depends on neither.
 type RequestSource interface {
-	// DeploymentExists reports whether a deployment of that id exists.
-	DeploymentExists(id uint) bool
-	// Live is a deployment's in-flight requests, at most limit listed.
-	Live(deploymentID uint, limit int) uxrecord.LiveSnapshot
+	// DeploymentExists reports whether the deployment belongs to the active tenant.
+	DeploymentExists(ctx context.Context, id uint) bool
+	// Live returns the active tenant's in-flight requests for a deployment.
+	Live(ctx context.Context, deploymentID uint, limit int) uxrecord.LiveSnapshot
 	// History is a deployment's finished requests, newest first.
 	History(ctx context.Context, q HistoryQuery) ([]uxrecord.Request, string, error)
 	// Grid sums one distribution grid over a time range; deployment 0 is
-	// every deployment.
+	// every deployment in the active tenant.
 	Grid(ctx context.Context, deploymentID uint, kind string, fromMS, toMS int64) ([]uxrecord.Cell, error)
 	// Coverage counts a range's requests: all, with usage, with a cache figure.
 	Coverage(ctx context.Context, deploymentID uint, fromMS, toMS int64) (total, withUsage, withCache int64, err error)
 	// Latency sums a deployment's latency breakdown over a time range.
 	Latency(ctx context.Context, deploymentID uint, fromMS, toMS int64) (uxrecord.LatencySums, error)
 	// KeyNames names API keys by id.
-	KeyNames() map[uint]string
+	KeyNames(context.Context) map[uint]string
 	// Lookup finds finished requests by trace id or request id across
 	// deployments (lookup.go).
 	Lookup(ctx context.Context, q LookupQuery) ([]uxrecord.Request, error)
@@ -38,7 +38,7 @@ type RequestSource interface {
 	LookupRejections(ctx context.Context, q LookupQuery) ([]uxrecord.Rejection, error)
 	// DeploymentNames names deployments by id, live or deleted (by the name
 	// a deleted one left); one neither knows is left out.
-	DeploymentNames(ids []uint) map[uint]DeploymentName
+	DeploymentNames(context.Context, []uint) map[uint]DeploymentName
 }
 
 // DeploymentName is what a request view shows for a deployment.
@@ -75,12 +75,12 @@ const (
 // as Deps.BadQuery.
 func (s *Service) Requests(ctx context.Context, id uint, q dto.MonitorRequestsQuery) (dto.MonitorRequests, error) {
 	src := s.deps.Requests
-	if src == nil || !src.DeploymentExists(id) {
+	if src == nil || !src.DeploymentExists(ctx, id) {
 		return dto.MonitorRequests{}, s.deps.NotFound
 	}
 	now := s.deps.now()
 	out := dto.MonitorRequests{View: q.View, AsOf: now.UnixMilli(), Requests: []dto.MonitorRequest{}}
-	names := src.KeyNames()
+	names := src.KeyNames(ctx)
 	if q.View == "live" {
 		limit := q.Limit
 		if limit <= 0 {
@@ -93,7 +93,7 @@ func (s *Service) Requests(ctx context.Context, id uint, q dto.MonitorRequestsQu
 		if q.APIKeyID != 0 || q.InstanceUUID != "" {
 			fetch = liveMaxLimit
 		}
-		snap := src.Live(id, fetch)
+		snap := src.Live(ctx, id, fetch)
 		out.Counts = &dto.MonitorRequestCounts{Waiting: snap.Waiting, Thinking: snap.Thinking, Answering: snap.Answering}
 		for _, live := range snap.Requests {
 			if len(out.Requests) == limit {
@@ -176,7 +176,7 @@ func (s *Service) Distributions(ctx context.Context, deploymentID uint, rng time
 	if src == nil {
 		return out, nil
 	}
-	if deploymentID != 0 && !src.DeploymentExists(deploymentID) {
+	if deploymentID != 0 && !src.DeploymentExists(ctx, deploymentID) {
 		return dto.MonitorDistributions{}, s.deps.NotFound
 	}
 	for kind, target := range map[string]*[]dto.MonitorGridCell{uxrecord.GridIO: &out.InputOutput, uxrecord.GridUncachedTTFT: &out.UncachedTTFT} {

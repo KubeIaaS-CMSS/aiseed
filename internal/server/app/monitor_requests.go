@@ -24,10 +24,11 @@ type requestSource struct {
 	ux    *uxstore.Store
 	now   func() time.Time
 
-	mu       sync.Mutex
-	names    map[uint]string
-	namesAt  time.Time
-	namesTTL time.Duration
+	mu          sync.Mutex
+	names       map[uint]string
+	namesAt     time.Time
+	namesTenant uint
+	namesTTL    time.Duration
 }
 
 // keyNamesTTL bounds how stale a renamed key's name may show in the request
@@ -38,12 +39,14 @@ func newRequestSource(st *store.Store, live func(uint, int) uxrecord.LiveSnapsho
 	return &requestSource{store: st, live: live, ux: ux, now: time.Now, namesTTL: keyNamesTTL}
 }
 
-func (s *requestSource) DeploymentExists(id uint) bool {
-	_, err := s.store.GetDeployment(id)
-	return err == nil
+func (s *requestSource) DeploymentExists(ctx context.Context, id uint) bool {
+	return s.deploymentAllowed(ctx, id)
 }
 
-func (s *requestSource) Live(deploymentID uint, limit int) uxrecord.LiveSnapshot {
+func (s *requestSource) Live(ctx context.Context, deploymentID uint, limit int) uxrecord.LiveSnapshot {
+	if !s.deploymentAllowed(ctx, deploymentID) {
+		return uxrecord.LiveSnapshot{}
+	}
 	return s.live(deploymentID, limit)
 }
 
@@ -133,7 +136,11 @@ func (s *requestSource) Latency(ctx context.Context, deploymentID uint, fromMS, 
 }
 
 func (s *requestSource) Lookup(ctx context.Context, q monitorapi.LookupQuery) ([]uxrecord.Request, error) {
-	records, err := s.ux.Lookup(ctx, uxstore.LookupQuery{TraceID: q.TraceID, RequestID: q.RequestID, FromMS: q.FromMS, ToMS: q.ToMS, Limit: q.Limit})
+	allowed, err := s.allowedDeployments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.ux.Lookup(ctx, uxstore.LookupQuery{TraceID: q.TraceID, RequestID: q.RequestID, FromMS: q.FromMS, ToMS: q.ToMS, Limit: q.Limit, DeploymentIDs: mapKeys(allowed)})
 	if errors.Is(err, uxstore.ErrBadQuery) {
 		return nil, fmt.Errorf("%w: %w", monitorapi.ErrBadHistoryQuery, err)
 	}
@@ -145,7 +152,11 @@ func (s *requestSource) Lookup(ctx context.Context, q monitorapi.LookupQuery) ([
 }
 
 func (s *requestSource) LookupRejections(ctx context.Context, q monitorapi.LookupQuery) ([]uxrecord.Rejection, error) {
-	records, err := s.ux.LookupRejections(ctx, uxstore.LookupQuery{TraceID: q.TraceID, RequestID: q.RequestID, FromMS: q.FromMS, ToMS: q.ToMS, Limit: q.Limit})
+	keys, err := s.allowedAPIKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.ux.LookupRejections(ctx, uxstore.LookupQuery{TraceID: q.TraceID, RequestID: q.RequestID, FromMS: q.FromMS, ToMS: q.ToMS, Limit: q.Limit, APIKeyIDs: mapKeys(keys)})
 	if errors.Is(err, uxstore.ErrBadQuery) {
 		return nil, fmt.Errorf("%w: %w", monitorapi.ErrBadHistoryQuery, err)
 	}
@@ -156,16 +167,37 @@ func (s *requestSource) LookupRejections(ctx context.Context, q monitorapi.Looku
 	return filtered, err
 }
 
-func (s *requestSource) deploymentAllowed(ctx context.Context, id uint) bool {
-	allowed, err := s.allowedDeployments(ctx)
+func (s *requestSource) allowedAPIKeys(ctx context.Context) (map[uint]struct{}, error) {
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || principal.TenantID == 0 {
+		return nil, store.ErrTenantContextRequired
+	}
+	keys, err := s.store.ListAPIKeysForTenant(principal.TenantID)
 	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint]struct{}, len(keys))
+	for _, key := range keys {
+		out[key.ID] = struct{}{}
+	}
+	return out, nil
+}
+
+func mapKeys[T comparable](in map[T]struct{}) []T {
+	out := make([]T, 0, len(in))
+	for key := range in {
+		out = append(out, key)
+	}
+	return out
+}
+
+func (s *requestSource) deploymentAllowed(ctx context.Context, id uint) bool {
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || principal.TenantID == 0 || id == 0 {
 		return false
 	}
-	if allowed == nil {
-		return true
-	}
-	_, ok := allowed[id]
-	return ok
+	_, err := s.store.GetDeploymentForTenant(id, principal.TenantID)
+	return err == nil
 }
 
 func (s *requestSource) allowedDeployments(ctx context.Context) (map[uint]struct{}, error) {
@@ -189,9 +221,6 @@ func (s *requestSource) filterRequests(ctx context.Context, rows []uxrecord.Requ
 	if err != nil {
 		return nil, err
 	}
-	if allowed == nil {
-		return rows, nil
-	}
 	out := make([]uxrecord.Request, 0, len(rows))
 	for _, row := range rows {
 		if _, ok := allowed[row.DeploymentID]; ok {
@@ -202,17 +231,9 @@ func (s *requestSource) filterRequests(ctx context.Context, rows []uxrecord.Requ
 }
 
 func (s *requestSource) filterRejections(ctx context.Context, rows []uxrecord.Rejection) ([]uxrecord.Rejection, error) {
-	principal, ok := auth.PrincipalFromContext(ctx)
-	if !ok || principal.TenantID == 0 {
-		return nil, store.ErrTenantContextRequired
-	}
-	keys, err := s.store.ListAPIKeysForTenant(principal.TenantID)
+	allowed, err := s.allowedAPIKeys(ctx)
 	if err != nil {
 		return nil, err
-	}
-	allowed := make(map[uint]struct{}, len(keys))
-	for _, key := range keys {
-		allowed[key.ID] = struct{}{}
 	}
 	out := make([]uxrecord.Rejection, 0, len(rows))
 	for _, row := range rows {
@@ -229,9 +250,13 @@ func (s *requestSource) filterRejections(ctx context.Context, rows []uxrecord.Re
 // by their served name, in one read: a deleted one by the name it left. A
 // failed read names none, as for deployments deleted before names were
 // kept.
-func (s *requestSource) DeploymentNames(ids []uint) map[uint]monitorapi.DeploymentName {
+func (s *requestSource) DeploymentNames(ctx context.Context, ids []uint) map[uint]monitorapi.DeploymentName {
 	out := make(map[uint]monitorapi.DeploymentName, len(ids))
-	names, err := s.store.DeploymentNames(ids)
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || principal.TenantID == 0 {
+		return out
+	}
+	names, err := s.store.DeploymentNamesForTenant(ids, principal.TenantID)
 	if err != nil {
 		return out
 	}
@@ -247,15 +272,19 @@ func (s *requestSource) DeploymentNames(ids []uint) map[uint]monitorapi.Deployme
 
 // KeyNames names API keys by id, from a list refreshed at most every
 // namesTTL. A failed refresh keeps the previous names.
-func (s *requestSource) KeyNames() map[uint]string {
+func (s *requestSource) KeyNames(ctx context.Context) map[uint]string {
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || principal.TenantID == 0 {
+		return map[uint]string{}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.names != nil && s.now().Sub(s.namesAt) < s.namesTTL {
+	if s.names != nil && s.namesTenant == principal.TenantID && s.now().Sub(s.namesAt) < s.namesTTL {
 		return s.names
 	}
-	keys, err := s.store.ListAPIKeys()
+	keys, err := s.store.ListAPIKeysForTenant(principal.TenantID)
 	if err != nil {
-		if s.names == nil {
+		if s.names == nil || s.namesTenant != principal.TenantID {
 			return map[uint]string{}
 		}
 		return s.names
@@ -264,7 +293,7 @@ func (s *requestSource) KeyNames() map[uint]string {
 	for _, key := range keys {
 		names[key.ID] = key.Name
 	}
-	s.names, s.namesAt = names, s.now()
+	s.names, s.namesAt, s.namesTenant = names, s.now(), principal.TenantID
 	return names
 }
 

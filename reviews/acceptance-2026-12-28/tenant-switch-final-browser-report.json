@@ -1,0 +1,247 @@
+{
+  "contract": "aiseed/tenant/switch-resource-boundary",
+  "run_id": "20261228t135618z-7be792ab",
+  "t0": "2026-12-28T13:56:18.445242+00:00",
+  "evidence": [
+    {
+      "layer": "request",
+      "method": "POST",
+      "path": "/api/v1/auth/tenant/switch",
+      "body": {
+        "tenant_id": 2
+      },
+      "status": 200,
+      "refresh_paths": [
+        "/api/v1/models",
+        "/api/v1/apikeys",
+        "/api/v1/ai/configs"
+      ]
+    },
+    {
+      "layer": "persistence",
+      "active_tenant_id": 2,
+      "model_ids": {
+        "e2e-20261228t135618z-7be792ab-common": 3,
+        "e2e-20261228t135618z-7be792ab-b": 4
+      },
+      "config_id": 2,
+      "keys": [
+        "e2e-20261228t135618z-7be792ab-b",
+        "e2e-20261228t135618z-7be792ab-common"
+      ]
+    },
+    {
+      "layer": "ui",
+      "active_tenant": "e2e-20261228t135618z-7be792ab",
+      "previous_tenant_rows_absent": true,
+      "tabs": 3
+    },
+    {
+      "layer": "authorization",
+      "old_cookie_denied_on": [
+        "/api/v1/auth/me",
+        "/api/v1/models",
+        "/api/v1/apikeys",
+        "/api/v1/ai/configs"
+      ]
+    },
+    {
+      "layer": "request",
+      "method": "POST",
+      "path": "/api/v1/auth/tenant/switch",
+      "body": {
+        "tenant_id": 1
+      },
+      "status": 200,
+      "refresh_paths": [
+        "/api/v1/models",
+        "/api/v1/apikeys",
+        "/api/v1/ai/configs"
+      ]
+    },
+    {
+      "layer": "persistence",
+      "active_tenant_id": 1,
+      "model_ids": {
+        "e2e-20261228t135618z-7be792ab-common": 1,
+        "e2e-20261228t135618z-7be792ab-a": 2
+      },
+      "config_id": 1,
+      "keys": [
+        "e2e-20261228t135618z-7be792ab-a",
+        "e2e-20261228t135618z-7be792ab-common"
+      ]
+    },
+    {
+      "layer": "ui",
+      "active_tenant": "Default",
+      "previous_tenant_rows_absent": true,
+      "tabs": 3
+    },
+    {
+      "layer": "authorization",
+      "old_cookie_denied_on": [
+        "/api/v1/auth/me",
+        "/api/v1/models",
+        "/api/v1/apikeys",
+        "/api/v1/ai/configs"
+      ]
+    },
+    {
+      "layer": "authorization",
+      "foreign_model_read_and_delete": 404,
+      "foreign_key_and_config_delete": 404,
+      "directions": 2
+    },
+    {
+      "layer": "quota-management",
+      "dimension": "deployments",
+      "initial_limit": 0,
+      "saved_limit": 3,
+      "other_tenant_limit": 5,
+      "scoped_audit": true
+    },
+    {
+      "layer": "resource-grant-management",
+      "storage_id": 2,
+      "narrowed_actions": [
+        "read"
+      ],
+      "revoked_tenant_id": 1,
+      "peer_tenant_id": 2,
+      "peer_read_survived": true,
+      "actor_and_correlation_audited": true
+    },
+    {
+      "layer": "identity-invitation",
+      "recipient_user_id": 3,
+      "target_tenant_id": 1,
+      "wrong_account_denied": true,
+      "revoke_and_replay_denied": true,
+      "explicit_switch": true
+    },
+    {
+      "layer": "local-accounts",
+      "same_username_distinct_user_ids": [
+        2,
+        3
+      ],
+      "browser_member_roles": [
+        "tenant_viewer",
+        "tenant_operator"
+      ],
+      "membership_versions": [
+        1,
+        2,
+        3
+      ],
+      "locked_session_denied": true,
+      "restored_session_reissued": true,
+      "other_tenant_session_unchanged": true
+    },
+    {
+      "layer": "storage-and-direct-access",
+      "storage_ids": [
+        3,
+        4
+      ],
+      "platform_storage_name_uniqueness": 409,
+      "foreign_storage_read_and_delete": 404,
+      "direct_access_denied_paths": [
+        "/api/v1/instances/{uuid}/logs",
+        "/api/v1/nodes/{uuid}/terminal",
+        "/api/v1/deployments/{id}",
+        "/api/v1/benchmarks/{id}"
+      ]
+    },
+    {
+      "layer": "audit-export",
+      "pages": 6,
+      "events": 12,
+      "algorithm": "aiseed.audit.v1",
+      "digest": "2e3fb8421624ae542d25f6ee087ecb2a9624c9ac94a74abd7db84a09a58eb642",
+      "integrity_verified": true,
+      "peer_events_absent": true,
+      "retention_updated_and_restored": true
+    },
+    {
+      "layer": "observability-isolation",
+      "instance_logs_empty": true,
+      "platform_logs_status": 403,
+      "foreign_instance_logs_status": 404,
+      "metrics_status": 200,
+      "metrics_empty": true
+    },
+    {
+      "layer": "same-name-runtime-resources",
+      "shared_name": "e2e-20261228t135618z-7be792ab-same-runtime",
+      "deployment_ids": [
+        1,
+        2
+      ],
+      "instance_uuids": [
+        "691f8710de80689fd15748f34c7e565c",
+        "2691d14636de50344f5dbf99f8e37f23"
+      ],
+      "benchmark_ids": [
+        1,
+        2
+      ],
+      "storage_same_name_conflict": 409,
+      "list_and_detail_isolated": true,
+      "foreign_detail_status": 404
+    },
+    {
+      "layer": "terminal-and-proxy-direct-access",
+      "node_uuid": "2f2f50eea58f85450cde599f650be069",
+      "instance_uuid": "2691d14636de50344f5dbf99f8e37f23",
+      "foreign_terminal_admission_status": 404,
+      "absent_terminal_admission_status": 404,
+      "foreign_terminal_ws_opened": false,
+      "absent_terminal_ws_opened": false,
+      "foreign_pull_proxy_status": 404,
+      "granted_pull_proxy_status": 200,
+      "granted_terminal_ws_opened": true
+    },
+    {
+      "layer": "stream-revocation",
+      "member_user_id": 4,
+      "sse_opened_and_closed": true,
+      "ws_opened_and_closed": true,
+      "terminal_output_observed": true,
+      "closed_within_ms": 1049.9,
+      "budget_ms": 5000,
+      "no_messages_after_close": true,
+      "session_invalidated": true
+    },
+    {
+      "layer": "cleanup",
+      "server_exited": true,
+      "private_state": "retained for scoped diagnosis"
+    }
+  ],
+  "status": "PASS",
+  "source_sha": "working-tree",
+  "test_sha256": "2e0223352a12c8dd48012867ed3ab62732ecb5c412c2e94923b6bdaeb2d2b1f7",
+  "runner_sha256": "2e0223352a12c8dd48012867ed3ab62732ecb5c412c2e94923b6bdaeb2d2b1f7",
+  "coverage_manifest_sha256": "0f81d13dada8337397254eb0f62051c327d8a63d8b99e91f09acc24b7a95bba6",
+  "fixture_sha256": "ecd0d46402060a57795108300213bf7ed62ee3780b928e40599c4a24293a170d",
+  "locale": "en-US",
+  "timezone": "UTC",
+  "lane": "local-real-server-sqlite",
+  "missing": [
+    "MISSING: 硬配额的运行时准入与并发 HTTP 压测；本用例只检查限额设置、共享存储授权和审计隔离",
+    "MISSING: 真实 server 重启中的任务恢复矩阵与 200 节点 churn；本用例以 fake-agent 真实节点、真实部署/实例与评测行覆盖同名资源隔离、terminal/proxy 跨租户直连拒绝以及 SSE/WS 撤权即时断开，存储名称按平台唯一设计（409）",
+    "MISSING: 助手会话、内部推理来源、运行状态变化及实际推理",
+    "N/A: 此用例只检查注册的模型元数据、令牌管理和外部助手配置，未分配 agent、GPU 或推理运行时"
+  ],
+  "binary_sha256": "9abd890dd226d1629e6471f96e241889d0d9ca376e6dc37225ab60cb370b8b34",
+  "health": {
+    "status": "ok",
+    "version": "dev",
+    "edition": "community",
+    "nodes": 0,
+    "sessions": 0
+  },
+  "browser_version": "159.0.8154.112"
+}

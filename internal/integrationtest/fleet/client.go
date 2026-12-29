@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"aiseed.ai/aiseed/internal/testenv/apiwire"
 )
 
 // Client is the operator's view of the control plane: an HTTP client holding a
@@ -172,6 +174,10 @@ func (c *Client) PostJSON(path string, body []byte, out any) error {
 	if err != nil {
 		return err
 	}
+	return readPostJSON(path, resp, out)
+}
+
+func readPostJSON(path string, resp *http.Response, out any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode >= http.StatusBadRequest {
 		payload, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<12))
@@ -228,7 +234,20 @@ func (c *Client) CreateNode(name string) (NodeIdentity, error) {
 		Node  NodeIdentity `json:"node"`
 		Token string       `json:"token"`
 	}
-	if err := c.PostJSON("/api/v1/nodes", body, &out); err != nil {
+	const path = "/api/v1/nodes"
+	req, err := http.NewRequest(http.MethodPost, c.base+path, bytes.NewReader(body))
+	if err != nil {
+		return NodeIdentity{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if err := apiwire.AuthorizePlatformOperation(c.http, c.base, c.token, "node.create", "register fleet test node", req); err != nil {
+		return NodeIdentity{}, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return NodeIdentity{}, err
+	}
+	if err := readPostJSON(path, resp, &out); err != nil {
 		return NodeIdentity{}, err
 	}
 	if out.Node.UUID == "" || out.Token == "" {
@@ -268,39 +287,36 @@ func (c *Client) grantNode(uuid string) error {
 	if status != http.StatusCreated || capability.Capability == "" {
 		return fmt.Errorf("issue node grant capability: status %d", status)
 	}
-	for candidate := uint64(1); candidate <= 256; candidate++ {
-		body, _ := json.Marshal(map[string]any{"resource_type": "node", "resource_id": candidate, "actions": []string{"read", "use", "manage", "terminal"}})
-		req, err := http.NewRequest(http.MethodPut, c.base+fmt.Sprintf("/api/v1/platform/tenants/%d/grants", tenants.ActiveTenantID), bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Authorization", "Bearer "+c.token)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Aiseed-Access-Reason", reason)
-		req.Header.Set("X-Aiseed-Platform-Capability", capability.Capability)
-		grantResp, err := c.http.Do(req)
-		if err != nil {
-			return err
-		}
-		grantResp.Body.Close()
-		if grantResp.StatusCode != http.StatusOK {
-			continue
-		}
-		var nodes struct {
-			Items []struct {
-				UUID string `json:"uuid"`
-			} `json:"items"`
-		}
-		if err := c.GetJSON("/api/v1/nodes", &nodes); err != nil {
-			continue
-		}
-		for _, node := range nodes.Items {
-			if node.UUID == uuid {
-				return nil
-			}
-		}
+	body, _ := json.Marshal(map[string]any{"resource_type": "node", "resource_uuid": uuid, "actions": []string{"read", "use", "manage", "terminal"}})
+	req, err := http.NewRequest(http.MethodPut, c.base+fmt.Sprintf("/api/v1/platform/tenants/%d/grants", tenants.ActiveTenantID), bytes.NewReader(body))
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("could not grant node %q through platform API", uuid)
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Aiseed-Access-Reason", reason)
+	req.Header.Set("X-Aiseed-Platform-Capability", capability.Capability)
+	grantResp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer grantResp.Body.Close()
+	if grantResp.StatusCode != http.StatusOK {
+		payload, _ := io.ReadAll(io.LimitReader(grantResp.Body, 1<<12))
+		return fmt.Errorf("grant node %q: status %d: %s", uuid, grantResp.StatusCode, strings.TrimSpace(string(payload)))
+	}
+	var grant struct {
+		TenantID     uint   `json:"tenant_id"`
+		ResourceType string `json:"resource_type"`
+		ResourceID   uint   `json:"resource_id"`
+	}
+	if err := json.NewDecoder(grantResp.Body).Decode(&grant); err != nil {
+		return fmt.Errorf("decode grant for node %q: %w", uuid, err)
+	}
+	if grant.TenantID != tenants.ActiveTenantID || grant.ResourceType != "node" || grant.ResourceID == 0 {
+		return fmt.Errorf("grant node %q: unexpected grant %+v", uuid, grant)
+	}
+	return nil
 }
 
 // RegisterLocalModel records weights that are already on a node as a model the

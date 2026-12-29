@@ -203,7 +203,7 @@ func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes
 				return err
 			}
 		}
-		return nil
+		return syncModelFileQuotaTx(tx, &mf)
 	})
 	if err != nil {
 		return nil, nil, err

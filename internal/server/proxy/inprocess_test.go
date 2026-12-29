@@ -38,7 +38,7 @@ func TestDoSendsARequestAsTheCallersAndAccountsIt(t *testing.T) {
 	if err := storeOf(p.store).DB().Where("name = ?", "batch-owner").First(&key).Error; err != nil {
 		t.Fatal(err)
 	}
-	reply := p.Do(context.Background(), uxrecord.Caller{APIKeyID: key.ID, UserID: 9, Source: uxrecord.SourceBatch}, chatPath, []byte(`{"model":"omni","messages":[]}`))
+	reply := p.Do(context.Background(), uxrecord.Caller{TenantID: key.TenantID, APIKeyID: key.ID, UserID: 9, Source: uxrecord.SourceBatch}, chatPath, []byte(`{"model":"omni","messages":[]}`))
 	if reply.Status != http.StatusOK || reply.Err != nil || reply.TooLarge || !strings.Contains(string(reply.Body), `"finish_reason":"stop"`) || reply.RequestID == "" {
 		t.Fatalf("reply = %+v", reply)
 	}

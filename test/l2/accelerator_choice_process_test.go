@@ -60,7 +60,7 @@ func waitAcceleratorNode(t *testing.T, base, token, uuid, logPath string, want f
 func patchAccelerator(t *testing.T, base, token, uuid, accelerator string) (int, string) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"accelerator": accelerator})
-	resp, data := authedDo(t, http.MethodPatch, base, token, "/api/v1/nodes/"+uuid+"/accelerator", body)
+	resp, data := nodeOperation(t, http.MethodPatch, base, token, "/api/v1/nodes/"+uuid+"/accelerator", uuid, "node.scheduling.write", "verify accelerator selection", body)
 	return resp.StatusCode, string(data)
 }
 

@@ -250,7 +250,7 @@ func TestPlatformLimitServesByClass(t *testing.T) {
 		{"a read", rig.session, "GET", "/api/v1/nodes", 200, 200, 200},
 		{"a read with a read token", read, "GET", "/api/v1/nodes", 200, 200, 200},
 		{"a read without a session", "", "GET", "/api/v1/nodes", 401, 401, 401},
-		{"a change", rig.session, "PUT", "/api/v1/nodes/n1/labels", 400, refused, refused},
+		{"a change", rig.session, "PUT", "/api/v1/nodes/n1/labels", http.StatusForbidden, refused, refused},
 		// A caller who has not signed in learns nothing from a limit: the
 		// answer is the one an unlimited server gives.
 		{"a change without a session", "", "PUT", "/api/v1/nodes/n1/labels", 401, 401, 401},

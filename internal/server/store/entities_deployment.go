@@ -113,8 +113,14 @@ type Deployment struct {
 	// is in progress. A replica still running a generation created before it
 	// has yet to be replaced; nothing else records which replicas are done.
 	RestartRequestedAt *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// ExpansionBlocked is set when a tenant grant needed by this deployment is
+	// revoked. Existing instances may continue serving, but the controller must
+	// not create replacements, scale out, wake or migrate onto new capacity
+	// until a platform operator clears the drain.
+	ExpansionBlocked     bool   `gorm:"not null;default:false"`
+	ExpansionBlockReason string `gorm:"size:255"`
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 // StoredNodeIDs decodes the NodeIDs column as written: (nil, nil) when it is
@@ -149,6 +155,8 @@ type Instance struct {
 	DeploymentID uint   `gorm:"index"`
 	NodeID       uint   `gorm:"index"`
 	State        string `gorm:"size:16;index"`
+	// GrantDrainStartedAt distinguishes authorization revocation from a normal rollout.
+	GrantDrainStartedAt *time.Time
 	// The column is gp_uindexes, not gpu_indexes: the namer splits the field as
 	// "GP" + "UIndexes". It stays that way because migration 143's raw SQL names
 	// it, and a historical migration has to keep running against the schema it

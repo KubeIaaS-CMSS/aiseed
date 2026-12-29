@@ -232,7 +232,7 @@ func TestKubeNodeDeleteNeedsNoSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	grantTestNode(t, rig.st, node)
-	rec := rig.do(rig.session, http.MethodDelete, "/api/v1/nodes/"+node.UUID, "")
+	rec := platformTestNodeOperation(t, rig.h, rig.session, auth.PlatformNodeDelete, node.UUID, http.MethodDelete, "/api/v1/nodes/"+node.UUID, "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"deleted"`) {
 		t.Fatalf("delete kube node = %d %s", rec.Code, rec.Body)
 	}
@@ -335,7 +335,7 @@ func TestKubeNodeOffersNoRuntimeChoiceAndRefusesTheSwitch(t *testing.T) {
 		return json.RawMessage(`{"runtime":"docker"}`), nil
 	}})
 
-	rec := rig.do(rig.session, http.MethodPatch, "/api/v1/nodes/"+node.UUID+"/runtime", `{"runtime":"docker"}`)
+	rec := platformTestNodeOperation(t, rig.h, rig.session, auth.PlatformNodeRuntimeWrite, node.UUID, http.MethodPatch, "/api/v1/nodes/"+node.UUID+"/runtime", `{"runtime":"docker"}`)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"NODE_RUNTIME_KUBE_NODE"`) {
 		t.Fatalf("runtime switch on a Kubernetes node = %d %s", rec.Code, rec.Body)
 	}

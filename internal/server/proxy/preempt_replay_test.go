@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/store"
+	"aiseed.ai/aiseed/internal/server/uxrecord"
 	"aiseed.ai/aiseed/internal/server/yieldpolicy"
 )
 
@@ -127,6 +128,35 @@ func TestReplayStopsAfterItsLimit(t *testing.T) {
 	status, body := chat(t, front, key, `{"model":"omni","messages":[]}`)
 	if status != http.StatusOK || body != abortedReply || int(calls.Load()) != replayMax+1 {
 		t.Fatalf("reply = %d %s after %d calls, want the last cut-off reply after %d", status, body, calls.Load(), replayMax+1)
+	}
+}
+
+func TestBatchReplayRejectsSuspendedTenantBeforeDispatch(t *testing.T) {
+	var st *store.Store
+	var tenantID uint
+	var calls atomic.Int32
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			if err := st.UpdateTenantStatus(tenantID, store.TenantStatusSuspended, 0); err != nil {
+				t.Errorf("suspend tenant: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = io.WriteString(w, abortedReply)
+			return
+		}
+		_, _ = io.WriteString(w, finishedReply)
+	})
+	p, _, _, _, closeUpstream := newAccountingProxyFor(t, upstream, presetDeployment(yieldpolicy.Anytime))
+	defer closeUpstream()
+	st = storeOf(p.store)
+	tenantID = proxyTestTenant(t, st)
+	if err := st.SetTenantQuota(tenantID, store.QuotaConcurrentRequest, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	reply := p.Do(t.Context(), uxrecord.Caller{TenantID: tenantID, Source: uxrecord.SourceBatch}, chatPath, []byte(`{"model":"omni","messages":[]}`))
+	if reply.Err != nil || reply.Status != http.StatusForbidden || !strings.Contains(string(reply.Body), `"code":"TENANT_SUSPENDED"`) || calls.Load() != 1 {
+		t.Fatalf("reply = %d %s after %d engine calls, err = %v; want suspension refusal after one engine call", reply.Status, reply.Body, calls.Load(), reply.Err)
 	}
 }
 

@@ -10,27 +10,49 @@ import (
 )
 
 const (
-	PlatformCapabilityLifetime  = 5 * time.Minute
-	PlatformTenantCatalog       = "tenant.catalog.read"
-	PlatformTenantCreate        = "tenant.create"
-	PlatformTenantStatus        = "tenant.status.write"
-	PlatformTenantAccountsRead  = "tenant.accounts.read"
-	PlatformTenantAccountStatus = "tenant.accounts.status.write"
-	PlatformTenantGrants        = "tenant.grants.write"
-	PlatformTenantAudit         = "tenant.audit.read"
-	PlatformPeerTransferRead    = "peer_transfer.read"
-	PlatformHostTerminal        = "node.host_terminal.open"
-	PlatformNodeEvict           = "node.evict"
-	PlatformNodeUpgrade         = "node.upgrade"
-	PlatformNodeRuntimeRestart  = "node.runtime.restart"
-	PlatformNodeSSHWrite        = "node.ssh.write"
-	PlatformNodeSSHDelete       = "node.ssh.delete"
-	PlatformNodeTokenRegenerate = "node.token.regenerate"
-	PlatformNodeRecovery        = "node.recovery.trigger"
-	PlatformNodeCredentialsRead = "node.credentials.read"
-	PlatformAgentUpgradeCreate  = "agent_upgrade.create"
-	PlatformAgentUpgradeStop    = "agent_upgrade.stop"
-	PlatformAgentUpgradeRelease = "agent_upgrade.release"
+	PlatformCapabilityLifetime       = 5 * time.Minute
+	PlatformTenantCatalog            = "tenant.catalog.read"
+	PlatformTenantCreate             = "tenant.create"
+	PlatformTenantStatus             = "tenant.status.write"
+	PlatformTenantAccountsRead       = "tenant.accounts.read"
+	PlatformTenantAccountStatus      = "tenant.accounts.status.write"
+	PlatformTenantGrants             = "tenant.grants.write"
+	PlatformTenantAudit              = "tenant.audit.read"
+	PlatformPeerTransferRead         = "peer_transfer.read"
+	PlatformHostTerminal             = "node.host_terminal.open"
+	PlatformNodeEvict                = "node.evict"
+	PlatformNodeUpgrade              = "node.upgrade"
+	PlatformNodeRuntimeRestart       = "node.runtime.restart"
+	PlatformNodeRuntimeWrite         = "node.runtime.write"
+	PlatformNodeDoctorRead           = "node.doctor.read"
+	PlatformNodeAddressWrite         = "node.address.write"
+	PlatformNodeFSRead               = "node.fs.read"
+	PlatformNodeSchedulingWrite      = "node.scheduling.write"
+	PlatformNodeSSHWrite             = "node.ssh.write"
+	PlatformNodeSSHDelete            = "node.ssh.delete"
+	PlatformNodeTokenRegenerate      = "node.token.regenerate"
+	PlatformNodeRecovery             = "node.recovery.trigger"
+	PlatformNodeCredentialsRead      = "node.credentials.read"
+	PlatformNodeDelete               = "node.delete"
+	PlatformNodeNameWrite            = "node.name.write"
+	PlatformNodeManagementWrite      = "node.management.write"
+	PlatformNodeManagementBatchWrite = "node.management.batch.write"
+	PlatformNodeEnrollmentWrite      = "node.enrollment.write"
+	PlatformSSHKeyWrite              = "node.ssh_key.write"
+	PlatformNodeProvisionRead        = "node.provision.read"
+	PlatformNodeProvisionWrite       = "node.provision.write"
+	PlatformNodeCreate               = "node.create"
+	PlatformAgentUpgradeCreate       = "agent_upgrade.create"
+	PlatformAgentUpgradeStop         = "agent_upgrade.stop"
+	PlatformAgentUpgradeRelease      = "agent_upgrade.release"
+	PlatformTelemetryRead            = "telemetry.export.read"
+	PlatformTelemetryWrite           = "telemetry.export.write"
+	PlatformUsageReportRead          = "usage_report.read"
+	PlatformUsageReportWrite         = "usage_report.write"
+	PlatformDiagnosticsRead          = "diagnostics.read"
+	PlatformDiagnosticsWrite         = "diagnostics.write"
+	PlatformDeploymentForceStop      = "deployment.force_stop"
+	PlatformDeploymentResume         = "deployment.resume_scheduling"
 )
 
 // PlatformCapability is an additional, short-lived proof for an explicit
@@ -43,6 +65,7 @@ type PlatformCapability struct {
 	MembershipVersion     uint64 `json:"membership_version"`
 	Action                string `json:"action"`
 	TargetTenantID        uint   `json:"target_tenant_id"`
+	TargetDeploymentID    uint   `json:"target_deployment_id,omitempty"`
 	TargetNodeUUID        string `json:"target_node_uuid,omitempty"`
 	TargetUpgradeRunID    uint   `json:"target_upgrade_run_id,omitempty"`
 	TargetUpgradeSnapshot string `json:"target_upgrade_snapshot,omitempty"`
@@ -53,9 +76,15 @@ type PlatformCapability struct {
 
 func ValidPlatformCapabilityTarget(action string, tenantID uint) bool {
 	switch action {
-	case PlatformTenantCatalog, PlatformTenantCreate, PlatformPeerTransferRead:
+	case PlatformTenantCatalog, PlatformTenantCreate, PlatformPeerTransferRead,
+		PlatformTelemetryRead, PlatformTelemetryWrite, PlatformUsageReportRead, PlatformUsageReportWrite,
+		PlatformDiagnosticsRead, PlatformDiagnosticsWrite, PlatformNodeManagementBatchWrite,
+		PlatformNodeEnrollmentWrite, PlatformSSHKeyWrite, PlatformNodeProvisionRead, PlatformNodeProvisionWrite,
+		PlatformNodeCreate:
 		return tenantID == 0
 	case PlatformTenantStatus, PlatformTenantAccountsRead, PlatformTenantAccountStatus, PlatformTenantGrants, PlatformTenantAudit:
+		return tenantID != 0
+	case PlatformDeploymentForceStop, PlatformDeploymentResume:
 		return tenantID != 0
 	default:
 		return false
@@ -69,6 +98,13 @@ func validPlatformCapability(c PlatformCapability) bool {
 }
 
 func (c PlatformCapability) ValidTarget() bool {
+	if c.Action == PlatformDeploymentResume {
+		return c.TargetTenantID != 0 && c.TargetDeploymentID != 0 && c.TargetNodeUUID == "" &&
+			c.TargetUpgradeRunID == 0 && c.TargetUpgradeSnapshot == ""
+	}
+	if c.TargetDeploymentID != 0 {
+		return false
+	}
 	nodeTarget := c.TargetNodeUUID != "" && len(c.TargetNodeUUID) <= 128 && strings.TrimSpace(c.TargetNodeUUID) == c.TargetNodeUUID
 	switch c.Action {
 	case PlatformAgentUpgradeCreate:
@@ -86,8 +122,13 @@ func (c PlatformCapability) ValidTarget() bool {
 	}
 	switch c.Action {
 	case PlatformHostTerminal, PlatformNodeEvict, PlatformNodeUpgrade, PlatformNodeRuntimeRestart,
-		PlatformNodeSSHWrite, PlatformNodeSSHDelete, PlatformNodeTokenRegenerate, PlatformNodeRecovery, PlatformNodeCredentialsRead:
+		PlatformNodeRuntimeWrite, PlatformNodeDoctorRead, PlatformNodeAddressWrite,
+		PlatformNodeFSRead, PlatformNodeSchedulingWrite,
+		PlatformNodeSSHWrite, PlatformNodeSSHDelete, PlatformNodeTokenRegenerate, PlatformNodeRecovery, PlatformNodeCredentialsRead,
+		PlatformNodeDelete, PlatformNodeNameWrite, PlatformNodeManagementWrite:
 		return c.TargetTenantID == 0 && nodeTarget
+	case PlatformDeploymentForceStop:
+		return c.TargetTenantID != 0 && c.TargetNodeUUID == ""
 	default:
 		return c.TargetNodeUUID == "" && ValidPlatformCapabilityTarget(c.Action, c.TargetTenantID)
 	}

@@ -87,7 +87,8 @@ func TestUnownedInstanceCannotReturnLaunchFacts(t *testing.T) {
 		if uuid == "deleted-parent" {
 			id = 999
 		}
-		if _, err := h.store.CreateInstance(&store.Instance{UUID: uuid, DeploymentID: id}); err != nil {
+		// Simulate legacy rows; CreateInstance rejects missing deployments.
+		if err := h.store.DB().Create(&store.Instance{UUID: uuid, DeploymentID: id}).Error; err != nil {
 			t.Fatal(err)
 		}
 		rec := h.request(http.MethodGet, "/api/v1/instances/"+uuid+"/launch-facts", true)

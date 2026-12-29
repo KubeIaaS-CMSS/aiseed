@@ -11,7 +11,7 @@
   "lane": "local-real-agent-docker-fake-gpu-facts",
   "identity": "tenant administrators in two independently authenticated tenant sessions",
   "fixture": "Fresh server and SQLite, real agent, dedicated Docker, fake-engine with synthetic GPU discovery, and an authenticated OpenAI-compatible fixture for the restored external model.",
-  "scope": "Switch to a ready inference service, verify peer tenant isolation, ask before and after capability, stop and deletion transitions, then explicitly switch back and ask the external model.",
+  "scope": "Switch to a ready inference service, verify peer tenant isolation, ask before and after capability, stop and deletion transitions, then explicitly switch back and ask the external model. Check responses, server logs, and browser storage for fixture credentials and internal endpoint disclosure.",
   "controls": ["model-source", "inference-service", "save", "question", "send"],
   "required_evidence": ["ui", "request", "persistence", "execution", "runtime", "authorization", "cleanup"],
   "missing": ["failed or sleeping deployments", "served-name takeover in the browser", "deployment display-name editing (locked by the deployment API)", "runtime membership revocation", "real GPU inference", "third-party live endpoint"],

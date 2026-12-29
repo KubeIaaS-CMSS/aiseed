@@ -10,7 +10,20 @@ import (
 // AuthorizeNodeOperation obtains the same session-bound proof as the browser
 // and attaches it to a process test's actual mutation request.
 func AuthorizeNodeOperation(client *http.Client, base, session, action, uuid, reason string, mutation *http.Request) error {
-	data, err := json.Marshal(map[string]string{"action": action, "target_node_uuid": uuid, "reason": reason})
+	return authorizePlatformOperation(client, base, session, action, reason, uuid, mutation)
+}
+
+// AuthorizePlatformOperation obtains an application-wide platform proof.
+func AuthorizePlatformOperation(client *http.Client, base, session, action, reason string, mutation *http.Request) error {
+	return authorizePlatformOperation(client, base, session, action, reason, "", mutation)
+}
+
+func authorizePlatformOperation(client *http.Client, base, session, action, reason, uuid string, mutation *http.Request) error {
+	payload := map[string]string{"action": action, "reason": reason}
+	if uuid != "" {
+		payload["target_node_uuid"] = uuid
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
@@ -27,7 +40,7 @@ func AuthorizeNodeOperation(client *http.Client, base, session, action, uuid, re
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusCreated {
-		return fmt.Errorf("issue %s capability for %s: %s", action, uuid, res.Status)
+		return fmt.Errorf("issue %s capability: %s", action, res.Status)
 	}
 	var out struct {
 		Capability string `json:"capability"`
@@ -40,6 +53,7 @@ func AuthorizeNodeOperation(client *http.Client, base, session, action, uuid, re
 	}
 	mutation.Header.Set("Authorization", "Bearer "+session)
 	mutation.Header.Set("X-Aiseed-Platform-Capability", out.Capability)
+	mutation.Header.Set("X-Aiseed-Access-Reason", reason)
 	mutation.Header.Set("X-Correlation-ID", "process-node-operation")
 	return nil
 }

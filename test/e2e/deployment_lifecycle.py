@@ -53,16 +53,17 @@ def strings(locale):
     return deployments, auth, common
 
 
-def wait_online(base, token, node_uuid, agent):
-    deadline = time.time() + 40
-    while time.time() < deadline:
+def wait_online(base, token, node_uuid, agent, *, gpu_count=None):
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
         status, node = http(base, "GET", NODES + f"/{node_uuid}", token=token)
-        if status == 200 and node.get("state") == "online":
+        if (status == 200 and node.get("state") == "online" and
+                (gpu_count is None or node.get("gpu_count") == gpu_count)):
             return node
         if agent.poll() is not None:
             raise AssertionError("the agent exited before the node came online")
         time.sleep(0.5)
-    raise AssertionError("the node never came online")
+    raise AssertionError(f"the node never reported online with the expected GPU count ({gpu_count})")
 
 
 INJECT = {"docker_error": False}

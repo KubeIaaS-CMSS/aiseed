@@ -250,8 +250,21 @@ def cleanup(server, token, report, holder, *, request, inspect,
         def delete_node():
             if inject_node_delete_timeout:
                 raise TimeoutError("injected node delete timeout")
+            reason = "remove the isolated browser acceptance node"
+            correlation = report.get("run_id") or "e2e-node-cleanup"
+            headers = {"X-Aiseed-Access-Reason": reason, "X-Correlation-ID": correlation}
+            capability_status, capability = request(
+                server.base, "POST", "/api/v1/platform/capabilities", token,
+                {"action": "node.delete", "target_tenant_id": 0,
+                 "target_node_uuid": node_uuid, "reason": reason},
+                extra_headers=headers)
+            if capability_status != 201 or not capability.get("capability"):
+                report["cleanup_node_capability_status"] = capability_status
+                return False
             status, _ = request(server.base, "DELETE",
-                             NODES + f"/{node_uuid}?force=true", token=token)
+                             NODES + f"/{node_uuid}?force=true", token=token,
+                             extra_headers={**headers,
+                                            "X-Aiseed-Platform-Capability": capability["capability"]})
             report["cleanup_node_status"] = status
             last = request(server.base, "GET", NODES + f"/{node_uuid}", token=token)[0]
             report["cleanup_node_state"] = f"GET {last}"

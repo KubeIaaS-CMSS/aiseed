@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -115,7 +116,16 @@ func TestNodeEnrollmentDoesNotGrantActiveTenantAccess(t *testing.T) {
 			if install {
 				path, body, want = "/api/v1/nodes/install", `{"target":"root@example.com","password":"fixture","server_url":"http://server.example","name":"unassigned node"}`, http.StatusOK
 			}
-			res := rig.do(rig.session, http.MethodPost, path, body)
+			var res *httptest.ResponseRecorder
+			if install {
+				const reason = "install node for grant boundary test"
+				proof := platformTestCapability(t, rig.h, rig.session, auth.PlatformNodeProvisionWrite, 0, reason)
+				res = platformTestRequest(rig.h, rig.session, proof, http.MethodPost, path, body, reason)
+			} else {
+				const reason = "register node for grant boundary test"
+				proof := platformTestCapability(t, rig.h, rig.session, auth.PlatformNodeCreate, 0, reason)
+				res = platformTestRequest(rig.h, rig.session, proof, http.MethodPost, path, body, reason)
+			}
 			if res.Code != want {
 				t.Fatalf("enrollment status=%d body=%s", res.Code, res.Body)
 			}

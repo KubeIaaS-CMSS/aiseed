@@ -1,4 +1,5 @@
-import { sendJSON, type NodeDoctorReport } from "./api";
+import { type NodeDoctorReport } from "./api";
+import { platformNodeRequest } from "./api/client/platform";
 
 export interface NodeConnectionCheck {
   stage: "agent_control" | "ssh" | "configuration" | "node_http";
@@ -31,5 +32,5 @@ export interface NodeConnectionDiagnostics {
 
 export const nodeConnectionApi = {
   diagnose: (uuid: string, signal?: AbortSignal) =>
-    sendJSON<NodeConnectionDiagnostics>("POST", `/api/v1/nodes/${encodeURIComponent(uuid)}/connection-diagnostics`, undefined, signal),
+    platformNodeRequest<NodeConnectionDiagnostics>("node.doctor.read", uuid, "diagnose node connectivity", "POST", `/api/v1/nodes/${encodeURIComponent(uuid)}/connection-diagnostics`, undefined, signal),
 };

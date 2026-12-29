@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Alert, Button, Card, DatePicker, Form, Popconfirm, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
-import { DownloadOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useTranslation } from "react-i18next";
 import { api, usePolling } from "../../api";
@@ -9,8 +8,11 @@ import { CheckStatusBadge } from "../../checkStatus";
 import { useIsAdmin } from "../../components/useIsAdmin";
 import { formatBytes } from "../../format";
 import { nodeDisplayName } from "../../nodeDisplay";
-import { diagnosticsBundleDownloadURL, type DiagnosticsBundle, type DiagnosticsBundleItem } from "../../diagnosticsApi";
+import type { DiagnosticsBundle, DiagnosticsBundleItem } from "../../diagnosticsApi";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { PlatformReasonField } from "../../components/PlatformReasonField";
+import { Button as ActionButton } from "../../components/ui/button";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 
 const { Paragraph } = Typography;
 
@@ -33,7 +35,8 @@ export default function DiagnosticsBundleCard() {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
   const isAdmin = useIsAdmin();
-  const bundles = usePolling(() => api.diagnosticsBundles(), 5000);
+  const [reason, setReason] = useState("");
+  const bundles = usePolling(() => reason.trim() ? api.diagnosticsBundles(reason.trim()) : Promise.resolve(null), 5000, [reason]);
   const deployments = usePolling(() => api.deployments(), 60000);
   const nodes = usePolling(() => api.nodes(), 60000);
   const [windowChoice, setWindowChoice] = useState<string>("1");
@@ -61,13 +64,27 @@ export default function DiagnosticsBundleCard() {
     }
     setBusy(true);
     try {
-      await api.startDiagnosticsBundle({ from: from.replace(/\.\d+Z$/, "Z"), to: to.replace(/\.\d+Z$/, "Z"), deployment_ids: deploymentIDs, node_uuids: nodeUUIDs, doctor });
+      await api.startDiagnosticsBundle({ from: from.replace(/\.\d+Z$/, "Z"), to: to.replace(/\.\d+Z$/, "Z"), deployment_ids: deploymentIDs, node_uuids: nodeUUIDs, doctor }, reason.trim());
       message.success(t("diagnostics.bundle.started"));
       await bundles.refresh();
     } catch (error) {
       message.error(apiErrorText(tCommon, error));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const download = async (id: string) => {
+    try {
+      const blob = await api.downloadDiagnosticsBundle(id, reason.trim());
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `aiseed-diagnostics-${id}.tar.gz`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      message.error(apiErrorText(tCommon, error));
     }
   };
 
@@ -79,6 +96,7 @@ export default function DiagnosticsBundleCard() {
   return (
     <Card title={t("diagnostics.bundle.title")}>
       <Paragraph type="secondary">{t("diagnostics.bundle.description", { days: limits?.keep_days ?? 7 })} <HelpTip content={t("diagnostics.bundle.descriptionHelp")} /></Paragraph>
+      {isAdmin && <PlatformReasonField value={reason} onChange={setReason} disabled={busy} />}
       {bundles.error && <Alert type="error" showIcon message={apiErrorText(tCommon, bundles.error)} style={{ marginBottom: 12 }} />}
       <Form layout="vertical" disabled={!isAdmin}>
         <Space wrap size={16} align="start">
@@ -162,9 +180,9 @@ export default function DiagnosticsBundleCard() {
             onHeaderCell: () => ({ style: { backgroundColor: "var(--info-surface)" } }),
             render: (_, b) =>
               b.state === "ready" ? (
-                <Button icon={<DownloadOutlined />} href={diagnosticsBundleDownloadURL(b.id)} aria-label={t("diagnostics.bundle.download")}>
+                <ActionButton type="button" variant="secondary" leadingIcon={ConsoleIcon.download} onClick={() => void download(b.id)} disabled={!reason.trim()} aria-label={t("diagnostics.bundle.download")}>
                   {t("diagnostics.bundle.download")}
-                </Button>
+                </ActionButton>
               ) : null,
           },
         ]}

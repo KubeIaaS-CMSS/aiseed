@@ -137,10 +137,10 @@ export default function NodeDetailDrawer({
         node && (
           <Space wrap>
             <NodeReconnectButton node={shown ?? node} onUpdated={setFull} />
-            <Button size="small" aria-label={doctor ? t("doctorChecks.rerun") : t("action.doctor")} loading={doctorLoading} onClick={runDoctor}>
+            {isAdmin && <Button size="small" aria-label={doctor ? t("doctorChecks.rerun") : t("action.doctor")} loading={doctorLoading} onClick={runDoctor}>
               {doctor ? t("doctorChecks.rerun") : t("action.doctor")}
-            </Button>
-            <AIAssistant task="node.health" subject={{ kind: "node", uuid: node.uuid, label: nodeDisplayName(node) }} buttonSize="small" />
+            </Button>}
+            <AIAssistant key={node.uuid} task="node.health" subject={{ kind: "node", uuid: node.uuid, label: nodeDisplayName(node) }} buttonSize="small" authorizeNodeDiagnostics={isAdmin} />
             {isAdmin && <AgentUpgradeButton nodeUUID={node.uuid} online={shown?.state === "online"} eligibility={shown?.agent_eligibility} phase={upgradePhase} onUpgrade={(reason) => onUpgrade(shown ?? node, reason)} />}
           </Space>
         )

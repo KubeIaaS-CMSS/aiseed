@@ -48,7 +48,10 @@ func (s *Store) PrepareSharedModelDownload(ref FileRef, path string, writerID, d
 		if err := tx.Model(&ModelFile{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
 			return modelFilePathWriteError(tx, ref, path, err)
 		}
-		return tx.First(&row, row.ID).Error
+		if err := tx.First(&row, row.ID).Error; err != nil {
+			return err
+		}
+		return syncModelFileQuotaTx(tx, &row)
 	})
 	if err != nil {
 		return nil, err

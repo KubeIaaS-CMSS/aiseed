@@ -1,6 +1,7 @@
 import { localizedResponseError, sendJSON } from "../http";
 import type { NoticeList, ServerUpgradeStarted, ServerVersionChoice, UpdateStatus, UsageReportStatus } from "../updates";
 import { sendFile } from "./transport";
+import { platformRequest } from "./platform";
 
 export const updatesApi = {
   // The sign-in page asks the server to start its update check, so the header
@@ -17,13 +18,14 @@ export const updatesApi = {
     sendJSON<{ channel: string }>("PUT", "/api/v1/updates/channel", { channel }),
   setUpdateAutoCheck: (enabled: boolean) =>
     sendJSON<{ enabled: boolean }>("PUT", "/api/v1/updates/auto-check", { enabled }),
-  usageReport: () => sendJSON<UsageReportStatus>("GET", "/api/v1/usage-report"),
-  setUsageReport: (enabled: boolean) =>
-    sendJSON<UsageReportStatus>("PUT", "/api/v1/usage-report/enabled", { enabled }),
+  usageReport: (reason: string) => platformRequest<UsageReportStatus>("usage_report.read", 0, reason, "GET", "/api/v1/usage-report"),
+  setUsageReport: (enabled: boolean, reason: string) =>
+    platformRequest<UsageReportStatus>("usage_report.write", 0, reason, "PUT", "/api/v1/usage-report/enabled", { enabled }),
   // The next report exactly as the server would send it, kept as text so the
   // console shows its bytes rather than a re-serialization.
-  usageReportPreview: async (): Promise<string> => {
-    const res = await fetch("/api/v1/usage-report/preview", { credentials: "include" });
+  usageReportPreview: async (reason: string): Promise<string> => {
+    const { capability } = await sendJSON<{ capability: string }>("POST", "/api/v1/platform/capabilities", { action: "usage_report.read", target_tenant_id: 0, reason });
+    const res = await fetch("/api/v1/usage-report/preview", { credentials: "include", headers: { "X-Aiseed-Platform-Capability": capability, "X-Aiseed-Access-Reason": reason } });
     if (!res.ok) throw await localizedResponseError(res, `/api/v1/usage-report/preview: ${res.status}`);
     return res.text();
   },

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/installcred"
+	"aiseed.ai/aiseed/internal/testenv/apiwire"
 )
 
 // diskFullRig is a real server process whose data directory sits on a small
@@ -253,9 +254,14 @@ func (r *diskFullRig) post(token, path, body string) diskFullAnswer {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Origin", r.base)
+	return r.send(req)
+}
+
+func (r *diskFullRig) send(req *http.Request) diskFullAnswer {
+	r.t.Helper()
 	resp, err := processHTTPClient.Do(req)
 	if err != nil {
-		r.t.Fatalf("POST %s: %v", path, err)
+		r.t.Fatalf("%s %s: %v", req.Method, req.URL.Path, err)
 	}
 	defer resp.Body.Close()
 	var a diskFullAnswer
@@ -345,6 +351,24 @@ func TestProcessServerOnAFullDisk(t *testing.T) {
 		t.Fatalf("baseline write = %d %+v", a.status, a)
 	}
 
+	bundlePath := r.base + "/api/v1/diagnostics/bundles"
+	bundleReq, err := http.NewRequest(http.MethodPost, bundlePath, strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundleReq.Header.Set("Content-Type", "application/json")
+	bundleReq.Header.Set("Origin", r.base)
+	if err := apiwire.AuthorizePlatformOperation(processHTTPClient, r.base, token, "diagnostics.write", "verify full-disk diagnostics collection", bundleReq); err != nil {
+		t.Fatal(err)
+	}
+	listReq, err := http.NewRequest(http.MethodGet, bundlePath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := apiwire.AuthorizePlatformOperation(processHTTPClient, r.base, token, "diagnostics.read", "check full-disk diagnostics outcome", listReq); err != nil {
+		t.Fatal(err)
+	}
+
 	// 1. A write on a full disk names it.
 	r.fill()
 	refused := r.writeUntilRefused(token, 1)
@@ -361,7 +385,7 @@ func TestProcessServerOnAFullDisk(t *testing.T) {
 
 	// 2. A console collection on the full disk fails visibly: either the
 	// request itself is refused, or the collection is listed as failed.
-	b := r.post(token, "/api/v1/diagnostics/bundles", `{}`)
+	b := r.send(bundleReq)
 	switch b.status {
 	case http.StatusInsufficientStorage:
 		if b.Code != "SERVER_STORAGE_FULL" {
@@ -370,17 +394,18 @@ func TestProcessServerOnAFullDisk(t *testing.T) {
 	case http.StatusAccepted:
 		deadline := time.Now().Add(20 * time.Second)
 		for {
-			req, _ := http.NewRequest(http.MethodGet, r.base+"/api/v1/diagnostics/bundles", nil)
-			req.Header.Set("Authorization", "Bearer "+token)
-			resp, err := processHTTPClient.Do(req)
+			resp, err := processHTTPClient.Do(listReq)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var list struct {
 				Bundles []struct{ ID, State, Error string } `json:"bundles"`
 			}
-			_ = json.NewDecoder(resp.Body).Decode(&list)
+			err = json.NewDecoder(resp.Body).Decode(&list)
 			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK || err != nil {
+				t.Fatalf("read diagnostics outcome: status=%d decode=%v", resp.StatusCode, err)
+			}
 			found := false
 			for _, item := range list.Bundles {
 				if item.ID == b.ID && item.State == "failed" && strings.Contains(item.Error, "no space left on device") {

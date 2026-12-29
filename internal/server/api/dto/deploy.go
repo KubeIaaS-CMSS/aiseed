@@ -50,8 +50,9 @@ type Model struct {
 
 // Deployment is the API view of a deployment.
 type Deployment struct {
-	ImageSourcesOutdated bool            `json:"image_sources_outdated,omitempty"`
-	Routes               []DeclaredRoute `json:"routes,omitempty"`
+	GrantDrain           *DeploymentGrantDrain `json:"grant_drain,omitempty"`
+	ImageSourcesOutdated bool                  `json:"image_sources_outdated,omitempty"`
+	Routes               []DeclaredRoute       `json:"routes,omitempty"`
 	// Warnings is populated on create when the launch has an advisory.
 	Warnings                 []messages.Warning    `json:"warnings,omitempty"`
 	Operations               []DeploymentOperation `json:"operations"`
@@ -231,6 +232,12 @@ type Deployment struct {
 	// PlacementStatus is set while replicas of an ordinary single-node
 	// deployment have no instance.
 	PlacementStatus *DeploymentPlacementStatus `json:"placement_status,omitempty"`
+}
+
+type DeploymentGrantDrain struct {
+	Draining       int  `json:"draining"`
+	PendingCleanup int  `json:"pending_cleanup"`
+	ResumeTenantID uint `json:"resume_tenant_id,omitempty"`
 }
 
 // DeploymentPlacementStatus is how many replicas wait for a node and the

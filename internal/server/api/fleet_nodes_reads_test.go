@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 )
 
 // Explicit node inventory/facet requests refresh the shared snapshot, so
@@ -44,7 +45,8 @@ func TestNodePagesShareTheFleetSnapshot(t *testing.T) {
 	}
 	reads.Store(0)
 
-	if rec := r.do(r.session, http.MethodPatch, "/api/v1/nodes/au-2/name", `{"name":"renamed"}`); rec.Code != http.StatusOK {
+	capability := platformTestNodeCapability(t, r.h, r.session, auth.PlatformNodeNameWrite, "au-2", "rename node for fleet snapshot test")
+	if rec := platformTestRequest(r.h, r.session, capability, http.MethodPatch, "/api/v1/nodes/au-2/name", `{"name":"renamed"}`, "rename node for fleet snapshot test"); rec.Code != http.StatusOK {
 		t.Fatalf("rename = %d %s", rec.Code, rec.Body)
 	}
 	var page dto.NodePage

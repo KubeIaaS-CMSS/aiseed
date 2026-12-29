@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/auth"
 	"gorm.io/gorm"
 )
@@ -349,6 +350,7 @@ func (s *Store) revokeTenantResource(tenantID, resourceID uint, resourceType str
 		return ErrTenantContextRequired
 	}
 	now := time.Now().UTC()
+	var affected grantDrainChanges
 	auditChainMu.Lock()
 	defer auditChainMu.Unlock()
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -364,6 +366,11 @@ func (s *Store) revokeTenantResource(tenantID, resourceID uint, resourceType str
 		if result.RowsAffected == 0 {
 			return ErrGrantNotFound
 		}
+		var err error
+		affected, err = markGrantDrainTx(tx, tenantID, resourceType, resourceID, now)
+		if err != nil {
+			return err
+		}
 		event := AuditEvent{TenantID: tenantID, ActorTenantID: tenantID, Action: "grant.revoke", ResourceType: resourceType, ResourceID: fmt.Sprint(resourceID), ResultCode: "OK"}
 		actor.attribute(&event)
 		if err := appendAuditEventTx(tx, &event); err != nil {
@@ -372,6 +379,11 @@ func (s *Store) revokeTenantResource(tenantID, resourceID uint, resourceType str
 		return nil
 	})
 	if err == nil {
+		s.announceTransition(affected.instances, proto.InstDraining, GrantDrainMessage)
+		s.announceTransition(affected.removing, proto.InstRemoving, GrantDrainMessage)
+		for _, id := range affected.deployments {
+			s.Bus.PublishChange("deployment", uintKey(id), "grant-revoked")
+		}
 		s.publishGrantChange(tenantID)
 	}
 	return err

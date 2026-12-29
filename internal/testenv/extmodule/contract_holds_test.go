@@ -8,6 +8,7 @@ import (
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/app"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
@@ -142,7 +143,7 @@ func TestAModuleLearnsTheFleetFromTheHost(t *testing.T) {
 	}
 
 	api := e.API(t)
-	if status, body := send(t, api, http.MethodPost, "/api/v1/nodes", `{"name":"fleet","server_url":"http://127.0.0.1:1"}`); status/100 != 2 {
+	if status, body := sendWithProof(t, api, http.MethodPost, "/api/v1/nodes", `{"name":"fleet","server_url":"http://127.0.0.1:1"}`, auth.PlatformNodeCreate, ""); status/100 != 2 {
 		t.Fatalf("add node = %d %s", status, body)
 	}
 	inserted := next()
@@ -174,7 +175,7 @@ func TestAModuleLearnsTheFleetFromTheHost(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 
-	if status, body := send(t, api, http.MethodDelete, "/api/v1/nodes/"+uuid+"?force=true", ""); status/100 != 2 {
+	if status, body := sendWithProof(t, api, http.MethodDelete, "/api/v1/nodes/"+uuid+"?force=true", "", auth.PlatformNodeDelete, uuid); status/100 != 2 {
 		t.Fatalf("delete node = %d %s", status, body)
 	}
 	if c := next(); c != (store.NodeFleetChange{NodeID: inserted.NodeID, Kind: store.NodeDeleted}) {

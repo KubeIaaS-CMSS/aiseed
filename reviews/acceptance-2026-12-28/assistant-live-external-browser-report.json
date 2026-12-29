@@ -1,0 +1,67 @@
+{
+  "status": "PASS",
+  "model": "gpt-6.2-sol",
+  "server_sha256": "6947f162a1f2d01344108be62dc6ae4729987c12930b9d691cd573244ee2ee82",
+  "runner_sha256": "20e1074be80a537b77ccca8aa1485d8d5328e2720700d89aefe84f80744368da",
+  "browser_version": "159.0.8154.112",
+  "probe": {
+    "api_http": 200,
+    "outcome": "ok",
+    "upstream_http": 200
+  },
+  "stream": {
+    "http": 200,
+    "text_events": 12,
+    "done": true,
+    "error": false,
+    "matched_nonce": true,
+    "elapsed_ms": 4349
+  },
+  "isolation": {
+    "foreign_list_count": 0,
+    "patch_http": 404,
+    "foreign_config_http": 404,
+    "foreign_assistant_available": false,
+    "foreign_reply_absent": true
+  },
+  "disclosure": {
+    "admin_a": {
+      "layer": "authorization",
+      "response_disclosure_absent": true,
+      "credential_in_server_log_absent": true,
+      "internal_endpoint_in_assistant_log_absent": true,
+      "browser_storage_disclosure_absent": [
+        "indexedDB",
+        "localStorage",
+        "sessionStorage"
+      ]
+    },
+    "viewer_a": {
+      "layer": "authorization",
+      "response_disclosure_absent": true,
+      "credential_in_server_log_absent": true,
+      "internal_endpoint_in_assistant_log_absent": true,
+      "browser_storage_disclosure_absent": [
+        "indexedDB",
+        "localStorage",
+        "sessionStorage"
+      ]
+    },
+    "admin_b": {
+      "layer": "authorization",
+      "response_disclosure_absent": true,
+      "credential_in_server_log_absent": true,
+      "internal_endpoint_in_assistant_log_absent": true,
+      "browser_storage_disclosure_absent": [
+        "indexedDB",
+        "localStorage",
+        "sessionStorage"
+      ]
+    }
+  },
+  "cleanup": {
+    "config_deleted": true,
+    "server_stopped": true,
+    "test_data_removed": true
+  }
+}

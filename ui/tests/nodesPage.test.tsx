@@ -553,8 +553,13 @@ test("normal deletion without SSH retains the dialog and offers an explicit forc
   stubApi([{ ...onlineNode, has_ssh_credential: false }]);
   const requests: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    assert.equal(init?.method, "DELETE");
     const url = String(input);
+    if (url === "/api/v1/platform/capabilities") {
+      assert.equal(init?.method, "POST");
+      return Response.json({ capability: "test-node-deletion" }, { status: 201 });
+    }
+    assert.equal(init?.method, "DELETE");
+    assert.equal(new Headers(init?.headers).get("X-Aiseed-Platform-Capability"), "test-node-deletion");
     requests.push(url);
     if (url.endsWith("?force=true")) return Response.json({ status: "deleted", agent_uninstalled: false });
     return new Response('{"code":"NODE_DELETE_SSH_REQUIRED","error":"normal deletion requires saved SSH credentials to uninstall the agent; node retained. Configure SSH and retry, or uninstall the agent manually and use force=true to remove only its management record"}', { status: 409, headers: { "Content-Type": "application/json" } });
@@ -592,7 +597,12 @@ test("SSH uninstall failure explains recovery steps while keeping the deletion d
   stubApi([onlineNode]);
   const requests: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/v1/platform/capabilities") {
+      assert.equal(init?.method, "POST");
+      return Response.json({ capability: "test-node-deletion" }, { status: 201 });
+    }
     assert.equal(init?.method, "DELETE");
+    assert.equal(new Headers(init?.headers).get("X-Aiseed-Platform-Capability"), "test-node-deletion");
     requests.push(String(input));
     return new Response('{"code":"NODE_UNINSTALL_UNCONFIRMED","error":"agent uninstall over SSH was not confirmed; node and SSH credentials retained. Fix SSH and retry, or uninstall the agent manually and use force=true to remove only its management record: SSH unreachable","params":{"detail":"SSH unreachable"}}', { status: 409, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;

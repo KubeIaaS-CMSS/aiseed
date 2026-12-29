@@ -110,7 +110,7 @@ func CreateRowError(err error) error {
 	var quota *store.QuotaExceededError
 	if errors.As(err, &quota) {
 		return conflict(wrapProductError(messages.ErrorQuotaExceeded, quota.Error(), map[string]any{
-			"dimension": quota.Dimension, "limit": quota.Limit, "used": quota.Used, "request": quota.Request,
+			"dimension": quota.Dimension, "limit": quota.Limit, "used": quota.Used, "request": quota.Request, "available": max(0, quota.Limit-quota.Used),
 		}, err))
 	}
 	return internal(err)

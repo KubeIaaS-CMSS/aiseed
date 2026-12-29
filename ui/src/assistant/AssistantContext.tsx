@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type AIAskRequest, type AIChangeCard, type AIAvailability, type AIFinding, type AIHistoryMessage, type AIImageLimit, type AIModelFit, type AIStreamEvent } from "../api";
+import { requestNodeCapability } from "../api/client/platform";
 import { isSessionExpired, subscribeSessionChanges, subscribeTenantChanges } from "../session";
 import { APIError, apiErrorText } from "../apiError";
 import type { LiveStep } from "../components/AIAssistantParts";
@@ -186,7 +187,7 @@ interface AssistantValue {
   turns: Turn[];
   pageSubjects: PageSubject[];
   /** start opens the panel on a new thread running task about subject. */
-  start: (task: AssistantTask, subject?: AssistantSubject) => void;
+  start: (task: AssistantTask, subject?: AssistantSubject, diagnosticReason?: string) => void;
   /** ask continues the thread with a question and its images, or starts a free one about subject. */
   ask: (question: string, subject?: AssistantSubject, images?: string[]) => void;
   /** imageLimit is the image limits of the AI service in use, or null when it does not take images. */
@@ -382,7 +383,7 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
   }, []);
 
   // run streams one turn's answer, and its facts when the task has any.
-  const run = useCallback((turn: Turn, history: AIHistoryMessage[]) => {
+  const run = useCallback((turn: Turn, history: AIHistoryMessage[], diagnosticReason?: string) => {
     active.current?.ac.abort();
     const ac = new AbortController();
     active.current = { id: turn.id, ac };
@@ -399,7 +400,7 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
     if (history.length) body.history = history;
     const liveOf = (x: Turn) => ("live" in x.answer ? x.answer.live : emptyLive);
     let ended = false;
-    api.aiAskStream(body, (ev) => {
+    const onEvent = (ev: AIStreamEvent) => {
       if (ac.signal.aborted) return;
       if (ev.type === "done" || ev.type === "error") ended = true;
       update(turn.id, (x) => {
@@ -408,7 +409,14 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
         if (ev.type === "error") return { ...x, answer: { status: "error", live, message: ev.code ? tc(`apiError.${ev.code}`, { defaultValue: ev.error }) : ev.error } };
         return { ...x, answer: { status: "streaming", live: applyEvent(live, ev) } };
       });
-    }, ac.signal).then(
+    };
+    const stream = async () => {
+      const capability = diagnosticReason && turn.task === "node.health" && turn.subject?.kind === "node"
+        ? await requestNodeCapability("node.doctor.read", turn.subject.uuid, diagnosticReason, ac.signal)
+        : undefined;
+      if (!ac.signal.aborted) await api.aiAskStream(body, onEvent, ac.signal, capability);
+    };
+    void stream().then(
       () => {
         // A stream that closed without done or error is not an answer.
         if (!ac.signal.aborted && !ended) update(turn.id, (x) => ({ ...x, answer: { status: "error", live: liveOf(x), message: t("streamCut") } }));
@@ -442,14 +450,14 @@ export function AssistantProvider({ children, threadDB }: { children: ReactNode;
     return out;
   }, [imageLimit, t]);
 
-  const start = useCallback((task: AssistantTask, subject?: AssistantSubject) => {
+  const start = useCallback((task: AssistantTask, subject?: AssistantSubject, diagnosticReason?: string) => {
     abandonThread();
     const turn: Turn = { id: nextId.current++, task, subject, facts: { status: "none" }, answer: { status: "streaming", live: emptyLive } };
     setThreadID(null);
     threadIDRef.current = null;
     setTurns([turn]);
     setOpen(true);
-    run(turn, []);
+    run(turn, [], diagnosticReason);
   }, [run, abandonThread]);
 
   const ask = useCallback((question: string, subject?: AssistantSubject, images?: string[]) => {

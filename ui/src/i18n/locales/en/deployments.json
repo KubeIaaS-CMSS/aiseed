@@ -1,4 +1,10 @@
 {
+  "grantDrain": {
+    "title": "Scheduling blocked after grant revocation",
+    "status": "Draining: {{draining}}. Awaiting cleanup: {{pending}}.",
+    "resume": "Resume scheduling",
+    "reason": "Access reason"
+  },
   "detailLayout": {
     "recordState": "Instance status",
     "matchEmpty": "No instances of this replica match the filter",

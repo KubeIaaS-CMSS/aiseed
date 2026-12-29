@@ -261,7 +261,7 @@ func (s *Store) DeleteModelForTenant(id, tenantID uint) error {
 		if err := checkDeleteModelForTenant(tx, id, tenantID); err != nil {
 			return err
 		}
-		if err := tx.Where("model_id = ?", id).Delete(&ModelFile{}).Error; err != nil {
+		if err := deleteModelFileRowsTx(tx, tx.Where("model_id = ?", id)); err != nil {
 			return err
 		}
 		if err := tx.Where("model_id = ?", id).Delete(&Profile{}).Error; err != nil {
@@ -287,7 +287,7 @@ func deleteModelTx(tx *gorm.DB, id uint) error {
 	if err := checkDeleteModel(tx, id); err != nil {
 		return err
 	}
-	if err := tx.Where("model_id = ?", id).Delete(&ModelFile{}).Error; err != nil {
+	if err := deleteModelFileRowsTx(tx, tx.Where("model_id = ?", id)); err != nil {
 		return err
 	}
 	if err := tx.Where("model_id = ?", id).Delete(&Profile{}).Error; err != nil {
@@ -424,7 +424,7 @@ func deleteNodeRecordsTx(tx *gorm.DB, uuid string) (*Node, []InstanceEvent, erro
 	if err := deleteNodeStorageRecords(tx, n.ID); err != nil {
 		return nil, nil, err
 	}
-	if err := tx.Where("node_id = ?", n.ID).Delete(&ModelFile{}).Error; err != nil {
+	if err := deleteModelFileRowsTx(tx, tx.Where("node_id = ?", n.ID)); err != nil {
 		return nil, nil, err
 	}
 	if err := tx.Where("node_id = ?", n.ID).Delete(&ImageNode{}).Error; err != nil {

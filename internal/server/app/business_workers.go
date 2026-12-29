@@ -34,6 +34,7 @@ func (a *App) startBusinessWorkers(ctx context.Context) *businessWorkers {
 	// Background: flip stale-online nodes to offline as a safety net.
 	goBG(func() { a.staleLoop(ctx) })
 	goBG(func() { a.eventRetentionLoop(ctx) }) // Background: bound the deployment event timeline.
+	goBG(func() { a.quotaRecoveryLoop(ctx) })  // Background: reclaim expired tenant reservations.
 	goBG(func() { a.clusterNodeLoop(ctx) })    // Background: remove Kubernetes and Slurm nodes that left their cluster.
 	// Background: reconnect nodes that listen for reverse server_dial sessions.
 	goBG(func() { a.hub.RunServerDialReconnect(ctx, a.cfg.ServerDialReconnectInterval) })

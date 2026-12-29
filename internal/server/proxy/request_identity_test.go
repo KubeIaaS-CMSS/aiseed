@@ -253,6 +253,17 @@ func TestBothPDStagesAreChildrenOfTheGatewaySpan(t *testing.T) {
 	for _, mode := range []string{"vllm-nixl", "sglang-nixl"} {
 		t.Run(mode, func(t *testing.T) {
 			h := newPDHarnessMode(t, mode, 1, "")
+			if mode == "sglang-nixl" {
+				// A real decoder cannot complete until its paired prefill has reached bootstrap.
+				seen := make(chan struct{})
+				var notify sync.Once
+				h.prefills[0].mu.Lock()
+				h.prefills[0].observed = func() { notify.Do(func() { close(seen) }) }
+				h.prefills[0].mu.Unlock()
+				h.decode.mu.Lock()
+				h.decode.prefillSeen = seen
+				h.decode.mu.Unlock()
+			}
 			records := make(chan uxrecord.Request, 2)
 			h.proxy.SetRequestSink(func(r uxrecord.Request) { records <- r })
 			rec := httptest.NewRecorder()
@@ -281,21 +292,14 @@ func TestBothPDStagesAreChildrenOfTheGatewaySpan(t *testing.T) {
 			if !record.PD.SpanID.IsZero() {
 				wantPrefill = "00-" + clientTrace + "-" + record.PD.SpanID.String() + "-01"
 			}
-			deadline := time.Now().Add(2 * time.Second)
-			for {
-				h.prefills[0].mu.Lock()
-				prefill := append([]string(nil), h.prefills[0].traces...)
-				h.prefills[0].mu.Unlock()
-				if len(prefill) == 1 || time.Now().After(deadline) {
-					h.decode.mu.Lock()
-					decode := append([]string(nil), h.decode.traces...)
-					h.decode.mu.Unlock()
-					if len(prefill) != 1 || prefill[0] != wantPrefill || len(decode) != 1 || decode[0] != want {
-						t.Fatalf("prefill %q decode %q, want %q and %q", prefill, decode, wantPrefill, want)
-					}
-					return
-				}
-				time.Sleep(10 * time.Millisecond)
+			h.prefills[0].mu.Lock()
+			prefill := append([]string(nil), h.prefills[0].traces...)
+			h.prefills[0].mu.Unlock()
+			h.decode.mu.Lock()
+			decode := append([]string(nil), h.decode.traces...)
+			h.decode.mu.Unlock()
+			if len(prefill) != 1 || prefill[0] != wantPrefill || len(decode) != 1 || decode[0] != want {
+				t.Fatalf("prefill %q decode %q, want %q and %q", prefill, decode, wantPrefill, want)
 			}
 		})
 	}

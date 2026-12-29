@@ -58,6 +58,7 @@ func TestCardSchedulingEnablePersistsAcrossReportsAndRestart(t *testing.T) {
 	}, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
+	schedulingCapability := platformTestNodeCapability(t, handler, token, auth.PlatformNodeSchedulingWrite, node.UUID, "update card scheduling")
 	report := func(fault, foreign bool, ownership string) {
 		t.Helper()
 		gpu := proto.GPUInfo{Index: 0, UUID: "GPU-persistent", PCIeBDF: "0000:40:00.0", Vendor: "nvidia", MemoryTotalBytes: 24 << 30, Healthy: true, Ownership: ownership}
@@ -93,7 +94,7 @@ func TestCardSchedulingEnablePersistsAcrossReportsAndRestart(t *testing.T) {
 	}
 	set := func(value string) {
 		t.Helper()
-		rec := call(http.MethodPut, "/gpus/scheduling", `{"pcie_bdf":"0000:40:00.0","scheduling":"`+value+`"}`)
+		rec := platformTestRequest(handler, token, schedulingCapability, http.MethodPut, "/api/v1/nodes/"+node.UUID+"/gpus/scheduling", `{"pcie_bdf":"0000:40:00.0","scheduling":"`+value+`"}`, "update card scheduling")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("set %s = %d %s", value, rec.Code, rec.Body)
 		}
@@ -171,7 +172,7 @@ func TestCardSchedulingEnablePersistsAcrossReportsAndRestart(t *testing.T) {
 	if got := card(); string(got["schedulable"]) != "false" {
 		t.Fatalf("explicit enable bypassed card ownership: %s", got)
 	}
-	if rec := call(http.MethodPut, "/gpus/scheduling", `{"pcie_bdf":"0000:40:00.0","scheduling":"schedulable"}`); rec.Code != http.StatusConflict {
+	if rec := platformTestRequest(handler, token, schedulingCapability, http.MethodPut, "/api/v1/nodes/"+node.UUID+"/gpus/scheduling", `{"pcie_bdf":"0000:40:00.0","scheduling":"schedulable"}`, "update card scheduling"); rec.Code != http.StatusConflict {
 		t.Fatalf("enable passthrough = %d %s", rec.Code, rec.Body)
 	}
 }

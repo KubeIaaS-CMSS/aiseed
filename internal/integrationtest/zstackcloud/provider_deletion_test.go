@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"testing"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/provision"
 	"aiseed.ai/aiseed/internal/server/store"
 	cloudstore "aiseed.ai/aiseed/internal/server/store/zstack/cloud"
@@ -44,9 +46,30 @@ func TestZStackCloudDeletionRequiresRemovingManagedNode(t *testing.T) {
 	// Re-sync proves the rejected deletion retained the connection credentials.
 	requestJSON(t, env, "POST", path+"/sync", `{}`, http.StatusOK)
 	// This inventory fixture has no SSH host; explicitly remove only its record.
-	requestJSON(t, env, "DELETE", "/api/v1/nodes/"+installed.NodeUUID+"?force=true", "", http.StatusOK)
+	removeFixtureNode(t, env, installed.NodeUUID)
 	requestJSON(t, env, "DELETE", path, "", http.StatusOK)
 	assertCloudProviderPaths(t, env)
+}
+
+func removeFixtureNode(t *testing.T, env *testenv.Env, uuid string) {
+	t.Helper()
+	api := env.API(t)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, env.URL()+"/api/v1/nodes/"+uuid+"?force=true", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := apiwire.AuthorizeNodeOperation(api.Client, env.URL(), api.Token, auth.PlatformNodeDelete, uuid, "remove managed test node", req); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := api.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("remove fixture node %s: HTTP %d: %s", uuid, resp.StatusCode, body)
+	}
 }
 
 func TestZStackCloudDeletionProtectsLeasesWithoutNodes(t *testing.T) {

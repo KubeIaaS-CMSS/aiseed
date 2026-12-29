@@ -94,6 +94,7 @@ export interface DeploymentRuntimeNode {
 }
 
 export interface Deployment {
+  grant_drain?: { draining: number; pending_cleanup: number; resume_tenant_id?: number };
  image_sources_outdated?: boolean;
   routes?: import("../inferenceApi").DeclaredRoute[];
   warnings?: ProductWarning[];

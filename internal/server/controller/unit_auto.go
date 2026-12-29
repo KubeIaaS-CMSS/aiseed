@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
@@ -44,9 +45,10 @@ func (c *Controller) autoPlaceUnit(ctx context.Context, deployment *unitDeployme
 	}
 	unit := current[role][index]
 	nodes := map[string]*store.Node{}
+	unauthorized := map[string]bool{}
 	for _, rank := range unit.Ranks() {
 		node := deployment.nodes[rank.NodeUUID]
-		if node == nil || !c.hub.Online(node.UUID) {
+		if node == nil {
 			return false, nil
 		}
 		if leavingOn(deployment.insts, node.ID) {
@@ -55,6 +57,21 @@ func (c *Controller) autoPlaceUnit(ctx context.Context, deployment *unitDeployme
 			return false, nil
 		}
 		nodes[node.UUID] = node
+		if dep.TenantID != 0 {
+			scoped, err := c.store.NodeWithGPUsForTenant(node.UUID, dep.TenantID, store.GrantActionUse)
+			if errors.Is(err, store.ErrNotFound) {
+				unauthorized[node.UUID] = true
+			} else if err != nil {
+				return false, err
+			} else {
+				nodes[node.UUID] = scoped
+			}
+		}
+		// Ordinary disconnections preserve the offline replacement wait.
+		// A revoked node is immediately unfit regardless of connectivity.
+		if !unauthorized[node.UUID] && !c.hub.Online(node.UUID) {
+			return false, nil
+		}
 	}
 	unfit := map[string]bool{}
 	var unfitRanks []int
@@ -62,6 +79,8 @@ func (c *Controller) autoPlaceUnit(ctx context.Context, deployment *unitDeployme
 	for i, rank := range unit.Ranks() {
 		node := nodes[rank.NodeUUID]
 		switch {
+		case unauthorized[node.UUID]:
+			reason = &scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"node": node.DisplayName(), "detail": "node is no longer granted to the deployment tenant"}}
 		case !node.Scheduling.TakesReplicas():
 			reason = &scheduler.Reason{Code: scheduler.ReasonNodeCordoned, Params: map[string]any{"node": node.DisplayName()}}
 		case c.matchDeploymentRequirements(deployment, node) != nil:

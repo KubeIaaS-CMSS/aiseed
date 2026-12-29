@@ -186,9 +186,10 @@ func requireLandlock(t *testing.T) {
 // for the package its connection belongs to.
 func TestProcessPushesAsItsPackage(t *testing.T) {
 	state := &recordingState{}
-	h := newHost(t, state, timing())
 	body := `{"banners":[{"audience":"admin","id":"hello","steps":[{"notice":{"code":"ACME_NOTICE"},"severity":"info"}]}]}`
-	if err := h.Start(fakeSpec(t, "acme_fake", "--push", "banners="+body)); err != nil {
+	spec := fakeSpec(t, "acme_fake", "--push", "banners="+body)
+	h := newHost(t, state, timing())
+	if err := h.Start(spec); err != nil {
 		t.Fatal(err)
 	}
 	st := waitStatus(t, h, "acme_fake", "running", running)

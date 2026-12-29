@@ -9,6 +9,7 @@ import { formatBytes } from "../../format";
 import { nodeDisplayName } from "../../nodeDisplay";
 import type { DebugSession, DebugSessionNode } from "../../diagnosticsApi";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { PlatformReasonField } from "../../components/PlatformReasonField";
 
 const { Paragraph, Text } = Typography;
 
@@ -35,7 +36,8 @@ export default function DebugSessionCard() {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
   const isAdmin = useIsAdmin();
-  const state = usePolling(() => api.debugSession(), 5000);
+  const [reason, setReason] = useState("");
+  const state = usePolling(() => reason.trim() ? api.debugSession(reason.trim()) : Promise.resolve(null), 5000, [reason]);
   const deployments = usePolling(() => api.deployments(), 60000);
   const nodes = usePolling(() => api.nodes(), 60000);
   const [minutes, setMinutes] = useState<number | null>(null);
@@ -57,7 +59,7 @@ export default function DebugSessionCard() {
         max_bytes: Math.round((gib ?? limits.default_max_bytes / GiB) * GiB),
         deployment_ids: deploymentIDs,
         node_uuids: nodeUUIDs,
-      });
+      }, reason.trim());
       message.success(t("diagnostics.debug.started"));
       await state.refresh();
     } catch (error) {
@@ -70,7 +72,7 @@ export default function DebugSessionCard() {
   const stop = async () => {
     setBusy(true);
     try {
-      await api.stopDebugSession();
+      await api.stopDebugSession(reason.trim());
       message.success(t("diagnostics.debug.stopped"));
       await state.refresh();
     } catch (error) {
@@ -97,6 +99,7 @@ export default function DebugSessionCard() {
     <div id={DIAGNOSTICS_ANCHOR}>
       <Card title={t("diagnostics.debug.title")} extra={open ? <Tag color="processing">{t("diagnostics.debug.collecting")}</Tag> : null}>
         <Paragraph type="secondary">{t("diagnostics.debug.description")} <HelpTip content={t("diagnostics.debug.descriptionHelp")} /></Paragraph>
+        {isAdmin && <PlatformReasonField value={reason} onChange={setReason} disabled={busy} />}
         {state.error && <Alert type="error" showIcon message={apiErrorText(tCommon, state.error)} style={{ marginBottom: 12 }} />}
         {!isAdmin && <Alert type="info" showIcon message={t("diagnostics.adminOnly")} style={{ marginBottom: 12 }} />}
         {session && (

@@ -1,0 +1,63 @@
+{
+  "contract": "aiseed/assistant/tenant-switch-conversation-boundary",
+  "run_id": "20261228t135429z-8a3fc4e6",
+  "t0": "2026-12-28T13:54:29.701731+00:00",
+  "evidence": [
+    {
+      "layer": "configuration",
+      "tenant_ids": [
+        1,
+        2
+      ],
+      "configuration_ids": [
+        1,
+        2
+      ]
+    },
+    {
+      "layer": "ui",
+      "draft_cleared": true,
+      "other_tenant_threads_hidden": true,
+      "own_thread_reopened": true
+    },
+    {
+      "layer": "request",
+      "tenant_switches": 3,
+      "new_requests_carry_no_history": true,
+      "old_cookie_status": 401
+    },
+    {
+      "layer": "upstream",
+      "separate_models_and_credentials": true,
+      "aborted_on_switch": true
+    },
+    {
+      "layer": "cleanup",
+      "server_exited": true,
+      "private_state": "retained for scoped diagnosis"
+    }
+  ],
+  "status": "PASS",
+  "source_sha": "working-tree",
+  "test_sha256": "3b2d6b953b58f423a8300890cf9498dc93b4470524afa67716252d966ae3288f",
+  "runner_sha256": "98b963354a5cd4406fc23e56cbae0b89ed4b66e3161281cf791b55cfcfcc840d",
+  "coverage_manifest_sha256": "b55aa94dc7131793d6a800e30a2ba12b7bcdebeddee340c952d8a5deb54af6e2",
+  "fixture_sha256": "ecd0d46402060a57795108300213bf7ed62ee3780b928e40599c4a24293a170d",
+  "locale": "en-US",
+  "timezone": "UTC",
+  "lane": "local-real-server-sqlite-external-openai-fixture",
+  "missing": [
+    "MISSING: 独立成员撤权、确认卡拒绝和 MCP 重新鉴权",
+    "N/A: 此用例使用两个严格的本地 OpenAI 兼容 upstream，不验证内部部署、容器或第三方服务"
+  ],
+  "binary_sha256": "9abd890dd226d1629e6471f96e241889d0d9ca376e6dc37225ab60cb370b8b34",
+  "health": {
+    "status": "ok",
+    "version": "dev",
+    "edition": "community",
+    "nodes": 0,
+    "sessions": 0
+  },
+  "browser_version": "159.0.8154.112",
+  "upstream_fixture_sha256": "1bf50024d330ef093cbf24620166727dda2711b21300541d6a1a725c805aa46c"
+}

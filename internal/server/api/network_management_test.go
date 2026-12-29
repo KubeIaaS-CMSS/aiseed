@@ -169,7 +169,16 @@ func TestNodeManagementRoles(t *testing.T) {
 	}
 
 	n.expectCode(http.MethodPut, "/api/v1/nodes/mgmt-a/management-roles", `{"roles_off":["management"]}`, http.StatusBadRequest, ErrorNetworkRoleInvalid)
-	n.expect(n.admin, http.MethodPut, "/api/v1/nodes/missing/management-roles", `{"roles_off":[]}`, http.StatusNotFound)
+	// Capability issuance validates the node target before the mutation route
+	// is reached; a missing node is therefore a 404 at the proof boundary.
+	missingReq := httptest.NewRequest(http.MethodPost, "/api/v1/platform/capabilities", strings.NewReader(`{"action":"node.management.write","target_node_uuid":"missing","reason":"configure node management roles"}`))
+	missingReq.Header.Set("Authorization", "Bearer "+n.admin)
+	missingReq.Header.Set("X-Correlation-ID", "network-management-test")
+	missingRec := httptest.NewRecorder()
+	n.router.ServeHTTP(missingRec, missingReq)
+	if missingRec.Code != http.StatusNotFound {
+		t.Fatalf("missing node capability issue = %d %s, want %d", missingRec.Code, missingRec.Body.String(), http.StatusNotFound)
+	}
 	n.expect(n.admin, http.MethodPut, "/api/v1/nodes/mgmt-a/management-roles", `{`, http.StatusBadRequest)
 	if out := n.expect(n.member, http.MethodPut, "/api/v1/nodes/mgmt-a/management-roles", `{"roles_off":[]}`, http.StatusForbidden); out["code"] != ErrorAdministratorRequired {
 		t.Fatalf("member code = %v", out["code"])

@@ -276,6 +276,11 @@ func (s *Store) createTenant(slug, name string, ownerUserID, actor uint, platfor
 		if err := tx.Create(&out).Error; err != nil {
 			return err
 		}
+		if tx.Migrator().HasTable(&TenantQuotaPolicy{}) {
+			if err := initializeTenantQuotaPoliciesTx(tx, out.ID); err != nil {
+				return err
+			}
+		}
 		if ownerUserID != 0 {
 			if err := tx.Create(&TenantMembership{TenantID: out.ID, UserID: ownerUserID, Role: TenantRoleAdmin, Status: MembershipStatusActive, Version: 1}).Error; err != nil {
 				return err

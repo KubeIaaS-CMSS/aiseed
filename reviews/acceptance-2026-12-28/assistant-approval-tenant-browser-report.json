@@ -1,0 +1,409 @@
+{
+  "run_id": "20261228T140542Z-7d8831",
+  "locale": "en",
+  "server_sha256": "9abd890dd226d1629e6471f96e241889d0d9ca376e6dc37225ab60cb370b8b34",
+  "status": "PASS",
+  "evidence": [
+    {
+      "case": "readonly",
+      "mode": "read_only",
+      "ask_body": {
+        "permission_mode": "read_only",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-readonly"
+      },
+      "card": null,
+      "tool_rounds": 2
+    },
+    {
+      "case": "ignored",
+      "mode": "confirm",
+      "ask_body": {
+        "permission_mode": "confirm",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-ignored"
+      },
+      "card": {
+        "id": "605e0cfe0672c8369d28fca81aeb56d055a5867a153223b7",
+        "status": "pending",
+        "expires_at": "2026-12-28T14:10:50.894446386Z",
+        "actions": [
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-2407c531be-ignored\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          }
+        ]
+      },
+      "tool_rounds": 2,
+      "decision": {
+        "id": "605e0cfe0672c8369d28fca81aeb56d055a5867a153223b7",
+        "status": "ignored",
+        "expires_at": "2026-12-28T14:10:50.894446386Z",
+        "actions": [
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-2407c531be-ignored\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          }
+        ]
+      }
+    },
+    {
+      "case": "confirmed",
+      "mode": "confirm",
+      "ask_body": {
+        "permission_mode": "confirm",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-confirmed"
+      },
+      "card": {
+        "id": "47744a164d6b264b49ec53ef870e6b5f3796f1ef2b42a0b7",
+        "status": "pending",
+        "expires_at": "2026-12-28T14:10:51.638731665Z",
+        "actions": [
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-bb25341d68-confirmed\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          }
+        ]
+      },
+      "tool_rounds": 2,
+      "decision": {
+        "id": "47744a164d6b264b49ec53ef870e6b5f3796f1ef2b42a0b7",
+        "status": "done",
+        "expires_at": "2026-12-28T14:10:51.638731665Z",
+        "actions": [
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-bb25341d68-confirmed\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          }
+        ],
+        "results": [
+          {
+            "status": "done",
+            "http_status": 201,
+            "body_json": "{\"builtin\":false,\"created_at\":\"2026-12-28T14:05:51.751544958Z\",\"default\":false,\"deletable\":true,\"description\":\"\",\"display_name\":\"\",\"name\":\"e2e-bb25341d68-confirmed\",\"value\":5}"
+          }
+        ]
+      }
+    },
+    {
+      "case": "automatic",
+      "mode": "auto_reversible",
+      "ask_body": {
+        "permission_mode": "auto_reversible",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-automatic"
+      },
+      "card": {
+        "status": "done",
+        "expires_at": "0001-01-01T00:00:00Z",
+        "actions": [
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-1cdcc263c5-automatic\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          }
+        ],
+        "results": [
+          {
+            "status": "done",
+            "http_status": 201,
+            "body_json": "{\"builtin\":false,\"created_at\":\"2026-12-28T14:05:52.380645717Z\",\"default\":false,\"deletable\":true,\"description\":\"\",\"display_name\":\"\",\"name\":\"e2e-1cdcc263c5-automatic\",\"value\":5}"
+          }
+        ]
+      },
+      "tool_rounds": 2
+    },
+    {
+      "case": "confirm-irreversible",
+      "mode": "auto_reversible",
+      "ask_body": {
+        "permission_mode": "auto_reversible",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-confirm-irreversible"
+      },
+      "card": {
+        "id": "83642d684dd4a0fefc7b1c0191588e26d415268322f0d467",
+        "status": "pending",
+        "expires_at": "2026-12-28T14:10:53.021463077Z",
+        "actions": [
+          {
+            "method": "DELETE",
+            "path": "/api/v1/priority-classes/e2e-1cdcc263c5-automatic",
+            "reason": "Remove only the owned validation priority class",
+            "pattern": "/api/v1/priority-classes/{name}",
+            "impact": "irreversible"
+          }
+        ]
+      },
+      "tool_rounds": 2,
+      "decision": {
+        "id": "83642d684dd4a0fefc7b1c0191588e26d415268322f0d467",
+        "status": "done",
+        "expires_at": "2026-12-28T14:10:53.021463077Z",
+        "actions": [
+          {
+            "method": "DELETE",
+            "path": "/api/v1/priority-classes/e2e-1cdcc263c5-automatic",
+            "reason": "Remove only the owned validation priority class",
+            "pattern": "/api/v1/priority-classes/{name}",
+            "impact": "irreversible"
+          }
+        ],
+        "results": [
+          {
+            "status": "done",
+            "http_status": 204
+          }
+        ]
+      }
+    },
+    {
+      "case": "autoall",
+      "mode": "auto_all",
+      "ask_body": {
+        "permission_mode": "auto_all",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-autoall"
+      },
+      "card": {
+        "status": "done",
+        "expires_at": "0001-01-01T00:00:00Z",
+        "actions": [
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-3f5c87a667-autoall\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          },
+          {
+            "method": "DELETE",
+            "path": "/api/v1/priority-classes/e2e-3f5c87a667-autoall",
+            "reason": "Remove the owned validation priority class",
+            "pattern": "/api/v1/priority-classes/{name}",
+            "impact": "irreversible"
+          }
+        ],
+        "results": [
+          {
+            "status": "done",
+            "http_status": 201,
+            "body_json": "{\"builtin\":false,\"created_at\":\"2026-12-28T14:05:53.695941931Z\",\"default\":false,\"deletable\":true,\"description\":\"\",\"display_name\":\"\",\"name\":\"e2e-3f5c87a667-autoall\",\"value\":5}"
+          },
+          {
+            "status": "done",
+            "http_status": 204
+          }
+        ]
+      },
+      "tool_rounds": 2
+    },
+    {
+      "case": "failure-stops",
+      "mode": "auto_all",
+      "ask_body": {
+        "permission_mode": "auto_all",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-failure-stops"
+      },
+      "card": {
+        "status": "failed",
+        "expires_at": "0001-01-01T00:00:00Z",
+        "actions": [
+          {
+            "method": "DELETE",
+            "path": "/api/v1/priority-classes/e2e-20261228T140542Z-7d8831-absent",
+            "reason": "Exercise a missing owned resource",
+            "pattern": "/api/v1/priority-classes/{name}",
+            "impact": "irreversible"
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-a91008f370-afterfailure\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          }
+        ],
+        "results": [
+          {
+            "status": "failed",
+            "http_status": 404
+          },
+          {
+            "status": "skipped"
+          }
+        ]
+      },
+      "tool_rounds": 2
+    },
+    {
+      "case": "forbidden",
+      "mode": "auto_all",
+      "ask_body": {
+        "permission_mode": "auto_all",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-forbidden"
+      },
+      "card": null,
+      "tool_rounds": 2
+    },
+    {
+      "case": "tenant-switch",
+      "mode": "confirm",
+      "ask_body": {
+        "permission_mode": "confirm",
+        "task": "ask",
+        "locale": "en",
+        "question": "e2e-20261228T140542Z-7d8831-tenant-switch"
+      },
+      "card": {
+        "id": "c6c1bd98a754edbdffab26556525ee8cc756377777acb6fc",
+        "status": "pending",
+        "expires_at": "2026-12-28T14:10:55.450776999Z",
+        "actions": [
+          {
+            "method": "POST",
+            "path": "/api/v1/priority-classes",
+            "body_json": "{\"name\":\"e2e-9e1d32004f-tenant-switch\",\"value\":5}",
+            "reason": "Create owned validation priority class",
+            "pattern": "/api/v1/priority-classes",
+            "impact": "reversible"
+          }
+        ]
+      },
+      "tool_rounds": 2,
+      "cross_tenant_decision": {
+        "status": 409,
+        "old_cookie_status": 401,
+        "write_applied": false
+      }
+    }
+  ],
+  "scope": "real browser/server/SQLite; strict external LLM fixture; priority-class management only",
+  "not_covered": [
+    "deployment creation/start/stop/scaling and agent execution",
+    "complete component inventory",
+    "approval expiry after five minutes"
+  ],
+  "remaining_resources": [],
+  "fixture_negative_cases": [
+    "key",
+    "stream",
+    "messages",
+    "tool_id",
+    "tool_name",
+    "tool_order",
+    "arguments",
+    "unknown",
+    "result",
+    "error_code",
+    "error_text",
+    "missing_call",
+    "duplicate_result"
+  ],
+  "contract": "aiseed/assistant-controlled-changes",
+  "lane": "local-real-server-sqlite",
+  "source_sha": "working-tree",
+  "working_tree": "unversioned",
+  "test_sha256": "726477bee554aa751901df39dee3e75c1c782f8a011fb97b2b3ccc272eadba0e",
+  "fixture_version": 1,
+  "timezone": "Asia/Shanghai",
+  "retries": 0,
+  "command": [
+    "/home/ubuntu/aiseed-e2e-venv/bin/python",
+    "test/e2e/assistant_changes_browser.py",
+    "--victoria-bin-dir",
+    "/home/ubuntu/aiseed-tenant-review-20261228/src/data/victoria-bin",
+    "--artifact-dir",
+    "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/evidence-assistant-approval"
+  ],
+  "private_state_retention": "seven days; remove only this run directory after diagnosis",
+  "browser_version": "159.0.8154.112",
+  "browser_errors": [],
+  "business_complete": true,
+  "baseline_priority_classes": [
+    {
+      "name": "critical",
+      "display_name": "",
+      "description": "",
+      "value": 40,
+      "builtin": true,
+      "default": false,
+      "deletable": false,
+      "created_at": "2026-12-28T14:05:43.013262154Z"
+    },
+    {
+      "name": "high",
+      "display_name": "",
+      "description": "",
+      "value": 20,
+      "builtin": true,
+      "default": false,
+      "deletable": false,
+      "created_at": "2026-12-28T14:05:43.013367502Z"
+    },
+    {
+      "name": "normal",
+      "display_name": "",
+      "description": "",
+      "value": 0,
+      "builtin": true,
+      "default": true,
+      "deletable": false,
+      "created_at": "2026-12-28T14:05:43.013488359Z"
+    },
+    {
+      "name": "low",
+      "display_name": "",
+      "description": "",
+      "value": -20,
+      "builtin": true,
+      "default": false,
+      "deletable": false,
+      "created_at": "2026-12-28T14:05:43.013586734Z"
+    },
+    {
+      "name": "batch",
+      "display_name": "",
+      "description": "",
+      "value": -40,
+      "builtin": true,
+      "default": false,
+      "deletable": false,
+      "created_at": "2026-12-28T14:05:43.013685129Z"
+    }
+  ],
+  "fixture_stopped": true,
+  "server_stopped": true
+}

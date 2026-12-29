@@ -15,6 +15,8 @@ import (
 type TelemetryService interface {
 	// Export is the setting, header values withheld, with the export's status.
 	Export() dto.TelemetryExport
+	// PublicTraceLink returns only a validated URL template for the tenant monitor.
+	PublicTraceLink() string
 	// UpdateExport validates and stores the whole setting and applies it at
 	// once; a refused one is a *TelemetryError.
 	UpdateExport(update dto.TelemetryExportUpdate) (dto.TelemetryExport, error)
@@ -37,14 +39,22 @@ type TelemetryError struct {
 
 func (e *TelemetryError) Error() string { return e.Fallback }
 
-// getTelemetryExport serves GET /api/v1/telemetry/export. Any signed-in user
-// may read it: the request view needs the trace link, and no secret is in it.
+// getTelemetryExport serves GET /api/v1/telemetry/export. It is a platform
+// operation because the endpoint and trace link expose installation-wide
+// routing metadata; the router supplies a short-lived read capability.
 func (a *apiHandlers) getTelemetryExport(w http.ResponseWriter, r *http.Request) {
 	if a.d.Telemetry == nil {
 		writeErr(w, http.StatusNotFound, ErrTelemetryUnavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.d.Telemetry.Export())
+	out := a.d.Telemetry.Export()
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.telemetry.export.read", "telemetry_export", "settings", "OK", nil); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // putTelemetryExport serves PUT /api/v1/telemetry/export (administrators).
@@ -57,6 +67,12 @@ func (a *apiHandlers) putTelemetryExport(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeTelemetryError(w, err)
 		return
+	}
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.telemetry.export.write", "telemetry_export", "settings", "OK", nil); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -73,6 +89,12 @@ func (a *apiHandlers) testTelemetryExport(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		writeTelemetryError(w, err)
 		return
+	}
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.telemetry.export.test", "telemetry_export", "test", "OK", nil); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

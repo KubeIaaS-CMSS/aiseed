@@ -1,11 +1,67 @@
 package store
 
 import (
+	"errors"
 	"testing"
+	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/bus"
 )
+
+func TestCreateScheduledInstancesRejectsAStaleGPUGrantForAnyRank(t *testing.T) {
+	st := newTestStore(t)
+	tenantID := testTenantID(t, st)
+	var nodes []*Node
+	for _, name := range []string{"grant-leader", "grant-follower"} {
+		node, err := st.RegisterNode(name, HashToken(name), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.GrantTenantResource(tenantID, node.ID, 0, ResourceTypeNode, []string{GrantActionUse}, time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.DB().Create(&GPU{NodeID: node.ID, Ident: "index:0", Index: 0}).Error; err != nil {
+			t.Fatal(err)
+		}
+		nodes = append(nodes, node)
+	}
+	var follower GPU
+	if err := st.DB().Where("node_id = ?", nodes[1].ID).Take(&follower).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GrantTenantResource(tenantID, follower.ID, 0, ResourceTypeGPU, []string{GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: tenantID, NodeID: nodes[0].ID, State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The planned follower has not reached the database yet. The deployment
+	// itself is not blocked by revocation, so the commit must check the card.
+	if err := st.RevokeTenantResource(tenantID, follower.ID, ResourceTypeGPU); err != nil {
+		t.Fatal(err)
+	}
+	ranks := []*Instance{
+		{UUID: "planned-leader", DeploymentID: dep.ID, NodeID: nodes[0].ID, GPUIndexes: "[0]"},
+		{UUID: "planned-follower", DeploymentID: dep.ID, NodeID: nodes[1].ID, GPUIndexes: "[0]"},
+	}
+	if err := st.CreateScheduledInstances(tenantID, dep.ID, ranks, nil); !errors.Is(err, ErrDeploymentGrantPlacement) {
+		t.Fatalf("stale GPU authorization = %v", err)
+	}
+	if got, err := st.InstancesForDeployment(dep.ID); err != nil || len(got) != 0 {
+		t.Fatalf("refused generation left rows = %+v, %v", got, err)
+	}
+	if _, err := st.GrantTenantResource(tenantID, follower.ID, 0, ResourceTypeGPU, []string{GrantActionUse}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateScheduledInstances(tenantID, dep.ID, ranks, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.InstancesForDeployment(dep.ID); err != nil || len(got) != 2 {
+		t.Fatalf("authorized generation = %+v, %v", got, err)
+	}
+}
 
 // A replica generation is written whole or not at all: a rank that fails to
 // insert takes the ranks before it with it, and nothing is announced. A clean

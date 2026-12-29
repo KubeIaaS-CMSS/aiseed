@@ -6,4 +6,5 @@ ARG AISEED_L3_SHELL_BASE_IMAGE=busybox:1.36
 FROM aiseed/fake-engine:test AS fixture
 FROM ${AISEED_L3_SHELL_BASE_IMAGE}
 COPY --from=fixture /usr/local/bin/fake-engine /usr/local/bin/fake-engine
+RUN ln -s fake-engine /usr/local/bin/vllm
 ENTRYPOINT ["/usr/local/bin/fake-engine"]

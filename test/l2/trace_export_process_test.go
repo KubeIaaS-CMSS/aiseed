@@ -181,7 +181,7 @@ func TestProcessGatewayRequestTracesReachTheCollector(t *testing.T) {
 	collector := newOTLPCollector(t)
 	put := func(body string) {
 		t.Helper()
-		resp, data := authedDo(t, http.MethodPut, base, token, "/api/v1/telemetry/export", []byte(body))
+		resp, data := platformOperation(t, http.MethodPut, base, token, "/api/v1/telemetry/export", "telemetry.export.write", "verify gateway trace export", []byte(body))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("PUT telemetry export = %d %s", resp.StatusCode, data)
 		}
@@ -336,8 +336,9 @@ func TestProcessGatewayRequestTracesReachTheCollector(t *testing.T) {
 			Exported uint64 `json:"exported"`
 		} `json:"status"`
 	}
-	if err := client.GetJSON("/api/v1/telemetry/export", &status); err != nil {
-		t.Fatal(err)
+	resp, data := platformOperation(t, http.MethodGet, base, token, "/api/v1/telemetry/export", "telemetry.export.read", "check gateway trace export status", nil)
+	if err := json.Unmarshal(data, &status); resp.StatusCode != http.StatusOK || err != nil {
+		t.Fatalf("read telemetry export: status=%d decode=%v", resp.StatusCode, err)
 	}
 	if status.Enabled || status.Status.Active || status.Status.Exported < 2 || len(status.Headers) != 1 || status.Headers[0].Name != "Authorization" {
 		t.Fatalf("status = %+v", status)

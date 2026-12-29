@@ -82,6 +82,9 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		if !sameRequirements(currentReqs, readReqs) {
 			return ErrStateChanged
 		}
+		if current.ExpansionBlocked && deploymentEditNeedsCapacity(edit, &current) {
+			return ErrDeploymentExpansionBlocked
+		}
 		edit.Next.TenantID = current.TenantID
 		if err := reserveDeploymentQuotaTx(tx, edit.Next); err != nil {
 			return err
@@ -135,6 +138,27 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		s.Bus.PublishChange("deployment", uintKey(id), DeploymentChangeRequirements)
 	}
 	return nil
+}
+
+// deploymentEditNeedsCapacity reports edits that could start work on a node or
+// change the footprint of a deployment. A revoked node/GPU grant leaves the
+// current generation serving while preventing any new capacity from being
+// acquired; metadata-only edits remain available for diagnosis and cleanup.
+func deploymentEditNeedsCapacity(edit DeploymentEdit, current *Deployment) bool {
+	if edit.Start || edit.Wake || edit.Apply != EditApplyNone && edit.Apply != "" || edit.Requirements != nil {
+		return true
+	}
+	next := edit.Next
+	if next == nil {
+		return false
+	}
+	return next.Replicas > current.Replicas ||
+		next.NodeID != current.NodeID ||
+		next.Placement != current.Placement ||
+		next.CPULimitMillis != current.CPULimitMillis ||
+		next.MemoryLimitBytes != current.MemoryLimitBytes ||
+		next.VRAMLimitBytes != current.VRAMLimitBytes ||
+		next.PartitionBackend != current.PartitionBackend
 }
 
 // editColumnValues are next's values of the columns an edit writes, keyed as

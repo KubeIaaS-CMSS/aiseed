@@ -158,8 +158,10 @@ func (a *apiHandlers) filterMetricSeriesForTenant(series []dto.MonitorSeries, te
 			continue
 		}
 		node := l["node"]
-		// Controller-origin benchmark samples use a synthetic server node.
-		if node != "" && !(node == "server" && l["benchmark"] != "") {
+		// Proxy and benchmark samples can come from the control plane instead
+		// of a physical node. The deployment or run was checked above.
+		syntheticServer := node == "server" && (l["deployment"] != "" || l["benchmark"] != "")
+		if node != "" && !syntheticServer {
 			if _, ok := visibleNodes[node]; !ok {
 				continue
 			}

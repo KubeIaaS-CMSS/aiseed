@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -182,6 +183,15 @@ func (s *Store) UpdateInstanceDesiredState(uuid, desiredStateJSON string) error 
 // rolling restart in progress: its instances are removed anyway. A deletion
 // cannot be withdrawn by a later state write (ErrStateChanged).
 func (s *Store) SetDeploymentState(id uint, state DeploymentState) error {
+	if state == DeployActive {
+		var blocked bool
+		if err := s.db.Model(&Deployment{}).Where("id = ?", id).Select("expansion_blocked").Scan(&blocked).Error; err != nil {
+			return err
+		}
+		if blocked {
+			return ErrDeploymentExpansionBlocked
+		}
+	}
 	updates := map[string]any{"desired_state": string(state)}
 	if state != DeployActive {
 		updates["restart_requested_at"] = nil
@@ -204,19 +214,61 @@ func (s *Store) SetDeploymentState(id uint, state DeploymentState) error {
 	return nil
 }
 
+// ForceStopDeploymentForTenant is the platform-only stop path used after a
+// revoked grant has drained a deployment. It changes only the desired state;
+// the controller still performs the asynchronous instance teardown.
+func (s *Store) ForceStopDeploymentForTenant(tenantID, id uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	result := s.db.Model(&Deployment{}).Where("id = ? AND tenant_id = ? AND desired_state <> ?", id, tenantID, DeployDeleting).
+		Updates(map[string]any{"desired_state": string(DeployStopped), "restart_requested_at": nil, "updated_at": time.Now().UTC()})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		if _, err := s.GetDeploymentForTenant(id, tenantID); err != nil {
+			return err
+		}
+		return ErrStateChanged
+	}
+	s.Bus.PublishChange("deployment", uintKey(id), "state:"+string(DeployStopped))
+	return nil
+}
+
 // DeleteDeployment removes a deployment after its instances have been torn
 // down by the controller. Instance events are deployment-owned history and are
 // removed together with the deployment; its names stay behind in
 // DeletedDeployment for the usage and statistics it leaves.
 func (s *Store) DeleteDeployment(id uint) error {
+	_, err := s.deleteDeployment(id, 0)
+	return err
+}
+
+// ForceDeleteDeploymentForTenant returns the agent identities of the instances
+// removed by the committed transaction. The deployment's ownership, not the
+// tenant's current grants on those nodes, authorizes this internal cleanup.
+func (s *Store) ForceDeleteDeploymentForTenant(id, tenantID uint) ([]string, error) {
+	if tenantID == 0 {
+		return nil, ErrTenantContextRequired
+	}
+	return s.deleteDeployment(id, tenantID)
+}
+
+func (s *Store) deleteDeployment(id, tenantID uint) ([]string, error) {
 	var deletedInstances, scopedKeys []string
+	var cleanupNodes []string
 	var removals []InstanceEvent
 	var deletedTenantID uint
 	auditChainMu.Lock()
 	defer auditChainMu.Unlock()
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var dep Deployment
-		if err := tx.Select("id", "tenant_id", "name", "served_name").First(&dep, id).Error; err != nil {
+		query := tx.Select("id", "tenant_id", "name", "served_name")
+		if tenantID != 0 {
+			query = query.Where("tenant_id = ?", tenantID)
+		}
+		if err := query.First(&dep, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -226,6 +278,13 @@ func (s *Store) DeleteDeployment(id uint) error {
 		var insts []Instance
 		if err := tx.Where("deployment_id = ?", id).Find(&insts).Error; err != nil {
 			return err
+		}
+		if tenantID != 0 && len(insts) != 0 {
+			if err := tx.Table("instances AS i").Joins("JOIN nodes AS n ON n.id = i.node_id").
+				Where("i.deployment_id = ? AND n.uuid <> ''", id).
+				Distinct("n.uuid").Order("n.uuid").Pluck("n.uuid", &cleanupNodes).Error; err != nil {
+				return err
+			}
 		}
 		for _, inst := range insts {
 			deletedInstances = append(deletedInstances, inst.UUID)
@@ -243,7 +302,7 @@ func (s *Store) DeleteDeployment(id uint) error {
 		return appendAuditEventTx(tx, &AuditEvent{TenantID: deletedTenantID, ActorTenantID: deletedTenantID, Action: "deployment.delete", ResourceType: "deployment", ResourceID: fmt.Sprint(id), ResultCode: "OK"})
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.publishDeletedDeployments([]uint{id}, scopedKeys)
 	for _, ev := range removals {
@@ -252,7 +311,7 @@ func (s *Store) DeleteDeployment(id uint) error {
 	for _, uuid := range deletedInstances {
 		s.Bus.PublishChange("instance", uuid, "deleted")
 	}
-	return nil
+	return cleanupNodes, nil
 }
 
 // UpdateDeploymentLaunchConfig rewrites the three columns that together are a

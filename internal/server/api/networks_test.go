@@ -49,6 +49,26 @@ func (n *networkAPI) do(token, method, path, body string) (int, map[string]any) 
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if token == n.admin && method == http.MethodPut && strings.HasPrefix(path, "/api/v1/nodes/") && strings.HasSuffix(path, "/management-roles") {
+		uuid := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/nodes/"), "/management-roles")
+		proof := issueTestPlatformCapability(n.t, n.router, token, map[string]any{"action": auth.PlatformNodeManagementWrite, "target_node_uuid": uuid, "reason": "configure node management roles"})
+		req.Header.Set("X-Aiseed-Platform-Capability", proof)
+		req.Header.Set("X-Aiseed-Access-Reason", "configure node management roles")
+		req.Header.Set("X-Correlation-ID", "network-management-test")
+	}
+	if token == n.admin && method == http.MethodPut && strings.HasPrefix(path, "/api/v1/nodes/") && strings.HasSuffix(path, "/labels") {
+		uuid := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/nodes/"), "/labels")
+		proof := issueTestPlatformCapability(n.t, n.router, token, map[string]any{"action": auth.PlatformNodeSchedulingWrite, "target_node_uuid": uuid, "reason": "update node labels"})
+		req.Header.Set("X-Aiseed-Platform-Capability", proof)
+		req.Header.Set("X-Aiseed-Access-Reason", "update node labels")
+		req.Header.Set("X-Correlation-ID", "network-management-test")
+	}
+	if token == n.admin && method == http.MethodPatch && path == "/api/v1/nodes/management-roles" {
+		proof := issueTestPlatformCapability(n.t, n.router, token, map[string]any{"action": auth.PlatformNodeManagementBatchWrite, "target_tenant_id": 0, "reason": "configure node management roles in batch"})
+		req.Header.Set("X-Aiseed-Platform-Capability", proof)
+		req.Header.Set("X-Aiseed-Access-Reason", "configure node management roles in batch")
+		req.Header.Set("X-Correlation-ID", "network-management-test")
+	}
 	rec := httptest.NewRecorder()
 	n.router.ServeHTTP(rec, req)
 	var out map[string]any

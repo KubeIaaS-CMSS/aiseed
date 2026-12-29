@@ -1,0 +1,42 @@
+{
+  "contract": "aiseed/assistant/node-diagnostics-authorization",
+  "locale": "en",
+  "evidence": [
+    {
+      "layer": "persistence",
+      "node": "c709121d082d9c44ec0af37629ba6895",
+      "configuration": 1
+    },
+    {
+      "layer": "ui",
+      "blank_reason_disabled": true,
+      "cancel_sent_post": false
+    },
+    {
+      "layer": "request",
+      "action": "node.doctor.read",
+      "grant_status": 201,
+      "ask_status": 200,
+      "same_node_and_proof": true
+    },
+    {
+      "layer": "cleanup",
+      "server_exited": true
+    }
+  ],
+  "status": "PASS",
+  "test_sha256": "2ed3f2919735c5f0fd0d2b48848bb3ea65d7f47527cd0c7baf4de1eae1a727cf",
+  "coverage_manifest_sha256": "bac73ba2211c4280385235be0ace7e9a9ee968bac37da3cd012e920cd087ca11",
+  "binary_sha256": "6947f162a1f2d01344108be62dc6ae4729987c12930b9d691cd573244ee2ee82",
+  "missing": [
+    "N/A: Enrolled node has no running agent; this scenario verifies authorization and the browser request. Host execution and the tool response are not asserted."
+  ],
+  "health": {
+    "status": "ok",
+    "version": "173f01e7-dirty",
+    "edition": "community",
+    "nodes": 0,
+    "sessions": 0
+  },
+  "browser_version": "158.0.8127.88"
+}

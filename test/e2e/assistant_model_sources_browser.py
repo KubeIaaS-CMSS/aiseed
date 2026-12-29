@@ -18,6 +18,51 @@ from tenant_switch_boundary import (
 )
 
 
+def verify_no_disclosure(page, server_log, log_offset, responses, credentials, engine_port):
+    # Compare inside Chrome and return only a verdict, never storage contents.
+    endpoint = rf'(?:127\.0\.0\.1|localhost|\[::1\]):{engine_port}(?!\d)'
+    forbidden = [re.escape(value) for value in credentials] + [endpoint]
+    storage = page.evaluate("""async (patterns) => {
+        const contains = (value) => patterns.some((pattern) => new RegExp(pattern).test(JSON.stringify(value)));
+        const result = {
+            localStorage: !contains(Object.entries(localStorage)),
+            sessionStorage: !contains(Object.entries(sessionStorage)),
+            indexedDB: true,
+        };
+        const request = (operation) => new Promise((resolve, reject) => {
+            operation.onsuccess = () => resolve(operation.result);
+            operation.onerror = () => reject(operation.error);
+        });
+        for (const {name} of await indexedDB.databases()) {
+            const db = await request(indexedDB.open(name));
+            try {
+                for (const store of db.objectStoreNames) {
+                    const rows = await request(db.transaction(store).objectStore(store).getAll());
+                    if (contains(rows)) result.indexedDB = false;
+                }
+            } finally {
+                db.close();
+            }
+        }
+        return result;
+    }""", forbidden)
+    check(all(storage.values()), "assistant credentials or internal endpoint were persisted in browser storage")
+    check(not any(re.search(pattern, response) for response in responses for pattern in forbidden),
+          "assistant response disclosed credentials or the internal endpoint")
+    with server_log.open("rb") as log:
+        log.seek(log_offset)
+        emitted = log.read().decode(errors="replace")
+    check(not any(value in emitted for value in credentials), "server log contained an assistant credential")
+    # The complete server log can contain endpoint details for node/runtime
+    # operations. In the window under test only assistant log entries apply.
+    check(not any(re.search(endpoint, line) for line in emitted.splitlines()
+                  if re.search(r'\b(?:assistant|aihelper)\b|/api/v1/ai/', line, re.IGNORECASE)),
+          "assistant server log contained the internal endpoint")
+    return {"layer": "authorization", "response_disclosure_absent": True,
+            "credential_in_server_log_absent": True, "internal_endpoint_in_assistant_log_absent": True,
+            "browser_storage_disclosure_absent": sorted(storage)}
+
+
 def test_assistant_sources(page, context, server, artifacts, report, locale, data, token, holder, case):
     settings = json.loads((ROOT / 'ui/src/i18n/locales' / locale / 'settings.json').read_text())
     assistant = json.loads((ROOT / 'ui/src/i18n/locales' / locale / 'ai.json').read_text())
@@ -75,10 +120,14 @@ def test_assistant_sources(page, context, server, artifacts, report, locale, dat
 
     context.add_init_script('localStorage.setItem("aiseed.locale", ' + json.dumps(locale) + ');')
     login(page, server.base, context, artifacts, landing=settings_path, locale=locale)
+    server_log = server.work / 'server.log'
+    log_offset = server_log.stat().st_size
     try:
         config_id = provision_config()
         report['owned_assistant_config_id'] = config_id
         initial = fixture.ready(page, server, token, report, deployment, 1)
+        engine_port = int(fixture.current(initial)[0]['api_port'])
+        check(0 < engine_port < 65536, 'fixture did not report an engine port')
         report['step'] = 'edit external assistant configuration in integrations'
         page.reload(wait_until='domcontentloaded', timeout=TIMEOUT_MS)
         row = page.get_by_role('row').filter(has_text=config_name)
@@ -91,6 +140,7 @@ def test_assistant_sources(page, context, server, artifacts, report, locale, dat
         candidates = loading.value
         check(candidates.status == 200, 'inference candidates could not be read')
         rows = candidates.json()['items']
+        candidate_document = json.dumps(rows)
         check(len(rows) == 1 and rows[0]['deployment_id'] == deployment and rows[0]['served_name'] == served
               and not (disclosure_fields | {'base_url'}).intersection(rows[0]), 'candidate list differs from the ready deployment')
         expect(dialog.get_by_label(labels['upstreamKey'], exact=True)).to_have_count(0)
@@ -127,6 +177,8 @@ def test_assistant_sources(page, context, server, artifacts, report, locale, dat
         expect(panel.get_by_text('hello from fake-engine', exact=True)).to_be_visible()
         stream = reply.text()
         check('event: done\n' in stream and 'event: error\n' not in stream, 'engine completion did not finish')
+        internal_responses = [candidate_document, json.dumps(configs), stream]
+        verify_no_disclosure(page, server_log, log_offset, internal_responses, (key, unsaved_key), engine_port)
         report['evidence'].append({'layer': 'runtime', 'deployment_id': deployment, 'browser_stream_completed': True})
 
         report['step'] = 'verify a different tenant cannot pick or bind the deployment'
@@ -260,6 +312,8 @@ def test_assistant_sources(page, context, server, artifacts, report, locale, dat
             check(len(requests) == 1 and requests[0]['kind'] == 'direct' and not requests[0]['errors']
                   and requests[0]['authorization'] == f'Bearer {external_key}',
                   'outbound model did not receive exactly one authorized request for the new question')
+            report['evidence'].append(verify_no_disclosure(page, server_log, log_offset,
+                internal_responses + [json.dumps(configs), stream], (key, unsaved_key, external_key), engine_port))
             report['evidence'].extend([{'layer': 'persistence', 'external_restored': True, 'config_id': config_id},
                                        {'layer': 'runtime', 'external_stream_completed': True, 'outbound_requests': 1}])
     finally:

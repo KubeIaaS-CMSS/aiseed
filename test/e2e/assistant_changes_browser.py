@@ -24,6 +24,7 @@ from local_browser_fixture import Artifacts, LocalServer, ROOT, digest, http
 from platform_token_read_revoke import check
 from platform_token_options import priority_classes
 from playwright.sync_api import expect, sync_playwright
+from tenant_switch_boundary import COOKIE, SWITCH, TENANTS, create_second_tenant, get_json, session_cookie, source_revision
 
 CLASSES = '/api/v1/priority-classes'
 
@@ -173,10 +174,12 @@ def run(args):
               'scope': 'real browser/server/SQLite; strict external LLM fixture; priority-class management only',
               'not_covered': ['deployment creation/start/stop/scaling and agent execution', 'complete component inventory', 'approval expiry after five minutes'],
               'remaining_resources': [], 'fixture_negative_cases': fixture_selftest()}
+    revision = source_revision(ROOT)
     report.update({
         'contract': 'aiseed/assistant-controlled-changes', 'lane': 'local-real-server-sqlite',
-        'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-        'working_tree': 'dirty' if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT) else 'clean',
+        'source_sha': revision,
+        'working_tree': 'unversioned' if revision == 'working-tree' else (
+            'dirty' if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT) else 'clean'),
         'test_sha256': digest(Path(__file__)), 'fixture_version': 1,
         'timezone': 'Asia/Shanghai', 'retries': 0, 'command': [sys.executable, *sys.argv],
         'private_state_retention': 'seven days; remove only this run directory after diagnosis',
@@ -288,6 +291,31 @@ def run(args):
         check(card['results'] == [{'status': 'failed', 'http_status': 404}, {'status': 'skipped'}], 'failure did not stop later changes'); present(name, False)
         ask('forbidden', 'auto_all', [{'method': 'POST', 'path': '/api/v1/platform-tokens', 'body': {'name': 'forbidden', 'scope': 'all_write'}, 'reason': 'Probe forbidden credential creation'}], 'denied')
         check(context.request.get('/api/v1/platform-tokens').json()['items'] == [], 'forbidden credential action wrote a token')
+
+        action, name = planned_create('tenant-switch')
+        card = ask('tenant-switch', 'confirm', [action], 'pending')
+        present(name, False)
+        tenant_a = get_json(context.request, server.base, TENANTS)['active_tenant_id']
+        tenant_b = create_second_tenant(context.request, server.base, 'confirm-' + run_id.lower(), artifacts)
+        cookie_a = session_cookie(context, artifacts)
+        switched = context.request.post(SWITCH, data={'tenant_id': tenant_b})
+        check(switched.status == 200 and switched.json()['tenant_id'] == tenant_b, 'could not switch for card rejection')
+        session_cookie(context, artifacts)
+        path = '/api/v1/ai/changes/' + card['id'] + '/decision'
+        refused = context.request.post(path, data={'decision': 'confirm'})
+        check(refused.status == 409 and refused.json()['code'] == 'AI_CHANGE_UNAVAILABLE',
+              'a different tenant could use the confirmation card')
+        stale = playwright.request.new_context(base_url=server.base, extra_http_headers={'Cookie': f'{COOKIE}={cookie_a}'})
+        try:
+            stale_status = stale.post(path, data={'decision': 'confirm'}).status
+            check(stale_status == 401, 'the invalidated session could still confirm a card')
+        finally:
+            stale.dispose()
+        present(name, False)
+        switched = context.request.post(SWITCH, data={'tenant_id': tenant_a})
+        check(switched.status == 200, 'could not restore the original tenant')
+        session_cookie(context, artifacts)
+        report['evidence'][-1]['cross_tenant_decision'] = {'status': refused.status, 'old_cookie_status': stale_status, 'write_applied': False}
         check(fixture.errors == [] and errors == [], 'fixture/browser errors')
         report['browser_errors'] = errors; report['business_complete'] = True
         # Observe persistence after reload through the page and independent API.

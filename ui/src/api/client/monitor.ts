@@ -6,6 +6,7 @@ import { getJSON, type List } from "../http";
 import { monitorSeriesURL, type MonitorDeployment, type MonitorDeploymentSignals, type MonitorMetricSeriesInfo, type MonitorOverview, type MonitorSeries, type MonitorSeriesParams } from "../monitor";
 
 export const monitorApi = {
+  traceLink: () => getJSON<{ trace_link: string }>("/api/v1/monitor/trace-link"),
   monitorOverview: (range: MonitorRange, attention?: string) =>
     getJSON<MonitorOverview>(
       `/api/v1/monitor/overview?${new URLSearchParams({ ...rangeParams(range), ...(attention ? { attention } : {}) })}`,

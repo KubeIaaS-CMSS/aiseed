@@ -40,7 +40,11 @@ func TestPutNodeServerURL(t *testing.T) {
 	router := Router(Deps{Store: st, AuthSigner: signer, NodeRuntime: runtime})
 	put := func(token, uuid, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+uuid+"/server-url", strings.NewReader(body))
+		path := "/api/v1/nodes/" + uuid + "/server-url"
+		if token == admin {
+			return platformTestNodeOperation(t, router, token, auth.PlatformNodeAddressWrite, uuid, http.MethodPut, path, body)
+		}
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)

@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
+	"aiseed.ai/aiseed/internal/testenv/apiwire"
 )
 
 // The gateway, records and OTLP sender share the same assembled App across
@@ -52,6 +54,9 @@ func TestRestartedAppRetainsRequestHistoryAndQuality(t *testing.T) {
 	exportBody, _ := json.Marshal(map[string]any{"enabled": true, "endpoint": collectorServer.URL, "sample_ratio": 1})
 	exportReq, _ := http.NewRequest(http.MethodPut, env.URL()+"/api/v1/telemetry/export", strings.NewReader(string(exportBody)))
 	exportReq.Header.Set("Content-Type", "application/json")
+	if err := apiwire.AuthorizePlatformOperation(api.Client, env.URL(), api.Token, auth.PlatformTelemetryWrite, "verify telemetry history across restart", exportReq); err != nil {
+		t.Fatal(err)
+	}
 	exportResponse, err := api.Do(exportReq)
 	if err != nil {
 		t.Fatal(err)

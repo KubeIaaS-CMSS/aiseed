@@ -47,6 +47,9 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 			if err := tx.First(&existing, existing.ID).Error; err != nil {
 				return err
 			}
+			if err := syncModelFileQuotaTx(tx, &existing); err != nil {
+				return err
+			}
 			result, reason = &existing, "upsert"
 			return nil
 		}
@@ -58,6 +61,9 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 		}
 		if err := tx.Create(mf).Error; err != nil {
 			return modelFilePathWriteError(tx, ref, mf.Path, err)
+		}
+		if err := syncModelFileQuotaTx(tx, mf); err != nil {
+			return err
 		}
 		return nil
 	})

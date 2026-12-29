@@ -220,6 +220,43 @@ class LocalServer:
             raise RuntimeError(f"isolated server health returned {code}")
         return health
 
+    def restart(self, *, crash=False):
+        """Replace the server using the same data and port, optionally without shutdown."""
+        if self.process is None or self.process.poll() is not None:
+            raise RuntimeError("cannot restart a server that is not running")
+        old_pid = self.process.pid
+        args = list(self.process.args)
+        if crash:
+            self.process.kill()
+        else:
+            self.process.terminate()
+        self.process.wait(timeout=30)
+        if self.reader:
+            self.reader.join(timeout=10)
+        self.process = subprocess.Popen(args, cwd=ROOT,
+            env={**os.environ, **self.env_overrides, "AISEED_ADMIN_PASSWORD": ADMIN_PASSWORD},
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        ready = threading.Event()
+        listening = []
+
+        def collect():
+            with (self.work / "server-after-restart.log").open("w") as log:
+                for line in self.process.stdout:
+                    log.write(line); log.flush()
+                    if 'msg="server listening"' in line:
+                        listening.append(True); ready.set()
+            ready.set()
+
+        self.reader = threading.Thread(target=collect, daemon=True)
+        self.reader.start()
+        if not ready.wait(40) or not listening or self.process.poll() is not None:
+            raise RuntimeError("isolated server failed restart readiness; inspect private/server-after-restart.log")
+        code, _ = http(self.base, "GET", "/healthz")
+        if code != 200:
+            raise RuntimeError(f"restarted isolated server health returned {code}")
+        return {"before": old_pid, "after": self.process.pid,
+                "signal": "SIGKILL" if crash else "SIGTERM"}
+
     def stop(self):
         if self.process and self.process.poll() is None:
             self.process.terminate()

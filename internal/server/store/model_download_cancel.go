@@ -91,14 +91,23 @@ func (mf *ModelFile) WithdrawnWithService() bool {
 // since observed was read is ErrModelDownloadInactive.
 func (s *Store) ResumeWithdrawnDownload(observed *ModelFile, deploymentID uint) (*ModelFile, error) {
 	updates := transferReset(observed.Path, proto.MFPending, proto.ModelAcquireAuto, map[string]any{"download_deployment_id": deploymentID, "rate_limit": 0})
-	result := s.db.Model(&ModelFile{}).
-		Where("id = ? AND state = ? AND transfer_id = ? AND download_deployment_id <> 0", observed.ID, proto.MFCanceled, observed.TransferID).
-		Updates(updates)
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return nil, ErrModelDownloadInactive
+	var row ModelFile
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&ModelFile{}).
+			Where("id = ? AND state = ? AND transfer_id = ? AND download_deployment_id <> 0", observed.ID, proto.MFCanceled, observed.TransferID).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrModelDownloadInactive
+		}
+		if err := tx.First(&row, observed.ID).Error; err != nil {
+			return err
+		}
+		return syncModelFileQuotaTx(tx, &row)
+	}); err != nil {
+		return nil, err
 	}
 	s.publishModelFile(observed.ID, proto.MFPending)
 	return s.ModelFileByID(observed.ID)

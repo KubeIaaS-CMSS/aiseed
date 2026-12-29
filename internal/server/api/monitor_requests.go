@@ -17,6 +17,16 @@ import (
 // for a request query it refuses (an unknown cursor or result name).
 var ErrMonitorRequestsQueryInvalid = errors.New("monitor requests query invalid")
 
+// monitorTraceLink exposes only the tenant-safe trace URL template. The
+// collector endpoint, headers and exporter status remain platform-only.
+func (a *apiHandlers) monitorTraceLink(w http.ResponseWriter, r *http.Request) {
+	link := ""
+	if a.d.Telemetry != nil {
+		link = a.d.Telemetry.PublicTraceLink()
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"trace_link": link})
+}
+
 // monitorRequests serves GET /api/v1/monitor/deployments/{id}/requests: the
 // deployment's in-flight requests (view=live) or its finished ones within
 // range, or from..to (view=history, paged by cursor). key narrows to one API
@@ -201,7 +211,8 @@ func (a *apiHandlers) monitorLatency(w http.ResponseWriter, r *http.Request) {
 
 // monitorDistributions serves GET /api/v1/monitor/distributions: the input /
 // output and uncached-input / first-token distributions of the requests
-// finished within range, of one deployment or (without deployment) all.
+// finished within range, of one deployment or (without deployment) all
+// deployments visible to the active tenant.
 func (a *apiHandlers) monitorDistributions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	svc, rng, ok := a.monitorWindow(w, r)

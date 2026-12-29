@@ -1412,6 +1412,8 @@ var migrations = []migration{
 	{Version: 283, Name: "tenant_local_accounts", Apply: migrateTenantLocalAccounts},
 	{Version: 284, Name: "local_account_login_status", Apply: migrateLocalAccountLoginStatus},
 	{Version: 285, Name: "tenant_invitations", Apply: migrateTenantInvitations},
+	{Version: 286, Name: "deployment_grant_drain", Apply: migrateDeploymentGrantDrain},
+	{Version: 287, Name: "instance_grant_drain_started_at", Apply: migrateInstanceGrantDrain},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

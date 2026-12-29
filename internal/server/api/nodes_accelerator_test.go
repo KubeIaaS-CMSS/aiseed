@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"aiseed.ai/aiseed/internal/proto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/bus"
 	"aiseed.ai/aiseed/internal/server/store"
 )
@@ -75,7 +76,11 @@ func (a *acceleratorAPI) do(token, method, path, body string) (int, map[string]a
 }
 
 func (a *acceleratorAPI) patch(uuid, body string) (int, map[string]any, string) {
-	return a.do(a.token, http.MethodPatch, "/api/v1/nodes/"+uuid+"/accelerator", body)
+	a.t.Helper()
+	rec := platformTestNodeOperation(a.t, a.router, a.token, auth.PlatformNodeSchedulingWrite, uuid, http.MethodPatch, "/api/v1/nodes/"+uuid+"/accelerator", body)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out, rec.Body.String()
 }
 
 func (a *acceleratorAPI) stored(uuid string) string {

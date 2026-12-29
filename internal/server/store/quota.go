@@ -27,11 +27,27 @@ func (e *QuotaExceededError) Error() string {
 }
 
 var ErrTenantQuotaDimension = errors.New("unsupported tenant quota dimension")
+var ErrTenantQuotaReleasing = errors.New("tenant quota reservation is releasing")
+
+const tenantQuotaReservationTTL = 30 * time.Minute
+
+// Durable owners converge through their lifecycle or recovery scan. A lease
+// must never reclaim their reserved bytes merely because a process was quiet
+// for thirty minutes.
+const TenantRequestQuotaResourceType = "proxy_request"
+
+func reservationExpiry(resourceType string, now time.Time) *time.Time {
+	if resourceType != TenantRequestQuotaResourceType {
+		return nil
+	}
+	expires := now.Add(tenantQuotaReservationTTL)
+	return &expires
+}
 
 // tenantQuotaDimensions lists the limits with an enforcing reservation path.
 func tenantQuotaDimensions() []string {
 	return []string{QuotaBatchBenchmarkConcurrency, QuotaBenchmarkGPUs, QuotaCPUMilliCores, QuotaDeployments,
-		QuotaGPUCards, QuotaGPUMemoryBytes, QuotaInstances, QuotaMemoryBytes}
+		QuotaGPUCards, QuotaGPUMemoryBytes, QuotaInstances, QuotaMemoryBytes, QuotaModelStorageBytes, QuotaConcurrentRequest}
 }
 
 // SetTenantQuota creates or updates one tenant hard limit. A zero limit means
@@ -51,6 +67,13 @@ func (s *Store) SetTenantQuota(tenantID uint, dimension string, limit int64, upd
 		}
 		var row TenantQuotaPolicy
 		err := tx.Where("tenant_id = ? AND dimension = ?", tenantID, dimension).First(&row).Error
+		if err == nil || errors.Is(err, gorm.ErrRecordNotFound) {
+			if dimension == QuotaModelStorageBytes && row.Limit == 0 && limit > 0 {
+				if err := backfillModelFileQuotaTx(tx, tenantID); err != nil {
+					return err
+				}
+			}
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			if err := tx.Create(&TenantQuotaPolicy{TenantID: tenantID, Dimension: dimension, Limit: limit, UpdatedBy: updatedBy}).Error; err != nil {
 				return err
@@ -135,7 +158,13 @@ func (s *Store) ReserveTenantResources(tenantID uint, resourceType string, resou
 		return ErrNotFound
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		return reserveTenantResourcesTx(tx, tenantID, resourceType, resourceID, amounts, time.Now().UTC())
+		now := time.Now().UTC()
+		if err := reserveTenantResourcesTx(tx, tenantID, resourceType, resourceID, amounts, now); err != nil {
+			return err
+		}
+		return tx.Model(&TenantQuotaReservation{}).
+			Where("tenant_id = ? AND resource_type = ? AND resource_id = ? AND state = ?", tenantID, resourceType, resourceID, QuotaReservationRunning).
+			Updates(map[string]any{"expires_at": nil, "updated_at": now}).Error
 	})
 }
 
@@ -154,7 +183,8 @@ func (s *Store) ReserveTenantResourcesPending(tenantID uint, resourceType string
 		return ErrNotFound
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		return reserveTenantResourcesTxState(tx, tenantID, resourceType, resourceID, amounts, time.Now().UTC(), QuotaReservationReserved)
+		now := time.Now().UTC()
+		return reserveTenantResourcesTxState(tx, tenantID, resourceType, resourceID, amounts, now, QuotaReservationReserved)
 	})
 }
 
@@ -200,7 +230,13 @@ func reconcileReservationsTx(tx *gorm.DB, tenantID uint, resourceType string, re
 		desired[dim] = amount
 	}
 	for _, r := range active {
-		if _, ok := current[r.Dimension]; ok || r.Amount <= 0 || (r.State != QuotaReservationRunning && r.State != QuotaReservationReserved) {
+		if _, ok := current[r.Dimension]; ok || r.Amount <= 0 {
+			return errors.New("inconsistent active quota reservation")
+		}
+		if r.State == QuotaReservationReleasing {
+			return ErrTenantQuotaReleasing
+		}
+		if r.State != QuotaReservationRunning && r.State != QuotaReservationReserved {
 			return errors.New("inconsistent active quota reservation")
 		}
 		current[r.Dimension] = r
@@ -223,6 +259,9 @@ func reconcileReservationsTx(tx *gorm.DB, tenantID uint, resourceType string, re
 		}
 		if old.ID == 0 {
 			row := TenantQuotaReservation{TenantID: tenantID, Dimension: dim, ResourceType: resourceType, ResourceID: resourceID, Amount: amount, State: targetState, CreatedAt: now, UpdatedAt: now}
+			if targetState == QuotaReservationReserved {
+				row.ExpiresAt = reservationExpiry(resourceType, now)
+			}
 			if err := tx.Create(&row).Error; err != nil {
 				return err
 			}
@@ -232,6 +271,11 @@ func reconcileReservationsTx(tx *gorm.DB, tenantID uint, resourceType string, re
 		if amount > 0 {
 			changes["amount"] = amount
 			changes["state"] = targetState
+			if targetState == QuotaReservationReserved {
+				changes["expires_at"] = reservationExpiry(resourceType, now)
+			} else {
+				changes["expires_at"] = nil
+			}
 		}
 		if err := tx.Model(&old).Updates(changes).Error; err != nil {
 			return err
@@ -296,7 +340,13 @@ func adjustQuotaUsageTx(tx *gorm.DB, tenantID uint, dim string, old TenantQuotaR
 
 func (s *Store) PromoteTenantReservations(tenantID uint, resourceType string, resourceID uint) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		return promoteTenantReservationsTx(tx, tenantID, resourceType, resourceID, time.Now().UTC())
+		now := time.Now().UTC()
+		if err := promoteTenantReservationsTx(tx, tenantID, resourceType, resourceID, now); err != nil {
+			return err
+		}
+		return tx.Model(&TenantQuotaReservation{}).
+			Where("tenant_id = ? AND resource_type = ? AND resource_id = ? AND state = ?", tenantID, resourceType, resourceID, QuotaReservationRunning).
+			Updates(map[string]any{"expires_at": nil, "updated_at": now}).Error
 	})
 }
 
@@ -304,12 +354,221 @@ func promoteTenantReservationsTx(tx *gorm.DB, tenantID uint, resourceType string
 	return reconcileReservationsTx(tx, tenantID, resourceType, resourceID, nil, QuotaReservationRunning, now, true)
 }
 
+// BeginTenantReservationRelease marks a reservation as releasing while it is
+// still counted against the tenant. Running usage is moved into the reserved
+// bucket so completion can release it without adding another origin column.
+func (s *Store) BeginTenantReservationRelease(tenantID uint, resourceType string, resourceID uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return beginTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, time.Now().UTC())
+	})
+}
+
+func beginTenantReservationReleaseTx(tx *gorm.DB, tenantID uint, resourceType string, resourceID uint, now time.Time) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	if resourceID == 0 || resourceType == "" {
+		return ErrNotFound
+	}
+	if _, err := lockQuotaTenant(tx, tenantID); err != nil {
+		return err
+	}
+	var rows []TenantQuotaReservation
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND resource_type = ? AND resource_id = ? AND state IN ?", tenantID, resourceType, resourceID, []string{QuotaReservationReserved, QuotaReservationRunning}).Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.State == QuotaReservationRunning {
+			var usage TenantQuotaUsage
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND dimension = ?", tenantID, row.Dimension).First(&usage).Error; err != nil {
+				return err
+			}
+			if usage.Running < row.Amount || usage.Reserved > math.MaxInt64-row.Amount {
+				return errors.New("quota usage below active reservation")
+			}
+			result := tx.Model(&usage).Where("reserved = ? AND running = ?", usage.Reserved, usage.Running).
+				Updates(map[string]any{"reserved": usage.Reserved + row.Amount, "running": usage.Running - row.Amount, "updated_at": now})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return ErrStateChanged
+			}
+		}
+		if err := tx.Model(&row).Updates(map[string]any{"state": QuotaReservationReleasing, "expires_at": nil, "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CompleteTenantReservationRelease finishes physical cleanup and removes the
+// reservation's amount from usage. Repeating it is a no-op.
+func (s *Store) CompleteTenantReservationRelease(tenantID uint, resourceType string, resourceID uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return completeTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, time.Now().UTC())
+	})
+}
+
+func completeTenantReservationReleaseTx(tx *gorm.DB, tenantID uint, resourceType string, resourceID uint, now time.Time) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	if resourceID == 0 || resourceType == "" {
+		return ErrNotFound
+	}
+	if _, err := lockQuotaTenant(tx, tenantID); err != nil {
+		return err
+	}
+	var rows []TenantQuotaReservation
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND resource_type = ? AND resource_id = ? AND state = ?", tenantID, resourceType, resourceID, QuotaReservationReleasing).Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		var usage TenantQuotaUsage
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND dimension = ?", tenantID, row.Dimension).First(&usage).Error; err != nil {
+			return err
+		}
+		if usage.Reserved < row.Amount {
+			return errors.New("quota usage below releasing reservation")
+		}
+		result := tx.Model(&usage).Where("reserved = ? AND running = ?", usage.Reserved, usage.Running).
+			Updates(map[string]any{"reserved": usage.Reserved - row.Amount, "updated_at": now})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrStateChanged
+		}
+		if err := tx.Model(&row).Updates(map[string]any{"state": QuotaReservationReleased, "expires_at": nil, "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) ReleaseTenantReservations(tenantID uint, resourceType string, resourceID uint) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		return releaseTenantReservationsTx(tx, tenantID, resourceType, resourceID, time.Now().UTC())
+		now := time.Now().UTC()
+		if err := beginTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, now); err != nil {
+			return err
+		}
+		return completeTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, now)
+	})
+}
+
+// RenewTenantReservations extends the lease of pending reservations owned by
+// one operation. Pending reservations are used for work whose completion is
+// observed asynchronously; renewing keeps a long-running request or transfer
+// counted without allowing the recovery sweep to reclaim it prematurely.
+func (s *Store) RenewTenantReservations(tenantID uint, resourceType string, resourceID uint) error {
+	if tenantID == 0 {
+		return ErrTenantContextRequired
+	}
+	if resourceID == 0 || resourceType == "" {
+		return ErrNotFound
+	}
+	if resourceType != TenantRequestQuotaResourceType {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockQuotaTenant(tx, tenantID); err != nil {
+			return err
+		}
+		res := tx.Model(&TenantQuotaReservation{}).
+			Where("tenant_id = ? AND resource_type = ? AND resource_id = ? AND state = ?", tenantID, resourceType, resourceID, QuotaReservationReserved).
+			Where("expires_at > ?", now).
+			Updates(map[string]any{"expires_at": reservationExpiry(resourceType, now), "updated_at": now})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return ErrNotFound
+		}
+		return nil
 	})
 }
 
 func releaseTenantReservationsTx(tx *gorm.DB, tenantID uint, resourceType string, resourceID uint, now time.Time) error {
-	return reconcileReservationsTx(tx, tenantID, resourceType, resourceID, nil, QuotaReservationReleased, now, false)
+	if err := beginTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, now); err != nil {
+		return err
+	}
+	return completeTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, now)
+}
+
+// SweepExpiredTenantReservations releases pending reservations whose owner did
+// not complete the external operation before its lease expired. It is safe to
+// run repeatedly and after a process restart.
+func (s *Store) SweepExpiredTenantReservations(now time.Time) (int, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var keys []struct {
+		TenantID     uint
+		ResourceType string
+		ResourceID   uint
+	}
+	if err := s.reader().Model(&TenantQuotaReservation{}).
+		Select("tenant_id, resource_type, resource_id").
+		Where("resource_type = ? AND state = ? AND expires_at <= ?", TenantRequestQuotaResourceType, QuotaReservationReserved, now).
+		Group("tenant_id, resource_type, resource_id").Scan(&keys).Error; err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, key := range keys {
+		released := false
+		err := s.db.Transaction(func(tx *gorm.DB) error {
+			var err error
+			released, err = releaseExpiredTenantReservationTx(tx, key.TenantID, key.ResourceType, key.ResourceID, now)
+			return err
+		})
+		if err != nil {
+			return count, err
+		}
+		if released {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// releaseExpiredTenantReservationTx rechecks the complete owner state while
+// holding the tenant and reservation rows. A reservation can be promoted or
+// renewed after the sweep's candidate query; only an owner whose active rows
+// are all still expired pending reservations may be released.
+func releaseExpiredTenantReservationTx(tx *gorm.DB, tenantID uint, resourceType string, resourceID uint, now time.Time) (bool, error) {
+	if resourceType != TenantRequestQuotaResourceType {
+		return false, nil
+	}
+	if tenantID == 0 {
+		return false, ErrTenantContextRequired
+	}
+	if resourceID == 0 || resourceType == "" {
+		return false, ErrNotFound
+	}
+	if _, err := lockQuotaTenant(tx, tenantID); err != nil {
+		return false, err
+	}
+	var rows []TenantQuotaReservation
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND resource_type = ? AND resource_id = ? AND state <> ?", tenantID, resourceType, resourceID, QuotaReservationReleased).
+		Find(&rows).Error; err != nil {
+		return false, err
+	}
+	if len(rows) == 0 {
+		return false, nil
+	}
+	for _, row := range rows {
+		if row.State != QuotaReservationReserved || row.ExpiresAt == nil || row.ExpiresAt.After(now) {
+			return false, nil
+		}
+	}
+	if err := beginTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, now); err != nil {
+		return false, err
+	}
+	if err := completeTenantReservationReleaseTx(tx, tenantID, resourceType, resourceID, now); err != nil {
+		return false, err
+	}
+	return true, nil
 }

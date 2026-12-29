@@ -19,6 +19,7 @@ import (
 // fakeTelemetry records what it was asked and answers what it was told.
 type fakeTelemetry struct {
 	export     dto.TelemetryExport
+	publicLink string
 	updates    []dto.TelemetryExportUpdate
 	updateErr  error
 	tests      []dto.TelemetryExportUpdate
@@ -27,6 +28,8 @@ type fakeTelemetry struct {
 }
 
 func (f *fakeTelemetry) Export() dto.TelemetryExport { return f.export }
+
+func (f *fakeTelemetry) PublicTraceLink() string { return f.publicLink }
 
 func (f *fakeTelemetry) UpdateExport(u dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
 	f.updates = append(f.updates, u)
@@ -68,9 +71,11 @@ func TestTelemetryExportWireJSON(t *testing.T) {
 		Status: dto.TelemetryExportStatus{Active: true, TracesURL: "http://collector:4318/v1/traces", Exported: 10, Dropped: 1, Failed: 2,
 			Queued: 3, LastError: "collector answered 503", LastErrorAt: &at},
 	}}
-	r, _, _, viewer := telemetryRouter(t, fake)
-	// Any signed-in user reads it: the request view needs the trace link.
-	rec := telemetryCall(r, http.MethodGet, "/api/v1/telemetry/export", viewer, "")
+	r, _, admin, _ := telemetryRouter(t, fake)
+	readCapability := platformTestCapability(t, r, admin, auth.PlatformTelemetryRead, 0, "telemetry route test")
+	// Reading the export is a platform operation because the setting contains
+	// installation-wide trace routing and collector metadata.
+	rec := platformTestRequest(r, admin, readCapability, http.MethodGet, "/api/v1/telemetry/export", "", "telemetry route test")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 	}
@@ -87,12 +92,34 @@ func TestTelemetryExportWireJSON(t *testing.T) {
 	}
 }
 
+func TestMonitorTraceLinkDoesNotExposeTelemetrySettings(t *testing.T) {
+	fake := &fakeTelemetry{publicLink: "https://grafana.example/trace/{trace_id}", export: dto.TelemetryExport{
+		Enabled: true, Endpoint: "http://collector.internal:4318",
+		Headers:   []dto.TelemetryHeaderName{{Name: "Authorization"}},
+		TraceLink: "https://grafana.example/trace/{trace_id}#private",
+	}}
+	r, _, _, viewer := telemetryRouter(t, fake)
+	rec := telemetryCall(r, http.MethodGet, "/api/v1/monitor/trace-link", viewer, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("trace link status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"trace_link":"https://grafana.example/trace/{trace_id}"}` {
+		t.Fatalf("trace link body=%s", got)
+	}
+	fake.publicLink = ""
+	rec = telemetryCall(r, http.MethodGet, "/api/v1/monitor/trace-link", viewer, "")
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != `{"trace_link":""}` {
+		t.Fatalf("no public trace link status=%d body=%s", rec.Code, got)
+	}
+}
+
 func TestTelemetryExportUpdateAndTest(t *testing.T) {
 	fake := &fakeTelemetry{export: dto.TelemetryExport{Endpoint: "http://c", Headers: []dto.TelemetryHeaderName{}},
 		testResult: dto.TelemetryExportTest{OK: false, TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", TracesURL: "http://c/v1/traces", Error: "collector answered 401: bad token"}}
 	r, _, admin, _ := telemetryRouter(t, fake)
+	writeCapability := platformTestCapability(t, r, admin, auth.PlatformTelemetryWrite, 0, "telemetry route test")
 	body := `{"enabled":true,"endpoint":"http://c","headers":[{"name":"Authorization","value":"Bearer x"},{"name":"X-Scope-OrgID","value":null},{"name":"X-Kept"}],"sample_ratio":0.1,"trace_link":""}`
-	rec := telemetryCall(r, http.MethodPut, "/api/v1/telemetry/export", admin, body)
+	rec := platformTestRequest(r, admin, writeCapability, http.MethodPut, "/api/v1/telemetry/export", body, "telemetry route test")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"endpoint":"http://c"`) {
 		t.Fatalf("PUT %d %s", rec.Code, rec.Body.String())
 	}
@@ -103,7 +130,7 @@ func TestTelemetryExportUpdateAndTest(t *testing.T) {
 		t.Fatalf("update = %+v", fake.updates)
 	}
 	// A test answers 200 with what the collector said.
-	rec = telemetryCall(r, http.MethodPost, "/api/v1/telemetry/export/test", admin, `{"endpoint":"http://c"}`)
+	rec = platformTestRequest(r, admin, writeCapability, http.MethodPost, "/api/v1/telemetry/export/test", `{"endpoint":"http://c"}`, "telemetry route test")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"ok":false,"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","traces_url":"http://c/v1/traces","error":"collector answered 401: bad token"}` {
 		t.Fatalf("test %d %s", rec.Code, rec.Body.String())
 	}
@@ -115,6 +142,7 @@ func TestTelemetryExportUpdateAndTest(t *testing.T) {
 func TestTelemetryExportRefusals(t *testing.T) {
 	fake := &fakeTelemetry{}
 	r, _, admin, viewer := telemetryRouter(t, fake)
+	writeCapability := platformTestCapability(t, r, admin, auth.PlatformTelemetryWrite, 0, "telemetry refusal test")
 	for _, c := range []struct{ method, path string }{{http.MethodPut, "/api/v1/telemetry/export"}, {http.MethodPost, "/api/v1/telemetry/export/test"}} {
 		if rec := telemetryCall(r, c.method, c.path, "", "{}"); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without a token = %d", c.path, rec.Code)
@@ -123,7 +151,7 @@ func TestTelemetryExportRefusals(t *testing.T) {
 			t.Errorf("%s as a viewer = %d", c.path, rec.Code)
 		}
 		for _, bad := range []string{`{"enabled":"yes"}`, `{"endpointt":"x"}`, `not json`} {
-			if rec := telemetryCall(r, c.method, c.path, admin, bad); rec.Code != http.StatusBadRequest {
+			if rec := platformTestRequest(r, admin, writeCapability, c.method, c.path, bad, "telemetry refusal test"); rec.Code != http.StatusBadRequest {
 				t.Errorf("%s %s = %d", c.path, bad, rec.Code)
 			}
 		}
@@ -139,18 +167,24 @@ func TestTelemetryExportRefusals(t *testing.T) {
 	}
 	// The service's refusal is a product error; anything else a 500.
 	fake.updateErr = &TelemetryError{Code: ErrorTelemetryHeaderValueRequired, Fallback: "header X needs a value", Params: map[string]any{"name": "X"}}
-	rec := telemetryCall(r, http.MethodPut, "/api/v1/telemetry/export", admin, `{"headers":[{"name":"X"}]}`)
+	rec := platformTestRequest(r, admin, writeCapability, http.MethodPut, "/api/v1/telemetry/export", `{"headers":[{"name":"X"}]}`, "telemetry refusal test")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"TELEMETRY_HEADER_VALUE_REQUIRED"`) || !strings.Contains(rec.Body.String(), `"name":"X"`) {
 		t.Fatalf("refused update %d %s", rec.Code, rec.Body.String())
 	}
 	fake.testErr = errors.New("disk on fire")
-	if rec := telemetryCall(r, http.MethodPost, "/api/v1/telemetry/export/test", admin, `{}`); rec.Code != http.StatusInternalServerError {
+	if rec := platformTestRequest(r, admin, writeCapability, http.MethodPost, "/api/v1/telemetry/export/test", `{}`, "telemetry refusal test"); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("broken test = %d", rec.Code)
 	}
 	// Without the service the routes are not there.
 	bare, _, admin2, _ := telemetryRouter(t, nil)
+	readCapability := platformTestCapability(t, bare, admin2, auth.PlatformTelemetryRead, 0, "telemetry unavailable test")
+	writeCapability2 := platformTestCapability(t, bare, admin2, auth.PlatformTelemetryWrite, 0, "telemetry unavailable test")
 	for _, c := range []struct{ method, path string }{{http.MethodGet, "/api/v1/telemetry/export"}, {http.MethodPut, "/api/v1/telemetry/export"}, {http.MethodPost, "/api/v1/telemetry/export/test"}} {
-		if rec := telemetryCall(bare, c.method, c.path, admin2, "{}"); rec.Code != http.StatusNotFound {
+		capability := readCapability
+		if c.method != http.MethodGet {
+			capability = writeCapability2
+		}
+		if rec := platformTestRequest(bare, admin2, capability, c.method, c.path, "{}", "telemetry unavailable test"); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s without a service = %d", c.method, c.path, rec.Code)
 		}
 	}

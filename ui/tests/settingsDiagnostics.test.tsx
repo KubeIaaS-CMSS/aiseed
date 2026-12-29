@@ -6,7 +6,7 @@ import { createI18n } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
-const { i18n, locale } = await createI18n(["settings", "common"]);
+const { i18n, locale } = await createI18n(["settings", "common", "tenant"]);
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -34,6 +34,7 @@ const bundleLimits = { default_window_seconds: 3600, max_window_seconds: 604800,
 function stub({ role = "admin", debug, bundles }: { role?: string; debug?: () => DebugSessionState | Error; bundles?: () => DiagnosticsBundles | Error }) {
   const starts: DebugSessionStart[] = [];
   const bundleStarts: DiagnosticsBundleStart[] = [];
+  const downloads: [id: string, reason: string][] = [];
   let stops = 0;
   apiModule.api.me = (async () => ({ id: 1, username: role, role })) as typeof apiModule.api.me;
   apiModule.api.deployments = (async () => ({ items: [{ id: 7, name: "qwen-chat" }], total: 1 })) as unknown as typeof apiModule.api.deployments;
@@ -60,7 +61,11 @@ function stub({ role = "admin", debug, bundles }: { role?: string; debug?: () =>
     bundleStarts.push(body);
     return { id: "b1", requested_by: "admin", created_at: "", from: "", to: "", deployment_ids: [], instance_uuids: [], node_uuids: [], doctor: true, state: "running", size_bytes: 0, items: [] };
   };
-  return { starts, bundleStarts, stops: () => stops };
+  apiModule.api.downloadDiagnosticsBundle = async (id, reason) => {
+    downloads.push([id, reason]);
+    return new Blob(["diagnostics"]);
+  };
+  return { starts, bundleStarts, downloads, stops: () => stops };
 }
 
 function renderWith(node: React.ReactNode) {
@@ -73,6 +78,12 @@ async function confirm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "OK" }));
 }
 
+const accessReason = "verify platform diagnostics";
+
+async function enterReason(user: ReturnType<typeof userEvent.setup>, translator = i18n) {
+  await user.type(await screen.findByLabelText(translator.t("tenant:management.accessReason")), accessReason);
+}
+
 afterEach(() => {
   cleanup();
   Object.assign(apiModule.api, original);
@@ -82,6 +93,7 @@ after(() => closeChannels());
 test("an admin starts a debug collection with the server's defaults and the chosen deployment", async () => {
   const api = stub({});
   const user = renderWith(<DebugSessionCard />);
+  await enterReason(user);
   const duration = (await screen.findByRole("spinbutton", { name: d.debug.duration })) as HTMLInputElement;
   await waitFor(() => assert.equal(duration.value, "10"));
   assert.equal((screen.getByRole("spinbutton", { name: d.debug.size }) as HTMLInputElement).value, "10");
@@ -103,6 +115,7 @@ test("an open collection shows its nodes and stops", async () => {
   };
   const api = stub({ debug: () => ({ session, limits }) });
   const user = renderWith(<DebugSessionCard />);
+  await enterReason(user);
   assert.ok(await screen.findByText("gpu-02"));
   assert.ok(screen.getByText(d.debug.nodeReason.unsupported));
   assert.equal(screen.queryByRole("button", { name: d.debug.start }), null);
@@ -111,18 +124,20 @@ test("an open collection shows its nodes and stops", async () => {
   await waitFor(() => assert.equal(api.stops(), 1));
 });
 
-test("a member sees the collection but cannot start one; a load failure is said", async () => {
+test("a member cannot access debug collections; an administrator sees load failures", async () => {
   stub({ role: "member" });
   renderWith(<DebugSessionCard />);
   assert.ok(await screen.findByText(d.adminOnly));
   await waitFor(() => assert.equal((screen.getByRole("button", { name: d.debug.start }) as HTMLButtonElement).disabled, true));
+  assert.equal(screen.queryByLabelText(i18n.t("tenant:management.accessReason")), null);
   cleanup();
   stub({ debug: () => new APIError("DIAGNOSTICS_UNAVAILABLE", undefined, "no", 404) });
-  renderWith(<DebugSessionCard />);
+  const user = renderWith(<DebugSessionCard />);
+  await enterReason(user);
   assert.ok(await screen.findByText(/Diagnostics are not enabled on this server/));
 });
 
-test("collecting diagnostics sends the window and lists the archive to download", async () => {
+test("collecting diagnostics sends the window and downloads the named archive with the access reason", async (t) => {
   const ready = {
     id: "20261102-1", requested_by: "admin", created_at: "2026-11-02T10:00:00Z", finished_at: "2026-11-02T10:01:00Z",
     from: "2026-11-02T09:00:00Z", to: "2026-11-02T10:00:00Z", deployment_ids: [], instance_uuids: [], node_uuids: ["n1"], doctor: true,
@@ -137,6 +152,7 @@ test("collecting diagnostics sends the window and lists the archive to download"
   let list: DiagnosticsBundles = { bundles: [], limits: bundleLimits };
   const api = stub({ bundles: () => list });
   const user = renderWith(<DiagnosticsBundleCard />);
+  await enterReason(user);
   assert.ok(await screen.findByText(d.bundle.empty));
   await user.click(screen.getByRole("switch", { name: d.bundle.doctor }));
   await user.click(screen.getByRole("button", { name: d.bundle.start }));
@@ -149,11 +165,26 @@ test("collecting diagnostics sends the window and lists the archive to download"
 
   list = { bundles: [ready], limits: bundleLimits };
   cleanup();
-  renderWith(<DiagnosticsBundleCard />);
-  const download = await screen.findByRole("link", { name: new RegExp(d.bundle.download) });
-  assert.equal(download.getAttribute("href"), "/api/v1/diagnostics/bundles/20261102-1/download");
+  const downloadUser = renderWith(<DiagnosticsBundleCard />);
+  await enterReason(downloadUser);
+  const download = await screen.findByRole("button", { name: new RegExp(d.bundle.download) });
   assert.ok(screen.getByText(d.bundle.bundleState.ready));
-  await user.click(screen.getByRole("button", { name: /expand row/i }));
+  const oldCreateURL = URL.createObjectURL;
+  const oldRevokeURL = URL.revokeObjectURL;
+  const saved: string[] = [];
+  t.mock.method(window.HTMLAnchorElement.prototype, "click", function (this: HTMLAnchorElement) {
+    saved.push(this.download);
+  });
+  Object.assign(URL, { createObjectURL: () => "blob:diagnostics", revokeObjectURL: () => {} });
+  try {
+    await downloadUser.click(download);
+    await waitFor(() => assert.deepEqual(saved, ["aiseed-diagnostics-20261102-1.tar.gz"]));
+    assert.deepEqual(api.downloads, [["20261102-1", accessReason]]);
+  } finally {
+    URL.createObjectURL = oldCreateURL;
+    URL.revokeObjectURL = oldRevokeURL;
+  }
+  await downloadUser.click(screen.getByRole("button", { name: /expand row/i }));
   const row = async (path: string) => (await screen.findByText(path)).closest("tr")!;
   const c = locale.common as { checkStatus: Record<string, string>; apiError: Record<string, string> };
   // Each status reads differently; a skipped part is never shown as passed.
@@ -173,7 +204,7 @@ test("collecting diagnostics sends the window and lists the archive to download"
 });
 
 test("the collection's items read in Chinese from their codes", async () => {
-  const zh = await createI18n(["settings", "common"], "zh");
+  const zh = await createI18n(["settings", "common", "tenant"], "zh");
   const zc = zh.locale.common as { checkStatus: Record<string, string>; apiError: Record<string, string> };
   stub({ bundles: () => ({ bundles: [{
     id: "b9", requested_by: "admin", created_at: "2026-11-02T10:00:00Z", finished_at: "2026-11-02T10:01:00Z", from: "2026-11-02T09:00:00Z",
@@ -182,6 +213,7 @@ test("the collection's items read in Chinese from their codes", async () => {
   }], limits: bundleLimits }) });
   const user = userEvent.setup();
   render(<I18nextProvider i18n={zh.i18n}><DiagnosticsBundleCard /></I18nextProvider>);
+  await enterReason(user, zh.i18n);
   await user.click(await screen.findByRole("button", { name: /expand row|展开行/i }));
   const offline = (await screen.findByText("nodes/n2")).closest("tr")!;
   assert.ok(within(offline).getByText(zc.checkStatus.skip));
@@ -194,7 +226,8 @@ test("a running collection blocks another; a failed one says why", async () => {
     deployment_ids: [], instance_uuids: [], node_uuids: [], doctor: false, state: "failed", error: "disk full", size_bytes: 0, items: [],
   };
   stub({ bundles: () => ({ bundles: [{ ...failed, id: "b3", state: "running", error: undefined }, failed], limits: bundleLimits }) });
-  renderWith(<DiagnosticsBundleCard />);
+  const user = renderWith(<DiagnosticsBundleCard />);
+  await enterReason(user);
   assert.ok(await screen.findByText("disk full"));
   const busy = screen.getByRole("button", { name: new RegExp(d.bundle.running) }) as HTMLButtonElement;
   assert.ok(busy.className.includes("loading"));

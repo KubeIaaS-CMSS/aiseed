@@ -555,7 +555,7 @@
     "sampleRatio": "采样比例",
     "sampleRatioHelp": "只作用于网关自己新起的 trace；上游已经决定采样与否的 trace 照它的决定。平台自己的请求视图不受影响。",
     "traceLink": "Trace 链接",
-    "traceLinkHelp": "含 {trace_id} 的追踪系统地址，填了以后请求详情里的 trace id 可以直接打开。可留空。",
+    "traceLinkHelp": "可留空。此模板对已登录的租户可见，请勿在地址中填写凭据。",
     "test": "发送测试 span",
     "testHelp": "用当前填写的内容（不必先保存）发一个名为 aiseed test span 的 span。",
     "testOK": "Collector 已接收测试 span",

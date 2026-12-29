@@ -257,7 +257,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 		// The tunnel is already a single logical connection; keep it simple.
 		DisableKeepAlives: true,
 	}
-	p.transport = transport
+	p.transport = batchTenantTransport{proxy: p, base: transport}
 	p.rp = &httputil.ReverseProxy{
 		Director: func(r *http.Request) {
 			t := r.Context().Value(targetKey).(target)
@@ -271,7 +271,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 			setTraceHeaders(r.Context(), r.Header)
 		},
 		FlushInterval: -1,
-		Transport:     &retryTransport{base: transport, balancer: p.balancer, hub: p.hub, awake: p.awake, guard: p.guard, maxBody: maxBodyBytes},
+		Transport:     &retryTransport{base: p.transport, balancer: p.balancer, hub: p.hub, awake: p.awake, guard: p.guard, maxBody: maxBodyBytes},
 		BufferPool:    nil,
 		// ModifyResponse runs after the upstream status/headers arrive but before
 		// the body is copied. It records the declared framing and wraps the body
@@ -409,6 +409,29 @@ func (p *Proxy) AuthenticatedHandler() http.HandlerFunc {
 
 func (p *Proxy) serveAuthenticated(w http.ResponseWriter, r *http.Request) {
 	r = settleRequestID(r)
+	if rejection := p.checkBatchTenant(r); rejection != nil {
+		p.recordRejection(r, uxrecord.RejectionAdmission, rejection.code)
+		writeRefusal(w, r, rejection)
+		return
+	}
+	if caller, ok := uxrecord.CallerFrom(r.Context()); ok && caller.TenantID != 0 {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		release, err := p.admission.acquireTenantRequestQuota(p.store, caller.TenantID, cancel)
+		if err != nil {
+			if errors.Is(err, plane.ErrRequestQuotaExceeded) {
+				p.recordRejection(r, uxrecord.RejectionAdmission, ErrorTenantQuotaExceeded)
+				w.Header().Set("Retry-After", "1")
+				writeAPIError(w, r, ErrorTenantQuotaExceeded, nil)
+				return
+			}
+			p.log.Warn("tenant request quota admission failed", "tenant_id", caller.TenantID, "err", err)
+			writeAPIError(w, r, ErrorGatewayInternal, map[string]any{"detail": "tenant request quota admission failed"})
+			return
+		}
+		r = r.WithContext(ctx)
+		defer release()
+	}
 	if raw := strings.TrimSpace(r.Header.Get(internalDeploymentHeader)); raw != "" {
 		if id, err := strconv.ParseUint(raw, 10, 64); err == nil && id != 0 {
 			r = r.WithContext(withDeploymentID(r.Context(), uint(id)))

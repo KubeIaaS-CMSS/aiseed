@@ -20,6 +20,25 @@ import (
 
 func authedDo(t *testing.T, method, base, token, path string, body []byte) (*http.Response, []byte) {
 	t.Helper()
+	return processRequest(t, method, base, token, path, body, nil)
+}
+
+func nodeOperation(t *testing.T, method, base, token, path, node, action, reason string, body []byte) (*http.Response, []byte) {
+	t.Helper()
+	return processRequest(t, method, base, token, path, body, func(req *http.Request) error {
+		return apiwire.AuthorizeNodeOperation(processHTTPClient, base, token, action, node, reason, req)
+	})
+}
+
+func platformOperation(t *testing.T, method, base, token, path, action, reason string, body []byte) (*http.Response, []byte) {
+	t.Helper()
+	return processRequest(t, method, base, token, path, body, func(req *http.Request) error {
+		return apiwire.AuthorizePlatformOperation(processHTTPClient, base, token, action, reason, req)
+	})
+}
+
+func processRequest(t *testing.T, method, base, token, path string, body []byte, authorize func(*http.Request) error) (*http.Response, []byte) {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -30,6 +49,11 @@ func authedDo(t *testing.T, method, base, token, path string, body []byte) (*htt
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	if authorize != nil {
+		if err := authorize(req); err != nil {
+			t.Fatal(err)
+		}
+	}
 	resp, err := processHTTPClient.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)

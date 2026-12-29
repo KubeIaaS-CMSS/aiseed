@@ -129,7 +129,7 @@ func TestInternalRoutingFailuresAndUpstreamErrorsAreNotRejections(t *testing.T) 
 
 	// In-process traffic is not a public /v1 entry, so a route miss is not
 	// a rejection diagnostic.
-	reply := p.Do(t.Context(), uxrecord.Caller{Source: uxrecord.SourceBatch}, "/v1/chat/completions", []byte(`{"model":"nope"}`))
+	reply := p.Do(t.Context(), uxrecord.Caller{TenantID: proxyTestTenant(t, storeOf(p.store)), Source: uxrecord.SourceBatch}, "/v1/chat/completions", []byte(`{"model":"nope"}`))
 	if reply.Status != http.StatusNotFound {
 		t.Fatalf("in-process status = %d", reply.Status)
 	}

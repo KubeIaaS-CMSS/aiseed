@@ -49,6 +49,9 @@ func (s *Store) EnsureModelAcquisition(ref FileRef, path string, deploymentID ui
 		if err := tx.Create(&row).Error; err != nil {
 			return modelFilePathWriteError(tx, ref, path, err)
 		}
+		if err := syncModelFileQuotaTx(tx, &row); err != nil {
+			return err
+		}
 		created = true
 		return nil
 	})

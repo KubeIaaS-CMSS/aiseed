@@ -1,9 +1,12 @@
 package proxy
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"aiseed.ai/aiseed/internal/server/proxy/plane"
 )
 
 // admissionGate enforces per-token admission limits: a maximum number of
@@ -24,6 +27,7 @@ type admissionGate struct {
 	conns     map[uint]*atomic.Int64
 	windows   map[uint]*slidingWindow
 	lastSweep int64 // unix seconds of the last idle eviction
+	quotaSeq  atomic.Uint64
 }
 
 // slidingWindow tracks request counts per second over a 60-second window.
@@ -33,7 +37,56 @@ type slidingWindow struct {
 }
 
 func newAdmissionGate() *admissionGate {
-	return &admissionGate{conns: map[uint]*atomic.Int64{}, windows: map[uint]*slidingWindow{}}
+	g := &admissionGate{conns: map[uint]*atomic.Int64{}, windows: map[uint]*slidingWindow{}}
+	g.quotaSeq.Store(uint64(time.Now().UnixNano()))
+	return g
+}
+
+const tenantRequestQuotaRenewInterval = 10 * time.Minute
+
+// acquireTenantRequestQuota reserves one tenant concurrent-request slot. The
+// reservation stays pending and is renewed while the request is alive, so a
+// long SSE response remains counted and a crashed process is reclaimed by the
+// normal quota recovery sweep.
+func (g *admissionGate) acquireTenantRequestQuota(source plane.RequestQuota, tenantID uint, cancel context.CancelFunc) (func(), error) {
+	if source == nil || tenantID == 0 {
+		return func() {}, nil
+	}
+	resourceID := uint(g.quotaSeq.Add(1))
+	if resourceID == 0 {
+		resourceID = uint(g.quotaSeq.Add(1))
+	}
+	reserved, err := source.ReserveRequestSlot(tenantID, resourceID)
+	if err != nil {
+		return nil, err
+	}
+	if !reserved {
+		return func() {}, nil
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			close(done)
+			_ = source.ReleaseRequestSlot(tenantID, resourceID)
+		})
+	}
+	go func() {
+		ticker := time.NewTicker(tenantRequestQuotaRenewInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if err := source.RenewRequestSlot(tenantID, resourceID); err != nil {
+					cancel()
+					return
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	return stop, nil
 }
 
 // acquire checks whether a request from keyID may proceed. It increments the

@@ -338,6 +338,10 @@ func (s *Store) admitAPIKey(identity APIKeyIdentity, deadline *time.Time) (APIKe
 	if identity.TenantID == 0 {
 		return APIKeyIdentity{}, false
 	}
+	var status string
+	if err := s.reader().Model(&Tenant{}).Select("status").Where("id = ?", identity.TenantID).Scan(&status).Error; err != nil || status != TenantStatusActive {
+		return APIKeyIdentity{}, false
+	}
 	ok, now, due := s.apiKeys.admit(identity.KeyID, deadline)
 	if !ok {
 		return APIKeyIdentity{}, false

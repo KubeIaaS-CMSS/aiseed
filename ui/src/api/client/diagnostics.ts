@@ -1,10 +1,11 @@
 import type { DebugSessionStart, DebugSessionState, DiagnosticsBundle, DiagnosticsBundleStart, DiagnosticsBundles } from "../../diagnosticsApi";
-import { getJSON, sendJSON } from "../http";
+import { platformBlobRequest, platformRequest } from "./platform";
 
 export const diagnosticsApi = {
-  debugSession: () => getJSON<DebugSessionState>("/api/v1/diagnostics/debug-session"),
-  startDebugSession: (body: DebugSessionStart) => sendJSON<DebugSessionState>("POST", "/api/v1/diagnostics/debug-session", body),
-  stopDebugSession: () => sendJSON<DebugSessionState>("DELETE", "/api/v1/diagnostics/debug-session"),
-  diagnosticsBundles: () => getJSON<DiagnosticsBundles>("/api/v1/diagnostics/bundles"),
-  startDiagnosticsBundle: (body: DiagnosticsBundleStart) => sendJSON<DiagnosticsBundle>("POST", "/api/v1/diagnostics/bundles", body),
+  debugSession: (reason: string) => platformRequest<DebugSessionState>("diagnostics.read", 0, reason, "GET", "/api/v1/diagnostics/debug-session"),
+  startDebugSession: (body: DebugSessionStart, reason: string) => platformRequest<DebugSessionState>("diagnostics.write", 0, reason, "POST", "/api/v1/diagnostics/debug-session", body),
+  stopDebugSession: (reason: string) => platformRequest<DebugSessionState>("diagnostics.write", 0, reason, "DELETE", "/api/v1/diagnostics/debug-session"),
+  diagnosticsBundles: (reason: string) => platformRequest<DiagnosticsBundles>("diagnostics.read", 0, reason, "GET", "/api/v1/diagnostics/bundles"),
+  startDiagnosticsBundle: (body: DiagnosticsBundleStart, reason: string) => platformRequest<DiagnosticsBundle>("diagnostics.write", 0, reason, "POST", "/api/v1/diagnostics/bundles", body),
+  downloadDiagnosticsBundle: (id: string, reason: string) => platformBlobRequest("diagnostics.read", 0, reason, "GET", `/api/v1/diagnostics/bundles/${encodeURIComponent(id)}/download`),
 };

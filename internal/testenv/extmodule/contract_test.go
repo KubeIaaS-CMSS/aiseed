@@ -16,10 +16,12 @@ import (
 	"gorm.io/gorm"
 
 	"aiseed.ai/aiseed/internal/server/app"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/featuregate"
 	"aiseed.ai/aiseed/internal/server/messages"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/internal/testenv"
+	"aiseed.ai/aiseed/internal/testenv/apiwire"
 )
 
 func section(t *testing.T, text string) yaml.Node {
@@ -33,12 +35,28 @@ func section(t *testing.T, text string) yaml.Node {
 
 func send(t *testing.T, c *testenv.APIClient, method, path, body string) (int, []byte) {
 	t.Helper()
+	return sendWithProof(t, c, method, path, body, "", "")
+}
+
+func sendWithProof(t *testing.T, c *testenv.APIClient, method, path, body, action, node string) (int, []byte) {
+	t.Helper()
 	req, err := http.NewRequest(method, c.BaseURL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	const reason = "verify extension host integration"
+	switch {
+	case node != "":
+		if err := apiwire.AuthorizeNodeOperation(c.Client, c.BaseURL, c.Token, action, node, reason, req); err != nil {
+			t.Fatal(err)
+		}
+	case action != "":
+		if err := apiwire.AuthorizePlatformOperation(c.Client, c.BaseURL, c.Token, action, reason, req); err != nil {
+			t.Fatal(err)
+		}
 	}
 	resp, err := c.Do(req)
 	if err != nil {
@@ -230,10 +248,10 @@ func TestADeclaredFeatureWithoutASourceIsLocked(t *testing.T) {
 func TestANodeInsertGuardRefusesNewNodes(t *testing.T) {
 	e := testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{&fakeModule{name: "fake", guard: refuseFromSecond}}}, nil)
 	api := e.API(t)
-	if status, body := send(t, api, http.MethodPost, "/api/v1/nodes", `{"name":"first","server_url":"http://127.0.0.1:1"}`); status/100 != 2 {
+	if status, body := sendWithProof(t, api, http.MethodPost, "/api/v1/nodes", `{"name":"first","server_url":"http://127.0.0.1:1"}`, auth.PlatformNodeCreate, ""); status/100 != 2 {
 		t.Fatalf("first node = %d %s", status, body)
 	}
-	status, body := send(t, api, http.MethodPost, "/api/v1/nodes", `{"name":"second","server_url":"http://127.0.0.1:1"}`)
+	status, body := sendWithProof(t, api, http.MethodPost, "/api/v1/nodes", `{"name":"second","server_url":"http://127.0.0.1:1"}`, auth.PlatformNodeCreate, "")
 	if code, params := productError(body); status != http.StatusForbidden || code != "FAKE_NODE_CAP" || params["nodes"] != float64(1) {
 		t.Fatalf("second node = %d %s", status, body)
 	}
@@ -271,7 +289,7 @@ func TestASchedulingHolderHoldsANode(t *testing.T) {
 		return err == nil && node.Scheduling == store.NodeCordoned && node.SchedulingBy == "fakehold"
 	})
 	api := e.API(t)
-	status, body := send(t, api, http.MethodPut, "/api/v1/nodes/"+n.UUID+"/scheduling", `{"scheduling":"schedulable"}`)
+	status, body := sendWithProof(t, api, http.MethodPut, "/api/v1/nodes/"+n.UUID+"/scheduling", `{"scheduling":"schedulable"}`, auth.PlatformNodeSchedulingWrite, n.UUID)
 	if code, params := productError(body); status != http.StatusConflict || code != "FAKE_HOLD" || params["cards"] != float64(2) {
 		t.Fatalf("uncordon a held node = %d %s", status, body)
 	}

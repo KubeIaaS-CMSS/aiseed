@@ -26,6 +26,7 @@ import { api, useEventPayload, useEvents, usePolling, type ChangeEvent, type Dep
 import { ListPreparationAction, PreparationLabel } from "./DeploymentPreparation";
 import DetailDrawer from "../components/detail/DetailDrawer";
 import DeploymentDetailOverview from "./DeploymentDetailOverview";
+import DeploymentGrantDrainNotice from "./DeploymentGrantDrainNotice";
 import { MetricWindowProvider } from "../components/MetricWindow";
 import DeploymentMetricsPanel from "../components/DeploymentMetricsPanel";
 import { effectiveDeploymentState, partlyAsleep, stateLabel } from "./state";
@@ -617,6 +618,7 @@ function DeploymentDetail({
       {!dep && !loadError && <Skeleton className="h-20 w-full" />}
       {dep && (
         <div className="deployment-detail-content">
+          <DeploymentGrantDrainNotice key={dep.id} dep={dep} onChanged={load} />
           <MetricWindowProvider key={dep.id}>
             <Tabs className="deployment-inspection-tabs deployment-detail-tabs" value={detailTab} onValueChange={setDetailTab} variant="underline">
               <TabsList className="deployment-top-tabs m-0 max-w-full" aria-label={t("detail.title")}>

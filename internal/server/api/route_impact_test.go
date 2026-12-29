@@ -42,6 +42,8 @@ func TestRouteImpactBoundaries(t *testing.T) {
 		{"POST", "/api/v1/deployments/batch/delete", routeimpact.Irreversible},
 		{"POST", "/api/v1/deployments", routeimpact.Reversible},
 		{"PUT", "/api/v1/deployments/{id}/replicas", routeimpact.Reversible},
+		{"POST", "/api/v1/platform/tenants/{tenant_id}/deployments/{id}/force-stop", routeimpact.Forbidden},
+		{"POST", "/api/v1/platform/tenants/{tenant_id}/deployments/{id}/resume-scheduling", routeimpact.Forbidden},
 		{"DELETE", "/api/v1/deployments/{id}", routeimpact.Irreversible},
 		{"POST", "/api/v1/providers/{id}/instances", routeimpact.Irreversible},
 		{"PUT", "/api/v1/data-retention", routeimpact.Irreversible},

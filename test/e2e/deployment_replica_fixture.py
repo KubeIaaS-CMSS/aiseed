@@ -155,15 +155,25 @@ def grant_fixture_node(server, token, run_id, report, uuid, remember):
                                     "correlation_id": run_id}
 
 
-def create(server, token, run_id, report, holder, agent_bin, remember, replicas, *, sleepable=False):
+def create(server, token, run_id, report, holder, agent_bin, remember, replicas, *, sleepable=False, ttft_delay=None):
     image = "aiseed/e2e-replicas:" + run_id.lower()
     report["owned_image_tag"] = image
     docker("tag", report["fake_engine_image_id"], image)
     strict(docker("image", "inspect", "--format", "{{.Id}}", image).strip(),
            report["fake_engine_image_id"], "run-owned image identity")
     report["owned_node_name"] = f"e2e-{run_id}-replica-node"
+    reason = "create the isolated browser acceptance node"
+    headers = {"X-Aiseed-Access-Reason": reason, "X-Correlation-ID": run_id}
+    status, capability = http(server.base, "POST", "/api/v1/platform/capabilities", token,
+                              {"action": "node.create", "target_tenant_id": 0, "reason": reason},
+                              extra_headers=headers)
+    check(status == 201 and capability.get("capability"),
+          f"fixture node capability HTTP {status}: {capability}")
+    node_proof = capability["capability"]
+    remember(node_proof)
     status, created = http(server.base, "POST", containers.NODES, token, {
-        "name": report["owned_node_name"], "server_url": server.base})
+        "name": report["owned_node_name"], "server_url": server.base},
+        extra_headers={**headers, "X-Aiseed-Platform-Capability": node_proof})
     check(status == 201, f"fixture node HTTP {status}")
     node = created["node"]
     report["owned_node_uuid"] = node["uuid"]
@@ -179,7 +189,7 @@ def create(server, token, run_id, report, holder, agent_bin, remember, replicas,
         "--token", node_token, "--state", str(state)], stdout=holder["log"],
         stderr=subprocess.STDOUT, env={**os.environ, "AISEED_FAKE_GPU": "A100x2,24576",
                                       "AISEED_FAKE_GPU_NO_INJECT": "1"})
-    lifecycle.wait_online(server.base, token, node["uuid"], holder["agent"])
+    lifecycle.wait_online(server.base, token, node["uuid"], holder["agent"], gpu_count=2)
     report["owned_model_name"] = f"e2e-{run_id}-model"
     status, model = http(server.base, "POST", containers.MODELS + "/local", token, {
         "node_uuid": node["uuid"], "path": str(lifecycle.MODEL_DIR),
@@ -200,6 +210,8 @@ def create(server, token, run_id, report, holder, agent_bin, remember, replicas,
             "FAKE_ENGINE_STREAM_CHUNKS": str(CHUNKS), "FAKE_ENGINE_TPOT_DELAY": "500ms"}}}
     if sleepable:
         body["sleepable"] = True
+    if ttft_delay is not None:
+        body["container_overrides"]["env"]["FAKE_ENGINE_TTFT_DELAY"] = ttft_delay
     report["owned_deployment_name"] = body["name"]
     report["fixture_deployment_body"] = body
     status, deployment = http(server.base, "POST", containers.DEPLOYMENTS, token, body)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
 
@@ -23,6 +24,15 @@ func platformTestNodeCapability(t *testing.T, h http.Handler, session, action, u
 
 func issueTestPlatformCapability(t *testing.T, h http.Handler, session string, payload map[string]any) string {
 	t.Helper()
+	rec := platformTestCapabilityResponse(t, h, session, payload)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("capability issue=%d %s", rec.Code, rec.Body)
+	}
+	return decodeTestPlatformCapability(t, rec)
+}
+
+func platformTestCapabilityResponse(t *testing.T, h http.Handler, session string, payload map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
 	body, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
@@ -32,9 +42,11 @@ func issueTestPlatformCapability(t *testing.T, h http.Handler, session string, p
 	req.Header.Set("X-Correlation-ID", "platform-capability-test")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("capability issue=%d %s", rec.Code, rec.Body)
-	}
+	return rec
+}
+
+func decodeTestPlatformCapability(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
 	var out struct {
 		Capability string `json:"capability"`
 	}
@@ -42,6 +54,19 @@ func issueTestPlatformCapability(t *testing.T, h http.Handler, session string, p
 		t.Fatalf("capability response=%s err=%v", rec.Body, err)
 	}
 	return out.Capability
+}
+
+func platformTestNodeOperation(t *testing.T, h http.Handler, session, action, uuid, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	const reason = "verify authorized node operation"
+	rec := platformTestCapabilityResponse(t, h, session, map[string]any{"action": action, "target_node_uuid": uuid, "reason": reason})
+	if rec.Code == http.StatusNotFound {
+		return rec
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("capability issue=%d %s", rec.Code, rec.Body)
+	}
+	return platformTestRequest(h, session, decodeTestPlatformCapability(t, rec), method, path, body, reason)
 }
 
 func platformTestRequest(h http.Handler, session, capability, method, path, body, reason string) *httptest.ResponseRecorder {
@@ -123,6 +148,70 @@ func TestPlatformGrantNeedsSessionBoundCapability(t *testing.T) {
 	}
 }
 
+func TestPlatformForceStopDeploymentRequiresTenantCapabilityAndAudits(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	tenant, err := rig.st.CreateTenant("force-stop-tenant", "Force stop tenant", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := rig.st.CreateDeployment(&store.Deployment{
+		TenantID: tenant.ID, Name: "drained-deployment", State: store.DeployActive, Replicas: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/v1/platform/tenants/%d/deployments/%d/force-stop", tenant.ID, dep.ID)
+	const reason = "revoke grant drain cleanup"
+	capability := platformTestCapability(t, rig.h, rig.session, auth.PlatformDeploymentForceStop, tenant.ID, reason)
+	if res := platformTestRequest(rig.h, rig.session, "", http.MethodPost, path, "", reason); res.Code != http.StatusForbidden {
+		t.Fatalf("force-stop without capability = %d %s", res.Code, res.Body)
+	}
+	if res := platformTestRequest(rig.h, rig.session, capability, http.MethodPost, path, "", reason); res.Code != http.StatusAccepted {
+		t.Fatalf("force-stop = %d %s", res.Code, res.Body)
+	}
+	got, err := rig.st.GetDeploymentForTenant(dep.ID, tenant.ID)
+	if err != nil || got.State != store.DeployStopped {
+		t.Fatalf("deployment after force-stop = %+v err=%v", got, err)
+	}
+	var event store.AuditEvent
+	if err := rig.st.DB().Where("action = ? AND resource_id = ?", "platform.deployment.force_stop", stringID(dep.ID)).First(&event).Error; err != nil {
+		t.Fatalf("force-stop audit missing: %v", err)
+	}
+	if event.TenantID != tenant.ID || event.Reason != reason || event.CorrelationID != "platform-operation-test" || event.PrincipalKind != "platform_capability" {
+		t.Fatalf("force-stop audit = %+v", event)
+	}
+
+	other, err := rig.st.CreateTenant("force-stop-other", "Other", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPath := fmt.Sprintf("/api/v1/platform/tenants/%d/deployments/%d/force-stop", other.ID, dep.ID)
+	if res := platformTestRequest(rig.h, rig.session, capability, http.MethodPost, otherPath, "", reason); res.Code != http.StatusForbidden {
+		t.Fatalf("capability crossed tenant target = %d %s", res.Code, res.Body)
+	}
+}
+
+func TestPlatformHostTerminalDeniedAttemptIsAudited(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	node, err := rig.st.RegisterNode("host-terminal-audit", "host-terminal-audit-token", "host-terminal-audit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/platform/nodes/" + node.UUID + "/host-terminal"
+	if res := platformTestRequest(rig.h, rig.session, "", http.MethodGet, path, "", "host terminal denied test"); res.Code != http.StatusForbidden {
+		t.Fatalf("host terminal without capability = %d %s", res.Code, res.Body)
+	}
+	var event store.AuditEvent
+	if err := rig.st.DB().Where("action = ? AND resource_id = ?", "platform.host_terminal.denied", node.UUID).First(&event).Error; err != nil {
+		t.Fatalf("host terminal denial audit missing: %v", err)
+	}
+	if event.ResultCode != "DENIED" || event.Reason != "host terminal denied test" || event.CorrelationID != "platform-operation-test" {
+		t.Fatalf("host terminal denial audit = %+v", event)
+	}
+}
+
 func TestPlatformGrantNodeByPublicUUID(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
@@ -130,7 +219,9 @@ func TestPlatformGrantNodeByPublicUUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created := rig.do(rig.session, http.MethodPost, "/api/v1/nodes", `{"name":"public-id-target","server_url":"http://example.invalid"}`)
+	const createReason = "register node for public identity grant test"
+	createProof := platformTestCapability(t, rig.h, rig.session, auth.PlatformNodeCreate, 0, createReason)
+	created := platformTestRequest(rig.h, rig.session, createProof, http.MethodPost, "/api/v1/nodes", `{"name":"public-id-target","server_url":"http://example.invalid"}`, createReason)
 	var enrolled struct {
 		Node struct{ UUID string }
 	}

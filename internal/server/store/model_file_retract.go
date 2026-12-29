@@ -3,6 +3,8 @@ package store
 import (
 	"strings"
 
+	"gorm.io/gorm"
+
 	"aiseed.ai/aiseed/internal/proto"
 )
 
@@ -22,19 +24,40 @@ func (s *Store) retractModelFile(row *ModelFile) error {
 	if row.NodeID == 0 || !row.Ready() || !s.nodeLocalModelFiles(row) {
 		return nil
 	}
-	q := s.db.Model(&ModelFile{}).Where("id = ? AND state = ?", row.ID, row.State)
 	if row.Acquisition == proto.ModelAcquireRegistered {
-		res := q.Updates(map[string]any{"state": proto.MFAbsent, "message": ""})
-		if res.Error == nil && res.RowsAffected > 0 {
+		var changed bool
+		err := s.db.Transaction(func(tx *gorm.DB) error {
+			res := tx.Model(&ModelFile{}).Where("id = ? AND state = ?", row.ID, row.State).Updates(map[string]any{"state": proto.MFAbsent, "message": ""})
+			if res.Error != nil || res.RowsAffected == 0 {
+				return res.Error
+			}
+			if err := releaseModelFileQuotaTx(tx, row); err != nil {
+				return err
+			}
+			changed = true
+			return nil
+		})
+		if err == nil && changed {
 			s.publishModelFile(row.ID, proto.MFAbsent)
 		}
-		return res.Error
+		return err
 	}
-	res := q.Delete(&ModelFile{})
-	if res.Error == nil && res.RowsAffected > 0 {
+	var removed bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&ModelFile{}).Where("id = ? AND state = ?", row.ID, row.State).Delete(&ModelFile{})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		if err := releaseModelFileQuotaTx(tx, row); err != nil {
+			return err
+		}
+		removed = true
+		return nil
+	})
+	if err == nil && removed {
 		s.publishModelFile(row.ID, "deleted")
 	}
-	return res.Error
+	return err
 }
 
 // retractMissingModelFiles applies a launch that failed with

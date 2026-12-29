@@ -16,7 +16,7 @@ import (
 // both kept for every whole reply whether the request log sampled it or not.
 func (s *Service) Latency(ctx context.Context, id uint, rng time.Duration) (dto.MonitorLatency, error) {
 	src := s.deps.Requests
-	if src == nil || !src.DeploymentExists(id) {
+	if src == nil || !src.DeploymentExists(ctx, id) {
 		return dto.MonitorLatency{}, s.deps.NotFound
 	}
 	now := s.deps.now()

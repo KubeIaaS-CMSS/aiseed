@@ -20,7 +20,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
-  resources: { en: { ai: read("ai"), common: read("common") } },
+  resources: { en: { ai: read("ai"), common: read("common"), tenant: read("tenant") } },
   defaultNS: "ai",
   interpolation: { escapeValue: false },
 });
@@ -47,7 +47,7 @@ type Route = (body: unknown, init?: RequestInit) => Promise<Response> | Response
 
 // fakeServer answers the assistant's endpoints the way the server does,
 // recording every ask's body and Accept header.
-function fakeServer(routes: { findings?: Route; fit?: Route; ask?: Route }) {
+function fakeServer(routes: { findings?: Route; fit?: Route; ask?: Route; capability?: Route }) {
   const asked: { body: Record<string, unknown>; accept: string }[] = [];
   const facts: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -56,6 +56,7 @@ function fakeServer(routes: { findings?: Route; fit?: Route; ask?: Route }) {
     if (url === "/api/v1/auth/tenants") return json({active_tenant_id:11,memberships:[]});
     if (url === "/api/v1/ai/available") return json({available:true,source:"external",backend_name:"primary",image_input:false});
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (url === "/api/v1/platform/capabilities" && routes.capability) return routes.capability(body, init);
     if (url.endsWith("/findings") || url.endsWith("/fit")) facts.push(url);
     if (url.endsWith("/findings") && routes.findings) return routes.findings(body, init);
     if (url.endsWith("/fit") && routes.fit) return routes.fit(body, init);
@@ -114,6 +115,43 @@ const instanceSubject = { kind: "instance" as const, uuid: "inst-1", label: "ins
 function renderInstance() {
   return shell(<AIAssistant task="instance.diagnose" subject={instanceSubject} buttonText="AI diagnose" />);
 }
+
+test("node diagnostics require an explicit reason and authorize only the first answer", async () => {
+  const issued: unknown[] = [];
+  const headers: (string | null)[] = [];
+  const asks = fakeServer({
+    capability: (body) => {
+      issued.push(body);
+      return json({ capability: "node-proof" }, 201);
+    },
+    ask: (_, init) => {
+      headers.push(new Headers(init?.headers).get("X-Aiseed-Platform-Capability"));
+      return sse(frame("text", { delta: "Diagnostic answer" }), frame("done", done));
+    },
+  });
+  shell(<AIAssistant task="node.health" subject={{ kind: "node", uuid: "node-a", label: "node-a" }} buttonText="Diagnose node" authorizeNodeDiagnostics />);
+  const start = screen.getByRole("button", { name: "Diagnose node" });
+  fireEvent.click(start);
+  let dialog = await screen.findByRole("dialog", { name: "Diagnose node · node-a" });
+  assert.equal((within(dialog).getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled, true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  assert.deepEqual(issued, []);
+  assert.equal(asks.length, 0);
+  fireEvent.click(start);
+  dialog = await screen.findByRole("dialog", { name: "Diagnose node · node-a" });
+  fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "  investigate node disconnect  " } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Diagnostic answer");
+  assert.deepEqual(issued, [{ action: "node.doctor.read", target_node_uuid: "node-a", reason: "investigate node disconnect" }]);
+  assert.equal(asks[0].body.node_uuid, "node-a");
+  assert.equal(JSON.stringify(asks[0].body).includes("node-proof"), false);
+  const question = await screen.findByRole("textbox", { name: "Question" });
+  await waitFor(() => assert.equal((question as HTMLTextAreaElement).disabled, false));
+  fireEvent.change(question, { target: { value: "What should I check next?" } });
+  fireEvent.keyDown(question, { key: "Enter" });
+  await waitFor(() => assert.deepEqual(headers, ["node-proof", null]));
+  assert.equal(issued.length, 1);
+});
 
 test("closing and reopening the assistant keeps the sibling detail and the unsent question", async () => {
   shell(<Drawer open title="Deployment detail" onClose={() => assert.fail("assistant interaction closed the detail")}>Deployment facts</Drawer>);

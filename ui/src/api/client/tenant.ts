@@ -17,6 +17,7 @@ export const tenantApi = {
   tenantGrants: (resourceType?: string) => getJSON<List<TenantGrant>>(`/api/v1/tenant/grants${resourceType ? `?resource_type=${encodeURIComponent(resourceType)}` : ""}`),
   putTenantGrant: (resourceType: string, resourceID: number, actions: string[]) => sendJSON<TenantGrant>("PUT", "/api/v1/tenant/grants", { resource_type: resourceType, resource_id: resourceID, actions }),
   revokeTenantGrant: (resourceType: string, resourceID: number) => sendJSON<void>("DELETE", `/api/v1/tenant/grants/${resourceID}?resource_type=${encodeURIComponent(resourceType)}`),
+  previewTenantGrantRevocation: (resourceType: string, resourceID: number, signal?: AbortSignal) => getJSON<{ deployments: { id: number; name: string }[]; instances: number }>(`/api/v1/tenant/grants/${resourceID}/revocation-preview?resource_type=${encodeURIComponent(resourceType)}`, signal),
   platformTenants: (reason: string) => platformRequest<List<PlatformTenant>>("tenant.catalog.read", 0, reason, "GET", "/api/v1/platform/tenants"),
   createPlatformTenant: (slug: string, name: string, reason: string, ownerUserID?: number) => platformRequest<PlatformTenant>("tenant.create", 0, reason, "POST", "/api/v1/platform/tenants", { slug, name, owner_user_id: ownerUserID ?? 0 }),
   updatePlatformTenant: (tenantID: number, status: string, reason: string) => platformRequest<{ tenant_id: number; status: string }>("tenant.status.write", tenantID, reason, "PATCH", `/api/v1/platform/tenants/${tenantID}`, { status }),

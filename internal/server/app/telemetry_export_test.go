@@ -159,18 +159,59 @@ func TestTelemetryServiceRefusesWhatItCannotUse(t *testing.T) {
 			t.Errorf("%s: err = %v", code, err)
 		}
 	}
-	for _, link := range []string{"ftp://x/{trace_id}", "{trace_id}", "https:///{trace_id}"} {
-		if err := validTraceLink(link); err == nil {
-			t.Errorf("trace link %q accepted", link)
+	for _, link := range []string{
+		"ftp://traces.test/{trace_id}", "{trace_id}", "https:///{trace_id}",
+		"https://user:password@traces.test/{trace_id}",
+		"https://traces.test/view?trace={trace_id}&token=private",
+		"https://traces.test/view?trace={trace_id}&trace=private",
+		"https://traces.test/{trace_id}#private",
+		"https://traces.test/view?trace=%7Btrace_id%7D",
+		"https://{trace_id}.traces.test/view",
+	} {
+		_, err := svc.UpdateExport(dto.TelemetryExportUpdate{TraceLink: link})
+		var te *api.TelemetryError
+		if !errors.As(err, &te) || te.Code != api.ErrorTelemetryTraceLinkInvalid {
+			t.Errorf("trace link %q: err = %v", link, err)
 		}
 	}
 	if raw := st.GetSetting(store.SettingTelemetryExport); raw != "" {
 		t.Fatalf("a refused update was stored: %s", raw)
 	}
+	for _, link := range []string{"https://traces.test/view/{trace_id}", "https://traces.test/view?trace={trace_id}"} {
+		if got, err := svc.UpdateExport(dto.TelemetryExportUpdate{TraceLink: link}); err != nil || got.TraceLink != link {
+			t.Errorf("trace link update = %q, %v; want %q", got.TraceLink, err, link)
+		}
+	}
 	// A test always checks the endpoint, on or off.
 	var te *api.TelemetryError
 	if _, err := svc.TestExport(context.Background(), dto.TelemetryExportUpdate{Endpoint: "nope"}); !errors.As(err, &te) || te.Code != api.ErrorTelemetryEndpointInvalid {
 		t.Fatalf("test of a bad endpoint: %v", err)
+	}
+}
+
+func TestPublicTraceLinkDoesNotExposeInvalidStoredLinks(t *testing.T) {
+	st := telemetryTestStore(t)
+	svc := newTelemetry(st, "127.0.0.1")
+	t.Cleanup(svc.exporter.Close)
+	for _, raw := range []string{
+		`{"trace_link":"https://user:password@traces.test/trace/{trace_id}"}`,
+		`{"trace_link":"https://traces.test/view?trace={trace_id}&token=private"}`,
+		`{"trace_link":"https://traces.test/trace/{trace_id}#private"}`,
+		`{"trace_link":42}`,
+	} {
+		if err := st.SetSetting(store.SettingTelemetryExport, raw); err != nil {
+			t.Fatal(err)
+		}
+		if got := svc.PublicTraceLink(); got != "" {
+			t.Errorf("public trace link = %q, want empty for %s", got, raw)
+		}
+	}
+	const valid = "https://traces.test/trace/{trace_id}"
+	if _, err := svc.UpdateExport(dto.TelemetryExportUpdate{TraceLink: valid}); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.PublicTraceLink(); got != valid {
+		t.Errorf("public trace link = %q, want %q", got, valid)
 	}
 }
 

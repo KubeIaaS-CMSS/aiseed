@@ -1,9 +1,13 @@
 package store
 
+import "errors"
+
 // DeploymentState is the user-facing desired state of a deployment. It is the
 // single enumeration of the set; the persisted column stays a plain string, so
 // the wire and DB representations are unchanged.
 type DeploymentState string
+
+var ErrDeploymentExpansionBlocked = errors.New("deployment expansion is blocked")
 
 const (
 	// DeployActive means the controller keeps the configured replica count

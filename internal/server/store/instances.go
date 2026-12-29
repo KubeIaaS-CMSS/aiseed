@@ -66,6 +66,18 @@ func (s *Store) createInstance(tx *gorm.DB, i *Instance) (InstanceEvent, error) 
 	if i.State == "" {
 		i.State = proto.InstPending
 	}
+	if i.DeploymentID != 0 && proto.InstanceFillsReplica(i.State) {
+		var dep Deployment
+		if err := tx.Select("expansion_blocked").Take(&dep, i.DeploymentID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return InstanceEvent{}, ErrNotFound
+			}
+			return InstanceEvent{}, err
+		}
+		if dep.ExpansionBlocked {
+			return InstanceEvent{}, ErrDeploymentExpansionBlocked
+		}
+	}
 	if err := stampDeploymentSleep(tx, i); err != nil {
 		return InstanceEvent{}, err
 	}

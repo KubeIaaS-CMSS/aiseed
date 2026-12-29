@@ -1,0 +1,776 @@
+{
+  "contract": "aiseed/deployment/replicas-assistant-wake",
+  "case": "An assistant request wakes a permitted sleeping inference service",
+  "run_id": "20261228T135915Z-99dd39c7",
+  "status": "PASS",
+  "step": "release the hold and use the browser to actually wake the same engine",
+  "last_step": "fixture resources created",
+  "source_sha": "working-tree",
+  "working_tree": "unversioned",
+  "lane": "local-real-agent-docker-fake-gpu-facts",
+  "identity": "admin browser / node agent / Docker",
+  "product_mutation": null,
+  "check_family": "all",
+  "probe_only": false,
+  "locale": "en",
+  "timezone": "UTC",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "selection": [
+    "aiseed/deployment/replicas-assistant-wake"
+  ],
+  "retries": 0,
+  "evidence": [
+    {
+      "layer": "authorization",
+      "held_status": 503,
+      "sleep_level": 2
+    },
+    {
+      "layer": "persistence",
+      "config_id": 1,
+      "deployment_id": 1
+    },
+    {
+      "layer": "request",
+      "held_status": 503,
+      "wake_status": 200
+    },
+    {
+      "layer": "execution",
+      "container_reused": true,
+      "engine_awake": true
+    },
+    {
+      "layer": "ui",
+      "held_unavailable": true,
+      "answered_after_wake": true
+    },
+    {
+      "layer": "cleanup",
+      "steps": [
+        {
+          "stage": "container inventory",
+          "ok": true
+        },
+        {
+          "stage": "deployment delete",
+          "ok": true
+        },
+        {
+          "stage": "container 22c68800dc4a1885052876fb11c47663e495fb83b9e67a5e0ae301ccfa7aa316",
+          "ok": true
+        },
+        {
+          "stage": "container aiseed-eed40a886e0a",
+          "ok": true
+        },
+        {
+          "stage": "container aiseed-1f1a5acaed48",
+          "ok": true
+        },
+        {
+          "stage": "container 22c68800dc4a",
+          "ok": true
+        },
+        {
+          "stage": "inference key delete",
+          "ok": true
+        },
+        {
+          "stage": "model delete",
+          "ok": true
+        },
+        {
+          "stage": "agent stop",
+          "ok": true
+        },
+        {
+          "stage": "node delete",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "coverage_manifest_sha256": "819048f8bdee6655721a51f5550050ea3a72b28aee2878f44d7914a4d38096d9",
+  "test_sha256": "6d891b116463b788d4d5b1b33ac3b0c51f1e17a66cfb9142ff616e3b38337a91",
+  "driver_sha256": "0d3d71b35198146c12381ef3fbe5f8b1b8c11e8a2c609a3edb2e49ac01c30c94",
+  "helper_sha256": "ecd0d46402060a57795108300213bf7ed62ee3780b928e40599c4a24293a170d",
+  "container_fixture_sha256": "675e4b9ad8a82455ef825395d1f08de0b4a96e2a68e773b10a89fc4b963e6902",
+  "replica_fixture_sha256": "8d71882366e2cfb78d80289b0ee17bded6c02f45f3c3966b73d883b7601b5d92",
+  "browser_case_sha256": "03349e6ada667390e008fd2c7913b98340f890591c0ffd14b917f5075002049a",
+  "batch_checks_sha256": "0b0720f7dda0df6061fc4c3a247656285e568c3b0a414d482fc4ff79f29e1d58",
+  "target_ref": "HEAD",
+  "target_sha": "working-tree",
+  "execution": "Browser calls a saved internal assistant source while sleep is held and after the hold is released; engine state and container identity are independently observed",
+  "runtime": "real engine and gateway requests; no real GPU compute or vendor driver",
+  "not_covered": [
+    "real GPU memory release",
+    "level 1 sleep",
+    "wake contention",
+    "editing settings in the browser"
+  ],
+  "command": [
+    "python3",
+    "test/e2e/deployment_replicas.py",
+    "--case",
+    "assistant-wake",
+    "--victoria-bin-dir",
+    "/home/ubuntu/aiseed-tenant-review-20261228/src/data/victoria-bin",
+    "--artifact-dir",
+    "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/evidence-assistant-wake"
+  ],
+  "docker_host": "unix:///run/aiseed-e2e/docker.sock",
+  "docker_daemon": {
+    "id": "da265461-11c5-4897-9e3a-a7f4b68e8528",
+    "root": "/var/lib/docker",
+    "name": "VM-0-4-ubuntu",
+    "driver": "overlayfs"
+  },
+  "fake_engine_image_id": "sha256:887d52ac8f13c450bb6866e0b980e42e9c5cc8ce82a3bb2722ff679767ac086a",
+  "binary_sha256": "9abd890dd226d1629e6471f96e241889d0d9ca376e6dc37225ab60cb370b8b34",
+  "agent_binary_sha256": "f79682ba09c9b77969de823f4d189653eda4d639823826e15b979148eb5566bf",
+  "agent_bin": "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/bin/aiseed-agent",
+  "health": {
+    "status": "ok",
+    "version": "dev",
+    "edition": "community",
+    "nodes": 0,
+    "sessions": 0
+  },
+  "server_pid": 3134989,
+  "base_url": "http://127.0.0.1:8800",
+  "preflight": "PASS",
+  "owned_image_tag": null,
+  "owned_node_name": "e2e-20261228T135915Z-99dd39c7-replica-node",
+  "owned_node_uuid": null,
+  "node_fixture_grant": {
+    "tenant_id": 1,
+    "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+    "grant_id": 2,
+    "correlation_id": "20261228T135915Z-99dd39c7"
+  },
+  "owned_model_name": "e2e-20261228T135915Z-99dd39c7-model",
+  "owned_model_id": null,
+  "owned_key_name": null,
+  "owned_deployment_name": "e2e-20261228T135915Z-99dd39c7-deployment",
+  "fixture_deployment_body": {
+    "model_id": 1,
+    "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+    "name": "e2e-20261228T135915Z-99dd39c7-deployment",
+    "served_name": "e2e-20261228T135915Z-99dd39c7-served",
+    "engine": "vllm",
+    "image": "aiseed/e2e-replicas:20261228t135915z-99dd39c7",
+    "placement_mode": "manual",
+    "replicas": 1,
+    "routing_policy": "failover",
+    "container_overrides": {
+      "command_mode": "engine",
+      "env": {
+        "FAKE_ENGINE_STREAM_CHUNKS": "120",
+        "FAKE_ENGINE_TPOT_DELAY": "500ms"
+      }
+    },
+    "sleepable": true
+  },
+  "owned_deployment_id": null,
+  "fixture_model_file_sha256": {
+    "model.safetensors": "4ebac2859dfc3495e14af6d9c742d1a3b2ba513d23d47a29199c88fbea7a8145",
+    "config.json": "cfb2efb1df635194a02e8df79c3042822421c2946f2cf6064c392c3bfa98d250"
+  },
+  "browser_version": "159.0.8154.112",
+  "last_observation": {
+    "status": 200,
+    "deployment": {
+      "operations": [
+        {
+          "type": "openai.chat",
+          "endpoint": "/v1/chat/completions",
+          "renderer": "chat",
+          "curl": "curl -X POST \"$AISEED_URL/v1/chat/completions\" \\\n  -H \"Authorization: Bearer $AISEED_API_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  --data '{\"messages\":[{\"content\":\"Hello\",\"role\":\"user\"}],\"model\":\"e2e-20261228T135915Z-99dd39c7-served\",\"stream\":true}'"
+        }
+      ],
+      "id": 1,
+      "template_deviated": false,
+      "catalog_selection_snapshot": {},
+      "name": "e2e-20261228T135915Z-99dd39c7-deployment",
+      "engine": "vllm",
+      "image": "aiseed/e2e-replicas:20261228t135915z-99dd39c7",
+      "model_id": 1,
+      "model_name": "e2e-20261228T135915Z-99dd39c7-model",
+      "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+      "node_name": "e2e-20261228T135915Z-99dd39c7-replica-node",
+      "node_uuids": [
+        "339a25051e34dd93d826b0cfb86dd957"
+      ],
+      "node_names": [
+        "e2e-20261228T135915Z-99dd39c7-replica-node"
+      ],
+      "runtime_nodes": [
+        {
+          "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+          "node_name": "e2e-20261228T135915Z-99dd39c7-replica-node",
+          "instances": 2
+        }
+      ],
+      "runtime_node_names": [
+        "e2e-20261228T135915Z-99dd39c7-replica-node"
+      ],
+      "node_requirements": {
+        "aiseed.ai/node": [
+          "339a25051e34dd93d826b0cfb86dd957"
+        ],
+        "aiseed.ai/vendor": [
+          "nvidia"
+        ]
+      },
+      "node_requirement_labels": [
+        {
+          "key": "aiseed.ai/node",
+          "value": "339a25051e34dd93d826b0cfb86dd957",
+          "display": "e2e-20261228T135915Z-99dd39c7-replica-node",
+          "nodes": 1
+        },
+        {
+          "key": "aiseed.ai/vendor",
+          "value": "nvidia",
+          "display": "NVIDIA",
+          "display_code": "common:vendor.nvidia",
+          "nodes": 1
+        }
+      ],
+      "placement_strategy": "spread",
+      "served_name": "e2e-20261228T135915Z-99dd39c7-served",
+      "quick_params": {
+        "dtype": "auto",
+        "enable_cache_report": true,
+        "gpu_memory_utilization": 0.9,
+        "kv_cache_dtype": "auto",
+        "performance_mode": "balanced"
+      },
+      "desired_state": "active",
+      "runtime_state": "running",
+      "state": "running",
+      "sleepable": true,
+      "replicas": 1,
+      "max_replicas": 1024,
+      "routing_policy": "failover",
+      "ready_replicas": 1,
+      "health": {
+        "status": "ok",
+        "threshold_sec": 60,
+        "last": {
+          "at_ms": 1798466418472,
+          "status": "ok",
+          "latency_ms": 1,
+          "http_status": 200,
+          "instance_uuid": "eed40a886e0a6ed902a8a3ea3c534c68"
+        },
+        "recent_mean_ms": 1,
+        "recent_ok": 1,
+        "recent": [
+          {
+            "at_ms": 1798466418472,
+            "status": "ok",
+            "latency_ms": 1,
+            "http_status": 200,
+            "instance_uuid": "eed40a886e0a6ed902a8a3ea3c534c68"
+          }
+        ]
+      },
+      "tokenize_enabled": true,
+      "priority_scheduling": true,
+      "node_replacement": {
+        "after_sec": 600
+      },
+      "yield_policy": {
+        "policy": "never"
+      },
+      "sleep_held": false,
+      "sleep_wakes_on_request": false,
+      "wake_wait_limit_sec": 1800,
+      "yield_policy_eligible": {
+        "ok": true
+      },
+      "schedule_capabilities": {
+        "sleep": {
+          "ok": true
+        },
+        "wake": {
+          "ok": true
+        },
+        "replicas": [
+          {
+            "minimum": 1,
+            "maximum": 1024,
+            "ok": true
+          }
+        ]
+      },
+      "health_checkable": true,
+      "nnodes": 1,
+      "node_rank": 0,
+      "created_at": "2026-12-28T13:59:19.589593488Z",
+      "model_progress": [
+        {
+          "model_id": 1,
+          "model_name": "e2e-20261228T135915Z-99dd39c7-model",
+          "preparation": {
+            "phase": "ready",
+            "total_known": false,
+            "idle_seconds": 0
+          },
+          "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+          "node_name": "e2e-20261228T135915Z-99dd39c7-replica-node",
+          "state": "registered",
+          "path": "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/test/e2e/testdata/fake-model",
+          "progress": 1,
+          "size_bytes": 269,
+          "downloaded": 269,
+          "transferred_bytes": 0,
+          "rate_bps": 0,
+          "acquisition": "registered",
+          "storage_id": 1,
+          "storage_name": "default",
+          "storage_type": "local"
+        }
+      ],
+      "instances": [
+        {
+          "startup_estimate": {
+            "weight_bytes": 269,
+            "method": "weight_reference",
+            "estimated_seconds": 300.00000050105155,
+            "reference_mib_per_sec": 512,
+            "initialization_seconds": 300
+          },
+          "start_timeout_sec": 1800,
+          "start_timeout_source": "cluster",
+          "engine_start_timeout_sec": 1770,
+          "uuid": "eed40a886e0a6ed902a8a3ea3c534c68",
+          "deployment_id": 1,
+          "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+          "state": "running",
+          "gpu_indexes": [
+            0
+          ],
+          "ports": [
+            30002
+          ],
+          "api_port": 30002,
+          "image": "aiseed/e2e-replicas:20261228t135915z-99dd39c7",
+          "image_digest_id": "sha256:887d52ac8f13c450bb6866e0b980e42e9c5cc8ce82a3bb2722ff679767ac086a",
+          "message": "",
+          "container_id": "aiseed-eed40a886e0a",
+          "model_progress": {
+            "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+            "node_name": "e2e-20261228T135915Z-99dd39c7-replica-node",
+            "state": "registered",
+            "path": "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/test/e2e/testdata/fake-model",
+            "progress": 1,
+            "size_bytes": 269,
+            "downloaded": 269,
+            "transferred_bytes": 0,
+            "rate_bps": 0,
+            "acquisition": "registered"
+          },
+          "sleep_level": 0,
+          "desired_sleep": 0,
+          "asleep": false,
+          "sleep_held": false,
+          "replica": {
+            "index": 0
+          },
+          "can_sleep_alone": true,
+          "can_wake_alone": true,
+          "dist_role": "leader",
+          "nnodes": 1,
+          "node_rank": 0,
+          "schedule": {
+            "breakdown": {
+              "actual_total_bytes": 5233652800,
+              "capacity_bytes": 23192823398,
+              "fits": true,
+              "gpu_memory_utilization": 0.9,
+              "grade": "rough_upper",
+              "kv_bytes_per_token": 0,
+              "kv_estimate_reason": "kv_no_measurement",
+              "kv_pool_bytes": 17959170598,
+              "kv_total_bytes": 0,
+              "max_model_len": 4096,
+              "mm_encoder_bytes": 0,
+              "per_gpu_bytes": 5233652800,
+              "reserve_bytes": 5233652531,
+              "source": "estimate",
+              "startup_fixed_bytes": 5233652800,
+              "tensor_parallel": 1,
+              "total_bytes": 5233652800,
+              "weight_bytes": 269
+            },
+            "explain": {
+              "chosen": {
+                "gpus": [
+                  0
+                ],
+                "per_gpu_bytes": 5233652800,
+                "reasons": [
+                  {
+                    "code": "topology_single",
+                    "params": {
+                      "gpus": 1,
+                      "pp": 1,
+                      "tp": 1
+                    }
+                  },
+                  {
+                    "code": "packing"
+                  }
+                ],
+                "score": 0,
+                "tp": 1
+              },
+              "filters": [
+                {
+                  "code": "filters_passed"
+                }
+              ],
+              "rejected": null,
+              "topo_highlight": {
+                "gpus": [
+                  0
+                ],
+                "links": null,
+                "numa": [
+                  0
+                ]
+              }
+            },
+            "image": {
+              "ref": "aiseed/e2e-replicas:20261228t135915z-99dd39c7"
+            },
+            "unit": {
+              "key": "|[]"
+            }
+          },
+          "measured": {
+            "Found": false,
+            "GraphCaptureGiB": 0,
+            "KVCacheGiB": 0,
+            "KVCacheTokens": 0,
+            "MaxConcurrency": 0,
+            "ModelWeightsGiB": 0,
+            "NumGPUBlocks": 0,
+            "StartupSeconds": 0.025180925
+          },
+          "entrypoint": [
+            "vllm",
+            "serve",
+            "/model"
+          ],
+          "argv": [
+            "--served-model-name",
+            "e2e-20261228T135915Z-99dd39c7-served",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "30002",
+            "--tensor-parallel-size",
+            "1",
+            "--enable-sleep-mode",
+            "--scheduling-policy",
+            "priority",
+            "--enable-prompt-tokens-details",
+            "--gpu-memory-utilization",
+            "0.9"
+          ],
+          "env": {
+            "FAKE_ENGINE_STREAM_CHUNKS": "120",
+            "FAKE_ENGINE_TPOT_DELAY": "500ms",
+            "GLOO_SOCKET_IFNAME": "lo",
+            "HF_HUB_OFFLINE": "1",
+            "NCCL_SOCKET_IFNAME": "lo",
+            "TRANSFORMERS_OFFLINE": "1",
+            "VLLM_ENGINE_READY_TIMEOUT_S": "1770",
+            "VLLM_HOST_IP": "127.0.0.1",
+            "VLLM_SERVER_DEV_MODE": "1"
+          },
+          "shm_bytes": 17179869184,
+          "command_mode": "engine",
+          "model_mount_path": "/model",
+          "model_files": [
+            {
+              "model_id": 1,
+              "storage_id": 1,
+              "storage_name": "default",
+              "storage_type": "local",
+              "path": "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/test/e2e/testdata/fake-model"
+            }
+          ]
+        },
+        {
+          "startup_estimate": {
+            "weight_bytes": 269,
+            "method": "weight_reference",
+            "estimated_seconds": 300.00000050105155,
+            "reference_mib_per_sec": 512,
+            "initialization_seconds": 300
+          },
+          "start_timeout_sec": 1800,
+          "start_timeout_source": "cluster",
+          "engine_start_timeout_sec": 1770,
+          "runtime_failure": {
+            "code": "ENGINE_PORT_REFUSED",
+            "params": {
+              "arch": "",
+              "detail": "",
+              "feature": "",
+              "node": "",
+              "os": "",
+              "phase": "container_prepare",
+              "port": 30000,
+              "required_arch": "",
+              "required_os": "",
+              "required_runtime": "",
+              "resource": "",
+              "runtime": "",
+              "vendor": ""
+            },
+            "message": "ENGINE_PORT_REFUSED: port 30000 is already in use on this node; nothing was started"
+          },
+          "uuid": "1f1a5acaed487718a1942a136ef0bf72",
+          "deployment_id": 1,
+          "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+          "state": "failed",
+          "gpu_indexes": [
+            0
+          ],
+          "ports": [
+            30000
+          ],
+          "api_port": 30000,
+          "image": "aiseed/e2e-replicas:20261228t135915z-99dd39c7",
+          "message": "ENGINE_PORT_REFUSED: port 30000 is already in use on this node; nothing was started",
+          "model_progress": {
+            "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+            "node_name": "e2e-20261228T135915Z-99dd39c7-replica-node",
+            "state": "registered",
+            "path": "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/test/e2e/testdata/fake-model",
+            "progress": 1,
+            "size_bytes": 269,
+            "downloaded": 269,
+            "transferred_bytes": 0,
+            "rate_bps": 0,
+            "acquisition": "registered"
+          },
+          "sleep_level": 0,
+          "desired_sleep": 0,
+          "asleep": false,
+          "sleep_held": false,
+          "previous_attempt": true,
+          "can_sleep_alone": false,
+          "can_wake_alone": false,
+          "dist_role": "leader",
+          "nnodes": 1,
+          "node_rank": 0,
+          "schedule": {
+            "breakdown": {
+              "actual_total_bytes": 5233652800,
+              "capacity_bytes": 23192823398,
+              "fits": true,
+              "gpu_memory_utilization": 0.9,
+              "grade": "rough_upper",
+              "kv_bytes_per_token": 0,
+              "kv_estimate_reason": "kv_no_measurement",
+              "kv_pool_bytes": 17959170598,
+              "kv_total_bytes": 0,
+              "max_model_len": 4096,
+              "mm_encoder_bytes": 0,
+              "per_gpu_bytes": 5233652800,
+              "reserve_bytes": 5233652531,
+              "source": "estimate",
+              "startup_fixed_bytes": 5233652800,
+              "tensor_parallel": 1,
+              "total_bytes": 5233652800,
+              "weight_bytes": 269
+            },
+            "explain": {
+              "chosen": {
+                "gpus": [
+                  0
+                ],
+                "per_gpu_bytes": 5233652800,
+                "reasons": [
+                  {
+                    "code": "topology_single",
+                    "params": {
+                      "gpus": 1,
+                      "pp": 1,
+                      "tp": 1
+                    }
+                  },
+                  {
+                    "code": "packing"
+                  }
+                ],
+                "score": 0,
+                "tp": 1
+              },
+              "filters": [
+                {
+                  "code": "filters_passed"
+                }
+              ],
+              "rejected": null,
+              "topo_highlight": {
+                "gpus": [
+                  0
+                ],
+                "links": null,
+                "numa": [
+                  0
+                ]
+              }
+            },
+            "image": {
+              "ref": "aiseed/e2e-replicas:20261228t135915z-99dd39c7"
+            },
+            "unit": {
+              "key": "|[]"
+            }
+          },
+          "entrypoint": [
+            "vllm",
+            "serve",
+            "/model"
+          ],
+          "argv": [
+            "--served-model-name",
+            "e2e-20261228T135915Z-99dd39c7-served",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "30000",
+            "--tensor-parallel-size",
+            "1",
+            "--enable-sleep-mode",
+            "--scheduling-policy",
+            "priority",
+            "--enable-prompt-tokens-details",
+            "--gpu-memory-utilization",
+            "0.9"
+          ],
+          "env": {
+            "FAKE_ENGINE_STREAM_CHUNKS": "120",
+            "FAKE_ENGINE_TPOT_DELAY": "500ms",
+            "GLOO_SOCKET_IFNAME": "lo",
+            "HF_HUB_OFFLINE": "1",
+            "NCCL_SOCKET_IFNAME": "lo",
+            "TRANSFORMERS_OFFLINE": "1",
+            "VLLM_ENGINE_READY_TIMEOUT_S": "1770",
+            "VLLM_HOST_IP": "127.0.0.1",
+            "VLLM_SERVER_DEV_MODE": "1"
+          },
+          "shm_bytes": 17179869184,
+          "command_mode": "engine",
+          "model_mount_path": "/model",
+          "model_files": [
+            {
+              "model_id": 1,
+              "storage_id": 1,
+              "storage_name": "default",
+              "storage_type": "local",
+              "path": "/home/ubuntu/aiseed-tenant-chrome-final.2A45lu/test/e2e/testdata/fake-model"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "containers": [
+    "22c68800dc4a1885052876fb11c47663e495fb83b9e67a5e0ae301ccfa7aa316",
+    "aiseed-eed40a886e0a",
+    "aiseed-1f1a5acaed48",
+    "22c68800dc4a"
+  ],
+  "hardware_observation": {
+    "node_uuid": "339a25051e34dd93d826b0cfb86dd957",
+    "gpu_count": 2,
+    "gpu_indices": [
+      0,
+      1
+    ]
+  },
+  "case_completed": true,
+  "browser_close_ok": true,
+  "agent_log_container_names": [],
+  "remaining_resources": [],
+  "cleanup_deployment_status": 202,
+  "cleanup_deployment_state": "GET 404",
+  "cleanup_deployment_gone": true,
+  "cleanup_containers": {
+    "22c68800dc4a1885052876fb11c47663e495fb83b9e67a5e0ae301ccfa7aa316": "absent",
+    "aiseed-eed40a886e0a": "absent",
+    "aiseed-1f1a5acaed48": "absent",
+    "22c68800dc4a": "absent"
+  },
+  "owned_key_prefix": "gw-b66d67293",
+  "cleanup_key_status": 200,
+  "cleanup_key_gone": false,
+  "cleanup_key_revoked": true,
+  "cleanup_model_status": 204,
+  "cleanup_model_state": "GET 404",
+  "cleanup_model_gone": true,
+  "agent_stopped": true,
+  "cleanup_node_status": 200,
+  "cleanup_node_state": "GET 404",
+  "cleanup_node_gone": true,
+  "cleanup_steps": [
+    {
+      "stage": "container inventory",
+      "ok": true
+    },
+    {
+      "stage": "deployment delete",
+      "ok": true
+    },
+    {
+      "stage": "container 22c68800dc4a1885052876fb11c47663e495fb83b9e67a5e0ae301ccfa7aa316",
+      "ok": true
+    },
+    {
+      "stage": "container aiseed-eed40a886e0a",
+      "ok": true
+    },
+    {
+      "stage": "container aiseed-1f1a5acaed48",
+      "ok": true
+    },
+    {
+      "stage": "container 22c68800dc4a",
+      "ok": true
+    },
+    {
+      "stage": "inference key delete",
+      "ok": true
+    },
+    {
+      "stage": "model delete",
+      "ok": true
+    },
+    {
+      "stage": "agent stop",
+      "ok": true
+    },
+    {
+      "stage": "node delete",
+      "ok": true
+    }
+  ],
+  "cleanup_failed_stages": [],
+  "server_stopped": true,
+  "image_tag_removed": true,
+  "environment_cleanup_ok": true,
+  "private_state": "private/ retains isolated DB/logs and agent state; no process kept; remove only this run directory after diagnosis (7 days)"
+}

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -376,11 +377,22 @@ func (c *Controller) startScheduledInstance(dep *store.Deployment, node *store.N
 		return err
 	}
 	c.log.Info("scheduled instance", "dep", dep.ID, "instance", spec.UUID, "gpus", spec.GPUIndexes, "port", spec.APIPort)
-	if err := c.checkServingPath(context.Background(), node); err != nil {
+	pathErr := c.checkServingPath(context.Background(), node)
+	current, err := c.store.InstanceByUUID(inst.UUID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if current.GrantDrainStartedAt != nil || !proto.InstanceFillsReplica(current.State) {
+		return nil
+	}
+	if pathErr != nil {
 		// The instance could never be reached: fail it with the reason instead
 		// of starting a container nobody can call.
-		c.log.Warn("instance not started: serving path unavailable", "dep", dep.ID, "instance", spec.UUID, "node", node.UUID, "err", err)
-		return c.store.SetInstanceFailed(spec.UUID, proto.RuntimeFailure{Code: proto.ErrorServingPathUnavailable, Phase: proto.PhaseContainerPrepare, Node: node.DisplayName(), Detail: err.Error()}, err.Error())
+		c.log.Warn("instance not started: serving path unavailable", "dep", dep.ID, "instance", spec.UUID, "node", node.UUID, "err", pathErr)
+		return c.store.SetInstanceFailed(spec.UUID, proto.RuntimeFailure{Code: proto.ErrorServingPathUnavailable, Phase: proto.PhaseContainerPrepare, Node: node.DisplayName(), Detail: pathErr.Error()}, pathErr.Error())
 	}
 
 	if err := c.hub.PushToNode(node.UUID, proto.StateUpdate{Instances: []proto.InstanceDesiredState{spec}}); err != nil {

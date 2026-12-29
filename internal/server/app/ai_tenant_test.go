@@ -13,9 +13,73 @@ import (
 
 	"aiseed.ai/aiseed/internal/proto"
 	"aiseed.ai/aiseed/internal/server/aihelper"
+	"aiseed.ai/aiseed/internal/server/proxy"
+	"aiseed.ai/aiseed/internal/server/proxy/storeplane"
 	"aiseed.ai/aiseed/internal/server/store"
 	"aiseed.ai/aiseed/pkg/topoparse"
 )
+
+func TestAIAskRechecksSavedInternalDeploymentLifecycle(t *testing.T) {
+	f := newAIFixture(t, "ai-internal-lifecycle")
+	px := proxy.New(storeplane.New(f.st), noServingNetworks{}, nil, nil, 0)
+	t.Cleanup(px.Close)
+	f.ai.setProxy(px)
+	model, err := f.st.UpsertModel(&store.Model{
+		TenantID: f.dep.TenantID, Source: "local", SourceID: "assistant-lifecycle", Name: "assistant-lifecycle",
+		Operations: `[{"type":"openai.chat"}]`, InputModalities: `["text"]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := f.st.CreateDeployment(&store.Deployment{
+		TenantID: f.dep.TenantID, NodeID: f.node.ID, Name: "assistant-chat", ServedName: "assistant-chat",
+		ModelID: model.ID, State: store.DeployActive, Sleepable: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := f.st.CreateInstance(&store.Instance{
+		UUID: "assistant-lifecycle", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstRunning, APIPort: 31205,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := f.st.CreateAIConfigForTenant(dep.TenantID, &store.AIConfig{
+		Name: "internal", Source: store.AIConfigSourceInferenceService, DeploymentID: &dep.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := aihelper.AskRequest{TenantID: dep.TenantID, UserID: 1, ConfigID: cfg.ID, Task: aihelper.TaskAsk, Question: "hi"}
+	if prepared, err := f.ai.prepare(req); err != nil || !prepared.internal {
+		t.Fatalf("running deployment could not prepare internal chat: %v", err)
+	}
+	for _, tc := range []struct {
+		name       string
+		state      string
+		sleepLevel int
+		sleepHeld  bool
+	}{
+		{"starting", proto.InstStarting, 0, false},
+		{"failed", proto.InstFailed, 0, false},
+		{"stopped", proto.InstStopped, 0, false},
+		{"held sleep", proto.InstRunning, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := f.st.DB().Model(&store.Instance{}).Where("uuid = ?", in.UUID).Updates(map[string]any{
+				"state": tc.state, "sleep_level": tc.sleepLevel, "sleep_held": tc.sleepHeld,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.ai.Ask(context.Background(), req); !errors.Is(err, aihelper.ErrInferenceServiceUnavailable) {
+				t.Fatalf("Ask error = %v, want an unavailable deployment", err)
+			}
+			if events, err := f.ai.AskStream(context.Background(), req); events != nil || !errors.Is(err, aihelper.ErrInferenceServiceUnavailable) {
+				t.Fatalf("AskStream events = %v, error = %v, want failure before opening the stream", events, err)
+			}
+		})
+	}
+}
 
 func TestAIAskRejectsMissingTenantAndForeignConfiguration(t *testing.T) {
 	f := newAIFixture(t, "ai-tenant-admission")

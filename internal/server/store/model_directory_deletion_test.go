@@ -23,7 +23,19 @@ func TestDirectoryDeletionSurvivesDatabaseReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := st.UpsertModel(&Model{Source: "local", SourceID: "adopted", Name: "adopted"})
+
+	tenantID := testTenantID(t, st)
+	if err := st.SetTenantQuota(tenantID, QuotaModelStorageBytes, 20, 1); err != nil {
+		t.Fatal(err)
+	}
+	checkUsage := func(reserved, running int64) {
+		t.Helper()
+		_, usage, err := st.TenantQuota(tenantID, QuotaModelStorageBytes)
+		if err != nil || usage.Reserved != reserved || usage.Running != running {
+			t.Fatalf("storage usage = %+v, err = %v; want reserved=%d running=%d", usage, err, reserved, running)
+		}
+	}
+	model, err := st.UpsertModel(&Model{TenantID: tenantID, Source: "local", SourceID: "adopted", Name: "adopted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +43,7 @@ func TestDirectoryDeletionSurvivesDatabaseReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkUsage(0, 20)
 	intent, err := st.BeginDirectoryDeletion(*row, DirectoryDeletionTarget{NodeID: node.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +55,7 @@ func TestDirectoryDeletionSurvivesDatabaseReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkUsage(20, 0)
 	pending, err := st.PendingDirectoryDeletions()
 	if err != nil || len(pending) != 1 || !sameModelFileIdentity(pending[0], *intent) {
 		t.Fatalf("durable identity lost: %+v %v", pending, err)
@@ -54,15 +68,18 @@ func TestDirectoryDeletionSurvivesDatabaseReopen(t *testing.T) {
 	if err := st.CompleteDirectoryDeletion(stale); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("wrong intent acknowledged: %v", err)
 	}
+	checkUsage(20, 0)
 	if err := st.CompleteDirectoryDeletion(*intent); err != nil {
 		t.Fatal(err)
 	}
+	checkUsage(0, 0)
 	if _, err := st.RegisterModelFile(FileRef{ModelID: model.ID, StorageID: row.StorageID, NodeID: node.ID}, "/models/replacement", 20); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CompleteDirectoryDeletion(*intent); err != nil {
 		t.Fatal(err)
 	}
+	checkUsage(0, 20)
 	if replacement, err := st.ModelFileAt(FileRef{ModelID: model.ID, StorageID: row.StorageID, NodeID: node.ID}); err != nil || replacement.Path != "/models/replacement" {
 		t.Fatalf("old acknowledgement consumed replacement: %+v %v", replacement, err)
 	}

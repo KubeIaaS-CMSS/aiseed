@@ -108,6 +108,7 @@ func TestAIDeploymentCandidatesFilterCapabilityAndLifecycle(t *testing.T) {
 	trig := newAIConfigRig(t)
 	awake := seedAIChatDeployment(t, trig.store, "awake", `["text","image"]`, proto.InstRunning, 31101)
 	seedAIChatDeployment(t, trig.store, "stopped", `["text"]`, proto.InstStopped, 31102)
+	seedAIChatDeployment(t, trig.store, "failed", `["text"]`, proto.InstFailed, 31104)
 	noChatModel, err := trig.store.UpsertModel(&store.Model{Source: "local", SourceID: "test/embed", Revision: "main", Name: "embed", Operations: `[{"type":"openai.embeddings"}]`})
 	if err != nil {
 		t.Fatal(err)
@@ -139,9 +140,11 @@ func TestAIDeploymentCandidatesFilterCapabilityAndLifecycle(t *testing.T) {
 
 func TestAIInferenceServiceSaveRequiresAvailableDeployment(t *testing.T) {
 	trig := newAIConfigRig(t)
-	starting := seedAIChatDeployment(t, trig.store, "starting", `["text"]`, proto.InstStarting, 31201)
-	if rec := trig.do(t, http.MethodPost, "/api/v1/ai/configs", fmt.Sprintf(`{"name":"starting","source":"inference_service","deployment_id":%d}`, starting)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"deployment_id"`) {
-		t.Fatalf("starting save = %d %s", rec.Code, rec.Body.String())
+	for _, state := range []string{proto.InstStarting, proto.InstFailed, proto.InstStopped} {
+		dep := seedAIChatDeployment(t, trig.store, state, `["text"]`, state, 31201)
+		if rec := trig.do(t, http.MethodPost, "/api/v1/ai/configs", fmt.Sprintf(`{"name":%q,"source":"inference_service","deployment_id":%d}`, state, dep)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"deployment_id"`) {
+			t.Fatalf("%s save = %d %s", state, rec.Code, rec.Body.String())
+		}
 	}
 
 	model, err := trig.store.UpsertModel(&store.Model{Source: "local", SourceID: "test/sleep", Revision: "main", Name: "sleep", Operations: `[{"type":"openai.chat"}]`})

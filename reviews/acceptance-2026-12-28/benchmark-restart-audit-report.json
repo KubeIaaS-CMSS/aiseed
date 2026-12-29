@@ -1,0 +1,100 @@
+{
+  "contract": "aiseed/server/restart-recovery-matrix",
+  "status": "NOT_COVERED",
+  "coverage": {
+    "deployment": false,
+    "benchmark": true,
+    "reservation": true
+  },
+  "cases": [
+    {
+      "state": "durable-control-plane",
+      "before": true,
+      "after": true,
+      "task_converged": true,
+      "reservation": "not-applicable"
+    },
+    {
+      "state": "benchmark-and-reservation",
+      "restart": {
+        "before": 3203307,
+        "after": 3203412,
+        "signal": "SIGKILL"
+      },
+      "interrupted_id": 1,
+      "interrupted_code": "BENCHMARK_SERVER_RESTARTED",
+      "recovered_id": 2,
+      "recovered_success": 1,
+      "upstream_requests": 2,
+      "upstream_completed": 1,
+      "quota_before": {
+        "dimension": "batch_benchmark_concurrency",
+        "limit": 2,
+        "reserved": 1,
+        "running": 1
+      },
+      "quota_after_admission": {
+        "dimension": "batch_benchmark_concurrency",
+        "limit": 2,
+        "reserved": 0,
+        "running": 1
+      },
+      "quota_after_completion": {
+        "dimension": "batch_benchmark_concurrency",
+        "limit": 2,
+        "reserved": 0,
+        "running": 0
+      },
+      "peer_isolation": {
+        "before_restart": {
+          "foreign_details": [
+            404,
+            404
+          ],
+          "listed_runs": 0,
+          "quota": {
+            "dimension": "batch_benchmark_concurrency",
+            "limit": 1,
+            "reserved": 0,
+            "running": 0
+          }
+        },
+        "after_restart": {
+          "foreign_details": [
+            404,
+            404
+          ],
+          "listed_runs": 0,
+          "quota": {
+            "dimension": "batch_benchmark_concurrency",
+            "limit": 1,
+            "reserved": 0,
+            "running": 0
+          }
+        }
+      },
+      "audit": {
+        "verified_before_and_after": true,
+        "entries_unchanged": true,
+        "owner_event_id": 1,
+        "peer_event_id": 6
+      }
+    },
+    {
+      "state": "deployment",
+      "kill": "server process",
+      "restart": "same SQLite",
+      "task_converged": "NOT_COVERED",
+      "reservation": "NOT_COVERED"
+    }
+  ],
+  "tenant_isolation": {
+    "invalid_token_status": 401
+  },
+  "restart": {
+    "before": 3203222,
+    "after": 3203307,
+    "signal": "SIGTERM"
+  },
+  "server_stopped": true
+}

@@ -279,8 +279,20 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	if st.Acquisition != "" {
 		updates["acquisition"] = st.Acquisition
 	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ?", current.ID, current.State, current.TransferID, current.TransferErrorCode).Updates(updates)
-	if res.Error == nil && res.RowsAffected > 0 {
+	var updated ModelFile
+	var changed bool
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&ModelFile{}).Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ?", current.ID, current.State, current.TransferID, current.TransferErrorCode).Updates(updates)
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		changed = true
+		if err := tx.First(&updated, current.ID).Error; err != nil {
+			return err
+		}
+		return syncModelFileQuotaTx(tx, &updated)
+	})
+	if err == nil && changed {
 		// A four-times-a-second download tick moves byte counters and nothing
 		// else. Marking it as progress is what stops every such tick from
 		// re-queueing every deployment in the cluster; a state change still
@@ -292,7 +304,7 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 		}
 		s.publishModelFile(current.ID, reason)
 	}
-	return res.Error
+	return err
 }
 
 // BeginModelSync marks a row as receiving a peer transfer.
@@ -405,7 +417,13 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 		if res.RowsAffected == 0 {
 			return ErrCacheDeletionPending
 		}
-		return tx.First(mf, mf.ID).Error
+		if err := tx.First(mf, mf.ID).Error; err != nil {
+			return err
+		}
+		// Admission and the transfer intent share this transaction. A hard
+		// storage limit must roll back the intent instead of publishing work
+		// that can never start.
+		return syncModelFileQuotaTx(tx, mf)
 	})
 	if err != nil {
 		return nil, err
@@ -431,20 +449,31 @@ func ensureModelFile(db *gorm.DB, ref FileRef, path string) (*ModelFile, error) 
 }
 
 func (s *Store) updateRef(ref FileRef, updates map[string]any, reason string) error {
-	var mf ModelFile
-	if err := refQuery(s.db, ref).First(&mf).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	} else if err != nil {
-		return err
+	var id uint
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var mf ModelFile
+		if err := refQuery(tx, ref).First(&mf).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if mf.State == proto.MFDeleting {
+			return ErrCacheDeletionPending
+		}
+		res := tx.Model(&ModelFile{}).Where("id = ? AND state <> ?", mf.ID, proto.MFDeleting).Updates(updates)
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		if err := tx.First(&mf, mf.ID).Error; err != nil {
+			return err
+		}
+		id = mf.ID
+		return syncModelFileQuotaTx(tx, &mf)
+	})
+	if err == nil && id != 0 {
+		s.publishModelFile(id, reason)
 	}
-	if mf.State == proto.MFDeleting {
-		return ErrCacheDeletionPending
-	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND state <> ?", mf.ID, proto.MFDeleting).Updates(updates)
-	if res.Error == nil && res.RowsAffected > 0 {
-		s.publishModelFile(mf.ID, reason)
-	}
-	return res.Error
+	return err
 }
 
 // SetModelSyncDownloadRequired parks an unfinished transfer until the user
@@ -487,21 +516,50 @@ func (s *Store) TouchModelFile(id uint, at time.Time) error {
 
 // DeleteModelFileRow removes one row without touching disk.
 func (s *Store) DeleteModelFileRow(id uint) error {
-	res := s.db.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
-	if res.Error == nil && res.RowsAffected > 0 {
+	var deleted ModelFile
+	var changed bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("id = ? AND state <> ?", id, proto.MFDeleting).First(&deleted).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		if err := releaseModelFileQuotaTx(tx, &deleted); err != nil {
+			return err
+		}
+		res := tx.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
+		if res.Error == nil && res.RowsAffected > 0 {
+			changed = true
+		}
+		return res.Error
+	})
+	if err == nil && changed {
 		s.publishModelFile(id, "deleted")
 	}
-	return res.Error
+	return err
 }
 
 // SetModelFileState sets a row's state and message, e.g. a shared row a
 // rescan no longer finds.
 func (s *Store) SetModelFileState(id uint, state, message string) error {
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND state <> ?", id, proto.MFDeleting).Updates(map[string]any{"state": state, "message": message})
-	if res.Error == nil && res.RowsAffected > 0 {
+	var changed ModelFile
+	var wrote bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&ModelFile{}).Where("id = ? AND state <> ?", id, proto.MFDeleting).Updates(map[string]any{"state": state, "message": message})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		wrote = true
+		if err := tx.First(&changed, id).Error; err != nil {
+			return err
+		}
+		return syncModelFileQuotaTx(tx, &changed)
+	})
+	if err == nil && wrote {
 		s.publishModelFile(id, state)
 	}
-	return res.Error
+	return err
 }
 
 // SetModelCopySource records where a copy reads from: a storage, and for a
@@ -521,26 +579,4 @@ func (s *Store) SyncingModelFile(modelID, nodeID uint) (*ModelFile, error) {
 		return nil, ErrNotFound
 	}
 	return &mf, err
-}
-
-// NodeFilesDeletable reports whether a node's own files in the storage may be
-// deleted: a read-only (disabled) local storage keeps its files, while an
-// nfs_cache storage's node caches stay this control plane's to evict however
-// the storage is set (docs/adr/0034-model-files-belong-to-storages.md).
-func NodeFilesDeletable(storage *Storage) bool {
-	return storage != nil && (storage.Type != proto.StorageLocal || storage.Enabled)
-}
-
-// NodeNeedsOwnDirectory reports whether a node cannot use a local or
-// nfs_cache storage's directory and needs one of its own (a per-node path):
-// the agent may not create or write it, or the node has none set. A
-// connected node's report is what this reads; an offline one says nothing.
-func NodeNeedsOwnDirectory(storageType string, state *StorageNodeState) bool {
-	if state == nil || (storageType != proto.StorageLocal && storageType != proto.StorageNFSCache) {
-		return false
-	}
-	if state.State == proto.StorageStateReady {
-		return storageType == proto.StorageLocal && !state.Writable
-	}
-	return state.Reason == proto.StorageReasonPermissionDenied || state.Reason == proto.StorageReasonPathMissing
 }

@@ -38,7 +38,11 @@ func TestPutNodeServerDialAddress(t *testing.T) {
 	router := Router(Deps{Store: st, AuthSigner: signer, NodeSync: nodeSyncCallbacks{redial: func(uuid string) { redialed = append(redialed, uuid) }}})
 	put := func(token, uuid, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+uuid+"/server-dial-address", strings.NewReader(body))
+		path := "/api/v1/nodes/" + uuid + "/server-dial-address"
+		if token == admin {
+			return platformTestNodeOperation(t, router, token, auth.PlatformNodeAddressWrite, uuid, http.MethodPut, path, body)
+		}
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)

@@ -30,6 +30,12 @@ type LookupQuery struct {
 	FromMS, ToMS int64
 	// Limit <= 0 is DefaultLookupLimit, capped at MaxLookupLimit.
 	Limit int
+	// DeploymentIDs and APIKeyIDs are optional caller-provided scope filters.
+	// A nil slice keeps the historical unscoped store contract; a non-nil empty
+	// slice deliberately matches nothing. The app adapter always supplies the
+	// active tenant's sets for monitor lookups.
+	DeploymentIDs []uint
+	APIKeyIDs     []uint
 }
 
 // Lookup returns the requests matching q, newest first. Neither id has an
@@ -55,6 +61,9 @@ func (s *Store) Lookup(ctx context.Context, q LookupQuery) ([]uxrecord.Request, 
 		limit = DefaultLookupLimit
 	}
 	limit = min(limit, MaxLookupLimit)
+	if q.DeploymentIDs != nil && len(q.DeploymentIDs) == 0 {
+		return []uxrecord.Request{}, nil
+	}
 	match, value := "r.trace_id = ?", any(q.TraceID[:])
 	if hasID {
 		match, value = "r.id = ?", strings.TrimSpace(q.RequestID)
@@ -63,7 +72,8 @@ func (s *Store) Lookup(ctx context.Context, q LookupQuery) ([]uxrecord.Request, 
 	// Partitions are days of ReceivedMS read newest first, so each day's
 	// newest-first rows continue the order of the day before.
 	err := s.eachDay(ctx, q.FromMS, q.ToMS, func(day string) (string, []any) {
-		return lookupSQL(day, match), []any{floorBucket(q.FromMS), q.ToMS, q.FromMS, q.ToMS, value, limit - len(out)}
+		query, args := lookupSQL(day, match, q.FromMS, q.ToMS, q.DeploymentIDs, value, limit-len(out))
+		return query, args
 	}, func(rows *sql.Rows) error {
 		var seq int64
 		r, err := scanRequest(rows, &seq)
@@ -98,12 +108,23 @@ func (s *Store) LookupRejections(ctx context.Context, q LookupQuery) ([]uxrecord
 		limit = DefaultLookupLimit
 	}
 	limit = min(limit, MaxLookupLimit)
+	if q.APIKeyIDs != nil && len(q.APIKeyIDs) == 0 {
+		return []uxrecord.Rejection{}, nil
+	}
 	id := strings.TrimSpace(q.RequestID)
 	var out []uxrecord.Rejection
 	err := s.eachDay(ctx, q.FromMS, q.ToMS, func(day string) (string, []any) {
+		where := "id = ? AND ts >= ? AND ts <= ?"
+		args := []any{id, q.FromMS, q.ToMS}
+		if q.APIKeyIDs != nil {
+			where += " AND api_key_id IN (" + placeholders(len(q.APIKeyIDs)) + ")"
+			for _, keyID := range q.APIKeyIDs {
+				args = append(args, int64(keyID))
+			}
+		}
+		args = append(args, limit-len(out))
 		return fmt.Sprintf(`SELECT id, ts, stage, code, status, api_key_id, user_id, source, path, weight
-			FROM %s WHERE id = ? AND ts >= ? AND ts <= ? ORDER BY ts DESC, seq DESC LIMIT ?`,
-			rejPrefix+day), []any{id, q.FromMS, q.ToMS, limit - len(out)}
+			FROM %s WHERE %s ORDER BY ts DESC, seq DESC LIMIT ?`, rejPrefix+day, where), args
 	}, func(rows *sql.Rows) error {
 		var r uxrecord.Rejection
 		var stage string
@@ -142,9 +163,28 @@ func parseRejectionStage(stage string) (uxrecord.RejectionStage, bool) {
 // lookupSQL is one day's lookup: the deployments counted in the window, then
 // the _dep index walk of each over the window. The ORDER BY sorts only the
 // matching rows.
-func lookupSQL(day, match string) string {
-	return fmt.Sprintf(`SELECT %s FROM %s r
-		WHERE r.deployment_id IN (SELECT DISTINCT c.deployment_id FROM %s c WHERE c.bucket_ms >= ? AND c.bucket_ms <= ?)
-		AND r.ts >= ? AND r.ts <= ? AND %s
-		ORDER BY r.ts DESC, r.seq DESC LIMIT ?`, reqColumns, reqPrefix+day, cntPrefix+day, match)
+func lookupSQL(day, match string, fromMS, toMS int64, deploymentIDs []uint, matchValue any, limit int) (string, []any) {
+	where := "r.deployment_id IN (SELECT DISTINCT c.deployment_id FROM " + cntPrefix + day + " c WHERE c.bucket_ms >= ? AND c.bucket_ms <= ?)" +
+		" AND r.ts >= ? AND r.ts <= ? AND " + match
+	args := []any{floorBucket(fromMS), toMS, fromMS, toMS, matchValue}
+	if deploymentIDs != nil {
+		if len(deploymentIDs) == 1 {
+			where += " AND r.deployment_id = ?"
+			args = append(args, int64(deploymentIDs[0]))
+		} else {
+			where += " AND r.deployment_id IN (" + placeholders(len(deploymentIDs)) + ")"
+			for _, id := range deploymentIDs {
+				args = append(args, int64(id))
+			}
+		}
+	}
+	args = append(args, int64(limit))
+	return fmt.Sprintf(`SELECT %s FROM %s r WHERE %s ORDER BY r.ts DESC, r.seq DESC LIMIT ?`, reqColumns, reqPrefix+day, where), args
+}
+
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }

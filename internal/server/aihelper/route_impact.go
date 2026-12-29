@@ -134,6 +134,7 @@ GET /api/v1/monitor/distributions
 GET /api/v1/monitor/metrics
 GET /api/v1/monitor/overview
 GET /api/v1/monitor/requests/lookup
+GET /api/v1/monitor/trace-link
 GET /api/v1/monitor/series
 GET /api/v1/networks
 GET /api/v1/networks/{id}
@@ -388,8 +389,11 @@ POST /api/v1/platform/tenants
 PATCH /api/v1/platform/tenants/{tenant_id}
 PATCH /api/v1/platform/tenants/{tenant_id}/local-accounts/{user_id}
 PUT /api/v1/platform/tenants/{tenant_id}/grants
+POST /api/v1/platform/tenants/{tenant_id}/deployments/{id}/force-stop
+POST /api/v1/platform/tenants/{tenant_id}/deployments/{id}/resume-scheduling
 POST /api/v1/platform/capabilities
 GET /api/v1/tenant/grants
+GET /api/v1/tenant/grants/{resource_id}/revocation-preview
 PUT /api/v1/tenant/grants
 DELETE /api/v1/tenant/grants/{resource_id}
 GET /api/v1/tenant/members

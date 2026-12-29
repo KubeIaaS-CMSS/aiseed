@@ -18,6 +18,8 @@ func registerTenantManagementRoutes(r chi.Router, a *apiHandlers) {
 	r.With(a.managementAuth, sessionOnly, a.managementAdmin, a.platformCapability(auth.PlatformTenantAccountStatus)).Patch("/platform/tenants/{tenant_id}/local-accounts/{user_id}", a.updatePlatformTenantLocalAccount)
 	r.With(a.managementAuth, sessionOnly, a.managementAdmin, a.platformCapability(auth.PlatformTenantGrants)).Put("/platform/tenants/{tenant_id}/grants", a.putPlatformTenantGrant)
 	r.With(a.managementAuth, sessionOnly, a.managementAdmin, a.platformCapability(auth.PlatformTenantAudit)).Get("/platform/audit", a.listPlatformAudit)
+	r.With(a.managementAuth, sessionOnly, a.managementAdmin, a.platformCapability(auth.PlatformDeploymentForceStop)).Post("/platform/tenants/{tenant_id}/deployments/{id}/force-stop", a.forceStopPlatformDeployment)
+	r.With(a.managementAuth, sessionOnly, a.managementAdmin, a.platformCapability(auth.PlatformDeploymentResume)).Post("/platform/tenants/{tenant_id}/deployments/{id}/resume-scheduling", a.resumePlatformDeployment)
 	r.With(a.managementAuth, sessionOnly, a.managementAdmin, a.platformCapability(auth.PlatformPeerTransferRead)).Get("/platform/peer-transfers", a.peerTransferSnapshot)
 	r.With(a.managementAuth, sessionOnly, a.managementAdmin).Get("/platform/nodes/{uuid}/host-terminal", a.platformHostTerminal)
 }

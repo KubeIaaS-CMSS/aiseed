@@ -29,7 +29,8 @@ import uuid
 
 from playwright.sync_api import expect, sync_playwright
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest
-from platform_token_read_revoke import button, check, collection
+from platform_token_read_revoke import button, check, collection, platform_tokens
+from tenant_switch_boundary import MODELS, SWITCH, TENANTS, create_second_tenant, get_json, session_cookie
 from mcp_settings_lifecycle import STATUS, SETTINGS, TOKENS, capture_failure, cleanup_fixture, cleanup_stage, close_browser, copy_server_log, stop_server
 
 # Mainline: 自有network与read令牌 → UI复制endpoint → 展示/剪贴板/origin+status.path逐字比较
@@ -44,7 +45,24 @@ NETWORKS = "/api/v1/networks"
 PRODUCT_FILES = ("ui/src/pages/SettingsPage.tsx", "ui/src/pages/settings/MCPCard.tsx", "internal/server/api/mcp.go",
                  "internal/server/mcp/mcp.go", "internal/server/aihelper/apitools.go", "internal/server/aihelper/shaping.go")
 HELPER_FILES = ("test/e2e/local_browser_fixture.py", "test/e2e/platform_token_read_revoke.py",
-                "test/e2e/mcp_settings_lifecycle.py")
+                "test/e2e/mcp_settings_lifecycle.py", "test/e2e/tenant_switch_boundary.py")
+
+
+def git_revision(root, ref="HEAD"):
+    try:
+        return subprocess.check_output(["git", "rev-parse", ref], cwd=root,
+                                       text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "working-tree" if ref == "HEAD" else f"unavailable:{ref}"
+
+
+def git_tree_state(root):
+    try:
+        return "dirty" if subprocess.check_output(["git", "status", "--porcelain"],
+                                                   cwd=root, text=True,
+                                                   stderr=subprocess.DEVNULL) else "clean"
+    except (OSError, subprocess.CalledProcessError):
+        return "unversioned"
 
 
 def copied_request(url, headers, body):
@@ -254,8 +272,11 @@ def test_mcp_copied_config(page, context, server, artifacts, report, locale, sel
             check(code == 403 and denied == {"code": "MCP_DISABLED", "error": "the MCP service is turned off"}, "disabled copied client still reads")
             evidence.append({"layer": "runtime", "phase": "disabled", "status": code, "body": denied})
             toggle(page, switch, server.base, initial, True, evidence)
+    if selection == "generic-json":
+        evidence.append(check_mcp_tenant_binding(page, context, server.base, copied_url, headers, artifacts,
+                                                 report["run_id"].lower()))
     deleted = page.request.delete(server.base + TOKENS + f"/{token_id}")
-    check(deleted.status == 204 and all(t["id"] != token_id for t in collection(page.request.get(server.base + TOKENS))), "token revoke not persisted")
+    check(deleted.status == 204 and all(t["id"] != token_id for t in platform_tokens(page.request.get(server.base + TOKENS))), "token revoke not persisted")
     del report["owned_resources"]["platform_token_id"]
     code, denied = copied_request(copied_url, headers, request)
     check(code == 401 and denied.get("code") == "AUTHENTICATION_REQUIRED", "revoked copied client remains authenticated")
@@ -306,9 +327,9 @@ def main():
     selected = next(case for case in manifest["cases"] if case["selection"] == args.case)
     check(selected["contract_id"] == CASES[args.case] and selected["test_function"] == test_mcp_copied_config.__name__, "manifest binding drift")
     report = {"contract": CASES[args.case], "case": selected["name"], "status": "NOT_RUN", "run_id": run_id,
-        "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        "working_tree": "dirty" if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT) else "clean",
-        "target_branch": "wei/master", "target_sha": subprocess.check_output(["git", "rev-parse", "wei/master"], cwd=ROOT, text=True).strip(),
+        "source_sha": git_revision(ROOT),
+        "working_tree": git_tree_state(ROOT),
+        "target_branch": "wei/master", "target_sha": git_revision(ROOT, "wei/master"),
         "lane": "local-real-server-sqlite", "identity": "admin browser / read bearer MCP client", "locale": args.locale,
         "viewport": {"width": 1440, "height": 900}, "timezone": "UTC", "selection": [CASES[args.case]], "retries": 0, "evidence": [],
         "test_sha256": digest(Path(__file__)), "fixture_sha256": digest(ROOT / "test/e2e/local_browser_fixture.py"),
@@ -333,7 +354,7 @@ def main():
                 check(report["helper_sha256"] == {name: digest(ROOT / name) for name in HELPER_FILES}, "helpers changed during run")
                 check(report["product_sha256"] == {name: digest(ROOT / name) for name in PRODUCT_FILES}, "product source changed during run")
                 check(report["binary_sha256"] == digest(args.server_bin), "binary changed during run")
-                check(report["source_sha"] == subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "HEAD changed during run")
+                check(report["source_sha"] == git_revision(ROOT), "source revision changed during run")
                 report["business_complete"] = True
             except Exception:
                 report["status"], report["failure"] = "FAIL_TEST", traceback.format_exc()
@@ -360,6 +381,58 @@ def main():
             cleanup_stage(report, "report-failure", lambda: artifacts.write_json("report.json", report))
     print(json.dumps({"status": report["status"], "report": str(artifacts.directory / "report.json")}, ensure_ascii=False))
     return 0 if report["status"] == "PASS" else 1
+
+
+def check_mcp_tenant_binding(page, context, base, copied_url, original_headers, artifacts, marker):
+    client = page.request
+    tenant_a = get_json(client, base, TENANTS)["active_tenant_id"]
+    tenant_b = create_second_tenant(client, base, "mcp-" + marker, artifacts)
+
+    def switch(target):
+        response = client.post(base + SWITCH, data={"tenant_id": target})
+        check(response.status == 200 and response.json()["tenant_id"] == target, "MCP fixture tenant switch failed")
+        session_cookie(context, artifacts)
+
+    def model(side):
+        created = client.post(base + MODELS, data={"source": "huggingface", "source_id": "e2e/" + marker + "-" + side,
+                                                    "name": marker + "-" + side, "revision": "main", "browser_metadata": True})
+        check(created.status == 201, f"MCP fixture model creation returned {created.status}")
+        return created.json()["id"]
+
+    def delete_model(model_id):
+        url = base + MODELS + "/" + str(model_id)
+        deleted = client.delete(url)
+        check(deleted.status == 204, f"MCP fixture model deletion returned {deleted.status}")
+        check(client.get(url).status == 404, "deleted MCP fixture model is still readable")
+
+    model_a = model("a")
+    switch(tenant_b)
+    model_b = model("b")
+    created = client.post(base + TOKENS, data={"name": marker + "-tenant-b-mcp", "scope": "read"})
+    check(created.status == 201, "could not obtain the second tenant's read token")
+    token = created.json()
+    artifacts.remember(token["token"])
+    headers_b = {"Authorization": "Bearer " + token["token"]}
+    request = {"jsonrpc": "2.0", "id": "tenant-models", "method": "tools/call", "params": {"name": "call_api",
+               "arguments": {"path": MODELS, "jq": f".items | map(select(.id == {model_a} or .id == {model_b}) | .id)"}}}
+
+    def visible(headers, expected):
+        status, reply = copied_request(copied_url, headers, request)
+        check(status == 200 and reply.get("id") == request["id"] and not reply.get("error"), "MCP model list did not return JSON-RPC")
+        result = reply["result"]
+        check(result.get("isError") is False and json.loads(result["content"][0]["text"]) == [expected],
+              "MCP token did not retain its tenant model scope")
+
+    visible(original_headers, model_a)
+    visible(headers_b, model_b)
+    check(client.delete(base + TOKENS + "/" + str(token["item"]["id"])).status == 204, "could not revoke the second tenant token")
+    denied, _ = copied_request(copied_url, headers_b, request)
+    check(denied == 401, "MCP reused authentication for a revoked token")
+    delete_model(model_b)
+    switch(tenant_a)
+    delete_model(model_a)
+    return {"layer": "runtime", "phase": "tenant-switch-and-reauth", "old_token_stayed_in_original_tenant": True,
+            "new_token_reads_only_new_tenant": True, "revoked_token_status": denied}
 
 
 if __name__ == "__main__":

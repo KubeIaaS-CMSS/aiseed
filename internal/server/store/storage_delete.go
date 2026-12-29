@@ -41,13 +41,19 @@ func (s *Store) DeleteStorage(id uint, modelIDs ...uint) error {
 		if err := tx.Model(&Deployment{}).Where("weight_storage_id = ?", id).Update("weight_storage_id", 0).Error; err != nil {
 			return err
 		}
-		for _, entity := range []any{&ModelFile{}, &StorageNode{}, &StorageNodeState{}, &StorageCacheOperation{}} {
+		if err := deleteModelFileRowsTx(tx, tx.Where("storage_id = ?", id)); err != nil {
+			return err
+		}
+		for _, entity := range []any{&StorageNode{}, &StorageNodeState{}, &StorageCacheOperation{}} {
 			if err := tx.Where("storage_id = ?", id).Delete(entity).Error; err != nil {
 				return err
 			}
 		}
 		if len(modelIDs) > 0 {
-			for _, entity := range []any{&ModelFile{}, &Profile{}} {
+			if err := deleteModelFileRowsTx(tx, tx.Where("model_id IN ?", modelIDs)); err != nil {
+				return err
+			}
+			for _, entity := range []any{&Profile{}} {
 				if err := tx.Where("model_id IN ?", modelIDs).Delete(entity).Error; err != nil {
 					return err
 				}

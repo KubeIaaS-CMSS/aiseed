@@ -85,7 +85,9 @@ func TestProcessAnAutomaticPDDeploymentPicksAndRepicksItsNodes(t *testing.T) {
 	if resp, data := authedDo(t, http.MethodPost, base, token, "/api/v1/deployments", body); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create occupier status=%d body=%s", resp.StatusCode, data)
 	}
-	waitInstance(t, base, token, func(inst processInstance) bool { return inst.NodeUUID == nodes["auto-a"].UUID && inst.ContainerID != "" })
+	waitInstance(t, base, token, func(inst processInstance) bool {
+		return inst.NodeUUID == nodes["auto-a"].UUID && inst.ContainerID != ""
+	})
 
 	body, _ = json.Marshal(map[string]any{
 		"model_id": modelID, "placement_mode": "auto", "served_name": "auto-pd", "engine": "vllm",
@@ -132,7 +134,7 @@ func TestProcessAnAutomaticPDDeploymentPicksAndRepicksItsNodes(t *testing.T) {
 		t.Fatalf("no free node left: prefill and decode share a node (%v)", roles)
 	}
 	cordon, _ := json.Marshal(map[string]any{"scheduling": "cordoned"})
-	if resp, data := authedDo(t, http.MethodPut, base, token, "/api/v1/nodes/"+decodeNode+"/scheduling", cordon); resp.StatusCode != http.StatusOK {
+	if resp, data := nodeOperation(t, http.MethodPut, base, token, "/api/v1/nodes/"+decodeNode+"/scheduling", decodeNode, "node.scheduling.write", "verify replacement placement", cordon); resp.StatusCode != http.StatusOK {
 		t.Fatalf("cordon status=%d body=%s", resp.StatusCode, data)
 	}
 	if resp, data := authedDo(t, http.MethodPost, base, token, "/api/v1/instances/"+decode.UUID+"/restart?drain=false", nil); resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {

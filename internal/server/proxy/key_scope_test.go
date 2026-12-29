@@ -183,7 +183,7 @@ func TestInProcessRequestsKeepTheirKeyScope(t *testing.T) {
 	if err := rig.st.DB().Where("name = ?", "batch").First(&k).Error; err != nil {
 		t.Fatal(err)
 	}
-	caller := uxrecord.Caller{APIKeyID: k.ID, Source: uxrecord.SourceBatch}
+	caller := uxrecord.Caller{TenantID: k.TenantID, APIKeyID: k.ID, Source: uxrecord.SourceBatch}
 	send := func(model string) InProcessReply {
 		return rig.p.Do(context.Background(), caller, "/v1/chat/completions", []byte(`{"model":"`+model+`","messages":[]}`))
 	}
@@ -234,7 +234,7 @@ func TestGatewayExpiredKeyCannotAuthenticateButAcceptedWorkKeepsScope(t *testing
 	if status, body := rig.chat(t, "", "alpha"); status != http.StatusOK {
 		t.Fatalf("open access did not accept keyless call: %d %s", status, body)
 	}
-	caller := uxrecord.Caller{APIKeyID: key.ID, UserID: key.UserID, Source: uxrecord.SourceBatch}
+	caller := uxrecord.Caller{TenantID: key.TenantID, APIKeyID: key.ID, UserID: key.UserID, Source: uxrecord.SourceBatch}
 	for model, want := range map[string]int{"alpha": http.StatusOK, "beta": http.StatusForbidden} {
 		out := rig.p.Do(context.Background(), caller, "/v1/chat/completions", []byte(`{"model":"`+model+`","messages":[]}`))
 		if out.Err != nil || out.Status != want {

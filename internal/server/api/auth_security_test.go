@@ -126,11 +126,13 @@ func TestPrivilegedMutationsCannotBypassAdministratorRoutes(t *testing.T) {
 			{http.MethodPut, "/api/v1/settings/security", `{"playground_preview_network":true}`, http.StatusBadRequest},
 			{http.MethodPut, "/api/v1/settings/storage_policy", `{}`, http.StatusOK},
 			{http.MethodPut, "/api/v1/settings/mcp.enabled", `true`, http.StatusOK},
-			{http.MethodPost, "/api/v1/nodes/install", `{}`, http.StatusServiceUnavailable},
-			{http.MethodPost, "/api/v1/nodes/precheck", `{}`, http.StatusServiceUnavailable},
+			{http.MethodPost, "/api/v1/nodes/install", `{}`, http.StatusForbidden},
+			{http.MethodPost, "/api/v1/nodes/precheck", `{}`, http.StatusForbidden},
 		} {
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Aiseed-Access-Reason", "provisioning capability denial test")
+			req.Header.Set("X-Correlation-ID", "provisioning-capability-test")
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
 			want := http.StatusForbidden

@@ -1,11 +1,54 @@
 package proxy
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"aiseed.ai/aiseed/internal/server/proxy/plane"
 )
+
+type tenantQuotaAdmissionFake struct {
+	limit int64
+	used  int64
+}
+
+func (f *tenantQuotaAdmissionFake) ReserveRequestSlot(uint, uint) (bool, error) {
+	if f.used >= f.limit {
+		return false, plane.ErrRequestQuotaExceeded
+	}
+	f.used++
+	return true, nil
+}
+func (f *tenantQuotaAdmissionFake) RenewRequestSlot(uint, uint) error { return nil }
+func (f *tenantQuotaAdmissionFake) ReleaseRequestSlot(uint, uint) error {
+	f.used--
+	return nil
+}
+
+func TestAdmissionGateTenantQuotaIsHardAndReleases(t *testing.T) {
+	g := newAdmissionGate()
+	fake := &tenantQuotaAdmissionFake{limit: 1}
+	release, err := g.acquireTenantRequestQuota(fake, 7, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.acquireTenantRequestQuota(fake, 7, func() {}); err == nil {
+		t.Fatal("second tenant request crossed the hard quota")
+	} else {
+		if !errors.Is(err, plane.ErrRequestQuotaExceeded) {
+			t.Fatalf("quota error=%v", err)
+		}
+	}
+	release()
+	release, err = g.acquireTenantRequestQuota(fake, 7, func() {})
+	if err != nil {
+		t.Fatalf("quota was not released: %v", err)
+	}
+	release()
+}
 
 func TestAdmissionGateNoLimits(t *testing.T) {
 	g := newAdmissionGate()

@@ -68,6 +68,20 @@ func testAIAskConnectionEvidence(t *testing.T, task string) {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/ask", strings.NewReader(`{"task":"`+task+`","node_uuid":"`+node.UUID+`","question":"为什么一直连接中？"}`))
 	req.Header.Set("Authorization", "Bearer "+session.Token)
+	payload, err := json.Marshal(map[string]string{"action": auth.PlatformNodeDoctorRead, "target_node_uuid": node.UUID, "reason": "verify assistant diagnostic evidence"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestProof := httptest.NewRequest(http.MethodPost, "/api/v1/platform/capabilities", strings.NewReader(string(payload)))
+	requestProof.Header.Set("Authorization", "Bearer "+session.Token)
+	requestProof.Header.Set("X-Correlation-ID", "assistant-diagnostic-evidence")
+	proofResponse := httptest.NewRecorder()
+	h.ServeHTTP(proofResponse, requestProof)
+	var proof struct{ Capability string }
+	if proofResponse.Code != http.StatusCreated || json.Unmarshal(proofResponse.Body.Bytes(), &proof) != nil || proof.Capability == "" {
+		t.Fatalf("diagnostic capability status=%d", proofResponse.Code)
+	}
+	req.Header.Set("X-Aiseed-Platform-Capability", proof.Capability)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -82,8 +96,8 @@ func testAIAskConnectionEvidence(t *testing.T, task string) {
 			t.Fatalf("model lacks connection evidence %q: %s", want, reply)
 		}
 	}
-	if strings.Contains(reply, node.Token) {
-		t.Fatal("node credential reached LLM")
+	if strings.Contains(reply, node.Token) || strings.Contains(reply, proof.Capability) {
+		t.Fatal("node or platform credential reached LLM")
 	}
 	after, err := f.st.NodeByUUID(node.UUID)
 	if err != nil || !reflect.DeepEqual(before, after) {

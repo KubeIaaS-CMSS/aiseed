@@ -42,12 +42,12 @@ const { default: DistributionHeatmap } = await import("../src/pages/monitor/Dist
 import type { MonitorRequest, MonitorRequests, MonitorRequestSegment, MonitorRequestsQuery, SegmentKind, SegmentStage } from "../src/monitorRequestsApi";
 
 const original = api.monitorRequests;
-const originalTelemetry = api.telemetryExport;
+const originalTraceLink = api.traceLink;
 const { resetTraceLinkCache } = await import("../src/pages/monitor/useTraceLink.ts");
 afterEach(() => {
   cleanup();
   api.monitorRequests = original;
-  api.telemetryExport = originalTelemetry;
+  api.traceLink = originalTraceLink;
   resetTraceLinkCache();
 });
 after(() => {
@@ -335,10 +335,7 @@ test("history: a reply that does not stream says so, and the end note sits under
 });
 
 function telemetryWith(traceLink: string) {
-  api.telemetryExport = async () => ({
-    enabled: true, endpoint: "http://c:4318", headers: [], sample_ratio: 1, trace_link: traceLink,
-    status: { active: true, traces_url: "", exported: 0, dropped: 0, failed: 0, queued: 0, last_error: "", last_error_at: null, last_export_at: null, setting_error: "" },
-  });
+  api.traceLink = async () => ({ trace_link: traceLink });
 }
 
 test("history: a row opens the request's details with its ids and a link to the trace", async () => {

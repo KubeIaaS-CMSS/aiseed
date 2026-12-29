@@ -1,0 +1,20 @@
+{
+  "contract_id": "aiseed/assistant/node-diagnostics-authorization",
+  "name": "Node health dialog requires a reason and forwards the node authorization",
+  "priority": "P1",
+  "page_id": "console-assistant",
+  "test_file": "test/e2e/assistant_node_diagnostics_browser.py",
+  "test_function": "test_assistant_node_diagnostics",
+  "command": "python3 -B test/e2e/assistant_node_diagnostics_browser.py --artifact-dir /tmp/aiseed-assistant-node-doctor-e2e",
+  "lane": "local-real-server-sqlite-external-openai-fixture",
+  "identity": "Platform administrator using a browser session",
+  "product_contracts": [
+    "docs/adr/0103-tenant-identity-and-resource-governance.md",
+    "ui/src/components/AIAssistant.tsx",
+    "ui/src/assistant/AssistantContext.tsx"
+  ],
+  "required_evidence": ["persistence", "ui", "request", "cleanup"],
+  "missing": [
+    "N/A: Enrolled node has no running agent; this scenario verifies authorization and the browser request. Host execution and the tool response are not asserted."
+  ]
+}

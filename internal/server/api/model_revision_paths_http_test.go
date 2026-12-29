@@ -152,3 +152,46 @@ func TestModelHTTPSyncReportsAllocatedDirectoryConflict(t *testing.T) {
 		t.Fatalf("sync response=%d %s", response.Code, response.Body.String())
 	}
 }
+
+func TestModelHTTPDownloadQuotaRefusalDoesNotDispatch(t *testing.T) {
+	r := newTokenRig(t, func(d *Deps) {
+		d.NodeSync = nodeSyncCallbacks{full: func(string) error {
+			t.Error("download rejected by tenant quota was dispatched")
+			return nil
+		}}
+	})
+	t.Cleanup(func() { _ = r.st.Close() })
+	node, err := r.st.RegisterNode("quota-node", store.HashToken("test-token"), "quota-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantTestNode(t, r.st, node)
+	model, err := r.st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/quota-model", WeightBytes: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.SetTenantQuota(model.TenantID, store.QuotaModelStorageBytes, 30, 1); err != nil {
+		t.Fatal(err)
+	}
+	response := r.do(r.session, http.MethodPost, fmt.Sprintf("/api/v1/models/%d/download", model.ID), `{"node_uuid":"quota-node"}`)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("want conflict, got %d: %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Code   string `json:"code"`
+		Params struct {
+			Dimension string `json:"dimension"`
+			Limit     int64  `json:"limit"`
+			Used      int64  `json:"used"`
+			Request   int64  `json:"request"`
+			Available int64  `json:"available"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Code != "QUOTA_EXCEEDED" || body.Params.Dimension != "model_storage_bytes" ||
+		body.Params.Limit != 30 || body.Params.Used != 0 || body.Params.Request != 40 || body.Params.Available != 30 {
+		t.Fatalf("unexpected refusal: %s", response.Body.String())
+	}
+}

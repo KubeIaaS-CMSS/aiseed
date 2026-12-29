@@ -16,7 +16,7 @@
     "internal/server/api/auth_tenant.go",
     "internal/server/api/auth_tenant_invitations.go"
   ],
-  "required_evidence": ["ui", "request", "persistence", "authorization", "local-accounts", "identity-invitation", "quota-management", "resource-grant-management", "storage-and-direct-access", "audit-export", "observability-isolation", "cleanup"],
+  "required_evidence": ["ui", "request", "persistence", "authorization", "local-accounts", "identity-invitation", "quota-management", "resource-grant-management", "storage-and-direct-access", "audit-export", "observability-isolation", "same-name-runtime-resources", "grant-drain-and-resume", "terminal-and-proxy-direct-access", "stream-revocation", "cleanup"],
   "fields": [{
     "field_id": "active_tenant_id",
     "component": "共享控制台 Radio Menu",
@@ -31,7 +31,7 @@
   },
   "missing": [
     "MISSING: 硬配额的运行时准入与并发 HTTP 压测；本用例只检查限额设置、共享存储授权和审计隔离",
-    "MISSING: 真实部署/评测/实例的创建与运行、SSE/WS 撤权即时断开、server 重启恢复；存储名称按平台唯一设计（409），本用例覆盖按租户分别授权的存储隔离与对部署/实例/节点端点的跨租户直接访问拒绝",
+    "MISSING: 真实 server 重启中的任务恢复矩阵与 200 节点 churn；本用例以 fake-agent 真实节点、真实部署/实例与评测行覆盖同名资源隔离、terminal/proxy 跨租户直连拒绝以及 SSE/WS 撤权即时断开，存储名称按平台唯一设计（409）",
     "MISSING: 助手会话、内部推理来源、运行状态变化及实际推理",
     "N/A: 此用例只检查注册的模型元数据、令牌管理和外部助手配置，未分配 agent、GPU 或推理运行时"
   ]

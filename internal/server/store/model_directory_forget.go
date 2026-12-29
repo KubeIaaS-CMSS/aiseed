@@ -15,6 +15,9 @@ func (s *Store) ForgetInspectedModelFile(expected ModelFile) error {
 		if err != nil {
 			return err
 		}
+		if err := releaseModelFileQuotaTx(tx, current); err != nil {
+			return err
+		}
 		return tx.Delete(current).Error
 	})
 	if err == nil {

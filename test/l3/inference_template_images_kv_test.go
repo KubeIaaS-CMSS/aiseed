@@ -116,7 +116,7 @@ func (f v4DockerFixture) createDeployment(t *testing.T, body map[string]any) (ui
 	}
 	resp.Body.Close()
 	var instance store.Instance
-	f.env.Eventually(t, 45*time.Second, func() bool {
+	if !f.env.EventuallyNoFail(45*time.Second, func() bool {
 		instances, _ := f.env.Store().InstancesForDeployment(created.ID)
 		if len(instances) != 1 {
 			return false
@@ -126,7 +126,10 @@ func (f v4DockerFixture) createDeployment(t *testing.T, body map[string]any) (ui
 			t.Fatalf("deployment failed: %+v", instance)
 		}
 		return instance.State == proto.InstRunning && instance.ContainerID != ""
-	})
+	}) {
+		events, err := f.env.Store().DeploymentEvents(created.ID, 5)
+		t.Fatalf("deployment %d never ran: instance state=%q; recent events=%+v (read error: %v)", created.ID, instance.State, events, err)
+	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", instance.ContainerID).Run() })
 	return created.ID, instance
 }

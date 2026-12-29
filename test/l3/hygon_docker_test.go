@@ -71,6 +71,10 @@ func testHygonDockerPartitionMounts(t *testing.T, model string) {
 		if err := os.WriteFile(snapshot, []byte(config), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// The native helper normalizes the mode even under a restrictive umask.
+		if err := os.Chmod(snapshot, 0o644); err != nil {
+			t.Fatal(err)
+		}
 		if info, err := os.Stat(snapshot); err != nil || info.Mode().Perm()&0o004 == 0 {
 			t.Fatalf("snapshot must be readable by a non-root container: %v, %v", info, err)
 		}

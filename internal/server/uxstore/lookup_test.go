@@ -145,7 +145,8 @@ func TestLookupUsesTheDeploymentIndex(t *testing.T) {
 	mustSync(t, s, false)
 	day := dayOf(ms(day0))
 	for _, match := range []string{"r.trace_id = ?", "r.id = ?"} {
-		rows, err := s.reader.Query(`EXPLAIN QUERY PLAN `+lookupSQL(day, match), 0, 1, 0, 1, "x", 10)
+		query, args := lookupSQL(day, match, 0, 1, nil, "x", 10)
+		rows, err := s.reader.Query(`EXPLAIN QUERY PLAN `+query, args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,6 +169,25 @@ func TestLookupUsesTheDeploymentIndex(t *testing.T) {
 				t.Fatalf("%s: the request table is scanned: %s", match, joined)
 			}
 		}
+	}
+}
+
+func TestLookupScopesByDeploymentAndAPIKey(t *testing.T) {
+	s, _ := openTest(t, testOpts(newClock(day0)))
+	trace := traceOf(t, "4bf92f3577b34da6a3ce929d0e0e4736")
+	s.Observe(tracedReq("dep-one", 1, ms(day0), trace))
+	s.Observe(tracedReq("dep-two", 2, ms(day0), trace))
+	s.ObserveRejection(uxrecord.Rejection{ID: "key-one", ReceivedMS: ms(day0), APIKeyID: 1, Stage: uxrecord.RejectionRouting, Code: "NOPE", Status: 404, Weight: 1})
+	s.ObserveRejection(uxrecord.Rejection{ID: "key-two", ReceivedMS: ms(day0), APIKeyID: 2, Stage: uxrecord.RejectionRouting, Code: "NOPE", Status: 404, Weight: 1})
+	mustSync(t, s, false)
+	from, to := ms(day0)-1000, ms(day0)+1000
+	got, err := s.Lookup(context.Background(), LookupQuery{TraceID: trace, FromMS: from, ToMS: to, DeploymentIDs: []uint{1}})
+	if err != nil || len(got) != 1 || got[0].ID != "dep-one" {
+		t.Fatalf("deployment scope = %+v, %v", got, err)
+	}
+	refused, err := s.LookupRejections(context.Background(), LookupQuery{RequestID: "key-two", FromMS: from, ToMS: to, APIKeyIDs: []uint{1}})
+	if err != nil || len(refused) != 0 {
+		t.Fatalf("API key scope = %+v, %v", refused, err)
 	}
 }
 

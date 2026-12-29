@@ -54,23 +54,40 @@ def _modules(root: Path, warnings: list[str]) -> list[dict]:
     source_name = next((name for name in NAVIGATION_SOURCES if _safe_file(root, name)), NAVIGATION_SOURCES[0])
     app = _safe_file(root, source_name)
     locale = _safe_file(root, "ui/src/i18n/locales/zh/common.json")
-    navigation = {}
-    if locale:
-        try:
-            navigation = json.loads(locale.read_text()).get("navigation", {})
-        except (OSError, ValueError, AttributeError) as error:
-            warnings.append(f"Cannot read navigation translations: {error}")
+    locale_tables = {}
+
+    def label_for(label_key: str, fallback: str) -> str:
+        namespace, _, key = label_key.rpartition(":")
+        namespace = namespace or "common"
+        if namespace not in locale_tables:
+            source = locale if namespace == "common" else _safe_file(
+                root, f"ui/src/i18n/locales/zh/{namespace}.json"
+            )
+            locale_tables[namespace] = {}
+            if source:
+                try:
+                    table = json.loads(source.read_text())
+                    if isinstance(table, dict):
+                        locale_tables[namespace] = table
+                except (OSError, ValueError) as error:
+                    warnings.append(f"Cannot read navigation translations: {error}")
+        value = locale_tables[namespace]
+        for part in key.split("."):
+            if not isinstance(value, dict):
+                return fallback
+            value = value.get(part)
+        return value if isinstance(value, str) else fallback
     modules = []
     if app:
         source = app.read_text()
         block = re.search(r"\bconst\s+navGroups(?:\s*:\s*[\w\[\]<>]+)?\s*=\s*\[(.*?)\n\s*\];", source, re.S)
         if block:
             for path, key in re.findall(
-                r'\{\s*key:\s*["\']([^"\']+)["\'].*?labelKey:\s*["\']navigation\.([^"\']+)["\']',
+                r'\{\s*key:\s*["\'](/[^"\']+)["\'][^{}]*?labelKey:\s*["\']([\w.:-]+)["\']',
                 block.group(1),
             ):
                 module_id = path.strip("/").split("/")[0]
-                name = navigation.get(key, module_id)
+                name = label_for(key, module_id)
                 if not any(item["id"] == module_id for item in modules):
                     modules.append({"id": module_id, "name": name, "paths": [path]})
                 else:

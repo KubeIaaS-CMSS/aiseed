@@ -130,7 +130,7 @@ func (s *Service) LookupRequests(ctx context.Context, q dto.MonitorRequestLookup
 	}
 	out.FromMS, out.ToMS, out.Window = used.from, used.to, used.source
 
-	names := src.KeyNames()
+	names := src.KeyNames(ctx)
 	var ids []uint
 	for _, r := range records {
 		out.Requests = append(out.Requests, recordDTO(r, names))
@@ -141,7 +141,7 @@ func (s *Service) LookupRequests(ctx context.Context, q dto.MonitorRequestLookup
 	for _, r := range rejections {
 		out.Rejections = append(out.Rejections, rejectionDTO(r, names))
 	}
-	deployments := src.DeploymentNames(ids)
+	deployments := src.DeploymentNames(ctx, ids)
 	for _, id := range ids {
 		d := deployments[id]
 		out.Deployments = append(out.Deployments, dto.MonitorLookupDeployment{ID: id, Name: d.Name, Deleted: d.Deleted})

@@ -274,7 +274,7 @@ func TestBatchRequestsRunAtTheirBatchClass(t *testing.T) {
 		{"a class that is gone: batch", "platinum", -40},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reply := rig.p.Do(t.Context(), uxrecord.Caller{APIKeyID: identity.KeyID, Source: uxrecord.SourceBatch}, "/v1/chat/completions", []byte(`{"model":"s","messages":[]}`), WithPriorityClass(tc.class))
+			reply := rig.p.Do(t.Context(), uxrecord.Caller{TenantID: identity.TenantID, APIKeyID: identity.KeyID, Source: uxrecord.SourceBatch}, "/v1/chat/completions", []byte(`{"model":"s","messages":[]}`), WithPriorityClass(tc.class))
 			if reply.Err != nil || reply.Status != http.StatusOK {
 				t.Fatalf("batch = %+v", reply)
 			}

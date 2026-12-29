@@ -43,11 +43,23 @@ func (s *Store) RestartModelSyncIfActive(ref FileRef, oldID, nextID string, sour
 		}
 		updates["rate_limit"] = rate[0]
 	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND transfer_id = ? AND state IN ?", row.ID, oldID, []string{proto.MFSyncing, proto.MFFailed}).Updates(updates)
-	if res.Error == nil && res.RowsAffected > 0 {
+	var changed bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&ModelFile{}).Where("id = ? AND transfer_id = ? AND state IN ?", row.ID, oldID, []string{proto.MFSyncing, proto.MFFailed}).Updates(updates)
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		var updated ModelFile
+		if err := tx.First(&updated, row.ID).Error; err != nil {
+			return err
+		}
+		changed = true
+		return syncModelFileQuotaTx(tx, &updated)
+	})
+	if err == nil && changed {
 		s.publishModelFile(row.ID, proto.MFSyncing)
 	}
-	return res.RowsAffected > 0, res.Error
+	return err == nil && changed, err
 }
 
 func (s *Store) SetModelSyncDownloadRequiredCode(ref FileRef, id, message, code string) error {

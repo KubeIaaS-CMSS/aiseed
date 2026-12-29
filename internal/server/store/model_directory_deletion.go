@@ -86,6 +86,9 @@ func (s *Store) BeginDirectoryDeletion(expected ModelFile, target DirectoryDelet
 			if result.RowsAffected != 1 {
 				return ErrStateChanged
 			}
+			if err := beginModelFileQuotaReleaseTx(tx, &row); err != nil {
+				return err
+			}
 			changed = append(changed, row.ID)
 		}
 		return nil
@@ -146,7 +149,14 @@ func (s *Store) CompleteDirectoryDeletion(expected ModelFile) error {
 				return ErrCacheDeletionPending
 			}
 		}
-		return tx.Delete(&current).Error
+		result := tx.Where("state = ? AND transfer_id = ? AND path = ?", proto.MFDeleting, current.TransferID, current.Path).Delete(&current)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrStateChanged
+		}
+		return releaseModelFileQuotaTx(tx, &current)
 	})
 	if err == nil {
 		s.publishModelFile(expected.ID, "deleted")

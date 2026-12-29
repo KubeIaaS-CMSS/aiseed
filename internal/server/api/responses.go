@@ -41,6 +41,18 @@ func writeErr(w http.ResponseWriter, code int, err error) { writeErrWith(w, code
 // show (the impact of an unconfirmed plugin uninstall).
 func writeErrWith(w http.ResponseWriter, code int, err error, extra map[string]any) {
 	var productErr *messages.ProductError
+	var quota *store.QuotaExceededError
+	if !errors.As(err, &productErr) && errors.As(err, &quota) {
+		err = messages.WrapProductError(messages.ErrorQuotaExceeded, quota.Error(), map[string]any{
+			"dimension": quota.Dimension, "limit": quota.Limit, "used": quota.Used,
+			"request": quota.Request, "available": max(0, quota.Limit-quota.Used),
+		}, err)
+		code = http.StatusConflict
+	}
+	if !errors.As(err, &productErr) && errors.Is(err, store.ErrModelFileQuotaSizeUnknown) {
+		err = messages.WrapProductError(messages.ErrorModelFileQuotaSizeUnknown, err.Error(), nil, err)
+		code = http.StatusConflict
+	}
 	if !errors.As(err, &productErr) && store.IsStorageFull(err) {
 		// Which write it was matters less than where the room ran out: the
 		// server's own disk, which no retry or input fixes.

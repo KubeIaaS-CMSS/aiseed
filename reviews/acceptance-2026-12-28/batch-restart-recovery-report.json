@@ -1,0 +1,74 @@
+{
+  "contract": "aiseed/server/restart-recovery-matrix",
+  "status": "NOT_COVERED",
+  "coverage": {
+    "deployment": false,
+    "batch": true,
+    "benchmark": false,
+    "reservation": false
+  },
+  "cases": [
+    {
+      "state": "durable-control-plane",
+      "before": true,
+      "after": true,
+      "task_converged": true,
+      "reservation": "not-applicable"
+    },
+    {
+      "state": "batch-checkpoint-recovery",
+      "restart": {
+        "before": 3267977,
+        "after": 3269307,
+        "signal": "SIGKILL"
+      },
+      "batch_id": "batch_70872b5bec682e55fb1c9a9a",
+      "completed_before": 8,
+      "unique_successful_results": 32,
+      "quota_before": {
+        "dimension": "batch_benchmark_concurrency",
+        "limit": 1,
+        "reserved": 0,
+        "running": 1
+      },
+      "quota_after": {
+        "dimension": "batch_benchmark_concurrency",
+        "limit": 1,
+        "reserved": 0,
+        "running": 0
+      }
+    },
+    {
+      "state": "deployment",
+      "kill": "server process",
+      "restart": "same SQLite",
+      "task_converged": "NOT_COVERED",
+      "reservation": "NOT_COVERED"
+    },
+    {
+      "state": "benchmark",
+      "kill": "server process",
+      "restart": "same SQLite",
+      "task_converged": "NOT_COVERED",
+      "reservation": "NOT_COVERED"
+    },
+    {
+      "state": "reservation",
+      "kill": "server process",
+      "restart": "same SQLite",
+      "task_converged": "NOT_COVERED",
+      "reservation": "NOT_COVERED"
+    }
+  ],
+  "tenant_isolation": {
+    "invalid_token_status": 401
+  },
+  "restart": {
+    "before": 3267911,
+    "after": 3267977,
+    "signal": "SIGTERM"
+  },
+  "cleanup_ok": true,
+  "remaining_resources": [],
+  "server_stopped": true
+}

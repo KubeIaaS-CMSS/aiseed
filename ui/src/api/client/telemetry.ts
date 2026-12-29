@@ -1,8 +1,8 @@
 import type { TelemetryExport, TelemetryExportTest, TelemetryExportUpdate } from "../../telemetryApi";
-import { getJSON, sendJSON } from "../http";
+import { platformRequest } from "./platform";
 
 export const telemetryApi = {
-  telemetryExport: () => getJSON<TelemetryExport>("/api/v1/telemetry/export"),
-  updateTelemetryExport: (body: TelemetryExportUpdate) => sendJSON<TelemetryExport>("PUT", "/api/v1/telemetry/export", body),
-  testTelemetryExport: (body: TelemetryExportUpdate) => sendJSON<TelemetryExportTest>("POST", "/api/v1/telemetry/export/test", body),
+  telemetryExport: (reason: string) => platformRequest<TelemetryExport>("telemetry.export.read", 0, reason, "GET", "/api/v1/telemetry/export"),
+  updateTelemetryExport: (body: TelemetryExportUpdate, reason: string) => platformRequest<TelemetryExport>("telemetry.export.write", 0, reason, "PUT", "/api/v1/telemetry/export", body),
+  testTelemetryExport: (body: TelemetryExportUpdate, reason: string) => platformRequest<TelemetryExportTest>("telemetry.export.write", 0, reason, "POST", "/api/v1/telemetry/export/test", body),
 };

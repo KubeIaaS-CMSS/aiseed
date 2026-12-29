@@ -3,12 +3,21 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"aiseed.ai/aiseed/internal/server/api/dto"
+	"aiseed.ai/aiseed/internal/server/auth"
 	"aiseed.ai/aiseed/internal/server/store"
 )
+
+func nodeEnrollmentMutation(t *testing.T, rig *tokenRig, method, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	const reason = "manage node enrollment credential"
+	capability := platformTestCapability(t, rig.h, rig.session, auth.PlatformNodeEnrollmentWrite, 0, reason)
+	return platformTestRequest(rig.h, rig.session, capability, method, "/api/v1/node-enrollment", body, reason)
+}
 
 func enrollBody(t *testing.T, token, uuid, name string) string {
 	t.Helper()
@@ -23,7 +32,7 @@ func enrollBody(t *testing.T, token, uuid, name string) string {
 
 func TestNodeEnrollmentIssueAndSelfRegister(t *testing.T) {
 	rig := newTokenRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/node-enrollment", `{"server_url":"https://gw.example"}`)
+	rec := nodeEnrollmentMutation(t, rig, http.MethodPost, `{"server_url":"https://gw.example"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rotate: %d %s", rec.Code, rec.Body)
 	}
@@ -33,6 +42,13 @@ func TestNodeEnrollmentIssueAndSelfRegister(t *testing.T) {
 	}
 	if issued.Token == "" || !issued.Enabled || issued.TokenPrefix != issued.Token[:8] {
 		t.Fatalf("issued = %+v", issued)
+	}
+	var audit []store.AuditEvent
+	if err := rig.st.DB().Where("action IN ?", []string{"platform.node.enrollment.write", "platform.node.enrollment.write.result"}).Order("id").Find(&audit).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(audit) != 2 || audit[0].ResultCode != "REQUESTED" || audit[1].ResultCode != "OK" || audit[0].Reason == "" || audit[0].CorrelationID == "" {
+		t.Fatalf("node enrollment audit = %+v", audit)
 	}
 	// The shared token travels in the environment of sh, never in an argument
 	// list ps shows.
@@ -84,7 +100,7 @@ func TestNodeEnrollmentRefusesUnknownAndRevokedTokens(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ErrorNodeEnrollRefused) {
 		t.Fatalf("unknown token: %d %s", rec.Code, rec.Body)
 	}
-	rec = rig.do(rig.session, http.MethodPost, "/api/v1/node-enrollment", `{"server_url":"https://gw.example"}`)
+	rec = nodeEnrollmentMutation(t, rig, http.MethodPost, `{"server_url":"https://gw.example"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rotate: %d %s", rec.Code, rec.Body)
 	}
@@ -92,7 +108,7 @@ func TestNodeEnrollmentRefusesUnknownAndRevokedTokens(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil {
 		t.Fatal(err)
 	}
-	rec = rig.do(rig.session, http.MethodDelete, "/api/v1/node-enrollment", "")
+	rec = nodeEnrollmentMutation(t, rig, http.MethodDelete, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke: %d %s", rec.Code, rec.Body)
 	}
@@ -108,7 +124,7 @@ func TestNodeEnrollmentRefusesUnknownAndRevokedTokens(t *testing.T) {
 func TestNodeEnrollmentMachineProofRecovery(t *testing.T) {
 	const machine = "4c4c4544-0042-3510-8051-b4c04f4e3432"
 	rig := newTokenRig(t)
-	rec := rig.do(rig.session, http.MethodPost, "/api/v1/node-enrollment", `{"server_url":"https://gw.example"}`)
+	rec := nodeEnrollmentMutation(t, rig, http.MethodPost, `{"server_url":"https://gw.example"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rotate: %d %s", rec.Code, rec.Body)
 	}

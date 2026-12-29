@@ -1,0 +1,379 @@
+{
+  "contract": "aiseed/settings/mcp-copied-generic-json",
+  "case": "设置 / 折叠时复制MCP JSON / 原地址读取自有网络、切换租户后令牌范围保持隔离",
+  "status": "PASS",
+  "run_id": "20261228T141101Z-033a05cc",
+  "source_sha": "working-tree",
+  "working_tree": "unversioned",
+  "target_branch": "wei/master",
+  "target_sha": "unavailable:wei/master",
+  "lane": "local-real-server-sqlite",
+  "identity": "admin browser / read bearer MCP client",
+  "locale": "en",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "timezone": "UTC",
+  "selection": [
+    "aiseed/settings/mcp-copied-generic-json"
+  ],
+  "retries": 0,
+  "evidence": [
+    {
+      "layer": "ui",
+      "tab": "access",
+      "selected": true,
+      "url": "http://127.0.0.1:8802/settings#access"
+    },
+    {
+      "layer": "ui",
+      "control": "generic JSON",
+      "display_and_clipboard": {
+        "mcpServers": {
+          "aiseed": {
+            "type": "http",
+            "url": "http://127.0.0.1:8802/api/v1/mcp",
+            "headers": {
+              "Authorization": "Bearer <gwp_token>"
+            }
+          }
+        }
+      },
+      "collapsed_copy_preserved": true,
+      "expanded_again_unchanged": true
+    },
+    {
+      "layer": "request",
+      "method": "PUT",
+      "path": "/api/v1/mcp/settings",
+      "body": {
+        "enabled": true
+      },
+      "status": 200
+    },
+    {
+      "layer": "persistence",
+      "status": {
+        "enabled": true,
+        "path": "/api/v1/mcp",
+        "protocol_version": "2025-06-18",
+        "tools": [
+          "cluster_overview",
+          "search_api",
+          "call_api",
+          "search_metrics",
+          "get_node_connection_diagnostics",
+          "get_gpu_topology",
+          "compare_with_healthy_replica"
+        ]
+      },
+      "independent_get": 200,
+      "reload_checked": true
+    },
+    {
+      "layer": "runtime",
+      "url": "http://127.0.0.1:8802/api/v1/mcp",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "initialize",
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-06-18",
+          "capabilities": {},
+          "clientInfo": {
+            "name": "20261228T141101Z-033a05cc",
+            "version": "1"
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "initialize",
+        "result": {
+          "capabilities": {
+            "tools": {
+              "listChanged": false
+            }
+          },
+          "instructions": "aiseed GPU cluster platform, read-only. Start with cluster_overview; find an endpoint with search_api, read it with call_api (use jq to keep only what you need); find time-series metric names with search_metrics.",
+          "protocolVersion": "2025-06-18",
+          "serverInfo": {
+            "name": "aiseed",
+            "version": "dev"
+          }
+        }
+      }
+    },
+    {
+      "layer": "runtime",
+      "phase": "initial",
+      "url": "http://127.0.0.1:8802/api/v1/mcp",
+      "auth": "read bearer; no cookies",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "network",
+        "method": "tools/call",
+        "params": {
+          "name": "call_api",
+          "arguments": {
+            "path": "/api/v1/networks",
+            "jq": ".items | map(select(.id == 1) | {id, name, description, roles, type, cidr, interface})"
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "network",
+        "result": {
+          "content": [
+            {
+              "text": "[{\"cidr\":\"10.77.0.0/16\",\"description\":\"copied MCP URL proof\",\"id\":1,\"interface\":\"ens*\",\"name\":\"e2e-20261228T141101Z-033a05cc-mcp-network\",\"roles\":[\"serving\"],\"type\":\"host_ethernet\"}]",
+              "type": "text"
+            }
+          ],
+          "isError": false
+        }
+      },
+      "canonical_network": [
+        {
+          "id": 1,
+          "name": "e2e-20261228T141101Z-033a05cc-mcp-network",
+          "description": "copied MCP URL proof",
+          "roles": [
+            "serving"
+          ],
+          "type": "host_ethernet",
+          "cidr": "10.77.0.0/16",
+          "interface": "ens*"
+        }
+      ]
+    },
+    {
+      "layer": "request",
+      "method": "PUT",
+      "path": "/api/v1/mcp/settings",
+      "body": {
+        "enabled": false
+      },
+      "status": 200
+    },
+    {
+      "layer": "persistence",
+      "status": {
+        "enabled": false,
+        "path": "/api/v1/mcp",
+        "protocol_version": "2025-06-18",
+        "tools": [
+          "cluster_overview",
+          "search_api",
+          "call_api",
+          "search_metrics",
+          "get_node_connection_diagnostics",
+          "get_gpu_topology",
+          "compare_with_healthy_replica"
+        ]
+      },
+      "independent_get": 200,
+      "reload_checked": false
+    },
+    {
+      "layer": "runtime",
+      "phase": "disabled",
+      "status": 403,
+      "body": {
+        "code": "MCP_DISABLED",
+        "error": "the MCP service is turned off"
+      }
+    },
+    {
+      "layer": "request",
+      "method": "PUT",
+      "path": "/api/v1/mcp/settings",
+      "body": {
+        "enabled": true
+      },
+      "status": 200
+    },
+    {
+      "layer": "persistence",
+      "status": {
+        "enabled": true,
+        "path": "/api/v1/mcp",
+        "protocol_version": "2025-06-18",
+        "tools": [
+          "cluster_overview",
+          "search_api",
+          "call_api",
+          "search_metrics",
+          "get_node_connection_diagnostics",
+          "get_gpu_topology",
+          "compare_with_healthy_replica"
+        ]
+      },
+      "independent_get": 200,
+      "reload_checked": true
+    },
+    {
+      "layer": "runtime",
+      "phase": "recovered",
+      "url": "http://127.0.0.1:8802/api/v1/mcp",
+      "auth": "read bearer; no cookies",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "network",
+        "method": "tools/call",
+        "params": {
+          "name": "call_api",
+          "arguments": {
+            "path": "/api/v1/networks",
+            "jq": ".items | map(select(.id == 1) | {id, name, description, roles, type, cidr, interface})"
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "jsonrpc": "2.0",
+        "id": "network",
+        "result": {
+          "content": [
+            {
+              "text": "[{\"cidr\":\"10.77.0.0/16\",\"description\":\"copied MCP URL proof\",\"id\":1,\"interface\":\"ens*\",\"name\":\"e2e-20261228T141101Z-033a05cc-mcp-network\",\"roles\":[\"serving\"],\"type\":\"host_ethernet\"}]",
+              "type": "text"
+            }
+          ],
+          "isError": false
+        }
+      },
+      "canonical_network": [
+        {
+          "id": 1,
+          "name": "e2e-20261228T141101Z-033a05cc-mcp-network",
+          "description": "copied MCP URL proof",
+          "roles": [
+            "serving"
+          ],
+          "type": "host_ethernet",
+          "cidr": "10.77.0.0/16",
+          "interface": "ens*"
+        }
+      ]
+    },
+    {
+      "layer": "runtime",
+      "phase": "tenant-switch-and-reauth",
+      "old_token_stayed_in_original_tenant": true,
+      "new_token_reads_only_new_tenant": true,
+      "revoked_token_status": 401
+    },
+    {
+      "layer": "runtime",
+      "phase": "revoked",
+      "status": 401,
+      "body": {
+        "code": "AUTHENTICATION_REQUIRED",
+        "error": "authentication required"
+      }
+    },
+    {
+      "layer": "request",
+      "method": "PUT",
+      "path": "/api/v1/mcp/settings",
+      "body": {
+        "enabled": false
+      },
+      "status": 200
+    },
+    {
+      "layer": "persistence",
+      "status": {
+        "enabled": false,
+        "path": "/api/v1/mcp",
+        "protocol_version": "2025-06-18",
+        "tools": [
+          "cluster_overview",
+          "search_api",
+          "call_api",
+          "search_metrics",
+          "get_node_connection_diagnostics",
+          "get_gpu_topology",
+          "compare_with_healthy_replica"
+        ]
+      },
+      "independent_get": 200,
+      "reload_checked": false
+    },
+    {
+      "layer": "ui",
+      "navigation": "/settings#access -> /apikeys -> browser back /settings#access",
+      "restored_enabled": false
+    },
+    {
+      "layer": "cleanup",
+      "enabled": false,
+      "revoked_token_id": 1,
+      "deleted_network_id": 1,
+      "independent_get_absence": true
+    }
+  ],
+  "test_sha256": "876c3e657032c0d780a4d01130393a83c82d25a4ff0c242326f1c79ffa1d1b01",
+  "fixture_sha256": "ecd0d46402060a57795108300213bf7ed62ee3780b928e40599c4a24293a170d",
+  "helper_sha256": {
+    "test/e2e/local_browser_fixture.py": "ecd0d46402060a57795108300213bf7ed62ee3780b928e40599c4a24293a170d",
+    "test/e2e/platform_token_read_revoke.py": "2389111a83f1a559192e4cdd77d1653d5f41ae0e8d69b511d252a735d9bf5886",
+    "test/e2e/mcp_settings_lifecycle.py": "0efe0a339cee83cad27d44e5e2e7cbacf7c1ea129271b785ad293eb297435a4c",
+    "test/e2e/tenant_switch_boundary.py": "2e0223352a12c8dd48012867ed3ab62732ecb5c412c2e94923b6bdaeb2d2b1f7"
+  },
+  "product_sha256": {
+    "ui/src/pages/SettingsPage.tsx": "09a2d9a77418b1f7a92711a809ffdc62e74250bc74eb824b237a4aca3c99a364",
+    "ui/src/pages/settings/MCPCard.tsx": "e96669493307e38b653f6d005f1fac48f9f381b4502ba2877ea8941ec0d4bcae",
+    "internal/server/api/mcp.go": "a6b64f63ae3474d35c49358c2cb552707092fa647e9a6f9388b05cfaf145496d",
+    "internal/server/mcp/mcp.go": "32f69d736a0e75919036806466810bf5dd1a964e246376729ee7f17c9b4e22c2",
+    "internal/server/aihelper/apitools.go": "43fd9621f38b06f3a988a3f5f6ec59503afb07e4bbdba6693629aa0f303e3e85",
+    "internal/server/aihelper/shaping.go": "d26511cfe7c71c521049f4f2345edf06fdd56c68cf0b645b9c824706157ea332"
+  },
+  "coverage_manifest_sha256": "4510b3bb755bc2af4935604250b80ca18217fbfebf5bbad1e56b386dbf6cf8f1",
+  "command": [
+    "python3",
+    "test/e2e/mcp_copied_config.py",
+    "--case",
+    "generic-json",
+    "--artifact-dir",
+    "evidence"
+  ],
+  "binary_sha256": "9abd890dd226d1629e6471f96e241889d0d9ca376e6dc37225ab60cb370b8b34",
+  "health": {
+    "status": "ok",
+    "version": "dev",
+    "edition": "community",
+    "nodes": 0,
+    "sessions": 0
+  },
+  "base_url": "http://127.0.0.1:8802",
+  "owned_server_pid": 3148774,
+  "browser_version": "159.0.8154.112",
+  "browser_errors": {
+    "page": [],
+    "console": [],
+    "http": []
+  },
+  "last_step": "browser-back-restored-access-tab",
+  "preflight": "PASS",
+  "owned_resources": {},
+  "business_complete": true,
+  "cleanup_stages": {
+    "restore-setting": "ok",
+    "trace": "ok",
+    "context": "ok",
+    "browser": "ok",
+    "server": "ok",
+    "server-log": "ok",
+    "report": "ok"
+  },
+  "server_stopped": true,
+  "remaining_resources": [],
+  "private_state": "owned DB/logs retained for diagnosis; remove only this run directory within 7 days",
+  "artifact_scan": "PASS"
+}

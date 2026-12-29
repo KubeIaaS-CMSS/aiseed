@@ -37,6 +37,9 @@ func (s *Store) BeginCacheDeletion(row *ModelFile) (*ModelFile, error) {
 		if res.RowsAffected != 1 {
 			return errors.New("cache entry changed before deletion")
 		}
+		if err := beginModelFileQuotaReleaseTx(tx, checked); err != nil {
+			return err
+		}
 		// Inline admission also needs durable recovery after a server crash.
 		// Preserve an existing clear, running request, or explicit failure.
 		return requestCacheOperationsTx(tx, row.StorageID, []uint{row.NodeID}, "trim", false, false)
@@ -69,9 +72,29 @@ func (s *Store) PendingCacheDeletionsForTenant(storageID, nodeID, tenantID uint)
 // CompleteCacheDeletion only consumes the exact durable intent acknowledged
 // by the agent. Ordinary model registration cannot supersede an unresolved one.
 func (s *Store) CompleteCacheDeletion(row *ModelFile) error {
-	res := s.db.Where("id = ? AND state = ? AND transfer_id = ? AND path = ?", row.ID, proto.MFDeleting, row.TransferID, row.Path).Delete(&ModelFile{})
-	if res.Error == nil && res.RowsAffected > 0 {
+	if row.TransferID == "" {
+		return ErrCacheDeletionPending
+	}
+	var changed bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		match := func() *gorm.DB {
+			return tx.Where("id = ? AND state = ? AND transfer_id = ? AND path = ?", row.ID, proto.MFDeleting, row.TransferID, row.Path)
+		}
+		var current ModelFile
+		if err := match().First(&current).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		res := match().Delete(&ModelFile{})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		changed = true
+		return releaseModelFileQuotaTx(tx, &current)
+	})
+	if err == nil && changed {
 		s.publishModelFile(row.ID, "deleted")
 	}
-	return res.Error
+	return err
 }

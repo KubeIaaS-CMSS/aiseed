@@ -89,7 +89,9 @@ func (a *apiHandlers) getDeployment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.deploymentDTOWithInstances(rows, dep, true, insts))
+	out := a.deploymentDTOWithInstances(rows, dep, true, insts)
+	out.GrantDrain = deploymentGrantDrainView(r, dep, insts)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *apiHandlers) setRoutingPolicy(w http.ResponseWriter, r *http.Request) {
@@ -150,19 +152,12 @@ func (a *apiHandlers) deleteDeployment(w http.ResponseWriter, r *http.Request) {
 		// re-sync would still be describing the deployment as live. It is
 		// best-effort and not waited on - that is what force means - so an
 		// unreachable node is logged and the delete proceeds regardless.
-		nodeUUIDs := map[string]bool{}
-		if insts, err := a.d.Store.InstancesForDeploymentForTenant(id, requestTenantID(r.Context())); err == nil {
-			for _, inst := range insts {
-				if node, err := a.nodeForTenantIDByID(inst.NodeID, requestTenantID(r.Context())); err == nil && node.UUID != "" {
-					nodeUUIDs[node.UUID] = true
-				}
-			}
-		}
-		if err := a.d.Store.DeleteDeployment(id); err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+		nodeUUIDs, err := a.d.Store.ForceDeleteDeploymentForTenant(id, dep.TenantID)
+		if err != nil {
+			writeStoreErr(w, err)
 			return
 		}
-		for uuid := range nodeUUIDs {
+		for _, uuid := range nodeUUIDs {
 			if err := a.d.NodeSync.SyncNode(uuid); err != nil && a.d.Log != nil {
 				a.d.Log.Warn("force delete: could not re-sync node to reap the container",
 					"deployment", id, "node", uuid, "err", err)

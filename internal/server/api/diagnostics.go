@@ -71,12 +71,19 @@ func (a *apiHandlers) debugSessionState(s diagnostics.DebugSession, ok bool) dto
 	return out
 }
 
-func (a *apiHandlers) getDebugSession(w http.ResponseWriter, _ *http.Request) {
+func (a *apiHandlers) getDebugSession(w http.ResponseWriter, r *http.Request) {
 	if a.d.Diagnostics == nil {
 		writeJSON(w, http.StatusOK, dto.DebugSessionState{Limits: debugSessionLimits()})
 		return
 	}
-	writeJSON(w, http.StatusOK, a.debugSessionState(a.d.Diagnostics.DebugStatus()))
+	out := a.debugSessionState(a.d.Diagnostics.DebugStatus())
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.diagnostics.debug.read", "debug_session", "current", "OK", nil); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *apiHandlers) postDebugSession(w http.ResponseWriter, r *http.Request) {
@@ -102,18 +109,30 @@ func (a *apiHandlers) postDebugSession(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err)
 	default:
+		if scope, ok := verifiedPlatformAuditContext(r); ok {
+			if err := a.appendPlatformAudit(r, scope, "platform.diagnostics.debug.start", "debug_session", session.ID, "ACCEPTED", nil); err != nil {
+				writeErr(w, http.StatusServiceUnavailable, err)
+				return
+			}
+		}
 		writeJSON(w, http.StatusCreated, a.debugSessionState(session, true))
 	}
 }
 
 // deleteDebugSession stops the open session; with none open it answers the
 // last one, so a stop that raced the deadline is not an error.
-func (a *apiHandlers) deleteDebugSession(w http.ResponseWriter, _ *http.Request) {
+func (a *apiHandlers) deleteDebugSession(w http.ResponseWriter, r *http.Request) {
 	if a.d.Diagnostics == nil {
 		writeProductError(w, http.StatusNotFound, ErrorDiagnosticsUnavailable, "diagnostics are not available on this server", nil)
 		return
 	}
 	if session, ok := a.d.Diagnostics.StopDebug(); ok {
+		if scope, ok := verifiedPlatformAuditContext(r); ok {
+			if err := a.appendPlatformAudit(r, scope, "platform.diagnostics.debug.stop", "debug_session", session.ID, "OK", nil); err != nil {
+				writeErr(w, http.StatusServiceUnavailable, err)
+				return
+			}
+		}
 		writeJSON(w, http.StatusOK, a.debugSessionState(session, true))
 		return
 	}
@@ -168,11 +187,17 @@ func diagnosticsBundlesLimits() dto.DiagnosticsBundlesLimits {
 	}
 }
 
-func (a *apiHandlers) getDiagnosticsBundles(w http.ResponseWriter, _ *http.Request) {
+func (a *apiHandlers) getDiagnosticsBundles(w http.ResponseWriter, r *http.Request) {
 	out := dto.DiagnosticsBundles{Bundles: []dto.DiagnosticsBundle{}, Limits: diagnosticsBundlesLimits()}
 	if a.d.Diagnostics != nil {
 		for _, b := range a.d.Diagnostics.Bundles() {
 			out.Bundles = append(out.Bundles, bundleDTO(b))
+		}
+	}
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.diagnostics.bundles.read", "diagnostics_bundle", "list", "OK", map[string]any{"count": len(out.Bundles)}); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -219,6 +244,12 @@ func (a *apiHandlers) postDiagnosticsBundle(w http.ResponseWriter, r *http.Reque
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err)
 	default:
+		if scope, ok := verifiedPlatformAuditContext(r); ok {
+			if err := a.appendPlatformAudit(r, scope, "platform.diagnostics.bundle.start", "diagnostics_bundle", b.ID, "ACCEPTED", nil); err != nil {
+				writeErr(w, http.StatusServiceUnavailable, err)
+				return
+			}
+		}
 		writeJSON(w, http.StatusAccepted, bundleDTO(b))
 	}
 }
@@ -227,6 +258,12 @@ func (a *apiHandlers) getDiagnosticsBundle(w http.ResponseWriter, r *http.Reques
 	id := chi.URLParam(r, "id")
 	if a.d.Diagnostics != nil {
 		if b, ok := a.d.Diagnostics.Bundle(id); ok {
+			if scope, ok := verifiedPlatformAuditContext(r); ok {
+				if err := a.appendPlatformAudit(r, scope, "platform.diagnostics.bundle.read", "diagnostics_bundle", id, "OK", nil); err != nil {
+					writeErr(w, http.StatusServiceUnavailable, err)
+					return
+				}
+			}
 			writeJSON(w, http.StatusOK, bundleDTO(b))
 			return
 		}
@@ -246,6 +283,12 @@ func (a *apiHandlers) downloadDiagnosticsBundle(w http.ResponseWriter, r *http.R
 		return
 	}
 	defer f.Close()
+	if scope, ok := verifiedPlatformAuditContext(r); ok {
+		if err := a.appendPlatformAudit(r, scope, "platform.diagnostics.bundle.download", "diagnostics_bundle", id, "OK", nil); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="aiseed-diagnostics-`+b.ID+`.tar.gz"`)
 	w.Header().Set("Cache-Control", "no-store")

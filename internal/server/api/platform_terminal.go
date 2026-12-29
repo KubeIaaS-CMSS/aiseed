@@ -34,6 +34,7 @@ func (a *apiHandlers) platformHostTerminal(w http.ResponseWriter, r *http.Reques
 	uuid := chi.URLParam(r, "uuid")
 	proof, ok := a.verifiedPlatformNodeProof(r, auth.PlatformHostTerminal, uuid, proofToken)
 	if !protocol || !ok {
+		a.appendPlatformAuditFailure(r, 0, "platform.host_terminal.denied", "node", uuid, "DENIED", map[string]any{"reason": "proof_invalid"})
 		writeProductError(w, http.StatusForbidden, messages.ErrorForbidden, "an explicit host terminal capability is required", nil)
 		return
 	}

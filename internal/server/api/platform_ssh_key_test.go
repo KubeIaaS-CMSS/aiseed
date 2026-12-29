@@ -157,6 +157,13 @@ func TestPlatformSSHKeyChangesRequireAdministrator(t *testing.T) {
 				t.Fatal(err)
 			}
 			req.Header.Set("Authorization", "Bearer "+token)
+			if tc.role == "admin" && (tc.method == http.MethodPost || tc.method == http.MethodPut) {
+				const reason = "manage platform SSH key"
+				proof := platformTestCapability(t, r, token, auth.PlatformSSHKeyWrite, 0, reason)
+				req.Header.Set("X-Aiseed-Platform-Capability", proof)
+				req.Header.Set("X-Aiseed-Access-Reason", reason)
+				req.Header.Set("X-Correlation-ID", "platform-ssh-key-test")
+			}
 		}
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)

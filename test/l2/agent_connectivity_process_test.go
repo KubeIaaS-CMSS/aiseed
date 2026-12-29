@@ -34,7 +34,7 @@ func TestAgentConnectivityDiagnosticsWithoutSSHAcrossProcesses(t *testing.T) {
 	}
 	diagnose := func() report {
 		t.Helper()
-		response, raw := authedDo(t, http.MethodPost, h.base, h.adminToken, "/api/v1/nodes/"+h.node.UUID+"/connection-diagnostics", []byte(`{}`))
+		response, raw := nodeOperation(t, http.MethodPost, h.base, h.adminToken, "/api/v1/nodes/"+h.node.UUID+"/connection-diagnostics", h.node.UUID, "node.doctor.read", "verify real agent connection", []byte(`{}`))
 		var result report
 		if response.StatusCode != http.StatusOK || json.Unmarshal(raw, &result) != nil {
 			t.Fatalf("connection diagnostics HTTP status=%d", response.StatusCode)

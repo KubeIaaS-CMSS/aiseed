@@ -62,7 +62,7 @@ func (f *fakeRequests) LookupRejections(_ context.Context, q LookupQuery) ([]uxr
 	return out, f.rejectionLookupErr
 }
 
-func (f *fakeRequests) DeploymentNames(ids []uint) map[uint]DeploymentName {
+func (f *fakeRequests) DeploymentNames(_ context.Context, ids []uint) map[uint]DeploymentName {
 	out := map[uint]DeploymentName{}
 	for _, id := range ids {
 		if name, ok := f.depNames[id]; ok {
@@ -72,9 +72,9 @@ func (f *fakeRequests) DeploymentNames(ids []uint) map[uint]DeploymentName {
 	return out
 }
 
-func (f *fakeRequests) DeploymentExists(id uint) bool { return f.deployments[id] }
+func (f *fakeRequests) DeploymentExists(_ context.Context, id uint) bool { return f.deployments[id] }
 
-func (f *fakeRequests) Live(id uint, limit int) uxrecord.LiveSnapshot {
+func (f *fakeRequests) Live(_ context.Context, id uint, limit int) uxrecord.LiveSnapshot {
 	f.liveLimits = append(f.liveLimits, limit)
 	out := f.live
 	if len(out.Requests) > limit {
@@ -102,7 +102,7 @@ func (f *fakeRequests) Coverage(context.Context, uint, int64, int64) (int64, int
 	return f.coverage[0], f.coverage[1], f.coverage[2], f.coverageErr
 }
 
-func (f *fakeRequests) KeyNames() map[uint]string { return f.names }
+func (f *fakeRequests) KeyNames(context.Context) map[uint]string { return f.names }
 
 var (
 	errRequestsNotFound = errors.New("not found")

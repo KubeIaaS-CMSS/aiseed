@@ -236,7 +236,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	modalitiesJSON, _ := json.Marshal(preview.InputModalities)
 	// The preview is what the person confirmed, so the row is built from it
 	// rather than read again.
-	entity := &store.Model{Source: "local", SourceID: preview.SourceID, Revision: "local", Name: preview.Name, Arch: preview.Arch, WeightBytes: preview.WeightBytes, Dtype: preview.Precision, Meta: preview.ConfigRaw, Operations: string(operationsJSON), InputModalities: string(modalitiesJSON), README: preview.README, ContextLength: preview.ContextLength, Precision: preview.Precision}
+	entity := &store.Model{TenantID: requestTenantID(r.Context()), Source: "local", SourceID: preview.SourceID, Revision: "local", Name: preview.Name, Arch: preview.Arch, WeightBytes: preview.WeightBytes, Dtype: preview.Precision, Meta: preview.ConfigRaw, Operations: string(operationsJSON), InputModalities: string(modalitiesJSON), README: preview.README, ContextLength: preview.ContextLength, Precision: preview.Precision}
 	node, err := a.nodeForRequest(r, req.NodeUUID, store.GrantActionUse)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

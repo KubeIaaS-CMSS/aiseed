@@ -85,6 +85,13 @@ func (s *Store) TransitionInstances(depID uint, uuids []string, from []string, t
 // unchanged state otherwise (deleting). The condition is part of the write,
 // so a deletion that lands first is never undone.
 func (s *Store) StartDeployment(id uint) (DeploymentState, error) {
+	var blocked bool
+	if err := s.db.Model(&Deployment{}).Where("id = ?", id).Select("expansion_blocked").Scan(&blocked).Error; err != nil {
+		return "", err
+	}
+	if blocked {
+		return "", ErrDeploymentExpansionBlocked
+	}
 	result := s.db.Model(&Deployment{}).Where("id = ? AND desired_state = ?", id, string(DeployStopped)).Update("desired_state", string(DeployActive))
 	if result.Error != nil {
 		return "", result.Error
@@ -112,6 +119,13 @@ const deploymentRestartMessage = "deployment restart"
 func (s *Store) RestartDeploymentNow(id uint) (int, error) {
 	var rows []Instance
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var blocked bool
+		if err := tx.Model(&Deployment{}).Where("id = ?", id).Select("expansion_blocked").Scan(&blocked).Error; err != nil {
+			return err
+		}
+		if blocked {
+			return ErrDeploymentExpansionBlocked
+		}
 		var err error
 		rows, err = restartDeploymentNowTx(tx, id)
 		return err
@@ -151,6 +165,13 @@ func restartDeploymentNowTx(tx *gorm.DB, id uint) ([]Instance, error) {
 func (s *Store) RequestRollingRestart(id uint, at time.Time) error {
 	var rows []Instance
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var blocked bool
+		if err := tx.Model(&Deployment{}).Where("id = ?", id).Select("expansion_blocked").Scan(&blocked).Error; err != nil {
+			return err
+		}
+		if blocked {
+			return ErrDeploymentExpansionBlocked
+		}
 		var err error
 		rows, err = requestRollingRestartTx(tx, id, at)
 		return err

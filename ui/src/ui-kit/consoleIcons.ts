@@ -42,6 +42,7 @@ import Add01 from "@hugeicons/core-free-icons/Add01Icon";
 import Blocked from "@hugeicons/core-free-icons/BlockedIcon";
 import Locked from "@hugeicons/core-free-icons/LockedIcon";
 import CloudUpload from "@hugeicons/core-free-icons/CloudUploadIcon";
+import Download01 from "@hugeicons/core-free-icons/Download01Icon";
 import Delete02 from "@hugeicons/core-free-icons/Delete02Icon";
 import ComputerTerminal01 from "@hugeicons/core-free-icons/ComputerTerminal01Icon";
 import PencilEdit01 from "@hugeicons/core-free-icons/PencilEdit01Icon";
@@ -102,6 +103,7 @@ export const ConsoleIcon = {
   delete: createHugeIcon(Delete02),
   block: createHugeIcon(Blocked),
   upload: createHugeIcon(CloudUpload),
+  download: createHugeIcon(Download01),
   unlink: createHugeIcon(Unlink01),
   manifest: createHugeIcon(File02),
   edit: createHugeIcon(PencilEdit01),
