@@ -474,6 +474,48 @@
   gap: 10px;
 }
 
+.deploy-custom-args-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.deploy-custom-args-head,
+.deploy-custom-args-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr) 32px;
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+}
+
+.deploy-custom-args-head {
+  align-items: center;
+  font-size: 12px;
+}
+
+.deploy-custom-args-row input,
+.deploy-custom-args-row textarea {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.deploy-custom-args-row textarea {
+  min-height: var(--control-height-md);
+  padding-block: 5px;
+}
+
+.deploy-custom-args-row input::selection,
+.deploy-custom-args-row textarea::selection {
+  background-color: var(--brand);
+  color: var(--fg-on-brand);
+}
+
+.deploy-custom-args-row textarea {
+  field-sizing: content;
+  max-height: 12rem;
+}
+
 .deploy-env-editor .ant-space-compact > .ant-form-item {
   flex: 1;
 }

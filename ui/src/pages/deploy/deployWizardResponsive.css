@@ -45,6 +45,10 @@
   .deploy-node-item { align-items: flex-start; flex-direction: column; }
   .deploy-node-item > i { display: none; }
   .deploy-resource-grid { grid-template-columns: 1fr; }
+  .deploy-custom-args-head { display: none; }
+  .deploy-custom-args-row { grid-template-columns: minmax(0, 1fr) 32px; }
+  .deploy-custom-args-row textarea { grid-column: 1 / -1; grid-row: 2; }
+  .deploy-custom-args-row > button { grid-column: 2; grid-row: 1; }
   .deploy-advanced-collapse .ant-collapse-content-box { padding: 2px 13px 16px !important; }
   .deploy-template-grid { grid-template-columns: 1fr; }
   .deploy-expert-card { padding-inline: 13px; }

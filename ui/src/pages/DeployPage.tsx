@@ -433,7 +433,6 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
         )}
         <DeployMovedFlagsNotice
           moved={evalResult?.moved}
-          responseSeq={evaluation.responseSeq}
         />
         <DeployNoOperationsNotice
           model={selectedModel}
