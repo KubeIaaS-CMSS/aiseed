@@ -21,7 +21,7 @@ import (
 // series rows with every current ImageSeries column; the benchmark schema
 // itself is reconciled by 41 and 42.
 //
-// Version 258 was recorded as canary_rules by pre-merge gpuworks parity
+// Version 258 was recorded as canary_rules by pre-merge aiseed parity
 // branch builds; the merged tree ships this number as
 // container_resource_limits. Skipping it leaves deployments and
 // inference_spec_rows without the typed-limit columns, and the next
