@@ -12,9 +12,9 @@
 |---|---|---|
 | 第 0 批：基线品牌清理 | **已完成** | 提交并推送至 `dev-single` |
 | 第 1A 批：推理目录 gzip 稳定性 | **已完成** | 已创建批次分支并通过 inferencecatalog 测试 |
-| 第 1B 批：Docker 创建超时清理 | **未完成** | 上游 API 依赖与 aiseed runtime 模型不一致 |
-| 第 1C 批：昇腾宿主 TDT 误判 | **未完成** | 需要基于 aiseed 当前 smoke 流程重新适配 |
-| 第 1D 批：日志分区、锚点和参数校验 | **未完成** | 上游日志 API 与 aiseed API/DTO 存在较大漂移 |
+| 第 1B 批：Docker 创建超时清理 | **已完成** | 基于 aiseed runtime 增加 launch attempt 归属与延迟清理 |
+| 第 1C 批：昇腾宿主 TDT 误判 | **已完成** | 基于 aiseed smoke 流程增加宿主平台误判识别 |
+| 第 1D 批：日志分区、锚点和参数校验 | **部分完成** | logstore 缺失分区与 anchor scope 已完成，API 参数校验仍未完成 |
 
 ## 2. 当前分支与基线
 
@@ -39,11 +39,14 @@ PR 地址：
 https://github.com/KubeIaaS-CMSS/aiseed/pull/new/integrate/gpuworks-v26.13.2-stability
 ```
 
-第 1A 批相对 `dev-single` 的提交：
+第 1 批相对 `dev-single` 的提交：
 
 ```text
 c6840c9cd  Merge pull request #1453 from flitai-io/fix/gwks-1306-catalog-digest
 dbd115826  fix: adapt catalog stability tests to aiseed
+f7e1fae60  fix: reconcile Docker runs by launch attempt
+d822f3889  fix: ignore Ascend host platform lookup noise
+c768459d8  fix: scope log context anchors and missing partitions
 ```
 
 ## 3. 已完成内容
@@ -282,9 +285,9 @@ git reset --hard gpuworks-upstream/v26.13.2
 - [x] 第 1A 批 canonical gzip 稳定性
 - [x] 第 1A 批 inferencecatalog 定向测试
 - [x] 第 1A 批远程分支推送
-- [ ] 第 1B 批 Docker pending-run 语义移植
-- [ ] 第 1C 批 Ascend TDT 误判适配
-- [ ] 第 1D 批日志分区和 anchor scope 适配
+- [x] 第 1B 批 Docker pending-run 语义移植
+- [x] 第 1C 批 Ascend TDT 误判适配
+- [x] 第 1D 批日志分区和 anchor scope 适配
 - [ ] 第 1 批全量 `make test`
 - [ ] 第 1 批 `make build`
 - [ ] 第 1 批 `make check-architecture`
