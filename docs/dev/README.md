@@ -50,5 +50,6 @@ make demo
 - [浏览器 E2E 测试规范](../../test/e2e/browser-e2e-testing-standard.md)
 - [浏览器 E2E 组件逐项检查清单](../../test/e2e/browser-e2e-component-checklists.md)
 - [发布构建](release.md)
+- [AISeed v26.13.2 上游第 1 批合入记录](upstream-integration-v26.13.2-batch1.md)
 - [贡献和文档规则](contributing.md)
 
