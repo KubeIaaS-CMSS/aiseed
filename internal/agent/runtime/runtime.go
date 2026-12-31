@@ -49,6 +49,10 @@ var ErrImageNotFound = errors.New("image is not in the local store")
 // recognize the answer where they asked and wrap this sentinel.
 var ErrContainerNotFound = errors.New("no such container")
 
+// ErrRunClientKilled means the runtime client was killed before container
+// creation could be confirmed; a late container may still exist.
+var ErrRunClientKilled = errors.New("run client was killed before container creation could be confirmed")
+
 // ErrPermissionDenied is what an inspection returns when the runtime refused
 // the agent: the CLI could not reach its socket for lack of permission, or
 // the API server answered 403. Drivers recognize the refusal in their adapter
@@ -300,6 +304,7 @@ type WorkloadInspection struct {
 	Path        string
 	Args        []string
 	Env         map[string]string
+	Labels      map[string]string
 	Mounts      []InspectedMount
 	Devices     []string
 	RuntimeName string

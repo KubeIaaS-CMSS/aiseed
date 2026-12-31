@@ -99,7 +99,7 @@ func RunDetached(ctx context.Context, r DetachedRun) (string, error) {
 			slog.Warn("runtime command failed", "runtime", r.CLI, "args", loggedArgs, "err", err, "stderr_tail", tailText(message, 400))
 			cleanupErr := errors.Join(recordErr, removeCreatedRun(r, createdID))
 			if r.CreatedID != nil && createdID == "" && runWasKilled(err) {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%s run client was killed before container creation could be confirmed", r.CLI))
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%s %w", r.CLI, ErrRunClientKilled))
 			}
 			r.complete(createdID, cleanupErr)
 			return "", errors.Join(fmt.Errorf("%s run: %w: %s", r.CLI, err, message), cleanupErr)
@@ -161,7 +161,7 @@ func reapAbandonedRun(r DetachedRun, cmd *exec.Cmd, done <-chan error, stdout *l
 			target = createdID
 		} else if target == r.Name {
 			if killed {
-				r.complete("", fmt.Errorf("%s run client was killed before container creation could be confirmed", r.CLI))
+				r.complete("", fmt.Errorf("%s %w", r.CLI, ErrRunClientKilled))
 			} else {
 				r.complete("", nil)
 			}

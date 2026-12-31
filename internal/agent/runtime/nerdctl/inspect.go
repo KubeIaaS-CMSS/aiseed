@@ -74,7 +74,7 @@ func parseWorkloadInspection(data []byte) (runtime.WorkloadInspection, error) {
 
 		ContainerID: raw.ID, Entrypoint: nonNilStrings(raw.Config.Entrypoint),
 		Cmd: nonNilStrings(raw.Config.Cmd), Path: raw.Path, Args: nonNilStrings(raw.Args),
-		Env: parseEnv(raw.Config.Env), Mounts: make([]runtime.InspectedMount, 0, len(raw.Mounts)),
+		Env: parseEnv(raw.Config.Env), Labels: raw.Config.Labels, Mounts: make([]runtime.InspectedMount, 0, len(raw.Mounts)),
 		Devices:     make([]string, 0, len(raw.HostConfig.Devices)+len(raw.HostConfig.DeviceRequests)),
 		RuntimeName: raw.HostConfig.Runtime, NetworkMode: raw.HostConfig.NetworkMode,
 	}
