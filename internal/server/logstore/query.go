@@ -405,6 +405,13 @@ func (s *sqliteStore) Context(instance, node, source string, ts, id int64, befor
 	}
 	day := partitionDay(ts)
 	name := partitionPrefix + day
+	var partitionExists bool
+	if err := s.reader.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?)", name).Scan(&partitionExists); err != nil {
+		return nil, 0, err
+	}
+	if !partitionExists {
+		return []Entry{}, -1, nil
+	}
 	// Scope: same instance when the row has one, otherwise the same node,
 	// otherwise the same source (server selflog rows carry neither instance
 	// nor node), so an infrastructure warning still gets a meaningful
@@ -423,7 +430,7 @@ func (s *sqliteStore) Context(instance, node, source string, ts, id int64, befor
 		return nil, 0, err
 	}
 	match, err := scanEntries(s.reader.Query(
-		fmt.Sprintf(`SELECT %s FROM %s m WHERE m.id = ?`, rowSelect, name), id))
+		fmt.Sprintf(`SELECT %s FROM %s m WHERE %s AND m.id = ?`, rowSelect, name, scope), append(sargs, id)...))
 	if err != nil {
 		return nil, 0, err
 	}
