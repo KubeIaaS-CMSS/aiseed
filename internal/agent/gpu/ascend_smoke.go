@@ -45,7 +45,25 @@ func AscendRuntimeSmokeOn(ctx context.Context, physical string) error {
 		return &HostRuntimeUnavailableError{Reason: "the Ascend ACL runtime could not be used on this host: CANN ACL runtime is not installed on the host"}
 	}
 	out, err := ascendSmokeCommand(ctx, visible, target)
+	if ascendHostPlatformLookupFailed(visible, string(out)) {
+		return &HostRuntimeUnavailableError{Reason: "host CANN could not read platform information from device 0 while opening device " + visible + " (aclrtSetDevice=507033)"}
+	}
 	return ascendSmokeVerdict(out, err)
+}
+
+func ascendHostPlatformLookupFailed(visible, out string) bool {
+	if visible == "" || visible == "0" || !strings.Contains(out, "aclrtSetDevice=507033") {
+		return false
+	}
+	_, after, found := strings.Cut(out, "halGetDeviceInfo failed, errorCode[87] deviceId[0]")
+	if !found {
+		return false
+	}
+	_, after, found = strings.Cut(after, "Get ClientManager failed for open.")
+	if !found {
+		return false
+	}
+	return strings.Contains(after, "TsdOpen failed. devId="+visible+", tdt error=31")
 }
 
 func ascendLogicalDeviceForSmoke(physical string) (string, error) {
@@ -109,6 +127,8 @@ func ascendSmokeEnv(base []string, visible string, target ascendSmokeTarget) []s
 		accelerator.AscendEnvRTVisibleDevices: visible,
 		"ASCEND_HOME_PATH":                    target.Home,
 		"ASCEND_ACL_LIBRARY":                  target.Library,
+		"ASCEND_SLOG_PRINT_TO_STDOUT":         "1",
+		"ASCEND_GLOBAL_LOG_LEVEL":             "3",
 		"LD_LIBRARY_PATH":                     strings.Join(kept, ":"),
 	})
 }
