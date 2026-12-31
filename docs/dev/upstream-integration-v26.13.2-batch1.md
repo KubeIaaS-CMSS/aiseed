@@ -306,10 +306,10 @@ git reset --hard gpuworks-upstream/v26.13.2
 - [x] 第 1B 批 Docker pending-run 语义移植
 - [x] 第 1C 批 Ascend TDT 误判适配
 - [x] 第 1D 批日志分区和 anchor scope 适配
-- [ ] 第 1 批全量 `make test`
-- [ ] 第 1 批 `make build`
-- [ ] 第 1 批 `make check-architecture`
-- [ ] 将完成的第 1A 批合并回 `dev-single`
+- [ ] 第 1 批全量 `make test`（UI 构建被 safe-delete 批量删除保护阻断）
+- [ ] 第 1 批 `make build`（UI 构建被 safe-delete 批量删除保护阻断）
+- [ ] 第 1 批 `make check-architecture`（`files_over_600`：10 > 8；其余依赖方向检查通过）
+- [ ] 将完成的第 1 批整体合并回 `dev-single`
 
 ## 8. 记录规则
 
