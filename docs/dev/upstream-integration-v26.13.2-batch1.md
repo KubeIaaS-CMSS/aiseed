@@ -14,7 +14,7 @@
 | 第 1A 批：推理目录 gzip 稳定性 | **已完成** | 已创建批次分支并通过 inferencecatalog 测试 |
 | 第 1B 批：Docker 创建超时清理 | **已完成** | 基于 aiseed runtime 增加 launch attempt 归属与延迟清理 |
 | 第 1C 批：昇腾宿主 TDT 误判 | **已完成** | 基于 aiseed smoke 流程增加宿主平台误判识别 |
-| 第 1D 批：日志分区、锚点和参数校验 | **部分完成** | logstore 缺失分区与 anchor scope 已完成，API 参数校验仍未完成 |
+| 第 1D 批：日志分区、锚点和参数校验 | **已完成** | logstore 缺失分区、anchor scope 与 API 参数校验均已完成 |
 
 ## 2. 当前分支与基线
 
@@ -205,7 +205,7 @@ info.Labels undefined
 
 ### 5.3 第 1D 批：日志分区、锚点和参数校验
 
-**状态：未完成**
+**状态：已完成**
 
 上游提交：
 
@@ -249,6 +249,24 @@ aiseed：LogsSearch(LogsFilter)
 4. 不引入 aiseed 不存在的 `Coverage`、`LogGroup` 等上游字段；
 5. 按当前 `api.Deps` 方法签名重写 API 测试；
 6. 将 logstore、API、测试拆成独立提交，便于回滚。
+
+本轮 API 参数校验已完成：
+
+- `from`、`to`、`cursor_ts`、`cursor_id`、`limit`、`bucket` 使用严格数字解析；
+- 非法数字、非正 cursor/时间值和非正 limit 返回 HTTP 400；
+- `limit` 超过 5000 仍按既有约定截断到 5000；
+- `bucket` 合法范围为 1 秒至 24 小时，越界值回退为 60 秒，非法格式返回 400；
+- `from >= to` 返回 `QUERY_WINDOW_INVALID`；
+- `logs/context` 严格校验 `ts`、`id`、`before`、`after`，保留 VictoriaLogs 的 `id=0` 语义；
+- 增加 API 回调未被非法请求调用的回归测试。
+
+验证：
+
+```bash
+PATH=/usr/local/go/bin:$PATH go test ./internal/server/api -run 'TestLogs(Query|Context|Histogram|Search)'
+```
+
+结果：通过。尝试运行 `./internal/server/api ./internal/server/logstore ./internal/server/app` 时进程因环境资源限制收到 SIGTERM，未将其误记为通过。
 
 ## 6. 未采用的合入方式
 

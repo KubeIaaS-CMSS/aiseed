@@ -107,16 +107,42 @@ type LogsFilter struct {
 
 // parseLogsFilter reads the shared query parameters. The logstore treats
 // zero fields as "no constraint".
-func parseLogsFilter(q map[string][]string) (LogsFilter, bool) {
+func parseLogsFilter(q map[string][]string) (LogsFilter, string) {
 	get := func(key string) string {
 		if vs, ok := q[key]; ok && len(vs) > 0 {
 			return vs[0]
 		}
 		return ""
 	}
-	intOf := func(key string) int64 {
-		n, _ := strconv.ParseInt(get(key), 10, 64)
-		return n
+	parseInt := func(key string, positive bool) (int64, string) {
+		vs, present := q[key]
+		if !present || len(vs) == 0 || vs[0] == "" {
+			if present {
+				return 0, key
+			}
+			return 0, ""
+		}
+		n, err := strconv.ParseInt(vs[0], 10, 64)
+		if err != nil || (positive && n <= 0) || (!positive && n < 0) {
+			return 0, key
+		}
+		return n, ""
+	}
+	from, bad := parseInt("from", true)
+	if bad != "" {
+		return LogsFilter{}, bad
+	}
+	to, bad := parseInt("to", true)
+	if bad != "" {
+		return LogsFilter{}, bad
+	}
+	cursorTS, bad := parseInt("cursor_ts", true)
+	if bad != "" {
+		return LogsFilter{}, bad
+	}
+	cursorID, bad := parseInt("cursor_id", true)
+	if bad != "" {
+		return LogsFilter{}, bad
 	}
 	f := LogsFilter{
 		Query:     get("q"),
@@ -125,10 +151,10 @@ func parseLogsFilter(q map[string][]string) (LogsFilter, bool) {
 		Node:      get("node"),
 		Level:     get("level"),
 		Source:    get("source"),
-		FromMS:    intOf("from"),
-		ToMS:      intOf("to"),
-		CursorTS:  intOf("cursor_ts"),
-		CursorID:  intOf("cursor_id"),
+		FromMS:    from,
+		ToMS:      to,
+		CursorTS:  cursorTS,
+		CursorID:  cursorID,
 		WithTotal: get("with_total") == "1" || get("with_total") == "true",
 	}
 	f.SourceSet = func() bool { _, ok := q["source"]; return ok }()
@@ -138,7 +164,17 @@ func parseLogsFilter(q map[string][]string) (LogsFilter, bool) {
 	// than the page is the store's own call (logstore.Result.Truncated,
 	// surfaced here via the X-Logs-Truncated header) - not something this
 	// handler derives by probing with limit+1 itself.
-	limit, _ := strconv.Atoi(get("limit"))
+	limit := logsSearchDefaultLimit
+	if raw, present := q["limit"]; present {
+		if len(raw) == 0 || raw[0] == "" {
+			return LogsFilter{}, "limit"
+		}
+		parsed, err := strconv.Atoi(raw[0])
+		if err != nil || parsed <= 0 {
+			return LogsFilter{}, "limit"
+		}
+		limit = parsed
+	}
 	if limit <= 0 {
 		limit = logsSearchDefaultLimit
 	}
@@ -147,9 +183,9 @@ func parseLogsFilter(q map[string][]string) (LogsFilter, bool) {
 	}
 	f.Limit = limit
 	if f.FromMS > 0 && f.ToMS > 0 && f.FromMS >= f.ToMS {
-		f.FromMS, f.ToMS = 0, 0 // rejected below with a product error
+		return LogsFilter{}, "window"
 	}
-	return f, true
+	return f, ""
 }
 
 const (
@@ -225,7 +261,15 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, LogsPage{Items: []LogEntry{}})
 		return
 	}
-	f, _ := parseLogsFilter(r.URL.Query())
+	f, badField := parseLogsFilter(r.URL.Query())
+	if badField != "" {
+		if badField == "window" {
+			writeProductError(w, http.StatusBadRequest, ErrorQueryWindowInvalid, "from must be before to", nil)
+		} else {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "invalid log query parameter", map[string]any{"field": badField})
+		}
+		return
+	}
 	if !f.SourceSet {
 		f.Source = logSourceInstance
 	}
@@ -236,15 +280,6 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 	if bad, ok := validateLogsFilter(f); !ok {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsFilterInvalid, "invalid log filter value", map[string]any{"value": bad})
 		return
-	}
-	if q := r.URL.Query(); q.Get("from") != "" || q.Get("to") != "" {
-		var from, to int64
-		from, _ = strconv.ParseInt(q.Get("from"), 10, 64)
-		to, _ = strconv.ParseInt(q.Get("to"), 10, 64)
-		if from > 0 && to > 0 && from >= to {
-			writeProductError(w, http.StatusBadRequest, ErrorQueryWindowInvalid, "from must be before to", nil)
-			return
-		}
 	}
 	// Truncation is the store's own call now (logstore.Result.Truncated):
 	// it probes one row past the effective limit internally, which is the
@@ -278,10 +313,25 @@ func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
 	instance := q.Get("instance")
 	node := q.Get("node")
 	source := q.Get("source")
-	ts, _ := strconv.ParseInt(q.Get("ts"), 10, 64)
-	id, _ := strconv.ParseInt(q.Get("id"), 10, 64)
-	before, _ := strconv.Atoi(q.Get("before"))
-	after, _ := strconv.Atoi(q.Get("after"))
+	parseContextInt := func(field string, allowZero bool) (int64, bool) {
+		raw, present := q[field]
+		if !present || len(raw) == 0 || raw[0] == "" {
+			return 0, !present
+		}
+		n, err := strconv.ParseInt(raw[0], 10, 64)
+		if err != nil || n < 0 || (!allowZero && n == 0) {
+			return 0, false
+		}
+		return n, true
+	}
+	ts, tsOK := parseContextInt("ts", false)
+	id, idOK := parseContextInt("id", true)
+	before64, beforeOK := parseContextInt("before", true)
+	after64, afterOK := parseContextInt("after", true)
+	before, after := int(before64), int(after64)
+	if before64 > int64(logsContextMaxLines) || after64 > int64(logsContextMaxLines) {
+		beforeOK, afterOK = false, false
+	}
 	// The window is scoped to the anchor's own neighborhood: instance first,
 	// then node (infrastructure rows carry no instance), then source (server
 	// selflog rows carry neither). ID is the SQLite partition rowid;
@@ -289,7 +339,7 @@ func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
 	// locates its anchor by timestamp, so a zero id is legitimate — requiring
 	// id > 0 here made every VL-backed context click return 400 (ADR 0086).
 	// Negative ids are still invalid.
-	if (instance == "" && node == "" && source == "") || ts <= 0 || id < 0 || before < 0 || after < 0 || before > logsContextMaxLines || after > logsContextMaxLines {
+	if (instance == "" && node == "" && source == "") || !tsOK || !idOK || !beforeOK || !afterOK {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsContextInvalid, "context needs a row reference (instance, node or source), ts and a 0-1000 before/after window", nil)
 		return
 	}
@@ -317,7 +367,15 @@ func (a *apiHandlers) logsGroups(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, dto.NewList[LogGroup](nil))
 		return
 	}
-	f, _ := parseLogsFilter(r.URL.Query())
+	f, badField := parseLogsFilter(r.URL.Query())
+	if badField != "" {
+		if badField == "window" {
+			writeProductError(w, http.StatusBadRequest, ErrorQueryWindowInvalid, "from must be before to", nil)
+		} else {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "invalid log query parameter", map[string]any{"field": badField})
+		}
+		return
+	}
 	if !f.SourceSet {
 		f.Source = logSourceInstance
 	}
@@ -346,7 +404,15 @@ func (a *apiHandlers) logsHistogram(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, dto.NewList[LogsBucket](nil))
 		return
 	}
-	f, _ := parseLogsFilter(r.URL.Query())
+	f, badField := parseLogsFilter(r.URL.Query())
+	if badField != "" {
+		if badField == "window" {
+			writeProductError(w, http.StatusBadRequest, ErrorQueryWindowInvalid, "from must be before to", nil)
+		} else {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "invalid log query parameter", map[string]any{"field": badField})
+		}
+		return
+	}
 	if !f.SourceSet {
 		f.Source = logSourceInstance
 	}
@@ -358,9 +424,20 @@ func (a *apiHandlers) logsHistogram(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsFilterInvalid, "invalid log filter value", map[string]any{"value": bad})
 		return
 	}
-	bucket, _ := strconv.ParseInt(r.URL.Query().Get("bucket"), 10, 64)
-	if bucket < 1000 || bucket > 24*60*60*1000 {
-		bucket = 60_000
+	bucket := int64(60_000)
+	if raw, present := r.URL.Query()["bucket"]; present {
+		if len(raw) == 0 || raw[0] == "" {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "invalid log query parameter", map[string]any{"field": "bucket"})
+			return
+		}
+		parsed, err := strconv.ParseInt(raw[0], 10, 64)
+		if err != nil {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "invalid log query parameter", map[string]any{"field": "bucket"})
+			return
+		}
+		if parsed >= 1000 && parsed <= 24*60*60*1000 {
+			bucket = parsed
+		}
 	}
 	buckets, err := a.d.LogsHistogram(f, bucket)
 	if err != nil {

@@ -379,6 +379,53 @@ func TestLogsHistogramContract(t *testing.T) {
 // TestLogsHistogramEmptyEnvelope pins the empty histogram as the list
 // envelope with "items": [] (never null), both when the store answers no
 // buckets and when no histogram callback is wired at all.
+func TestLogsQueryRejectsInvalidNumbersAndWindow(t *testing.T) {
+	h := newLogsHarness(t)
+	for _, tc := range []struct {
+		path string
+		code string
+	}{
+		{"/api/v1/logs/search?from=abc", ErrorFieldInvalid},
+		{"/api/v1/logs/search?limit=abc", ErrorFieldInvalid},
+		{"/api/v1/logs/search?cursor_ts=0", ErrorFieldInvalid},
+		{"/api/v1/logs/search?from=20&to=10", ErrorQueryWindowInvalid},
+		{"/api/v1/logs/histogram?bucket=abc", ErrorFieldInvalid},
+		{"/api/v1/logs/histogram?from=20&to=10", ErrorQueryWindowInvalid},
+	} {
+		h.searchF = nil
+		status, body := h.get(t, tc.path)
+		if status != http.StatusBadRequest || body["code"] != tc.code {
+			t.Fatalf("%s = %d %v, want 400 %s", tc.path, status, body, tc.code)
+		}
+		if h.searchF != nil {
+			t.Fatalf("callback called for invalid query %s", tc.path)
+		}
+	}
+}
+
+func TestLogsContextRejectsInvalidNumbers(t *testing.T) {
+	h := newLogsHarness(t)
+	for _, path := range []string{
+		"/api/v1/logs/context?instance=i&ts=abc&id=0",
+		"/api/v1/logs/context?instance=i&ts=1&id=abc",
+		"/api/v1/logs/context?instance=i&ts=1&id=0&before=abc",
+		"/api/v1/logs/context?instance=i&ts=1&id=0&after=abc",
+	} {
+		status, body := h.get(t, path)
+		if status != http.StatusBadRequest || body["code"] != ErrorLogsContextInvalid {
+			t.Fatalf("%s = %d %v, want 400 %s", path, status, body, ErrorLogsContextInvalid)
+		}
+	}
+}
+
+func TestLogsHistogramBucketOutOfRangeUsesDefault(t *testing.T) {
+	h := newLogsHarness(t)
+	status, _ := h.get(t, "/api/v1/logs/histogram?bucket=999")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", status)
+	}
+}
+
 func TestLogsHistogramEmptyEnvelope(t *testing.T) {
 	h := newLogsHarness(t)
 	h.buckets = nil
